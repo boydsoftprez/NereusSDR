@@ -2,6 +2,7 @@
 // no-port-check: NereusSDR-original problem strip of the station logbook.
 #include "ProblemStrip.h"
 
+#include "LogChanger.h"
 #include "LogbookLook.h"
 #include "ServiceStates.h"
 #include "core/AppSettings.h"
@@ -82,6 +83,11 @@ QVector<LogbookProblem> logbookProblems(const LogbookAccess* logbook, const Serv
         for (const LogbookProblem& one : local) {
             if (one.service == id && !one.words.isEmpty()) { (one.severe ? severe : other).append(one); }
         }
+    }
+    // Backups asks whether to add them.
+    if (const int only = document.value("onlyHere").toInt(); log && only > 0) {
+        other.append({QStringLiteral("backup"), ProblemStrip::tr("%1 only on this computer. The Core has another log now.")
+                                                    .arg(contactsAreInWords(only)), false});
     }
     const QString backup = document.value("backup").toObject().value("problem").toString();
     if (!backup.isEmpty()) { other.append({QStringLiteral("backup"), backup, false}); }

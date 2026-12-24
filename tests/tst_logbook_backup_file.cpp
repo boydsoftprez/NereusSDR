@@ -8,6 +8,7 @@
 #include "core/logbook/LogFiles.h"
 #include "core/logbook/LogbookBackups.h"
 #include "core/logbook/LogbookSchema.h"
+#include "gui/logbook/LogExporter.h"
 #include "gui/logbook/panels/BackupsPanel.h"
 
 #include <QAbstractButton>
@@ -166,6 +167,109 @@ private slots:
         QVERIFY2(QTest::qWaitFor([&] { return said(panel).contains("Nothing was saved. This backup is damaged"); }, kLogbookWaitMs), qPrintable(said(panel)));
         QCOMPARE(choices, 3);
         QVERIFY(bytesOf(file) == wanted);
+    }
+
+    // The operator may pick any file, also through the system's question whether
+    // to replace it.
+    void anExportSparesABackup()
+    {
+        Bench bench;
+        QVERIFY(bench.fill());
+        LogbookDevice laptop(bench.core, "Laptop");
+        laptop.open();
+        const QByteArray before = hashOf(bench.backup);
+        std::optional<ApplyResult> logged;
+        laptop.log->apply(logbookSet({{QUuid::createUuid(), LogAction::Add, 0, logbookFields("W1AW")}}),
+                          [&logged](const ApplyResult& result) { logged = result; });
+        QTRY_VERIFY(logged.has_value());
+        std::optional<QString> said;
+        LogExporter::Job job;
+        job.path = bench.backup;
+        LogExporter::run(laptop.log.get(), &bench.core.model, job, [&said](bool ok, const QString& words) {
+            said = QString(ok ? "yes " : "no ") + words;
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(said.has_value(), kLogbookWaitMs);
+        QCOMPARE(*said, "no That is a logbook or a backup of one. Choose another file.");
+        QCOMPARE(hashOf(bench.backup), before);
+    }
+
+    // The Core has another log than the one these computers copied. What only
+    // they still have is the operator's to say, and comes back in one change.
+    void contactsThatOnlyDevicesHave()
+    {
+        LogbookCore core;
+        QVector<ContactChange> log;
+        for (int i = 0; i < 6; ++i) { log.append({QUuid::createUuid(), LogAction::Add, 0, logbookFields(QStringLiteral("W1%1QRA").arg(QChar(u'A' + i)), i * 3600)}); }
+        QCOMPARE(core.apply(logbookSet(log)).status, ApplyResult::Status::Applied);
+        LogbookDevice laptop(core, "Laptop");
+        LogbookDevice desktop(core, "Desktop");
+        for (LogbookDevice* const one : {&laptop, &desktop}) {
+            one->open();
+            QVERIFY(one->connect());
+            QVERIFY(one->inStep());
+            one->disconnect();
+        }
+        // Deleted there since, which the devices have not heard.
+        QCOMPARE(core.apply(logbookSet({{log.at(5).uid, LogAction::Delete, 1, {}}})).status, ApplyResult::Status::Applied);
+        {
+            RawLog raw(core.logPath);
+            QVERIFY(raw.run("UPDATE meta SET value='another' WHERE key='book'"));
+            QVERIFY(raw.run("DELETE FROM contacts WHERE callsign IN('W1AQRA','W1BQRA','W1CQRA')"));
+        }
+        // Logged again by hand, so it is there under another identity.
+        QCOMPARE(core.apply(logbookSet({{QUuid::createUuid(), LogAction::Add, 0, logbookFields("W1CQRA", 2 * 3600 + 60)}})).status,
+                 ApplyResult::Status::Applied);
+        const qint64 head = core.head();
+        const auto offered = [](const LogbookDevice& device) { return device.log->document().value("onlyHere").toInt(); };
+        for (LogbookDevice* const one : {&laptop, &desktop}) {
+            QVERIFY(one->connect());
+            QVERIFY(one->inStep());
+            QTRY_COMPARE_WITH_TIMEOUT(offered(*one), 2, kLogbookWaitMs);
+            QCOMPARE(one->notices.size(), 1);
+            QVERIFY2(one->notices.first().contains("2 contacts are only in that copy."), qPrintable(one->notices.first()));
+        }
+        QCOMPARE(core.head(), head); // Not without a yes.
+
+        BackupsPanel panel(laptop.log.get(), nullptr, nullptr);
+        panel.resize(560, 500);
+        panel.show();
+        QTRY_VERIFY(button(panel, "onlyHereLeave"));
+        QTRY_VERIFY(said(panel).contains("W1AQRA, W1BQRA"));
+        QVERIFY(said(panel).contains("2 contacts are only on this computer."));
+        button(panel, "onlyHereLeave")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!button(panel, "onlyHereAdd"), kLogbookWaitMs);
+        QCOMPARE(offered(laptop), 0);
+        QTRY_VERIFY(button(panel, "backupsSaidUndo"));
+        button(panel, "backupsSaidUndo")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(button(panel, "onlyHereAdd"), kLogbookWaitMs);
+        QCOMPARE(core.head(), head);
+
+        QTRY_VERIFY(button(panel, "onlyHereAdd")->isEnabled());
+        button(panel, "onlyHereAdd")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(said(panel).contains("Added 2 contacts to the log."), kLogbookWaitMs);
+        QVERIFY(laptop.inStep());
+        QVERIFY(desktop.inStep());
+        const auto has = [&core](const QUuid& uid) {
+            return inLog<bool>(*core.logbook.worker(), [uid](LogbookStore& store) {
+                const auto contact = store.contact(uid);
+                return contact && !contact->deletedAt.isValid();
+            });
+        };
+        // The same contacts, with the names they had.
+        QVERIFY(has(log.at(0).uid) && has(log.at(1).uid));
+        QVERIFY(!has(log.at(2).uid) && !has(log.at(5).uid));
+        QTRY_COMPARE_WITH_TIMEOUT(offered(desktop), 0, kLogbookWaitMs); // Nobody is asked twice.
+        const auto groups = inLog<QVector<LogGroup>>(*core.logbook.worker(), [](LogbookStore& store) { return store.groups(0, 1); });
+        QCOMPARE(groups.first().contacts, 2);
+        QCOMPARE(groups.first().title, "Added 2 contacts from this computer's older copy");
+
+        button(panel, "backupsSaidUndo")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(said(panel).contains("Undone."), kLogbookWaitMs);
+        QVERIFY(laptop.inStep());
+        QVERIFY(!has(log.at(0).uid) && !has(log.at(1).uid));
+        QTest::qWait(100);
+        QCOMPARE(offered(laptop), 0);
+        QCOMPARE(offered(desktop), 0);
     }
 
     void anotherCore()

@@ -83,7 +83,17 @@ Answer exchange(LogbookStore& store, const QJsonObject& request, const Asker& as
     if (book.isEmpty() || !store.upgradeNotice().isEmpty()) { return {refusal(problemWith(store))}; }
     const qint64 known = store.headSeq();
     if (!store.error().isEmpty()) { return {refusal(problemWith(store))}; }
-    if (request.value("book").toString() != book || after > known) { return {resync()}; }
+    if (request.value("book").toString() != book) { return {resync()}; }
+    // The device is further on than this log, or its last change is not the one
+    // that is here under that number. So an older file took this log's place
+    // while nobody saw it, and it has to be another log to every device.
+    const QUuid last(request.value("last").toString());
+    const QVector<LogChange> here = last.isNull() || after == 0 ? QVector<LogChange>() : store.changesSince(after - 1, 1);
+    if (!store.error().isEmpty()) { return {refusal(problemWith(store))}; }
+    if (after > known || (!here.isEmpty() && here.first().seq == after && here.first().opId != last)) {
+        if (!store.startNewBook()) { return {refusal(problemWith(store))}; }
+        return {resync()};
+    }
 
     Answer out;
     QJsonArray results;

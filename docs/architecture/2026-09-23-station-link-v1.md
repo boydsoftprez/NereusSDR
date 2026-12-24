@@ -7667,6 +7667,17 @@ These command groups need a sentence beyond the table:
   answered with an error and `"resync": true`, and no change is applied: the
   device copies the log again.
 
+  A device should also send `last`, the `op` of the change with the number
+  `after`, when it has that change and its `op` is not empty. A Core that has
+  another change under that number, or whose `head` is below `after`, has an
+  older file than the device copied from. It gives its log another `book` and
+  answers the same way. So does a Core when it opens its log and cannot tell
+  that it is the one it had before. A device that is given another `book`
+  keeps its contacts that the new copy lacks until the operator has said
+  whether they are to be added. It adds them as an ordinary change, each with
+  the `uid` it had, and only those with neither that `uid` nor the same
+  callsign, time, band and mode in the new copy, where Deleted counts too.
+
   `history` has the `uid` of a contact, and answers `ok` and its `changes`,
   each as above but newest first. `more` is true when older ones were left
   out. A device whose copy is new has no history of its own.

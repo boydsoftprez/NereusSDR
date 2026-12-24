@@ -463,6 +463,68 @@ private slots:
         QVERIFY(!second.isOn());
     }
 
+    // An emptied or another log does not cost the last good copy.
+    void aSecondCopyOutlivesTheLog()
+    {
+        Bench bench;
+        QVector<ContactChange> log;
+        for (int i = 0; i < 40; ++i) { log.append(add(QStringLiteral("K%1ABC").arg(i))); }
+        bench.apply(setOf(log, "Logged"));
+        QTemporaryDir folder;
+        SecondCopy second(&bench.log);
+        second.set(true, folder.path());
+        QTRY_VERIFY(second.file().endsWith("-asked-40.sqlite"));
+        const QString full = second.file();
+        const auto backUp = [&bench](const QString& at) { bench.log.setDocument({{"backup", QJsonObject{{"last", at}}}}); };
+        // Most of it went to Deleted.
+        QVector<ContactChange> away;
+        for (int i = 0; i < 35; ++i) { away.append({log.at(i).uid, LogAction::Delete, 1, {}}); }
+        bench.apply(setOf(away, "Deleted"));
+        backUp("2026-12-23T08:00:00Z");
+        QTRY_VERIFY(second.file().endsWith("-asked-5.sqlite"));
+        QCOMPARE(LogbookSchema::soundCopy(full), std::optional<qint64>(40));
+        const QString few = second.file();
+        // Another log took its place, with as many contacts.
+        QTemporaryDir other;
+        bench.log.openLog(other.filePath("other.sqlite"));
+        QVector<ContactChange> strangers;
+        for (int i = 0; i < 6; ++i) { strangers.append(add(QStringLiteral("N%1XYZ").arg(i))); }
+        bench.apply(setOf(strangers, "Logged"));
+        backUp("2026-12-24T08:00:00Z");
+        QTRY_VERIFY(second.file().endsWith("-asked-6.sqlite"));
+        QCOMPARE(LogbookSchema::soundCopy(few), std::optional<qint64>(5));
+        QCOMPARE(QDir(folder.path()).entryList({"*.sqlite"}, QDir::Files).size(), 3);
+    }
+
+    // An import changes the log many times a second, and each comparison reads
+    // all of it.
+    void looksAgainOnceTheLogIsQuiet()
+    {
+        Bench bench;
+        int comparisons = 0;
+        bench.other = [&comparisons](const QJsonObject& asked) {
+            if (asked.value("action").toString() == "preview") { ++comparisons; }
+            return asked.value("action").toString() == "list"
+                ? QJsonObject{{"ok", true}, {"backups", QJsonArray{QJsonObject{
+                      {"id", "b1"}, {"at", "2026-12-20T07:00:00Z"}, {"why", "Nightly"}, {"contacts", 40}}}}}
+                : QJsonObject{{"ok", true}, {"bringsBack", comparisons}, {"movesToDeleted", 0}, {"changes", 0}};
+        };
+        BackupsPanel panel(&bench.log, nullptr, nullptr);
+        panel.resize(560, 500);
+        panel.show();
+        QTRY_VERIFY(button(panel, "backupLookAt"));
+        button(panel, "backupLookAt")->click();
+        QTRY_VERIFY(button(panel, "backupRestore"));
+        const int before = comparisons;
+        for (int i = 0; i < 50; ++i) {
+            emit bench.log.changed();
+            QTest::qWait(5);
+        }
+        QVERIFY2(comparisons <= before + 1, qPrintable(QString::number(comparisons)));
+        QTRY_COMPARE(texts(panel, "lookBack"), QStringList(QStringLiteral("• bring back %1 contacts").arg(before + 1)));
+        QCOMPARE(comparisons, before + 1);
+    }
+
     void logsFromAPlace()
     {
         Bench bench;

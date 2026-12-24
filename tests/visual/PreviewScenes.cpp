@@ -12569,6 +12569,21 @@ void appendSyncScenes(const Add& add)
             captureDialog(ctx, &window, image);
         });
     }
+    add(QStringLiteral("look-logbook-backups-only-here"), QStringLiteral("Sync"), true, true,
+        [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess& log, const QString& image) {
+        log.setDocument({{"onlyHere", 9}});
+        window.panels()->fill(QStringLiteral("backups"));
+        pump(kDialogSettleMs);
+        // This log is no device's copy, which is where they are read from.
+        auto* const some = window.panels()->panel(QStringLiteral("backups"))->findChild<QLabel*>(QStringLiteral("onlyHereSome"));
+        some->setText(QStringLiteral("W1AW, K9ABC, VE3XYZ, DL1ABC, JA1XYZ, G4ABC and 3 more"));
+        some->show();
+        pump(kDialogSettleMs);
+        captureDialog(ctx, &window, image + QStringLiteral("-filled"));
+        window.panels()->fill(QStringLiteral("backups"));
+        pump(kDialogSettleMs);
+        captureDialog(ctx, &window, image);
+    });
     struct Trouble {
         const char* name;
         const char* service;

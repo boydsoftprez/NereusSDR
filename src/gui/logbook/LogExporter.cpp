@@ -229,6 +229,10 @@ void run(LogbookAccess* logbook, QObject* context, const Job& job, std::function
         done(false, tr("That is the logbook itself. Choose another file."));
         return;
     }
+    if (isLogbook(job.path)) {
+        done(false, tr("That is a logbook or a backup of one. Choose another file."));
+        return;
+    }
     const auto running = std::make_shared<Run>();
     running->job = job;
     log->inBatches(context, [running](LogbookStore& store) {

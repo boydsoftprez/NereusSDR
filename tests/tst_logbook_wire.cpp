@@ -107,6 +107,9 @@ private slots:
             QVERIFY2(!answer.text.contains("invented-"), "a device's id was sent");
             QVERIFY2(same(parsed(answer.text), item["reply"], m_book),
                      qPrintable(item["name"].toString() + ": " + answer.text));
+            // It is another log to every device once one was further on than it.
+            QCOMPARE(m_store->book() != m_book, item["name"].toString() == "ahead of this log");
+            m_book = m_store->book();
         }
     }
 

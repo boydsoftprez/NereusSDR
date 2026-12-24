@@ -22,6 +22,8 @@ class LogbookAccess;
 QString contactsInWords(qint64 count);
 // "Wavelog, QRZ and eQSL"
 QString servicesInWords(const QStringList& names);
+// "1 contact is" or "1,234 contacts are".
+QString contactsAreInWords(qint64 count);
 // The name an operator knows a detail by, from its ADIF name.
 QString fieldInWords(const QString& adifName);
 // "Under 500 mi", "500 to 1,000 mi", "10,000 mi and more".

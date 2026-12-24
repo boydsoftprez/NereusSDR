@@ -23,6 +23,7 @@ constexpr QUuid kIdentityNamespace(0x7a0c3a0e, 0x6f0b, 0x5d1c, 0x9b, 0x1e, 0x4e,
 constexpr qint64 kSpareBytes = 50LL * 1024 * 1024;
 constexpr int kBatch = 64;
 constexpr int kUpgradeBusyMs = 10000;
+constexpr qint64 kDeviceNumbers = qint64(1) << 40; // A device numbers its own changes from here.
 constexpr auto kNewerVersion = "This logbook was made by a newer version.";
 constexpr auto kBusyReason = "The logbook is busy. Try again in a moment.";
 constexpr auto kUnreadableReason = "The logbook could not be read.";
@@ -465,7 +466,67 @@ bool replaceContacts(QSqlDatabase& db)
         && run(db, QStringLiteral("PRAGMA user_version=%1").arg(kVersion));
 }
 
+// What a device's copy has and a Core's log has not. See LogbookStore for what
+// each of these is there.
+bool dropDeviceParts(QSqlDatabase& db)
+{
+    return run(db, "CREATE TEMP TABLE numbered(seq INTEGER PRIMARY KEY, n INTEGER NOT NULL)")
+        && run(db, "INSERT INTO numbered SELECT seq,row_number() OVER (ORDER BY seq) FROM changes")
+        // Through numbers that are not in use.
+        && run(db, "UPDATE changes SET seq=-(SELECT n FROM numbered WHERE numbered.seq=changes.seq)")
+        && run(db, "UPDATE changes SET seq=-seq") && run(db, "DROP TABLE numbered")
+        && run(db, "UPDATE meta SET value=(SELECT CAST(coalesce(max(seq),0) AS TEXT) FROM changes) WHERE key='head_seq'")
+        // A device that sends one of these again gets the answer that it is done.
+        && run(db, "INSERT OR IGNORE INTO applied_ops(op_id,seq) SELECT op_id,0 FROM outbox")
+        && run(db, "INSERT OR IGNORE INTO applied_ops(op_id,seq) SELECT DISTINCT op_id,0 FROM changes WHERE op_id IS NOT NULL")
+        && run(db, "UPDATE applied_ops SET seq=coalesce((SELECT max(c.seq) FROM changes c WHERE c.op_id=applied_ops.op_id),"
+                   "(SELECT CAST(value AS INTEGER) FROM meta WHERE key='head_seq'))")
+        && run(db, "DELETE FROM outbox_contacts") && run(db, "DELETE FROM outbox") && run(db, "DELETE FROM outbox_base")
+        // The others are about what this Core still has to hear from Wavelog.
+        && run(db, "DELETE FROM questions WHERE kind<>'same-contact'")
+        && run(db, "DROP TABLE IF EXISTS only_here") && run(db, "DELETE FROM meta WHERE key='core_seq'");
+}
+
 } // namespace
+
+bool makeCoresOwn(QSqlDatabase& db)
+{
+    const int found = version(db);
+    if (found == 1) {
+        // The upgrade makes an identity where it finds none.
+        return run(db, "DROP TABLE IF EXISTS pending_core") && run(db, "DROP TABLE IF EXISTS core_cursor")
+            && run(db, "DROP TABLE IF EXISTS book_identity");
+    }
+    if (found != kVersion) { return false; }
+    const QVariant device = one(db, "SELECT EXISTS(SELECT 1 FROM meta WHERE key='core_seq') OR EXISTS(SELECT 1 FROM meta "
+                                    "WHERE key='head_seq' AND CAST(value AS INTEGER)>=" + QString::number(kDeviceNumbers) + ")");
+    if (!device.isValid() || (device.toBool() && !dropDeviceParts(db))) { return false; }
+    const QString book = newBook(db);
+    return !book.isEmpty() && run(db, "DROP TABLE IF EXISTS pending_core") && run(db, "DROP TABLE IF EXISTS core_cursor")
+        && run(db, "INSERT OR REPLACE INTO meta(key,value) VALUES('book',?)", {book});
+}
+
+bool makeCoresOwn(const QString& path)
+{
+    Connection file(path);
+    // At full safety the last write waits until the disk has all of the file.
+    if (!run(file.db, "PRAGMA fullfsync=ON") || !run(file.db, "PRAGMA synchronous=FULL") || !file.db.transaction()) { return false; }
+    if (makeCoresOwn(file.db) && file.db.commit()) { return true; }
+    file.db.rollback();
+    return false;
+}
+
+bool standsInFor(const QString& copyPath, const QString& olderPath, int mostGone)
+{
+    if (!QFileInfo::exists(copyPath) || !QFileInfo::exists(olderPath)) { return false; }
+    Connection copy(copyPath, true);
+    if (!run(copy.db, "ATTACH DATABASE ? AS old", {olderPath})) { return false; }
+    const QVariant all = one(copy.db, QStringLiteral(
+        "SELECT NOT EXISTS(SELECT 1 FROM old.contacts WHERE uid NOT IN (SELECT uid FROM main.contacts)) "
+        "AND (SELECT count(*) FROM old.contacts WHERE deleted_at IS NULL)-(SELECT count(*) FROM main.contacts WHERE deleted_at IS NULL)<%1")
+                                          .arg(mostGone));
+    return all.toBool();
+}
 
 Answer isSound(QSqlDatabase& db)
 {

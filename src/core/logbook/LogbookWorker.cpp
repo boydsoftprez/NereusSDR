@@ -7,6 +7,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QMutex>
+#include <QSaveFile>
 #include <QTimer>
 
 #include <atomic>
@@ -69,7 +70,7 @@ public:
         if (m_usable && !m_store->damaged()) { noticeOlderFile(); }
         afterWork();
         const auto [ok, readOnly, reason] = *m_said;
-        if (ok && !readOnly) {
+        if (ok && !readOnly && !m_store->needsNewBook()) {
             m_lookAgain.reset();
         } else if (!m_lookAgain) {
             m_lookAgain = std::make_unique<QTimer>();
@@ -139,9 +140,13 @@ private:
         }
         if (!m_usable || damaged) { return; }
         const qint64 head = m_store->headSeq();
-        if (m_head != head) {
+        // One that still needs another identity is noted once it has it.
+        const bool due = m_store->needsNewBook();
+        const QString book = due ? m_book : m_store->book();
+        if (m_head != head || m_book != book) {
             m_head = head;
-            rememberHead(head);
+            m_book = book;
+            if (!due) { rememberHead(); }
             QMetaObject::invokeMethod(m_worker, [worker = m_worker, head] { emit worker->changed(head); },
                                       Qt::QueuedConnection);
         }
@@ -153,8 +158,10 @@ private:
         }
     }
 
-    // Beside the log, how far it was. A file that is not as far is an older one
-    // that was put in its place, and devices would miss what it lacks.
+    // Beside the log, which one it is and how far it was. A file that is not as
+    // far, or is another one, was put in its place, and devices would miss what
+    // it lacks. Without a note that can be read nobody knows, so then it counts
+    // as another log too: devices copy it again and lose nothing by that.
     QString besidePath() const { return m_path + QStringLiteral(".last"); }
 
     void noticeOlderFile()
@@ -162,24 +169,25 @@ private:
         if (LogbookStore::isReplica(m_path) || m_store->readAndAddOnly()) { return; }
         QFile beside(besidePath());
         const QList<QByteArray> was = beside.open(QIODevice::ReadOnly) ? beside.readAll().trimmed().split(' ') : QList<QByteArray>();
-        const QString book = m_store->book();
-        if (was.size() != 2 || book.isEmpty() || QString::fromLatin1(was.first()) != book || was.last().toLongLong() <= m_store->headSeq()) {
-            return;
-        }
+        bool noted = false;
+        const qint64 last = was.size() == 2 ? was.last().toLongLong(&noted) : 0;
+        if (noted && QString::fromLatin1(was.first()) == m_store->book() && last <= m_store->headSeq()) { return; }
+        // The first version made no note, and its devices take no other log.
+        if (!noted && m_store->wasUpgraded()) { return; }
         if (m_store->startNewBook()) {
-            qCInfo(lcLogbook) << "the log is an older file than the one before, so devices copy it again";
-            m_head.reset();
+            qCInfo(lcLogbook) << "the log may be an older file than the one before, so devices copy it again";
         } else {
-            qCWarning(lcLogbook) << "an older log could not be given its own identity:" << m_store->error();
+            qCWarning(lcLogbook) << "the log could not be given its own identity:" << m_store->error();
         }
     }
 
-    void rememberHead(qint64 head)
+    // The whole note or the one before it. Losing the power leaves no half one.
+    void rememberHead()
     {
         if (LogbookStore::isReplica(m_path) || m_store->readAndAddOnly()) { return; }
-        QFile beside(besidePath());
-        const QByteArray now = m_store->book().toLatin1() + ' ' + QByteArray::number(head) + '\n';
-        if (!beside.open(QIODevice::WriteOnly | QIODevice::Truncate) || beside.write(now) != now.size()) {
+        QSaveFile beside(besidePath());
+        const QByteArray now = m_book.toLatin1() + ' ' + QByteArray::number(*m_head) + '\n';
+        if (!beside.open(QIODevice::WriteOnly) || beside.write(now) != now.size() || !beside.commit()) {
             qCWarning(lcLogbook) << "how far the log is could not be noted beside it";
         }
     }
@@ -193,6 +201,7 @@ private:
     bool m_usable{false};
     std::optional<Said> m_said;
     std::optional<qint64> m_head;
+    QString m_book;
     int m_questions{0};
 };
 
