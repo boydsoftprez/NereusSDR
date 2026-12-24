@@ -27,6 +27,7 @@ public:
     };
     QMap<QString, Key> keys;      // Version 2, by token.
     QStringList oldKeys;          // Version 1.
+    bool listsForOldKeys{true};   // Its locations.
     QMap<int, int> stations{{3, 1}, {7, 1}, {9, 2}}; // Whose each location is.
     QMap<int, QJsonObject> contacts; // As GET reports them.
 

@@ -394,6 +394,40 @@ private slots:
         QVERIFY(writes().isEmpty());
     }
 
+    // The older kind of key keeps to the table, so the table is there with it.
+    void theOlderKindOfKeyHasTheTableOfLocations()
+    {
+        const QString older = QStringLiteral("0123marmot");
+        Desk desk;
+        desk.wavelogServer.oldKeys << older;
+        std::optional<bool> saved;
+        desk.logbook->worker()->ask<bool>(desk.logbook, [](LogbookStore& store) {
+            return store.saveLocation({{"id", "home"}, {"name", "Home"}, {"callsign", "W1QRA"}});
+        }, [&saved](bool ok) { saved = ok; });
+        QTRY_VERIFY_WITH_TIMEOUT(saved.value_or(false), 30000);
+        QVERIFY(desk.does("wavelog", "signIn", {{"server", desk.wavelogServer.address()}, {"key", older}, {"station", 3}, {"enabled", true}})
+                    .value("ok").toBool());
+        WavelogLogPage page(desk.radio.get(), desk.wavelog);
+        show(page);
+        const auto row = [&page] { return find<QComboBox>(page, "wavelogPlacesRow1"); };
+        QTRY_VERIFY_WITH_TIMEOUT(row() && row()->isVisible() && row()->isEnabled(), 30000);
+        QCOMPARE(row()->currentData().toString(), "3");
+        QVERIFY(row()->findText("Do not send") >= 0);
+        QVERIFY(row()->findData("7") >= 0);
+        QVERIFY(!words(page, "wavelogPlacesHelp").contains("A newer key lists them all."));
+        QVERIFY(!button(page, "wavelogLook")->isEnabled()); // That still takes a newer one.
+
+        desk.wavelogServer.listsForOldKeys = false;
+        row()->setCurrentIndex(row()->findText("Do not send"));
+        emit row()->activated(row()->currentIndex());
+        QTRY_VERIFY_WITH_TIMEOUT(words(page, "wavelogPlacesHelp").contains("A newer key lists them all."), 30000);
+        QCOMPARE(row()->currentText(), "Do not send");
+        QVERIFY(row()->findData("3") >= 0);
+        QVERIFY(row()->findData("7") < 0);
+        const QJsonObject known = desk.does("wavelog", "locations");
+        QCOMPARE(known.value("locations").toArray().first().toObject().value("wavelog").toString(), "doNotSend");
+    }
+
     // What is saved is the key in the field, not one that was tested before it.
     void anotherKeyIsTestedBeforeItIsSaved()
     {

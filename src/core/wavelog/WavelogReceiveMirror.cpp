@@ -184,6 +184,47 @@ void WavelogMirror::logFailed()
     m_uploads.lookAgain(WavelogUploads::kLogRetryMs, words);
 }
 
+void WavelogMirror::startOlderJob(const QString& target)
+{
+    m_job = m_jobs.takeFirst();
+    m_uploads.m_givenUp = [this] { answerJob(refusal(tr("The Wavelog settings changed meanwhile. Try again."))); };
+    if (m_job->device.isRemoved()) {
+        endJob(refusal(tr("This device is no longer paired with the Core.")));
+        return;
+    }
+    const auto known = [this, target](ServiceProblem problem, const QString&, const QMap<int, QString>& found) {
+        // Without Wavelog's list, what is known from before does.
+        const bool listed = problem == ServiceProblem::None;
+        QMap<int, QString> names = listed ? found : m_uploads.m_stations;
+        const QList<int> ids = names.keys();
+        const bool maps = m_job->request.value(QStringLiteral("do")).toString() == u"mapLocations";
+        const QJsonObject map = m_job->request.value(QStringLiteral("map")).toObject();
+        onLog<QJsonObject>(target, setup(), [maps, map, ids, listed, station = m_uploads.m_station, device = m_job->device](WavelogReceive& receive) {
+            if (!maps) { return QJsonObject{{QStringLiteral("ok"), true}, {QStringLiteral("locations"), receive.locationsForOlderKey(station)}}; }
+            const QString reason = device.isRemoved() ? tr("This device is no longer paired with the Core.")
+                : receive.mapLocationsForOlderKey(map, QSet<int>(ids.cbegin(), ids.cend()), listed, station);
+            return reason.isEmpty() ? QJsonObject{{QStringLiteral("ok"), true}} : refusal(reason);
+        }, [this, maps, listed, names](const QJsonObject& done) mutable {
+            QJsonObject answer = done;
+            if (!maps) {
+                const auto name = [&names](int id) {
+                    if (id > 0 && names.value(id).isEmpty()) { names.insert(id, tr("Wavelog location %1").arg(id)); }
+                };
+                name(m_uploads.m_station);
+                for (const QJsonValue& one : answer.value(QStringLiteral("locations")).toArray()) { name(one[u"wavelog"].toInt()); }
+                QJsonArray theirs;
+                for (auto it = names.cbegin(); it != names.cend(); ++it) {
+                    theirs.append(QJsonObject{{"id", it.key()}, {"name", it.value()}});
+                }
+                answer.insert(QStringLiteral("stations"), theirs);
+                answer.insert(QStringLiteral("listed"), listed);
+            }
+            endJob(answer);
+        });
+    };
+    m_uploads.askStations(m_uploads.m_sync->server(), m_uploads.m_sync->key(), known);
+}
+
 void WavelogMirror::startJob(const QString& target, const View& view)
 {
     m_job = m_jobs.takeFirst();

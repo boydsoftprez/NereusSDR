@@ -600,6 +600,10 @@ void WavelogUploads::show(const QString& target, const Read& read)
         m_mirror->step(target, *read.view);
         return;
     }
+    if (!m_mirror->m_jobs.isEmpty()) {
+        m_mirror->startOlderJob(target);
+        return;
+    }
     if (look.next) {
         const ServiceQueue::Contact& contact = *look.next;
         const WavelogReceive::Station& station = read.view->station;
@@ -607,8 +611,8 @@ void WavelogUploads::show(const QString& target, const Read& read)
         if (!station.id) {
             const QString from = station.name.isEmpty() ? tr("this location") : station.name;
             note({target, keyInUse(), [contact, from](ServiceQueue& queue) {
-                return queue.refused(contact, tr("Nobody has said where contacts from %1 go in Wavelog, so this one waits. "
-                                                 "Enter a newer Wavelog key in Setup to choose that.").arg(from), true);
+                return queue.refused(contact, tr("Choose in Setup where contacts from %1 go in Wavelog. "
+                                                 "This one waits until then.").arg(from), true);
             }, [] {}, {}});
         } else if (*station.id < 0) {
             note({target, keyInUse(), [contact](ServiceQueue& queue) { return WavelogLinks(queue, {}).drop(contact); }, [] {}, {}});

@@ -223,6 +223,12 @@ public:
     QJsonArray locations();
     // Nothing when it was saved, or why not.
     QString mapLocations(const QJsonObject& map, const QSet<int>& stations);
+    // The same two for a key that cannot say whose it is, as stationFor() has
+    // it for one. `station` is the chosen one, where everything goes while
+    // nobody has said anything. When Wavelog did not list its locations, the
+    // ones known from before count too.
+    QJsonArray locationsForOlderKey(int station);
+    QString mapLocationsForOlderKey(const QJsonObject& map, QSet<int> stations, bool listed, int station);
     // The station location of Wavelog for a new contact: 0 for the chosen one,
     // -1 not to be sent, or none, with the name of ours, when nobody has said.
     struct Station {
@@ -262,6 +268,10 @@ private:
     static void noteCorrection(WavelogRun& run, const Prepared& one);
     static void holdMany(WavelogRun& run);
     static std::optional<Station> stationIn(LogbookStore& store, const QJsonObject& map, const QString& location);
+    // The `stations` of every account at the address in use.
+    static QString accountsAt(const ServiceQueue& queue);
+    static std::optional<QJsonObject> mapOfAll(ServiceQueue& queue);
+    QJsonArray locationsBy(const QJsonObject& map);
     bool planLinks(WavelogRun& run);
     bool planLoose(WavelogRun& run);
     bool planMissing(WavelogRun& run);

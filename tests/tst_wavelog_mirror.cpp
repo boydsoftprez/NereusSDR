@@ -87,6 +87,12 @@ class TestWavelogMirror : public QObject {
         const QJsonObject state = run.ask({{"do", "state"}});
         return state["check"]["problem"].toString();
     }
+    static QMap<QString, QString> goesTo(const QJsonObject& known)
+    {
+        QMap<QString, QString> out;
+        for (const QJsonValue& one : known["locations"].toArray()) { out.insert(one["name"].toString(), one["wavelog"].toVariant().toString()); }
+        return out;
+    }
     static qint64 head(Run& run) { return run.inLog<qint64>([](LogbookStore& store) { return store.headSeq(); }); }
     static QVector<LogContact> contacts(Run& run, bool deleted = false)
     {
@@ -268,6 +274,66 @@ private slots:
         const QJsonObject state = run.ask({{"do", "state"}});
         QCOMPARE(state["waiting"].toInt(), 1);
         QVERIFY(state["refused"][0]["reason"].toString().contains("The shed"));
+
+        // The table is there for this kind too.
+        QJsonObject known = run.ask({{"do", "locations"}});
+        QVERIFY2(known["ok"].toBool(), qPrintable(known["reason"].toString()));
+        QVERIFY(known["listed"].toBool());
+        QCOMPARE(known["stations"].toArray().size(), 3);
+        QCOMPARE(goesTo(known), (QMap<QString, QString>{{"Place 3", "3"}, {"The hill", "doNotSend"}, {"The home", "7"}, {"The shed", "0"}}));
+        QVERIFY(!run.ask({{"do", "mapLocations"}, {"map", QJsonObject{{"home", 12}}}})["ok"].toBool());
+        QVERIFY(!run.ask({{"do", "mapLocations"}, {"map", QJsonObject{{"home", 0}}}})["ok"].toBool());
+        QVERIFY(run.ask({{"do", "mapLocations"}, {"map", QJsonObject{{"home", "doNotSend"}, {"hill", 3}, {"shed", 7}}}})["ok"].toBool());
+        QTRY_COMPARE(run.ask({{"do", "state"}})["waiting"].toInt(), 0); // The one that waited has gone.
+        run.idle();
+        QCOMPARE(m_server->contacts.last()["call"].toString(), "K1SHED");
+        QCOMPARE(m_server->contacts.last()["station_id"].toInt(), 7);
+        run.add("K2HOME", {{"APP_NEREUS_LOCATION", "home"}});
+        run.add("K2HILL", {{"APP_NEREUS_LOCATION", "hill"}});
+        QTRY_COMPARE(m_server->contacts.last()["call"].toString(), "K2HILL");
+        run.idle();
+        QCOMPARE(m_server->contacts.size(), 5);
+
+        // Wavelog lists nothing for it: the ones from before are still there.
+        m_server->listsForOldKeys = false;
+        known = run.ask({{"do", "locations"}});
+        QVERIFY2(known["ok"].toBool(), qPrintable(known["reason"].toString()));
+        QVERIFY(!known["listed"].toBool(true));
+        QStringList numbers;
+        for (const QJsonValue& one : known["stations"].toArray()) { numbers << QString::number(one["id"].toInt()); }
+        QCOMPARE(numbers, (QStringList{"3", "7"}));
+        QCOMPARE(goesTo(known).value("The home"), "doNotSend");
+        QVERIFY(run.ask({{"do", "mapLocations"}, {"map", QJsonObject{{"home", 3}}}})["ok"].toBool());
+        QVERIFY(!run.ask({{"do", "mapLocations"}, {"map", QJsonObject{{"home", 9}}}})["ok"].toBool());
+
+        // And a newer key finds what was chosen meanwhile.
+        run.idle();
+        run.use(*m_server);
+        known = run.ask({{"do", "locations"}});
+        QCOMPARE(goesTo(known), (QMap<QString, QString>{{"Place 3", "3"}, {"The hill", "3"}, {"The home", "3"}, {"The shed", "7"}}));
+    }
+
+    // With only that kind of key ever, everything goes to the chosen location
+    // until the operator says otherwise of one.
+    void anOlderKindOfKeyAloneHasLocations()
+    {
+        m_server->oldKeys << kOldKind;
+        Run run(m_path, m_now);
+        for (const char* id : {"home", "hill"}) {
+            QVERIFY(run.inLog<bool>([id](LogbookStore& store) {
+                return store.saveLocation({{"id", id}, {"name", QString("The %1").arg(id)}, {"callsign", "K1ABC"}});
+            }));
+        }
+        run.use(*m_server, kOldKind);
+        QCOMPARE(goesTo(run.ask({{"do", "locations"}})), (QMap<QString, QString>{{"The hill", "3"}, {"The home", "3"}}));
+        QVERIFY(run.ask({{"do", "mapLocations"}, {"map", QJsonObject{{"hill", "doNotSend"}}}})["ok"].toBool());
+        QCOMPARE(goesTo(run.ask({{"do", "locations"}})), (QMap<QString, QString>{{"The hill", "doNotSend"}, {"The home", "3"}}));
+        run.add("K1HILL", {{"APP_NEREUS_LOCATION", "hill"}});
+        run.add("K1HOME", {{"APP_NEREUS_LOCATION", "home"}});
+        QTRY_COMPARE(m_server->contacts.size(), 1);
+        QTRY_COMPARE(queued(), "");
+        run.idle();
+        QCOMPARE(m_server->contacts.first()["call"].toString(), "K1HOME");
     }
 
     void aKeyThatCannotReadSaysThatNothingGoes()

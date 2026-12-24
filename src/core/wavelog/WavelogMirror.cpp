@@ -53,7 +53,7 @@ void WavelogMirror::request(const QJsonObject& request, const LogDevice& device,
     };
     if (m_uploads.m_sync->key().isEmpty()) {
         refused(tr("Wavelog is not set up on this Core."));
-    } else if (!inUse()) {
+    } else if (!inUse() && what != u"locations" && what != u"mapLocations") {
         refused(tr("This key can only add contacts. Make a newer key in Wavelog and enter it in Setup."));
     } else if (!m_uploads.m_enabled || !m_uploads.m_logbook) {
         refused(tr("Wavelog is turned off on this Core."));

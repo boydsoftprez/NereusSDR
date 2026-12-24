@@ -13248,6 +13248,9 @@ QJsonObject inventedSetupAnswer(const QMap<QString, QJsonObject>& services, cons
             : QJsonObject{{"ok", true}, {"stations", stations},
                           {"permissions", QJsonArray{"qso:read", "qso:write", "qso:delete", "station:read", "radio:write"}}};
     }
+    if (what == u"locations" && services.value(service).contains("locationsAnswer")) {
+        return services.value(service).value("locationsAnswer").toObject();
+    }
     if (what == u"signIn" && services.value(service).contains("signIn")) { return services.value(service).value("signIn").toObject(); }
     if (what == u"locations") {
         return {{"ok", true}, {"stations", stations},
@@ -13282,8 +13285,18 @@ void appendLogbookSetupScenes(QVector<Scene>& scenes)
     QJsonObject lacks = problem("wavelog", ServiceProblem::KeyLacksPermission, 3, QStringLiteral("Delete QSOs"));
     lacks.insert("test", QJsonObject{{"ok", false}, {"reason", lacks.value("problem")},
                                      {"permissions", QJsonArray{"qso:read", "qso:write", "station:read", "radio:write"}}});
+    // As the Core names them for that kind of key.
+    const QJsonArray olderStations{QJsonObject{{"id", 1}, {"name", "Main station · W1QRA (#1)"}}, QJsonObject{{"id", 2}, {"name", "Club · W1QRA (#2)"}}};
+    const auto olderPlaces = [](bool listed, const QJsonArray& stations) {
+        return QJsonObject{{"ok", true}, {"listed", listed}, {"stations", stations},
+            {"locations", QJsonArray{QJsonObject{{"id", "home"}, {"name", "Home"}, {"callsign", "W1QRA"}, {"grid", "EM85AA"}, {"wavelog", 1}},
+                                     QJsonObject{{"id", "cabin"}, {"name", "Cabin by the lake"}, {"callsign", "W1QRA"}, {"grid", "EM75XX"}, {"wavelog", "doNotSend"}},
+                                     QJsonObject{{"id", "park"}, {"name", "Park, August"}, {"callsign", "W1QRA/P"}, {"grid", "EM84"}, {"wavelog", 2}}}}};
+    };
     const QJsonObject oldKey{{"check", QJsonValue()}, {"note", "This key can only add contacts."},
-                             {"test", QJsonObject{{"ok", true}, {"stations", QJsonArray{QJsonObject{{"id", 1}, {"name", "Main station"}}}}}}};
+                             {"test", QJsonObject{{"ok", true}, {"stations", olderStations}}}, {"locationsAnswer", olderPlaces(true, olderStations)}};
+    QJsonObject oldKeyUnlisted = oldKey;
+    oldKeyUnlisted.insert("locationsAnswer", olderPlaces(false, QJsonArray{olderStations.first(), QJsonObject{{"id", 2}, {"name", "Wavelog location 2"}}}));
     const auto look = [](QWidget& page) {
         if (auto* const wavelog = qobject_cast<WavelogLogPage*>(&page)) { wavelog->startFirstLook(); }
     };
@@ -13315,6 +13328,7 @@ void appendLogbookSetupScenes(QVector<Scene>& scenes)
         {"wavelog-replace", "Wavelog", {}, replace},
         {"wavelog-permission", "Wavelog", {{"wavelog", lacks}}, {}},
         {"wavelog-old-key", "Wavelog", {{"wavelog", oldKey}}, {}},
+        {"wavelog-old-key-unlisted", "Wavelog", {{"wavelog", oldKeyUnlisted}}, {}},
         {"wavelog-first-look", "Wavelog", {}, look},
         {"wavelog-too-old", "Wavelog", {{"wavelog", problem("wavelog", ServiceProblem::TooOld, 1204)}}, {}},
         {"wavelog-own-radio", "Wavelog", {}, {}, false, true},

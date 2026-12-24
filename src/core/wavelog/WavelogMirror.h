@@ -43,6 +43,7 @@ public:
     //   mapLocations  {"map":{"<our id>":3,"<our id>":"doNotSend"}}
     //   answer        {"question","choice":"merge|putBack|deleteHere|firstLook",
     //                 "fields"}
+    // An older key does the two about locations as well.
     // docs/architecture/2026-09-23-station-link-v1.md has the answers. They are
     // done one after the other, between two contacts that are sent.
     void request(const QJsonObject& request, const LogDevice& device,
@@ -119,6 +120,8 @@ private:
     // True when a look or a reading was due and has begun.
     bool lookIfDue(const QString& target, const View& view);
     void startJob(const QString& target, const View& view);
+    // What was asked about the locations, with a key of version 1.
+    void startOlderJob(const QString& target);
     void answerJob(const QJsonObject& answer);
     void endJob(const QJsonObject& answer);
     void endJobWithHead(const QString& target, QJsonObject answer);

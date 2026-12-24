@@ -1679,7 +1679,11 @@ WavelogReceive::Outcome WavelogReceive::deleteHere(const QVector<QUuid>& contact
 
 QJsonArray WavelogReceive::locations()
 {
-    const QJsonObject map = m_links.state().value_or(QJsonObject()).value(kStations).toObject();
+    return locationsBy(m_links.state().value_or(QJsonObject()).value(kStations).toObject());
+}
+
+QJsonArray WavelogReceive::locationsBy(const QJsonObject& map)
+{
     QJsonArray out;
     for (const QJsonObject& one : m_store.locations()) {
         QJsonObject row;
@@ -1727,7 +1731,20 @@ std::optional<WavelogReceive::Station> WavelogReceive::stationFor(ServiceQueue& 
 {
     const QString location = LogbookStore::fieldsIn(adif).value(kLocation).trimmed();
     if (location.isEmpty()) { return Station{0, {}}; }
-    const QString accounts = queue.m_destination.left(queue.m_destination.lastIndexOf(QStringLiteral("qso#"))) + QStringLiteral("v2#");
+    const std::optional<QJsonObject> map = mapOfAll(queue);
+    if (!map) { return std::nullopt; }
+    // Nobody ever said where anything goes, as with only this kind of key.
+    return map->isEmpty() ? Station{0, {}} : stationIn(queue.m_store, *map, location);
+}
+
+QString WavelogReceive::accountsAt(const ServiceQueue& queue)
+{
+    return queue.m_destination.left(queue.m_destination.lastIndexOf(QStringLiteral("qso#"))) + QStringLiteral("v2#");
+}
+
+std::optional<QJsonObject> WavelogReceive::mapOfAll(ServiceQueue& queue)
+{
+    const QString accounts = accountsAt(queue);
     const auto rows = queue.rows(QStringLiteral("SELECT resume FROM service_state WHERE service=? AND substr(destination,1,length(?))=?"),
                                  {queue.m_service, accounts, accounts});
     if (!rows) { return std::nullopt; }
@@ -1739,8 +1756,68 @@ std::optional<WavelogReceive::Station> WavelogReceive::stationFor(ServiceQueue& 
             if (map.value(it.key()).toString() != kDoNotSend) { map.insert(it.key(), it.value()); }
         }
     }
-    // Nobody ever said where anything goes, as with only this kind of key.
-    return map.isEmpty() ? Station{0, {}} : stationIn(queue.m_store, map, location);
+    return map;
+}
+
+QJsonArray WavelogReceive::locationsForOlderKey(int station)
+{
+    const QJsonObject map = mapOfAll(m_queue).value_or(QJsonObject());
+    QJsonArray out = locationsBy(map);
+    if (!map.isEmpty()) { return out; }
+    for (QJsonValueRef one : out) {
+        QJsonObject row = one.toObject();
+        row.insert(QStringLiteral("wavelog"), station);
+        one = row;
+    }
+    return out;
+}
+
+QString WavelogReceive::mapLocationsForOlderKey(const QJsonObject& asked, QSet<int> stations, bool listed, int station)
+{
+    const QString no = QStringLiteral("The logbook could not be changed. Try again in a moment.");
+    const std::optional<QJsonObject> before = mapOfAll(m_queue);
+    if (!before) { return no; }
+    QSet<QString> ours;
+    for (const QJsonObject& one : m_store.locations()) { ours.insert(one.value(QStringLiteral("id")).toString()); }
+    QJsonObject news;
+    if (!listed) {
+        stations.insert(station);
+        for (const QJsonValue& one : *before) { stations.insert(one.toInt()); }
+    }
+    if (asked.isEmpty()) { return QStringLiteral("The Core could not read this request."); }
+    for (auto it = asked.begin(); it != asked.end(); ++it) {
+        if (!ours.contains(it.key())) { return QStringLiteral("That location is no longer in this log."); }
+        const bool isNotSent = it.value().toString() == kDoNotSend;
+        if (!isNotSent && !it.value().isNull() && (it.value().toInt() <= 0 || !stations.contains(it.value().toInt()))) {
+            return QStringLiteral("That location is not in this Wavelog. Choose another one.");
+        }
+        // 0 is nobody has said. Taken out, it could be the last one of the table.
+        news.insert(it.key(), it.value().isNull() ? QJsonValue(0) : it.value());
+    }
+    // Every account at this address counts for such a key, so each is told.
+    const QString accounts = accountsAt(m_queue);
+    const auto rows = m_queue.rows(QStringLiteral("SELECT destination FROM service_state WHERE service=? AND substr(destination,1,length(?))=?"),
+                                   {m_queue.m_service, accounts, accounts});
+    if (!rows) { return no; }
+    QStringList places;
+    for (const QVariantList& row : *rows) { places << row.first().toString(); }
+    const QString own = accounts + u'0'; // No user of Wavelog has this number.
+    if ((places.isEmpty() || before->isEmpty()) && !places.contains(own)) { places << own; }
+    for (const QString& place : std::as_const(places)) {
+        WavelogLinks links(m_queue, place);
+        const std::optional<QJsonObject> known = links.state();
+        if (!known) { return no; }
+        QJsonObject map = known->value(kStations).toObject();
+        // The first word about one says nothing about the others: they go where
+        // they went.
+        if (before->isEmpty() && place == own) {
+            for (const QString& id : std::as_const(ours)) { map.insert(id, station); }
+        }
+        for (auto it = news.begin(); it != news.end(); ++it) { map.insert(it.key(), it.value()); }
+        if (!links.remember({{kStations, map}})) { return no; }
+    }
+    // Contacts that waited for this go now.
+    return m_queue.retry() ? QString() : no;
 }
 
 std::optional<WavelogReceive::Station> WavelogReceive::stationIn(LogbookStore& store, const QJsonObject& map, const QString& location)

@@ -7777,7 +7777,8 @@ These command groups need a sentence beyond the table:
   With a key of Wavelog's version 2, `state` also has `check`: `compared`
   (whether both logs were matched), `lastLook`, `lastReading`, `unsure` (how
   many of Wavelog's contacts could be more than one of ours) and `problem`, why
-  the last reading did not count. These need such a key and are done one after
+  the last reading did not count. These need such a key, but for the two about
+  locations, and are done one after
   the other. `checkNow` reads and compares the whole log and answers how many
   were `added`, `corrected` and `broughtBack`, how many `questions` there are
   now for the first time, and `unsure`. When it would correct 20 or more
@@ -7813,6 +7814,11 @@ These command groups need a sentence beyond the table:
   which gives the `id` of a location of ours such a number, `doNotSend`, or
   null for neither. A contact from a location that is not mapped waits in
   `refused`.
+
+  With an older key, these two are answered as well. Its `stations` have only
+  `id` and `name`. `listed` is false when Wavelog did not list them for that
+  key, and then they are the ones known from before. While nobody has said
+  anything, each location has the chosen `station`, where its contacts go.
 
   Nothing is kept or removed for a device that was
   unpaired meanwhile. No

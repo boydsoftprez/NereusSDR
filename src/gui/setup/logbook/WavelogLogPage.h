@@ -47,6 +47,7 @@ private:
     void showRadio();
     void switchRadio(bool on);
     // Why the parts that need a key of version 2 cannot be used, or nothing.
+    QString placesBlocked() const; // Why the table of locations cannot be used now.
     QString lookBlocked() const;
 
     QPointer<WavelogSync> m_sync;
@@ -66,6 +67,7 @@ private:
 
     LocationTable* m_places;
     QLabel* m_placesSaid;
+    QLabel* m_placesHelp;
 
     QWidget* m_lookBox;
     QPushButton* m_look;
@@ -93,7 +95,8 @@ private:
     bool m_lookSoon{false};
     bool m_seen{false};     // The counts are on the page.
     bool m_matching{false};
-    QString m_why;          // As lookBlocked() was last.
+    QString m_why;          // As lookBlocked() was last,
+    QString m_placesWhy;    // and placesBlocked().
     QString m_seenFor;      // The address and station they are about.
 };
 

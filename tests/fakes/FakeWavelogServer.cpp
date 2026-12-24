@@ -497,6 +497,7 @@ QByteArray FakeWavelogServer::version1(const Request& request, const QString& pa
     if (path == "version") { return refused(); }
     if (path.startsWith("station_info/")) {
         if (!oldKeys.contains(path.section('/', 1))) { return refused(); }
+        if (!listsForOldKeys) { return noSuchPage(); }
         QJsonArray out;
         for (auto it = stations.cbegin(); it != stations.cend(); ++it) {
             out.append(QJsonObject{{"station_id", it.key()}, {"station_profile_name", "Place"}, {"station_callsign", "K1ABC"}});

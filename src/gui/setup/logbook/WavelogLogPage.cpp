@@ -376,9 +376,7 @@ void WavelogLogPage::buildLocations()
     m_places = new LocationTable(QStringLiteral("wavelogPlaces"), tr("It goes to"), column->parentWidget());
     column->addWidget(m_places);
     m_placesSaid = words(column, QStringLiteral("wavelogPlacesSaid"), {}, false);
-    words(column, QStringLiteral("wavelogPlacesHelp"),
-          tr("Contacts coming in use the same table the other way around. A Wavelog location that is not listed is added the first "
-             "time a contact comes in from it."));
+    m_placesHelp = words(column, QStringLiteral("wavelogPlacesHelp"));
     auto* const line = new QHBoxLayout;
     QPushButton* const edit = button(line, QStringLiteral("wavelogEditPlaces"), tr("Edit locations…"));
     line->addStretch(1);
@@ -634,13 +632,19 @@ void WavelogLogPage::hideEvent(QHideEvent* event)
     ServicePage::hideEvent(event);
 }
 
-QString WavelogLogPage::lookBlocked() const
+QString WavelogLogPage::placesBlocked() const
 {
     if (const QString why = blocked(kWavelog); !why.isEmpty()) { return why; }
     const QJsonObject json = stateOf(kWavelog);
     if (!json.value("signedIn").toBool()) { return tr("Enter the address and key first."); }
-    if (!json.value("check").isObject()) { return tr("This key can only add contacts. Make a newer one in Wavelog and enter it above."); }
     return json.value("enabled").toBool() ? QString() : tr("Turn on sending and receiving first.");
+}
+
+QString WavelogLogPage::lookBlocked() const
+{
+    const QJsonObject json = stateOf(kWavelog);
+    if (blocked(kWavelog).isEmpty() && json.value("signedIn").toBool() && !json.value("check").isObject()) { return tr("This key can only add contacts. Make a newer one in Wavelog and enter it above."); }
+    return placesBlocked();
 }
 
 void WavelogLogPage::refresh()
@@ -699,11 +703,14 @@ void WavelogLogPage::refresh()
     m_checked->setVisible(!known.isEmpty());
     m_said->setVisible(!m_said->text().isEmpty());
 
-    if (isVisible() && look.isEmpty() && !m_locationsAsked) { askLocations(); }
+    const QString places = placesBlocked();
+    if (isVisible() && places.isEmpty() && !m_locationsAsked) { askLocations(); }
     QVector<LocationTable::Choice> choices{{tr("Choose…"), kNotChosen}};
     for (const QJsonValue& value : m_locations.value("stations").toArray()) {
         const QJsonObject one = value.toObject();
-        choices.append({tr("%1 (%2)").arg(one.value("name").toString(), one.value("callsign").toString()), QString::number(one.value("id").toInt())});
+        const QString name = one.value("name").toString();
+        const QString callsign = one.value("callsign").toString();
+        choices.append({callsign.isEmpty() ? name : tr("%1 (%2)").arg(name, callsign), QString::number(one.value("id").toInt())});
     }
     choices.append({tr("Do not send"), kNotSent});
     QVector<LocationTable::Row> rows;
@@ -716,16 +723,22 @@ void WavelogLogPage::refresh()
     }
     m_places->setVisible(!rows.isEmpty());
     if (!rows.isEmpty()) { m_places->fill(rows, choices); }
-    m_places->setEnabled(look.isEmpty());
-    if (look != m_why) {
-        // The reason from before is over.
-        for (QLabel* const one : {m_placesSaid, m_lookSaid}) {
-            if (one->text() == m_why) { one->clear(); }
-        }
-        m_why = look;
-    }
-    if (!look.isEmpty()) {
-        setWords(m_placesSaid, look);
+    m_places->setEnabled(places.isEmpty());
+    setWords(m_placesHelp, !addsOnly
+        ? tr("Contacts coming in use the same table the other way around. A Wavelog location that is not listed is added the first "
+             "time a contact comes in from it.")
+        : m_locations.value("listed").toBool(true)
+        ? tr("With this key contacts only go out, so the table only says where yours go.")
+        : tr("This key could not get the names of Wavelog's locations. Only the ones known from before are listed. A newer key lists them all."));
+    // The reason from before is over.
+    const auto over = [](QLabel* label, QString& before, const QString& now) {
+        if (before != now && label->text() == before) { label->clear(); }
+        before = now;
+    };
+    over(m_lookSaid, m_why, look);
+    over(m_placesSaid, m_placesWhy, places);
+    if (!places.isEmpty()) {
+        setWords(m_placesSaid, places);
     } else if (rows.isEmpty() && m_placesSaid->text().isEmpty()) {
         setWords(m_placesSaid, tr("Your log has no locations."));
     } else if (!rows.isEmpty() && m_placesSaid->text() != tr("Saved.")) {
