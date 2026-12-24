@@ -1005,6 +1005,7 @@ nereus_add_test(tst_free_canvas_extent)
 # freezes, feeds and grabs (offscreen; tests/visual/PreviewData.cpp).
 nereus_add_test(tst_visual_preview_quiet_layout visual/PreviewData.cpp)
 target_compile_definitions(tst_visual_preview_quiet_layout PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+target_include_directories(tst_visual_preview_quiet_layout PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 # R-R3-49: container title bar and filter passband use native hand cursors
 # (Qt 6.11.0 crashes drawing SizeAllCursor on macOS).
 nereus_add_test(tst_native_cursors EXTRA_LABELS gui)
