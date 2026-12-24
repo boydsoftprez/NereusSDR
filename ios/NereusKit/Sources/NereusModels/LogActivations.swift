@@ -97,7 +97,7 @@ public struct LogActivations: Sendable {
     }
 
     public static let noCallText = "Your callsign is not known. Enter it in Tools > Spot Hub, on the Settings tab."
-    public static let nothingText = "There are no contacts for a file yet."
+    public static let nothingText = "There are no contacts for a file."
 
     private let contacts: [LogContact]
     private let call: String
@@ -292,6 +292,11 @@ public struct LogActivations: Sendable {
         let url = folder.appendingPathComponent(file.name)
         try file.bytes.write(to: url, options: .atomic)
         return url
+    }
+
+    /// Takes files away again that ``file(_:in:)`` wrote.
+    public static func remove(_ files: [URL]) {
+        files.forEach { try? FileManager.default.removeItem(at: $0) }
     }
 
     private func station(of contact: LogContact) -> String {

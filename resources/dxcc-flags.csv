@@ -14,6 +14,7 @@
 # more than one country claims, bases, claims in the Antarctic, and headquarters
 # without a code. A country that is not here, such as a deleted one, has none.
 # No flag is shown rather than a wrong one, and the name is always beside it.
+# So Saba and St. Eustatius have none: with their code devices draw Bonaire's.
 #
 # Held to cty.dat by ios/NereusKit/Tests/NereusModelsTests/CountryFlagTests.swift.
 number,prefix,code,name
@@ -353,7 +354,7 @@ number,prefix,code,name
 516,FJ,BL,St. Barthelemy
 517,PJ2,CW,Curacao
 518,PJ7,SX,Sint Maarten
-519,PJ5,BQ,Saba & St. Eustatius
+519,PJ5,,Saba & St. Eustatius
 520,PJ4,BQ,Bonaire
 521,Z8,SS,Republic of South Sudan
 522,Z6,XK,Republic of Kosovo

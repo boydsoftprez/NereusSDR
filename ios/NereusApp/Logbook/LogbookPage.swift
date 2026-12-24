@@ -89,7 +89,7 @@ struct LogbookPage: View {
                 Choice(study: study)
                 if segment == .contacts, let logContact {
                     LogbookChrome.Wide(title: "Log a contact", look: .litGreen,
-                                       reason: model.client.copy == nil ? "There is no log on this \(LogbookText.here) yet." : nil,
+                                       reason: model.client.copy == nil ? "There is no log on this \(LogbookText.here)." : nil,
                                        identifier: "logbook.logContact", action: logContact)
                 }
                 switch segment {
@@ -114,8 +114,16 @@ struct LogbookPage: View {
     private var notices: some View {
         if let problem = model.client.problem {
             LogbookChrome.Notice(title: "The logbook on this \(LogbookText.here) cannot be opened.", text: problem,
-                                 button: "Copy the log again", reason: model.reason, identifier: "logbook.problem") {
-                Task { try? await model.client.copyAgain() }
+                                 button: model.client.isDamaged ? "Copy the log again" : "Try again",
+                                 reason: model.client.isDamaged ? model.reason : nil, identifier: "logbook.problem") {
+                // Only a damaged copy is put aside for a new one.
+                Task {
+                    if model.client.isDamaged {
+                        try? await model.client.copyAgain()
+                    } else {
+                        await model.client.openAgain()
+                    }
+                }
             }
         } else if model.client.copy == nil {
             LogbookChrome.Notice(title: nil, text: "Connect to a Core to see its logbook.", identifier: "logbook.noCore")
@@ -125,6 +133,11 @@ struct LogbookPage: View {
             let more = model.openQuestions.count - 1
             LogbookChrome.Notice(title: words.title, text: words.ask + (more > 0 ? " And \(more) more." : ""), button: "Look",
                                  identifier: "logbook.question") { asked = first }
+        }
+        if let title = model.onlyHereTitle {
+            LogbookChrome.Notice(title: title, text: [model.onlyHereText, model.onlyHereProblem].compactMap { $0 }.joined(separator: " "),
+                                 button: "Add to the log", second: "Leave out", identifier: "logbook.onlyHere",
+                                 action: { Task { await model.addOnlyHere() } }, onSecond: { Task { await model.leaveOnlyHere() } })
         }
         if model.client.waiting > 0, let reason = model.reason {
             LogbookChrome.Notice(title: reason, text: waitingText, identifier: "logbook.waiting")

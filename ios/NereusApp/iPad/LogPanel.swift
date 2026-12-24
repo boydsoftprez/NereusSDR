@@ -174,7 +174,7 @@ struct LogPanel: View {
         .buttonStyle(.plain)
         .accessibilityLabel([contact.call, contact.band, LogbookText.mode(contact), "\(LogbookText.when(contact.madeAt)) UTC"]
             .filter { !$0.isEmpty }.joined(separator: ", "))
-        .accessibilityHint("Opens the station in the Logbook")
+        .accessibilityHint("Opens the callsign in the Logbook")
         .accessibilityIdentifier("logPanel.contact.\(contact.call)")
     }
 

@@ -58,6 +58,33 @@ struct EntrySheetTests {
         #expect(throws: EntryModel.Problem(text: "Enter a callsign.")) { try entry.fields() }
     }
 
+    @Test("the frequency saved is the one transmitted on, XIT included, and the receive frequency is saved when it is another one")
+    func split() async throws {
+        let shack = try await LogbookShack(), dial = Dial(), entry = entry(shack, dial)
+        func slice(_ hertz: Double, rit: Double = 0, xit: Double = 0) -> BandSlicesModel.Entry {
+            BandSlicesModel.Entry(slice: BandSlice(id: 0, frequencyHz: hertz, filterLowHz: 0, filterHighHz: 0, colour: "#102030",
+                                                   lowerSideband: false),
+                                  rxAntenna: "", txAntenna: "", modeLabel: "USB", panKey: nil, stepHz: nil, ritHz: rit, xitHz: xit,
+                                  sampleRateHz: nil, locked: false, muted: false)
+        }
+        entry.call = "W1QRA"
+        let up = slice(14_205_000, xit: 1_500), dx = slice(14_195_000, rit: -200)
+        dial.radio = EntryModel.Radio(sending: up, listening: dx)
+        var fields = try entry.fields()
+        #expect(fields["FREQ"] == "14.2065" && fields["FREQ_RX"] == "14.1948" && fields["BAND"] == "20m" && fields["BAND_RX"] == nil)
+        dial.radio = EntryModel.Radio(sending: dx, listening: dx)
+        fields = try entry.fields()
+        #expect(fields["FREQ"] == "14.195" && fields["FREQ_RX"] == "14.1948", "RIT alone is another receive frequency")
+        dial.radio = EntryModel.Radio(sending: slice(14_195_000), listening: slice(14_195_000))
+        #expect(try entry.fields()["FREQ_RX"] == nil)
+        dial.radio = EntryModel.Radio(sending: slice(14_195_000), listening: slice(7_100_000))
+        fields = try entry.fields()
+        #expect(fields["FREQ_RX"] == "7.100" && fields["BAND_RX"] == "40m" && fields["FREQ"] == "14.195" && fields["BAND"] == "20m")
+        entry.choose(other: true)
+        entry.otherMegahertz = "7.030"
+        #expect(try entry.fields()["FREQ_RX"] == nil)
+    }
+
     @Test("Another radio sets band, frequency and mode by hand, and the Core's radio is left alone")
     func anotherRadio() async throws {
         let shack = try await LogbookShack(), dial = Dial(), entry = entry(shack, dial)
@@ -286,6 +313,70 @@ struct EntrySheetTests {
         #expect(try entry.fields().keys.allSatisfy { !["LAT", "LON", "MY_LAT", "MY_LON"].contains($0) })
         entry.chosenFromPhone = false
         #expect(try entry.fields()["MY_GRIDSQUARE"] == "EM85aa")
+    }
+
+    @Test("a sheet opened with no Core goes to the Core's radio when the Core is there again, unless another radio was described")
+    func radioComesBack() async throws {
+        for described in [false, true] {
+            let shack = try await LogbookShack(), entry = shack.app.logEntry
+            let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            let window = UIWindow(windowScene: scene)
+            window.rootViewController = ShotHosting.host(LogEntryHost(app: shack.app))
+            window.isHidden = false
+            defer {
+                window.isHidden = true
+                window.rootViewController = nil
+            }
+            #expect(await ShotWait.until { entry.usesOther })
+            if described {
+                entry.chooseBand("2m")
+            }
+            await shack.connect()
+            try await MainScreenShotTests.fill(shack.station)
+            #expect(await ShotWait.until { entry.radio() != nil })
+            if described {
+                try await Task.sleep(for: .milliseconds(300))
+                #expect(entry.usesOther && entry.otherBand == "2m")
+            } else {
+                #expect(await ShotWait.until { !entry.usesOther })
+            }
+            await shack.app.disconnect()
+        }
+    }
+
+    @Test("a phone that moved while the form was open logs from where it is now, and never waits long to know")
+    func moved() async throws {
+        final class Moving: PhoneLocator {
+            let permission = PhoneLocatorPermission.allowed
+            var place: (latitude: Double, longitude: Double)? = (41.7148, -72.7272)
+            var hangs = false
+            func ask() async -> PhoneLocatorPermission { permission }
+            func locate() async -> (latitude: Double, longitude: Double)? {
+                if hangs {
+                    try? await Task.sleep(for: .seconds(30))
+                }
+                return place
+            }
+        }
+        let shack = try await LogbookShack(), dial = Dial(), locator = Moving(), phone = PhonePlace(locator: { locator })
+        let entry = entry(shack, dial, place: phone)
+        shack.app.phoneSettings.logFromHere = true
+        await entry.opened()
+        func grid() async throws -> String? {
+            entry.call = "W1QRA"
+            #expect(await entry.log(), "\(entry.problem ?? "")")
+            return try await shack.logbook.client.copy?.page(LogFilter(), offset: 0, limit: 1).rows.first?.record["MY_GRIDSQUARE"]
+        }
+        locator.place = (36.0, -115.0)
+        #expect(try await grid() == "FN31pr", "read just now")
+        phone.staysGood = .zero
+        #expect(try await grid() == "DM26ma")
+        // It cannot tell now: the last one stays, and the contact is saved.
+        locator.place = nil
+        #expect(try await grid() == "DM26ma")
+        (locator.hangs, phone.longestWait) = (true, .milliseconds(50))
+        let taken = try await ContinuousClock().measure { _ = try await grid() }
+        #expect(taken < .seconds(10))
     }
 
     // MARK: Pictures

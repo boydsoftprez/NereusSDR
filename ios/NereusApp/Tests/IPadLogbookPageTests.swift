@@ -212,7 +212,10 @@ struct IPadLogbookPageTests {
         })
         for award in LogAward.allCases {
             for row in study.awards[award]?.rows ?? [] {
-                #expect(study.contacts(for: award, row.key).count == row.contacts.worked, "\(award) \(row.key)")
+                let listed = await study.contacts(for: award, row.key, most: 10_000)
+                #expect(listed.count == row.contacts.worked, "\(award) \(row.key)")
+                let times = listed.compactMap(\.madeAt)
+                #expect(times == times.sorted(by: >) && Set(listed.map(\.uid)).count == listed.count)
             }
         }
         #expect(AwardsSplit.stateMap.joined().compactMap { $0 }.sorted() == LogAwards.entries(.states).map(\.key).sorted())

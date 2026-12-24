@@ -140,7 +140,7 @@ enum StationToolList {
     /// The tools this app has pages for, in the desktop's order, as a Core
     /// lists them (`where` station for Core, both for Both).
     private static let known: [Known] = [
-        Known(id: logbookId, title: "Logbook", detail: "Your contacts, and any station on QRZ", tag: .both, page: .logbook),
+        Known(id: logbookId, title: "Logbook", detail: "Your contacts, and any callsign on QRZ", tag: .both, page: .logbook),
         Known(id: "spotHub", title: "Spot Hub", detail: "DX cluster, RBN, WSJT-X, POTA and PSK Reporter spots",
               tag: .both, page: .spotHub),
         Known(id: "freedvReporter", title: "FreeDV Reporter", detail: "Stations on the air, as the Core hears them",

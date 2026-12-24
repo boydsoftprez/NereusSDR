@@ -200,6 +200,8 @@ public enum QuestionAnswer: String, Sendable {
     case merge
     /// Wavelog may have been filled again: every contact stays, and both logs are looked at anew.
     case firstLook
+    /// Many corrected in Wavelog at once: what Wavelog has is right for all of them.
+    case useWavelog
 }
 
 extension LogQuestion {
@@ -232,6 +234,9 @@ extension LogQuestion {
 
     /// Wavelog has other contacts under many of the numbers at once, so it may have been filled again.
     public var isRefilled: Bool { kind == .goneFromWavelog && details["refilled"] == .flag(true) }
+
+    /// Many contacts have other details in Wavelog at once: corrected there, or an older Wavelog put back.
+    public var isCorrected: Bool { isRefilled && details["corrected"] == .flag(true) }
 
     /// How many contacts it is about; `contacts` has 20 of them at most.
     public var count: Int {
@@ -354,11 +359,16 @@ public enum LogWire {
         public var type = "exchange"
         public var book: String
         public var after: Int64
+        /// The Core's own name for its change number `after`, or nil when it is
+        /// not known for certain. A Core with another one there has an older log
+        /// now, and makes every device copy it again.
+        public var last: String?
         public var changes: [Change]
 
-        public init(book: String, after: Int64, changes: [Change]) {
+        public init(book: String, after: Int64, last: String? = nil, changes: [Change]) {
             self.book = book
             self.after = after
+            self.last = last
             self.changes = changes
         }
     }

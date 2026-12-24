@@ -361,6 +361,8 @@ final class ConnectionFlow: ObservableObject {
     /// The Core named in the local-removal confirmation, and a failed save
     /// that can be retried from Your Cores.
     @Published private(set) var removeCandidate: CoreRow?
+    /// Contacts with changes that wait to be sent to that Core.
+    private(set) var waitingToSend = 0
     struct RemoveProblem: Equatable {
         let id: Data
         let core: String
@@ -441,6 +443,14 @@ final class ConnectionFlow: ObservableObject {
     static let renameBusyText = "Wait until this connection is made."
     static let removeConfirmationText =
         "This removes the saved Core and its addresses from this phone. It does not remove this phone from the Core's Devices list."
+    /// The question, with what this phone has for that Core's log and could not send.
+    static func removeConfirmation(waiting: Int) -> String {
+        guard waiting > 0 else { return removeConfirmationText }
+        let here = LogbookText.here
+        return removeConfirmationText + (waiting == 1
+            ? " Changes to 1 contact still wait to be sent to its log. They stay on this \(here), and go when you pair with the Core again."
+            : " Changes to \(waiting) contacts still wait to be sent to its log. They stay on this \(here), and go when you pair with the Core again.")
+    }
     static let removeSaveFailedText = "This phone couldn't remove the saved Core. It is still listed. Try again."
     static let removeTransmitText = "Stop transmitting before removing this Core."
     static let removeBusyText = "Wait for the current Core action to finish."
@@ -1979,6 +1989,7 @@ final class ConnectionFlow: ObservableObject {
     func requestRemove(identityKey id: Data) {
         guard removeDisabledReason(identityKey: id) == nil,
               let row = cores.first(where: { $0.id == id }) else { return }
+        waitingToSend = app.logbook.waiting(core: Base64URL.encode(id))
         removeCandidate = row
     }
 

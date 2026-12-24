@@ -26,13 +26,30 @@ public enum LogMapGeometry {
         public var middle: Point { Point(latitude: south + height / 2, longitude: west + width / 2) }
     }
 
+    /// What the map keeps of a contact: enough to draw it and to find it in the log.
+    public struct Mark: Equatable, Identifiable, Sendable {
+        public let uid: UUID
+        public let call: String
+        public let band: String
+        public let madeAt: Date
+
+        public var id: UUID { uid }
+
+        public init(_ contact: LogContact) {
+            uid = contact.uid
+            call = contact.call
+            band = contact.band
+            madeAt = contact.madeAt ?? .distantPast
+        }
+    }
+
     /// The contacts of one place, for one dot.
     public struct Place: Equatable, Identifiable, Sendable {
         public let point: Point
         /// They have no grid square, so they are shown at their country.
         public let isCountry: Bool
         /// Newest first.
-        public internal(set) var contacts: [LogContact]
+        public internal(set) var contacts: [Mark]
 
         public var id: Point { point }
         /// The band of the newest, which colors the dot.
@@ -46,9 +63,33 @@ public enum LogMapGeometry {
         /// Contacts shown at their country.
         public internal(set) var atCountry = 0
         /// Contacts with neither a grid square nor a country.
-        public internal(set) var nowhere = 0
+        public var nowhere: Int { placeless.values.reduce(0, +) }
+        /// Those by band.
+        var placeless: [String: Int] = [:]
 
         public init() {}
+
+        /// Only what was made on one band.
+        public func on(_ band: String) -> Places {
+            var out = Places()
+            out.placeless = placeless.filter { $0.key == band }
+            out.all = all.compactMap { place in
+                var place = place
+                place.contacts.removeAll { $0.band != band }
+                return place.contacts.isEmpty ? nil : place
+            }
+            out.sort()
+            out.atCountry = out.all.reduce(0) { $0 + ($1.isCountry ? $1.contacts.count : 0) }
+            out.contacts = out.all.reduce(out.nowhere) { $0 + $1.contacts.count }
+            return out
+        }
+
+        mutating func sort() {
+            all.sort {
+                let (a, b) = ($0.contacts.first?.madeAt ?? .distantPast, $1.contacts.first?.madeAt ?? .distantPast)
+                return a == b ? ($0.point.longitude, $0.point.latitude) < ($1.point.longitude, $1.point.latitude) : a < b
+            }
+        }
     }
 
     /// The area of a grid square of 2, 4 or 6 letters and digits; nil when it is not one.
@@ -83,26 +124,45 @@ public enum LogMapGeometry {
 
     /// The log by place.
     public static func places(of contacts: [LogContact], countries: CallsignCountry = .bundled) -> Places {
-        var out = Places(), found: [Point: Place] = [:]
-        for contact in contacts where contact.deletedAt == nil {
+        var gathering = Gathering(countries: countries)
+        contacts.forEach { gathering.add($0) }
+        return gathering.places
+    }
+
+    /// Puts one contact after another at its place, so that no more than one has to be at hand.
+    public struct Gathering: Sendable {
+        private let countries: CallsignCountry
+        private var out = Places()
+        private var found: [Point: Place] = [:]
+
+        public init(countries: CallsignCountry = .bundled) {
+            self.countries = countries
+        }
+
+        public mutating func add(_ contact: LogContact) {
+            guard contact.deletedAt == nil else {
+                return
+            }
             out.contacts += 1
             guard let place = place(of: contact, countries: countries) else {
-                out.nowhere += 1
-                continue
+                out.placeless[contact.band, default: 0] += 1
+                return
             }
             out.atCountry += place.isCountry ? 1 : 0
-            found[place.point, default: Place(point: place.point, isCountry: place.isCountry, contacts: [])].contacts.append(contact)
+            found[place.point, default: Place(point: place.point, isCountry: place.isCountry, contacts: [])].contacts
+                .append(Mark(contact))
         }
-        func at(_ contact: LogContact?) -> Date { contact?.madeAt ?? .distantPast }
-        out.all = found.values.map { place in
-            var place = place
-            place.contacts.sort { at($0) > at($1) }
-            return place
-        }.sorted {
-            let (a, b) = (at($0.contacts.first), at($1.contacts.first))
-            return a == b ? ($0.point.longitude, $0.point.latitude) < ($1.point.longitude, $1.point.latitude) : a < b
+
+        public var places: Places {
+            var out = out
+            out.all = found.values.map { place in
+                var place = place
+                place.contacts.sort { $0.madeAt > $1.madeAt }
+                return place
+            }
+            out.sort()
+            return out
         }
-        return out
     }
 
     /// The shortest way from one place to another, in two pieces where it

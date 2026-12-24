@@ -384,6 +384,63 @@ struct LogbookPagesTests {
 
     // MARK: Questions
 
+    @Test("contacts the Core's older log is without are offered: added with one Undo, or left out, which can be taken back")
+    func onlyHere() async throws {
+        let shack = try await LogbookShack(), core = shack.station.coreLog, logbook = shack.logbook, here = LogbookText.here
+        await shack.connect()
+        func contact(_ call: String) -> [String: String] {
+            ["CALL": call, "QSO_DATE": "20261220", "TIME_ON": "120000", "BAND": "20m", "MODE": "CW"]
+        }
+        try shack.log([contact("K1QSH")])
+        await shack.tell()
+        let backup = core.backup()
+        try shack.log((2...9).map { contact("K\($0)QSH") })
+        await shack.tell()
+        #expect(logbook.onlyHereTitle == nil)
+        // The Core's computer took back an older file, and says nothing.
+        core.putBack(backup)
+        try shack.log([contact("W1QRA")])
+        await shack.station.deliverLogbook()
+        #expect(await shack.settle { logbook.client.onlyHere.count == 8 && logbook.client.state == .ready })
+        await logbook.refresh()
+        #expect(Set(logbook.rows.map(\.call)) == ["K1QSH", "W1QRA"], "nothing is added without a yes")
+        #expect(logbook.onlyHereTitle == "8 contacts are only on this \(here).")
+        #expect(logbook.onlyHereText.hasPrefix("The Core's log is without them: K") && logbook.onlyHereText.hasSuffix(" and 2 more."),
+                "\(logbook.onlyHereText)")
+        await logbook.leaveOnlyHere()
+        #expect(logbook.onlyHereTitle == nil && logbook.done?.text == "Left out. They are still kept on this \(here).")
+        await logbook.undo(try #require(logbook.done).group)
+        #expect(logbook.onlyHereTitle != nil && logbook.done == nil)
+        await logbook.addOnlyHere()
+        #expect(logbook.done?.text == "Added 8 contacts to the log." && logbook.onlyHereTitle == nil, "\(logbook.onlyHereProblem ?? "")")
+        #expect(await shack.settle { logbook.client.waiting == 0 && core.head == 10 })
+        await logbook.undo(try #require(logbook.done).group)
+        await logbook.refresh()
+        #expect(logbook.total == 2 && logbook.onlyHereTitle == nil)
+        await shack.app.disconnect()
+    }
+
+    @Test("details of another callsign than the one asked for are not filled in")
+    func anotherCall() async throws {
+        let shack = try await LogbookShack(), logbook = shack.logbook
+        shack.station.coreLog.setStation("K7QRC", ["call": "K7QRX", "name": "Somebody Else"])
+        shack.station.coreLog.setStation("W1QRA", ["call": "W1QRA", "name": "Alma Example"])
+        let entry = shack.app.logEntry
+        entry.choose(other: true)
+        entry.chooseBand("20m")
+        for call in ["K7QRC", "W1QRA"] {
+            entry.call = call
+            #expect(await entry.log(), "\(entry.problem ?? "")")
+        }
+        await shack.connect()
+        func name(_ call: String) async -> String? {
+            try? await logbook.client.copy?.page(LogFilter(text: call), offset: 0, limit: 1).rows.first?.name
+        }
+        #expect(await shack.holds { await name("W1QRA") == "Alma Example" })
+        #expect(await name("K7QRC") == "")
+        await shack.app.disconnect()
+    }
+
     @Test("a question shows on the row, the dot and the contact, and an answer ends it")
     func questions() async throws {
         let shack = try await LogbookShack()

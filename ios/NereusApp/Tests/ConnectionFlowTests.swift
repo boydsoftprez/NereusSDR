@@ -8,6 +8,7 @@ import Network
 import NereusKitTesting
 import NereusLink
 import NereusMedia
+import NereusModels
 @testable import NereusSDR
 import Testing
 
@@ -4198,6 +4199,32 @@ struct ConnectionFlowTests {
         harness.flow.cancelRemove()
         #expect(harness.flow.removeCandidate == nil)
         #expect(try harness.stationItem.read() == saved)
+    }
+
+    @Test("Remove Core says how many contacts still wait to be sent to its log")
+    func removeSaysWhatWaits() async throws {
+        let station = try FakeStation(fixture: "session-device-sign-in")
+        let harness = try Self.harness(factory: station.transportFactory, paired: [Self.paired(station)])
+        let id = station.identity.publicKey, core = Base64URL.encode(id), logbook = harness.app.logbook
+        harness.flow.requestRemove(identityKey: id)
+        #expect(harness.flow.waitingToSend == 0)
+        #expect(ConnectionFlow.removeConfirmation(waiting: 0) == ConnectionFlow.removeConfirmationText)
+        harness.flow.cancelRemove()
+        await logbook.use(core: core)
+        for call in ["K4QSH", "K7QRC"] {
+            try await logbook.save(ChangeSet(title: "Logged \(call)", ContactChange(uid: UUID(), action: .add, fields:
+                ["CALL": call, "QSO_DATE": "20261220", "TIME_ON": "120000", "BAND": "20m", "MODE": "CW"])))
+        }
+        // Its log is in use, and then another Core's is.
+        for other in [core, "another core"] {
+            await logbook.use(core: other)
+            harness.flow.requestRemove(identityKey: id)
+            #expect(harness.flow.waitingToSend == 2, "\(other == core)")
+            harness.flow.cancelRemove()
+        }
+        #expect(ConnectionFlow.removeConfirmation(waiting: 2).hasSuffix("Changes to 2 contacts still wait to be sent to its log. "
+            + "They stay on this \(LogbookText.here), and go when you pair with the Core again."))
+        #expect(try harness.stations.station(identityKey: id) != nil)
     }
 
     @Test("Remove Core leaves an active session before deleting its last saved record")

@@ -105,6 +105,8 @@ struct LogStudyShotTests {
         try await ask("question-gone-many", .goneFromWavelog, more: [
             "count": 24, "checkFirst": true, "calls": ["K4QSH", "W1QRA", "DL3QRF"],
             "words": "24 contacts are gone from Wavelog at once. Check Wavelog first: they may have been removed by mistake, or this key may no longer see them."])
+        try await ask("question-corrected", .goneFromWavelog, more: [
+            "count": 31, "checkFirst": true, "refilled": true, "corrected": true, "calls": ["K4QSH", "W1QRA", "DL3QRF"]])
         try await ask("question-refilled", .goneFromWavelog, more: [
             "count": 31, "checkFirst": true, "refilled": true, "calls": ["K4QSH", "W1QRA", "DL3QRF"],
             "words": "Wavelog has another callsign or start time for 31 contacts at once. It may have been replaced or filled again. Nothing was changed here or there, and nothing is sent until you answer. Keep the contacts to look at both logs again as the first time."])

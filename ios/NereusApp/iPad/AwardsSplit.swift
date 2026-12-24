@@ -24,6 +24,13 @@ struct AwardsSplit: View {
     private static let gap: CGFloat = 5
     private static let contactsId = "contacts"
 
+    /// The contacts of the chosen entry that are on screen, newest first, read from the log.
+    @State private var listed: [LogContact] = []
+    /// What they are the contacts of, and of what else more of them are read.
+    @State private var listedOf = ""
+    @State private var most = Self.part
+    private static let part = 100
+
     private var desk: LogbookDesk { study.desk }
     private var award: LogAward { desk.award }
     private var result: LogAwards.Result { study.awards[award] ?? LogAwards.result(award, in: []) }
@@ -55,7 +62,24 @@ struct AwardsSplit: View {
             }
             .id(award)
         }
+        .task(id: study.readKey) { await study.read() }
+        .task(id: "\(listKey)|\(study.logbook.client.revision)|\(most)") {
+            let key = listKey
+            guard let entry = desk.entry else {
+                (listed, listedOf, most) = ([], "", Self.part)
+                return
+            }
+            if key != listedOf {
+                most = Self.part
+            }
+            let found = await study.contacts(for: award, entry, most: most)
+            if !Task.isCancelled {
+                (listed, listedOf) = (found, key)
+            }
+        }
     }
+
+    private var listKey: String { "\(award.rawValue)|\(desk.entry ?? "")" }
 
     // MARK: The awards
 
@@ -239,7 +263,7 @@ struct AwardsSplit: View {
     @ViewBuilder
     private func names(_ rows: [LogAwards.Row]) -> some View {
         if rows.isEmpty {
-            LogbookChrome.Reason(text: "Nothing worked yet.")
+            LogbookChrome.Reason(text: "Nothing worked so far.")
         } else {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: Self.gap)], spacing: Self.gap) {
                 ForEach(rows.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) { row in
@@ -278,15 +302,15 @@ struct AwardsSplit: View {
         if let key = desk.entry {
             let row = rows[key]
             let name = row?.name ?? LogAwards.entries(award).first { $0.key == key }?.name ?? key
-            let contacts = study.contacts(for: award, key)
+            let contacts = listedOf == listKey ? listed : []
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
                         FlaggedText(text: name, country: award == .dxcc ? key : "")
                             .logbookFont(16, .bold)
                             .foregroundStyle(ChromeColours.textBright)
-                        Text(row.map { "\(LogbookText.contacts(contacts.count)), \($0.isConfirmed ? "confirmed" : "not confirmed")" }
-                            ?? "Not worked yet.")
+                        Text(row.map { "\(LogbookText.contacts($0.contacts.worked)), \($0.isConfirmed ? "confirmed" : "not confirmed")" }
+                            ?? "Not worked.")
                             .logbookFont(13)
                             .foregroundStyle(ChromeColours.textDim)
                     }
@@ -299,7 +323,11 @@ struct AwardsSplit: View {
                     button("Close", id: "awards.entry.close") { desk.entry = nil }
                 }
                 if !contacts.isEmpty {
-                    ContactCard(contacts: contacts) { study.show(LogbookDesk.page($0)) }
+                    ContactCard(contacts: contacts) { study.show(LogbookDesk.page($0)) } more: {
+                        if contacts.count == most {
+                            most += Self.part
+                        }
+                    }
                 }
             }
             .padding(.top, 6)

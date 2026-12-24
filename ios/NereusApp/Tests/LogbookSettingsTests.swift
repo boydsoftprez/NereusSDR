@@ -80,6 +80,16 @@ struct LogbookSettingsTests {
         #expect(!page.isOn(.qrzLogbook) && page.problem("qrzLogbook") == "QRZ did not take the key.")
         await page.set(.eqsl, true)
         #expect(core.serviceRequests == ["wavelog set enabled=false", "qrzLogbook set enabled=true"])
+        // Signed in to another account on a computer: it is off until its question is answered there.
+        var other = FakeCoreLog.Service(state: "off", enabled: false)
+        other.needsStart = true
+        core.setService("eqsl", other)
+        await page.read()
+        #expect(page.reason(.eqsl) == nil && !page.isOn(.eqsl))
+        await page.set(.eqsl, true)
+        #expect(!page.isOn(.eqsl) && core.service("eqsl")?.enabled == false)
+        #expect(page.problem("eqsl")
+            == "It is off. In Setup on a computer, choose whether to send contacts from today or the older ones too.")
         // Not signed in yet: that is done on a computer.
         core.setService("eqsl", .init(state: "off", signedIn: false, enabled: false))
         await page.read()

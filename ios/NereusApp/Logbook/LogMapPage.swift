@@ -335,20 +335,38 @@ struct LogMapPage: View {
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
-    @ViewBuilder
     private func card(_ shown: LogMapGeometry.Place) -> some View {
-        if let newest = shown.contacts.first {
-            VStack(alignment: .leading, spacing: 0) {
-                if shown.contacts.count > 1 {
-                    Text("\(shown.contacts.count) contacts here, the newest:")
-                        .logbookFont(12)
-                        .foregroundStyle(ChromeColours.textDim)
-                        .padding([.horizontal, .top], 10)
-                }
+        NewestHere(study: study, place: shown, open: open)
+    }
+}
+
+/// The newest contact of a dot, read from the log when the dot is chosen.
+private struct NewestHere: View {
+    let study: LogStudyModel
+    let place: LogMapGeometry.Place
+    let open: (ToolsTab.Page) -> Void
+    @State private var newest: LogContact?
+
+    private var wanted: UUID? { place.contacts.first?.uid }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if place.contacts.count > 1 {
+                Text("\(place.contacts.count) contacts here, the newest:")
+                    .logbookFont(12)
+                    .foregroundStyle(ChromeColours.textDim)
+                    .padding([.horizontal, .top], 10)
+            }
+            if let newest, newest.uid == wanted {
                 ContactRow(contact: newest) { open(.logbookStation(call: newest.call, contact: newest.uid)) }
             }
-            .background(WorkspacePalette.rgb(0x141417), in: RoundedRectangle(cornerRadius: WorkspacePalette.panelRadius))
-            .overlay(RoundedRectangle(cornerRadius: WorkspacePalette.panelRadius).strokeBorder(ConnectChrome.rowBorder, lineWidth: 1))
+        }
+        .background(WorkspacePalette.rgb(0x141417), in: RoundedRectangle(cornerRadius: WorkspacePalette.panelRadius))
+        .overlay(RoundedRectangle(cornerRadius: WorkspacePalette.panelRadius).strokeBorder(ConnectChrome.rowBorder, lineWidth: 1))
+        .task(id: "\(wanted?.uuidString ?? "")|\(study.logbook.client.revision)") {
+            if let wanted {
+                newest = try? await study.logbook.client.copy?.contact(wanted)
+            }
         }
     }
 }

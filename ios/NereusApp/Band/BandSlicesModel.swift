@@ -53,6 +53,9 @@ final class BandSlicesModel: ObservableObject {
         /// The Core pan that owns this slice.
         var panKey: String?
         var stepHz: Double?
+        /// How far off its frequency it listens and transmits, 0 while that is off.
+        var ritHz: Double = 0
+        var xitHz: Double = 0
         var sampleRateHz: Double?
         var locked: Bool
         var muted: Bool
@@ -1490,6 +1493,8 @@ final class BandSlicesModel: ObservableObject {
                               modeLabel: modeLabel,
                               panKey: slicePanKey,
                               stepHz: object["stepHz"]?.number,
+                              ritHz: object["ritEnabled"]?.flag == true ? object["ritHz"]?.number ?? 0 : 0,
+                              xitHz: object["xitEnabled"]?.flag == true ? object["xitHz"]?.number ?? 0 : 0,
                               sampleRateHz: object["sampleRateHz"]?.number, locked: object["locked"]?.flag ?? false,
                               muted: object["muted"]?.flag ?? false,
                               receiverPinned: object["streamCtunPinned"]?.flag ?? false,

@@ -1,6 +1,7 @@
 // NereusSDR for iOS: Logbook, Awards: what the log counts for each award, worked and confirmed, from this phone's copy
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 
+import NereusMirror
 import NereusModels
 import Observation
 import SwiftUI
@@ -33,11 +34,11 @@ final class LogStudyModel {
     }
     private(set) var awards: [LogAward: LogAwards.Result] = [:]
     private(set) var places = LogMapGeometry.Places()
+    /// The places of the whole log, for another band.
+    @ObservationIgnored private var everywhere = LogMapGeometry.Places()
     /// The square of the station, or the one the newest contact was logged from.
     private(set) var home: LogMapGeometry.Point?
     @ObservationIgnored private var done = ""
-    /// The whole log as it was last counted, newest first.
-    private(set) var contacts: [LogContact] = []
 
     init(logbook: LogbookModel, activations: ActivationModel, nearby: NearbyPlaces, spots: SpotsModel,
          radio: @escaping () -> EntryModel.Radio?) {
@@ -51,38 +52,69 @@ final class LogStudyModel {
     /// Moves when the log must be counted again.
     var readKey: String { "\(logbook.core ?? "")|\(logbook.client.revision)|\(logbook.stationGrid())" }
 
-    /// Counts the whole log, away from the main thread.
+    /// What one walk through the log finds. No contact of it is kept.
+    private struct Walk: Sendable {
+        var awards: [LogAward: LogAwards.Result] = [:]
+        var places = LogMapGeometry.Places()
+        /// Where the newest contact that says so was logged from.
+        var from: LogMapGeometry.Square?
+
+        /// Nil when the log could not be read, or the walk is not wanted any more.
+        static func through(_ copy: LogbookCopy) async -> Walk? {
+            var tallies = LogAward.allCases.map { (award: $0, tally: LogAwards.Tally($0)) }
+            var places = LogMapGeometry.Gathering(), out = Walk(), newest = Date.distantPast, next: Int64? = 0
+            while let place = next {
+                guard !Task.isCancelled, let part = try? await copy.part(after: place) else {
+                    return nil
+                }
+                for contact in part.contacts {
+                    for index in tallies.indices {
+                        tallies[index].tally.add(contact)
+                    }
+                    places.add(contact)
+                    // Of two at the same time, the one that came into the log last.
+                    if let made = contact.madeAt, made >= newest,
+                       let square = LogMapGeometry.square(LogText.grid(contact.record["MY_GRIDSQUARE"])) {
+                        (newest, out.from) = (made, square)
+                    }
+                }
+                next = part.next
+            }
+            out.awards = Dictionary(uniqueKeysWithValues: tallies.map { ($0.award, $0.tally.result) })
+            out.places = places.places
+            return out
+        }
+    }
+
+    /// Counts the whole log, away from the main thread and a part at a time,
+    /// so that a contact can be saved meanwhile.
     func read() async {
         let key = readKey, grid = logbook.stationGrid()
         guard key != done else {
             return
         }
-        let contacts = (try? await logbook.client.copy?.page(LogFilter(), offset: 0, limit: -1).rows) ?? []
-        let counted = await Task.detached {
-            (awards: Dictionary(uniqueKeysWithValues: LogAward.allCases.map { ($0, LogAwards.result($0, in: contacts)) }),
-             places: LogMapGeometry.places(of: contacts))
-        }.value
-        guard !Task.isCancelled, key == readKey else {
+        var walk: Walk? = Walk()
+        if let copy = logbook.client.copy {
+            let walking = Task.detached { await Walk.through(copy) }
+            walk = await withTaskCancellationHandler { await walking.value } onCancel: { walking.cancel() }
+        }
+        guard !Task.isCancelled, let walk, key == readKey else {
             return
         }
         done = key
-        self.contacts = contacts
-        awards = counted.awards
-        places = counted.places
-        if mapBand != nil {
-            cutMap()
-        }
-        home = (LogMapGeometry.square(LogText.grid(grid))
-            ?? contacts.lazy.compactMap { LogMapGeometry.square(LogText.grid($0.record["MY_GRIDSQUARE"])) }.first)?.middle
+        awards = walk.awards
+        everywhere = walk.places
+        cutMap()
+        home = (LogMapGeometry.square(LogText.grid(grid)) ?? walk.from)?.middle
     }
 
     private func cutMap() {
-        places = LogMapGeometry.places(of: mapBand.map { band in contacts.filter { $0.band == band } } ?? contacts)
+        places = mapBand.map(everywhere.on) ?? everywhere
     }
 
-    /// The contacts that count for an entry of an award.
-    func contacts(for award: LogAward, _ key: String) -> [LogContact] {
-        contacts.filter { $0.deletedAt == nil && award.counts(onBand: $0.band) && LogAwards.keys(award, of: $0).contains(key) }
+    /// The newest contacts that count for an entry of an award, at most so many.
+    func contacts(for award: LogAward, _ key: String, most: Int) async -> [LogContact] {
+        (try? await logbook.client.copy?.contacts(for: award, key, most: most)) ?? []
     }
 
     /// Shows a contact beside the list, cut to its station so that it is in it.
@@ -109,7 +141,7 @@ final class LogStudyModel {
 
     /// Finds this phone's place and what is near it, only when that is turned on.
     func look() async {
-        if nearby.settings.logSuggestNearby {
+        if nearby.settings.logSuggestNearby || nearby.settings.logFromHere {
             await nearby.place.find()
         }
         await nearby.refresh()
@@ -125,22 +157,24 @@ final class LogStudyModel {
                               mode: SpotDraft.mode(mode), program: activation.program, reference: activation.reference))
     }
 
-    /// A spot of a station: on the frequency of a contact with it, or on the radio's without one. Nothing is sent by it.
+    /// A spot of a station: where it was heard in a contact with it, or where the radio listens without one. Nothing is sent by it.
     func spot(_ call: String, _ contact: LogContact?) -> SpotModel {
         guard let contact else {
-            let radio = radio()
+            let radio = radio()?.heardOn
             return spot(SpotDraft(call: call, hertz: radio?.hertz,
                                   mode: SpotDraft.mode(radio.flatMap { EntryModel.contactMode($0.mode) } ?? ""), program: nil, reference: ""))
         }
         let place = [contact.record["POTA_REF"], contact.record["SOTA_REF"]].first { !$0.isEmpty } ?? ""
-        return spot(SpotDraft(call: contact.call, hertz: LogText.hertz(of: contact.record),
+        let heard = LogText.hertz(of: AdifRecord(fields: ["FREQ": contact.record["FREQ_RX"]]))
+        return spot(SpotDraft(call: contact.call, hertz: heard ?? LogText.hertz(of: contact.record),
                               mode: SpotDraft.mode(LogbookText.mode(contact)), program: nil, reference: place))
     }
 
     /// A spot of the station being typed. Nothing is sent by it, and the contact stays as it is.
     func spot(_ entry: EntryModel) -> SpotModel {
-        let tuned = entry.tuned
-        return spot(SpotDraft(call: entry.typedCall ?? entry.call, hertz: tuned.hertz, mode: SpotDraft.mode(tuned.mode), program: nil,
+        let tuned = entry.tuned, heard = entry.usesOther ? nil : entry.radio()?.heardOn
+        return spot(SpotDraft(call: entry.typedCall ?? entry.call, hertz: heard?.hertz ?? tuned.hertz,
+                              mode: SpotDraft.mode(heard.flatMap { EntryModel.contactMode($0.mode) } ?? tuned.mode), program: nil,
                               reference: entry.reference.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()))
     }
 
@@ -310,7 +344,7 @@ struct AwardsPage: View {
     private func rows(_ award: LogAward, _ open: [LogAwards.Row], worked: Int) -> some View {
         LogbookChrome.Heading(text: "Worked, not confirmed")
         if open.isEmpty {
-            LogbookChrome.Reason(text: worked == 0 ? "Nothing worked yet." : "Everything here is confirmed.")
+            LogbookChrome.Reason(text: worked == 0 ? "Nothing worked so far." : "Everything here is confirmed.")
         }
         ForEach(open.prefix(Self.mostRows)) { row in
             let country = award == .dxcc ? row.key : ""

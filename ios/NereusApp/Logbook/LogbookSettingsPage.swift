@@ -342,6 +342,25 @@ struct LogbookSettingsPage: View {
                 .accessibilityIdentifier("logSettings.contacts")
             LabeledContent("Waiting to send", value: "\(model.logbook.client.waiting)")
                 .accessibilityIdentifier("logSettings.waiting")
+            if let title = model.logbook.onlyHereTitle {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(verbatim: title)
+                        .font(.body.weight(.semibold))
+                        .accessibilityIdentifier("logSettings.onlyHere")
+                    LogbookChrome.Reason(text: model.logbook.onlyHereText)
+                    LogbookChrome.Side(alignment: .top) {
+                        LogbookChrome.Wide(title: "Add to the log", identifier: "logSettings.onlyHere.add") {
+                            Task { await model.logbook.addOnlyHere() }
+                        }
+                        LogbookChrome.Wide(title: "Leave out", identifier: "logSettings.onlyHere.leave") {
+                            Task { await model.logbook.leaveOnlyHere() }
+                        }
+                    }
+                    if let problem = model.logbook.onlyHereProblem {
+                        wrong(problem, id: "logSettings.onlyHere.problem")
+                    }
+                }
+            }
             VStack(alignment: .leading, spacing: 6) {
                 LogbookChrome.Wide(title: model.logbook.client.isCopying ? "Copying the log\u{2026}" : "Copy the log from the Core again",
                                    reason: model.logbook.reason, busy: model.logbook.client.isCopying,
@@ -356,7 +375,7 @@ struct LogbookSettingsPage: View {
     // MARK: The Core
 
     private var lookups: some View {
-        SetupPanelSection("QRZ lookups", tag: .core, note: "The Core looks stations up for every device.") {
+        SetupPanelSection("QRZ lookups", tag: .core, note: "The Core looks callsigns up for every device.") {
             VStack(alignment: .leading, spacing: 8) {
                 Text(model.isSignedIn ? "Signed in" : "Not signed in")
                     .font(.body.weight(.semibold))

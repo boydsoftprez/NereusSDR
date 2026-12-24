@@ -312,6 +312,64 @@ struct IPadLogbookShotTests {
         await screen.close()
     }
 
+    @Test("the card's PTT keeps the key while the keyboard rises, a message appears and the iPad turns, and lets go when it closes")
+    func holdInTheCard() async throws {
+        let screen = try await LogRadioScreen(additions: [.remoteTx, .txStageReadings, .notchAtSlice, .logbook])
+        await screen.model.logbook.use(core: "invented core")
+        let transmit = screen.model.main.transmit, entry = screen.model.logEntry
+        entry.messageTime = .seconds(60)
+        try await Self.window(screen, .air, .hidden) { window in
+            _ = await screen.settled(window)
+            @MainActor func open() async throws -> PttHoldView {
+                do {
+                    let found = try #require(IPadShotTests.element("bandColumn.log", in: window))
+                    #expect(found.accessibilityActivate())
+                }
+                #expect(await ShotWait.until { IPadShotTests.element("logCard", in: window) != nil })
+                return try await LogButtonShotTests.holdPtt(in: window)
+            }
+            var hold = try await open()
+            await LogButtonShotTests.press(hold, screen)
+            try await LogButtonShotTests.type(in: window)
+            #expect(hold.phase == .held && transmit.holding && screen.station.keyed, "the keyboard rose")
+            entry.call = "W1QRA"
+            #expect(await entry.log())
+            #expect(await ShotWait.until { IPadShotTests.element("entry.undo", in: window) != nil })
+            #expect(hold.phase == .held && transmit.holding && screen.station.keyed, "a message appeared")
+            // The iPad turns, and turns back.
+            for way in [LogPad.Way.upright, .hidden] {
+                window.frame = CGRect(origin: .zero, size: LogPad.air.size(way))
+                await ShotWait.laidOut(window)
+                try await Task.sleep(for: .milliseconds(400))
+                let held = hold.window != nil && hold.phase == .held
+                #expect(await ShotWait.until { transmit.holding == held && screen.station.keyed == held }, "\(way): held \(held)")
+                #expect(held, "\(way): the card is the same one, and so is its PTT")
+            }
+            window.endEditing(true)
+            // The card closes under the finger.
+            do {
+                let found = try #require(IPadShotTests.element("entry.close", in: window))
+                #expect(found.accessibilityActivate())
+            }
+            #expect(await ShotWait.until { IPadShotTests.element("logCard", in: window) == nil })
+            await LogButtonShotTests.letGo(screen, "the card closed")
+            hold.lift()
+            #expect(!transmit.holding)
+
+            // A key made with a tap on the radio screen is not the card's: it stays on.
+            try await screen.key(true)
+            hold = try await open()
+            do {
+                let found = try #require(IPadShotTests.element("entry.close", in: window))
+                #expect(found.accessibilityActivate())
+            }
+            #expect(await ShotWait.until { IPadShotTests.element("logCard", in: window) == nil })
+            #expect(screen.station.keyed && transmit.ptt.transmitting)
+            try await screen.key(false)
+        }
+        await screen.close()
+    }
+
     @Test("the card gives way to a menu and keeps what was typed, and in a narrow window LOG opens the phone's sheet")
     func givesWay() async throws {
         let screen = try await LogRadioScreen()

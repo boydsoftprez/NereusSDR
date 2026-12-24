@@ -64,6 +64,16 @@ final class LogbookFile {
         }
     }
 
+    /// Opens a file to read it alone, as one that is damaged; nothing in it is changed.
+    init(reading url: URL) throws {
+        guard sqlite3_open_v2(url.path, &handle, SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX, nil) == SQLITE_OK else {
+            sqlite3_close_v2(handle)
+            handle = nil
+            throw LogbookFileError.notOpened
+        }
+        sqlite3_busy_timeout(handle, 2_000)
+    }
+
     deinit {
         close()
     }

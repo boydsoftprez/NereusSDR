@@ -147,7 +147,7 @@ struct YourStationsScreen: View {
             Button("Remove Core", role: .destructive) { flow.confirmRemove() }
             Button("Cancel", role: .cancel) { flow.cancelRemove() }
         } message: {
-            Text(ConnectionFlow.removeConfirmationText)
+            Text(ConnectionFlow.removeConfirmation(waiting: flow.waitingToSend))
         }
         .fullScreenCover(item: Binding(get: { flow.readingLogbook }, set: { if $0 == nil { flow.closeLogbook() } })) { row in
             SavedLogbook(app: flow.app, core: row.label) { flow.closeLogbook() }

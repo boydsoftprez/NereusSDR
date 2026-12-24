@@ -24,6 +24,7 @@ final class LogbookDesk {
     private(set) var isSelecting = false
     private(set) var ticked: Set<UUID> = []
     var shared: Shared?
+    @ObservationIgnored private var sharing: URL?
     /// The spot being looked over, before anything is sent.
     var spot: SpotModel?
     /// Why the last delete or share did nothing.
@@ -53,6 +54,7 @@ final class LogbookDesk {
     // MARK: The list
 
     static func page(_ contact: LogContact) -> ToolsTab.Page { .logbookStation(call: contact.call, contact: contact.uid) }
+    static func page(_ mark: LogMapGeometry.Mark) -> ToolsTab.Page { .logbookStation(call: mark.call, contact: mark.uid) }
 
     /// What is beside the list: what was picked, else the callsign in the box, worked or not, else the first contact.
     func page(of logbook: LogbookModel) -> ToolsTab.Page? {
@@ -117,21 +119,15 @@ final class LogbookDesk {
     }
 
     func tickAll(of logbook: LogbookModel) async {
-        let all = await logbook.everything().map(\.uid)
+        let all = await logbook.everything()
         if isSelecting {
             ticked.formUnion(all)
         }
     }
 
-    /// The ticked contacts still in the log, also those a search has since left out, newest first.
-    private func chosen(in logbook: LogbookModel) async -> [LogContact] {
-        let all = (try? await logbook.client.copy?.page(LogFilter(), offset: 0, limit: -1).rows) ?? []
-        return all.filter { ticked.contains($0.uid) }
-    }
-
-    /// Moves the ticked contacts to Deleted, with one Undo for all of them.
+    /// Moves the ticked contacts to Deleted, also those a search has since left out, with one Undo for all of them.
     func delete(in logbook: LogbookModel) async {
-        problem = await logbook.delete(await chosen(in: logbook))
+        problem = await logbook.delete(all: ticked)
         if problem == nil {
             stopSelecting()
             // What was beside the list may be gone.
@@ -143,23 +139,35 @@ final class LogbookDesk {
     func share(from logbook: LogbookModel, now: Date = Date()) async {
         problem = nil
         do {
-            let contacts = await chosen(in: logbook)
-            guard !contacts.isEmpty else {
+            guard let copy = logbook.client.copy else {
                 return
             }
-            shared = Shared(url: try LogActivations.file(Self.file(contacts.reversed(), now: now)))
+            // One contact at a time, oldest first: only the file's text is held.
+            var bytes = Self.head, count = 0
+            for one in try await copy.revisions(of: ticked).reversed() {
+                if let contact = try await copy.contact(one.uid) {
+                    bytes += contact.record.bytes + Data("\n".utf8)
+                    count += 1
+                }
+            }
+            guard count > 0 else {
+                return
+            }
+            // An ADIF file, which every logging program reads: each contact with everything the log has of it.
+            let url = try LogActivations.file(LogActivations.File(name: "NereusSDR-logbook-\(LogActivations.day(now)).adi", bytes: bytes,
+                                                                  contacts: count))
+            (shared, sharing) = (Shared(url: url), url)
         } catch {
             problem = "The file could not be saved on this \(LogbookText.here)."
         }
     }
 
-    /// An ADIF file, which every logging program reads: each contact with everything the log has of it.
-    static func file(_ contacts: [LogContact], now: Date) -> LogActivations.File {
-        var bytes = Data("NereusSDR logbook\n<ADIF_VER:5>3.1.4 <PROGRAMID:9>NereusSDR <EOH>\n".utf8)
-        for contact in contacts {
-            bytes += contact.record.bytes + Data("\n".utf8)
-        }
-        return LogActivations.File(name: "NereusSDR-logbook-\(LogActivations.day(now)).adi", bytes: bytes, contacts: contacts.count)
+    private static let head = Data("NereusSDR logbook\n<ADIF_VER:5>3.1.4 <PROGRAMID:9>NereusSDR <EOH>\n".utf8)
+
+    /// The share sheet closed: its file is not kept, as it can be made again.
+    func removeShared() {
+        LogActivations.remove([sharing].compactMap { $0 })
+        sharing = nil
     }
 }
 
@@ -303,9 +311,8 @@ struct LogbookSplit<Notices: View>: View {
             LogbookListKeys(cover: cover, isOn: tabShown && study.segment == .contacts && !typing, move: { by in act { move(by) } },
                             enter: { act(enter) })
         }
-        .task(id: study.readKey) { await study.read() }
         .onChange(of: model.search) { desk.typed() }
-        .sheet(item: Bindable(desk).shared) { shared in
+        .sheet(item: Bindable(desk).shared, onDismiss: desk.removeShared) { shared in
             ShareSheet(urls: [shared.url]).presentationDetents([.medium, .large])
         }
         .background {
@@ -524,7 +531,7 @@ struct LogbookSplit<Notices: View>: View {
             details(call, contact, show: { desk.pick($0, of: model) }) { desk.pick(nil, of: model) }
                 .id(page)
         } else {
-            Text(model.client.copy == nil ? "There is no log on this \(LogbookText.here) yet." : "Pick a contact.")
+            Text(model.client.copy == nil ? "There is no log on this \(LogbookText.here)." : "Pick a contact.")
                 .logbookFont(14)
                 .foregroundStyle(ChromeColours.textDim)
                 .padding(24)
@@ -535,7 +542,7 @@ struct LogbookSplit<Notices: View>: View {
 
     /// The station of a dot, and the way to the other contacts of the same place.
     @ViewBuilder
-    private func mapStation(_ contacts: [LogContact], _ page: ToolsTab.Page) -> some View {
+    private func mapStation(_ contacts: [LogMapGeometry.Mark], _ page: ToolsTab.Page) -> some View {
         if case .logbookStation(let call, let uid) = page {
             VStack(spacing: 0) {
                 if contacts.count > 1 {
@@ -558,7 +565,7 @@ struct LogbookSplit<Notices: View>: View {
         }
     }
 
-    private func step(_ image: String, _ name: String, _ contacts: [LogContact], _ to: Int, id: String) -> some View {
+    private func step(_ image: String, _ name: String, _ contacts: [LogMapGeometry.Mark], _ to: Int, id: String) -> some View {
         Button { desk.placePage = LogbookDesk.page(contacts[to]) } label: {
             Image(systemName: image)
                 .font(.system(size: 15, weight: .semibold))
@@ -886,7 +893,7 @@ private struct LogbookTable: View {
             heading(columns)
             Rectangle().fill(ChromeColours.barBorder).frame(height: 1)
             if model.rows.isEmpty {
-                Text(ContactsList.empty(model).map { model.entered == nil ? $0 : "\($0) The station is on the right." } ?? "")
+                Text(ContactsList.empty(model).map { model.entered == nil ? $0 : "\($0) The callsign is on the right." } ?? "")
                     .logbookFont(14)
                     .foregroundStyle(ChromeColours.textDim)
                     .padding(30)
