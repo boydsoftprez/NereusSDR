@@ -116,7 +116,9 @@ private:
         for (const QString& part : m_label->wordWrap() ? words.split(u' ') : QStringList{words}) {
             widest = std::max(widest, metrics.horizontalAdvance(part));
         }
-        m_shown = !flag(m_country, m_label->devicePixelRatioF()).isNull() && canGive(widest, m_label->width(), kRoom);
+        const auto high = [&](int wide) { return metrics.boundingRect(0, 0, wide, QWIDGETSIZE_MAX, Qt::TextWordWrap, words).height(); };
+        m_shown = !flag(m_country, m_label->devicePixelRatioF()).isNull() && canGive(widest, m_label->width(), kRoom)
+            && (!m_label->wordWrap() || high(m_label->width() - kRoom) <= high(m_label->width())); // No line more.
         const QMargins margins(m_shown ? kRoom : 0, 0, 0, 0);
         if (m_label->contentsMargins() != margins) { m_label->setContentsMargins(margins); }
     }

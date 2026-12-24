@@ -33,7 +33,7 @@ NEREUS_GUI_EXPORT QRect drawBeside(QPainter* p, const QRect& room, const QString
                                    const QString& words = {});
 // Has a table's cell show the flag before its words.
 NEREUS_GUI_EXPORT void putInCell(QStyleOptionViewItem* cell);
-// Has a label show the flag before its words. Again after the words change.
+// Has a label show the flag before its words, where no line is added. Again after the words change.
 NEREUS_GUI_EXPORT void putBeside(QLabel* label, const QString& country);
 
 } // namespace NereusSDR::CountryFlags

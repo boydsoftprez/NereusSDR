@@ -87,7 +87,7 @@ private slots:
                     const QString what = name + u' ' + one.qualifiedName() + u'=' + one.value().left(60);
                     QVERIFY2(!one.name().startsWith(u"on", Qt::CaseInsensitive), qPrintable(what));
                     QVERIFY2(one.name() != u"href" || one.value().startsWith(u'#'), qPrintable(what));
-                    QVERIFY2(!outside.match(one.value()).hasMatch(), qPrintable(what));
+                    QVERIFY2(!outside.matchView(one.value()).hasMatch(), qPrintable(what));
                 }
             }
             QVERIFY2(!xml.hasError(), qPrintable(name + u' ' + xml.errorString()));
@@ -189,6 +189,22 @@ private slots:
         CountryFlags::putBeside(&label, "Market Reef");
         QCOMPARE(label.contentsMargins().left(), 0);
         QVERIFY(!shows());
+    }
+
+    void aFlagAddsNoLineToWrappedWords()
+    {
+        const QString words = "Japan: worked before";
+        QLabel label(words);
+        label.setWordWrap(true);
+        label.show();
+        const int all = label.fontMetrics().horizontalAdvance(words);
+        label.resize(all + 2, 40); // One line, but not with the flag.
+        CountryFlags::putBeside(&label, "Japan");
+        QCOMPARE(label.contentsMargins().left(), 0);
+        label.resize(all + CountryFlags::kRoom + 2, 40);
+        QCOMPARE(label.contentsMargins().left(), CountryFlags::kRoom);
+        label.resize(all - 2, 40); // Two lines either way.
+        QCOMPARE(label.contentsMargins().left(), CountryFlags::kRoom);
     }
 };
 
