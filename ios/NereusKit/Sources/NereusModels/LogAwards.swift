@@ -202,7 +202,7 @@ public enum LogAwards {
     }
 
     /// The entries one contact counts for, each once.
-    static func keys(_ award: LogAward, of contact: LogContact) -> [String] {
+    public static func keys(_ award: LogAward, of contact: LogContact) -> [String] {
         let inTheStates = ["K", "KL", "KH6"].contains(contact.place.prefix)
         func only(_ key: String, when holds: Bool) -> [String] { holds ? [key] : [] }
         switch award {

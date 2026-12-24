@@ -25,16 +25,31 @@ struct LogbookPage: View {
     let open: (ToolsTab.Page) -> Void
     /// Opens the entry sheet.
     var logContact: (() -> Void)?
+    /// Opens it with a callsign in it.
+    var logAgain: ((String) -> Void)?
+    /// What the entry form beside an activation needs, on an iPad.
+    var form: LogPanelConfig?
+    /// For the station beside the list on an iPad.
+    var rotor: RotorModel?
     @State private var asked: LogQuestion?
+    @Environment(\.iPadLayout) private var layout
+    @Environment(\.dynamicTypeSize) private var type
     // Kept by the app, so that the page is still there when a contact opened from it closes.
     private var segment: Segment { study.segment }
 
+    /// The iPad's page has things side by side. A narrow window has no room
+    /// for that, nor have the accessibility text sizes: they take the phone's.
+    private var isSplit: Bool { layout.isIPad && !type.isAccessibilitySize && rotor != nil }
+
     var body: some View {
         Group {
-            if segment == .map {
+            if isSplit, let rotor {
+                LogbookSplit(model: model, study: study, rotor: rotor, layout: layout, open: open, logContact: logContact,
+                             logAgain: logAgain, form: form) { notices }
+            } else if segment == .map {
                 // Fills the page and does not scroll: a drag moves the map.
                 VStack(alignment: .leading, spacing: 10) {
-                    choice
+                    Choice(study: study)
                     LogMapPage(study: study, open: open)
                 }
                 .padding(12)
@@ -43,16 +58,27 @@ struct LogbookPage: View {
             }
         }
         .task(id: model.listKey) { await model.refresh() }
+        .onChange(of: isSplit, initial: true) { _, split in
+            if !split {
+                // The phone's page has no way to turn these off again.
+                study.leaveSplit()
+            }
+        }
         // Opened only by a press on the line that asks.
         .sheet(item: $asked) { question in
             QuestionPage(model: model, question: question)
         }
     }
 
-    private var choice: some View {
-        ToolPageParts.Choices(options: Segment.allCases.map { (id: $0.rawValue, label: $0.title) },
-                              selected: segment.rawValue, enabled: true, identifier: "logbook.segment") {
-            study.segment = Segment(rawValue: $0) ?? .contacts
+    /// Contacts, Activate, Awards or Map.
+    struct Choice: View {
+        let study: LogStudyModel
+
+        var body: some View {
+            ToolPageParts.Choices(options: Segment.allCases.map { (id: $0.rawValue, label: $0.title) },
+                                  selected: study.segment.rawValue, enabled: true, identifier: "logbook.segment") {
+                study.segment = Segment(rawValue: $0) ?? .contacts
+            }
         }
     }
 
@@ -60,10 +86,10 @@ struct LogbookPage: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 10) {
                 notices
-                choice
+                Choice(study: study)
                 if segment == .contacts, let logContact {
                     LogbookChrome.Wide(title: "Log a contact", look: .litGreen,
-                                       reason: model.client.copy == nil ? "There is no log on this phone yet." : nil,
+                                       reason: model.client.copy == nil ? "There is no log on this \(LogbookText.here) yet." : nil,
                                        identifier: "logbook.logContact", action: logContact)
                 }
                 switch segment {
@@ -81,12 +107,13 @@ struct LogbookPage: View {
             .padding(12)
         }
         .scrollDismissesKeyboard(.interactively)
+        .logbookSharpTop()
     }
 
     @ViewBuilder
     private var notices: some View {
         if let problem = model.client.problem {
-            LogbookChrome.Notice(title: "The logbook on this phone cannot be opened.", text: problem,
+            LogbookChrome.Notice(title: "The logbook on this \(LogbookText.here) cannot be opened.", text: problem,
                                  button: "Copy the log again", reason: model.reason, identifier: "logbook.problem") {
                 Task { try? await model.client.copyAgain() }
             }
@@ -118,8 +145,8 @@ struct LogbookPage: View {
         let count = model.client.waiting
         let changes = count == 1 ? "Changes to 1 contact are" : "Changes to \(count) contacts are"
         return model.client.state == .needsCoreUpdate
-            ? "\(changes) saved on this phone and wait for the Core's update."
-            : "\(changes) saved on this phone. They go to the Core when it can be reached."
+            ? "\(changes) saved on this \(LogbookText.here) and wait for the Core's update."
+            : "\(changes) saved on this \(LogbookText.here). They go to the Core when it can be reached."
     }
 }
 
@@ -131,9 +158,33 @@ struct LogbookScreen: View {
     let page: ToolsTab.Page
     let open: (ToolsTab.Page) -> Void
     var logContact: (() -> Void)?
+    var logAgain: ((String) -> Void)?
+    var form: LogPanelConfig?
     let close: () -> Void
+    @Environment(\.iPadLayout) private var layout
+    @Environment(\.dynamicTypeSize) private var type
 
     var body: some View {
+        pages
+            .overlay(alignment: .bottom) {
+                // The entry sheet has closed over this page. The form beside an activation has the message itself.
+                if let entry = form?.model, let message = entry.message, !hasForm {
+                    LogMessageBar(model: entry, message: message)
+                        .frame(maxWidth: LogMessagePlace.widths[0])
+                        .shadow(color: .black.opacity(0.5), radius: 8, y: 4)
+                        .padding(12)
+                }
+            }
+    }
+
+    private var hasForm: Bool {
+        let activations = study.activations
+        return page == .logbook && layout.isIPad && !type.isAccessibilitySize && study.segment == .activate
+            && activations.latest(activations.program)?.end == nil && activations.latest(activations.program) != nil
+    }
+
+    @ViewBuilder
+    private var pages: some View {
         switch page {
         case .logbookStation(let call, let contact):
             StationPage(call: call, contact: contact, model: model, rotor: rotor, open: open, close: close)
@@ -141,7 +192,7 @@ struct LogbookScreen: View {
         case .logbookChanges:
             ChangesPage(model: model, open: open)
         default:
-            LogbookPage(model: model, study: study, open: open, logContact: logContact)
+            LogbookPage(model: model, study: study, open: open, logContact: logContact, logAgain: logAgain, form: form, rotor: rotor)
         }
     }
 
@@ -181,6 +232,20 @@ struct LogbookScreen: View {
 
         private var canEdit: Bool { found.map { $0.deletedAt == nil } ?? false }
     }
+
+    /// Edit over a contact beside the iPad's list.
+    struct EditWide: View {
+        let model: LogbookModel
+        let contact: UUID
+        @State private var found: LogContact?
+
+        var body: some View {
+            LogbookChrome.Wide(title: "Edit", busy: found.map { $0.deletedAt != nil } ?? true, identifier: "logbook.edit") {
+                model.editing = found
+            }
+            .task(id: model.client.revision) { found = try? await model.client.copy?.contact(contact) }
+        }
+    }
 }
 
 // MARK: - The parts
@@ -203,6 +268,17 @@ private struct LogbookFont: ViewModifier {
 }
 
 extension View {
+    /// Keeps the top of a page or a sheet sharp. The system's soft scroll
+    /// edge blurs it even at rest, where the title or the first buttons are.
+    @ViewBuilder
+    func logbookSharpTop() -> some View {
+        if #available(iOS 26.0, *) {
+            scrollEdgeEffectHidden(true, for: .top)
+        } else {
+            self
+        }
+    }
+
     func logbookFont(_ size: CGFloat, _ weight: Font.Weight = .regular, _ design: Font.Design = .default) -> some View {
         modifier(LogbookFont(size, weight, design))
     }

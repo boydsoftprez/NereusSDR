@@ -54,10 +54,25 @@ struct SavedLogbook: View {
     let close: () -> Void
     @State private var route: [ToolsTab.Page] = [.logbook]
     @State private var logsContact = false
+    @Environment(\.horizontalSizeClass) private var widthClass
 
     var body: some View {
+        GeometryReader { proxy in
+            pages
+                // This screen lies over the app's root, which says it to the other pages.
+                .environment(\.iPadLayout, IPadLayout.arrangement(
+                    horizontal: widthClass, size: proxy.size,
+                    keyboardRoom: IPadLayout.keyboardRoom(bottomInset: proxy.safeAreaInsets.bottom)))
+        }
+        .background(ChromeColours.page.ignoresSafeArea())
+        .environment(\.colorScheme, .dark)
+        .workspacePresentationRoot()
+        .sheet(isPresented: $logsContact) { LogEntryHost(app: app) }
+    }
+
+    private var pages: some View {
         let page = route.last ?? .logbook
-        VStack(spacing: 0) {
+        return VStack(spacing: 0) {
             ConnectChrome.NavBar(title: route.count > 1 ? page.title : core,
                                  back: route.dropLast().last?.title ?? "Cores",
                                  onBack: { if route.count > 1 { route.removeLast() } else { close() } }) {
@@ -71,16 +86,19 @@ struct SavedLogbook: View {
                 LogbookSettingsPage(model: app.logbookSettings, settings: app.phoneSettings)
             } else {
                 LogbookScreen(model: app.logbook, study: app.logStudy, rotor: app.main.rotor, page: page, open: { route.append($0) },
-                              logContact: { logsContact = true }) {
+                              logContact: { logsContact = true },
+                              logAgain: { call in
+                                  app.logEntry.start(with: call)
+                                  logsContact = true
+                              },
+                              form: LogPanelConfig(model: app.logEntry, transmit: app.main.transmit, slices: app.main.slices,
+                                                   settings: app.phoneSettings, linkUp: app.connection == .connected,
+                                                   study: app.logStudy)) {
                     if route.last == page, route.count > 1 {
                         route.removeLast()
                     }
                 }
             }
         }
-        .background(ChromeColours.page.ignoresSafeArea())
-        .environment(\.colorScheme, .dark)
-        .workspacePresentationRoot()
-        .sheet(isPresented: $logsContact) { LogEntryHost(app: app) }
     }
 }

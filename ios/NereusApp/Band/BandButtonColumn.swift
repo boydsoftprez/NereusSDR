@@ -3,6 +3,8 @@
 // Modification history (NereusSDR):
 // 2026-12-22: Station logbook plan Tasks 32 and 34, a LOG row on a phone held sideways and on the iPad.
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-23: Station logbook plan Task 34, the column's clearance read by the logging card's meters.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import NereusBand
 import SwiftUI
@@ -117,7 +119,7 @@ enum BandColumnLayout {
     /// Between the column and a menu beside it.
     static let menuGap: CGFloat = 2
     /// The space the PTT and the keyed meters keep from what is open.
-    static let clearance: CGFloat = 8
+    nonisolated static let clearance: CGFloat = 8
     /// The menus' widths: the band grid four across (as the board's
     /// `.dp-bandgrid`), the flag's antenna menu, the VAX channels, the step
     /// attenuator, and the pill (the board's `.dp-pill`, 340).
@@ -464,6 +466,7 @@ struct BandButtonColumn: View {
     /// LOG's action, where the block has its row; nil without it.
     var openLog: (() -> Void)?
     @Environment(\.logIsWide) private var logIsWide
+    @Environment(\.iPadLayout) private var iPadLayout
 
     /// The Core's words for the column's last refused request, shown for a moment.
     @State private var shownNote: String?
@@ -737,13 +740,25 @@ struct BandButtonColumn: View {
     private func logRow(columns: Int) -> some View {
         if let openLog {
             Button(action: openLog) {
-                Text("LOG")
-                    .font(.system(size: 13, weight: .heavy))
+                LogCount { tally in
+                    HStack(spacing: 4) {
+                        Text("LOG")
+                            .font(.system(size: 13, weight: .heavy))
+                        if let tally {
+                            Text(iPadLayout.isIPad ? "\(tally.counted)/\(tally.needed)" : "\(tally.counted) of \(tally.needed)")
+                                .font(.system(size: 12, weight: .semibold))
+                                .monospacedDigit()
+                                .minimumScaleFactor(0.6)
+                        }
+                    }
+                    .lineLimit(1)
+                }
                     .frame(width: BandColumnLayout.columnWidth(columns: columns) - 2 * BandColumnLayout.padding,
                            height: BandColumnLayout.buttonHeight)
             }
             .buttonStyle(WorkspaceButtonStyle(.glass))
             .accessibilityLabel("Log a contact")
+            .modifier(LogCountSpoken())
             .accessibilityIdentifier("bandColumn.log")
         }
     }

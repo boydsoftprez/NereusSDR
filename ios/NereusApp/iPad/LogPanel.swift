@@ -12,6 +12,8 @@ struct LogPanelConfig {
     let slices: BandSlicesModel
     let settings: PhoneSettings
     let linkUp: Bool
+    /// The Logbook's own pages, for Spot.
+    var study: LogStudyModel?
     var holdObserver: ((PttHold.Action) -> Void)?
     /// Each press of LOG while the panel has the form.
     var request = 0
@@ -61,14 +63,14 @@ struct LogPanel: View {
                 if hasForm {
                     EntrySheet(model: config.model, transmit: config.transmit, slices: config.slices, settings: settings,
                                linkUp: config.linkUp, holdObserver: config.holdObserver, opensKeyboard: opensKeyboard,
-                               place: .panel, asks: asks, footIsApart: footIsApart, typingIn: typingIn)
+                               place: .panel, asks: asks, footIsApart: footIsApart, study: config.study, typingIn: typingIn)
                 } else {
                     Button(action: config.openCard) {
                         Text("New contact")
                             .logbookFont(15, .semibold)
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
-                    .buttonStyle(WorkspaceButtonStyle(.glass))
+                    .buttonStyle(WorkspaceButtonStyle(.litGreen))
                     .accessibilityIdentifier("logPanel.new")
                 }
             }
@@ -152,7 +154,7 @@ struct LogPanel: View {
                     }
                     let who = [contact.name, contact.place.country].filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
                     if !who.isEmpty {
-                        Text(verbatim: who)
+                        FlaggedText(text: who, country: contact.place.prefix)
                             .logbookFont(12)
                             .foregroundStyle(ChromeColours.textDim)
                     }
@@ -219,12 +221,17 @@ struct LogPanel: View {
 struct LogPanelFoot: View {
     let config: LogPanelConfig
     let log: () -> Void
+    let spot: () -> Void
 
     var body: some View {
         HStack(spacing: 14) {
             PttButton(transmit: config.transmit, linkUp: config.linkUp, mode: .hold(diameter: EntrySheet.pttDiameter),
                       holdObserver: config.holdObserver)
-            EntryLogButton(isSaving: config.model.isSaving, action: log)
+            if let study = config.study {
+                StationSpotRow(study: study, identifier: "entry.spot", missing: config.model.missing, press: spot) { logButton }
+            } else {
+                logButton
+            }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
@@ -234,4 +241,6 @@ struct LogPanelFoot: View {
             Rectangle().fill(ChromeColours.panelEdge).frame(height: 1)
         }
     }
+
+    private var logButton: some View { EntryLogButton(isSaving: config.model.isSaving, missing: config.model.missing, action: log) }
 }

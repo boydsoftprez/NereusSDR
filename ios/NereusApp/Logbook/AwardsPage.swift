@@ -20,11 +20,24 @@ final class LogStudyModel {
 
     /// Which of the Logbook's pages is open.
     var segment = LogbookPage.Segment.contacts
+    /// What the iPad's page has open beside the list, the awards and the map.
+    let desk = LogbookDesk()
+    /// The band the iPad's map is cut to; nil shows all.
+    var mapBand: String? {
+        didSet {
+            if mapBand != oldValue {
+                desk.place = nil
+                cutMap()
+            }
+        }
+    }
     private(set) var awards: [LogAward: LogAwards.Result] = [:]
     private(set) var places = LogMapGeometry.Places()
     /// The square of the station, or the one the newest contact was logged from.
     private(set) var home: LogMapGeometry.Point?
     @ObservationIgnored private var done = ""
+    /// The whole log as it was last counted, newest first.
+    private(set) var contacts: [LogContact] = []
 
     init(logbook: LogbookModel, activations: ActivationModel, nearby: NearbyPlaces, spots: SpotsModel,
          radio: @escaping () -> EntryModel.Radio?) {
@@ -53,10 +66,45 @@ final class LogStudyModel {
             return
         }
         done = key
+        self.contacts = contacts
         awards = counted.awards
         places = counted.places
+        if mapBand != nil {
+            cutMap()
+        }
         home = (LogMapGeometry.square(LogText.grid(grid))
             ?? contacts.lazy.compactMap { LogMapGeometry.square(LogText.grid($0.record["MY_GRIDSQUARE"])) }.first)?.middle
+    }
+
+    private func cutMap() {
+        places = LogMapGeometry.places(of: mapBand.map { band in contacts.filter { $0.band == band } } ?? contacts)
+    }
+
+    /// The contacts that count for an entry of an award.
+    func contacts(for award: LogAward, _ key: String) -> [LogContact] {
+        contacts.filter { $0.deletedAt == nil && award.counts(onBand: $0.band) && LogAwards.keys(award, of: $0).contains(key) }
+    }
+
+    /// Shows a contact beside the list, cut to its station so that it is in it.
+    func show(_ page: ToolsTab.Page?) {
+        guard case .logbookStation(let call, _)? = page else {
+            return
+        }
+        logbook.band = nil
+        logbook.state = nil
+        logbook.unconfirmed = false
+        logbook.search = call
+        desk.stopSelecting()
+        desk.pick(page, of: logbook)
+        segment = .contacts
+    }
+
+    /// The iPad's window became a phone's.
+    func leaveSplit() {
+        logbook.sort = LogSort()
+        logbook.unconfirmed = false
+        mapBand = nil
+        desk.stopSelecting()
     }
 
     /// Finds this phone's place and what is near it, only when that is turned on.
@@ -67,19 +115,45 @@ final class LogStudyModel {
         await nearby.refresh()
     }
 
+    // MARK: Spots
+
     /// A spot of this station, on the radio's frequency or else the last contact's. Nothing is sent by it.
     func spotMyself(_ activation: LogActivation, _ last: LogContact?) -> SpotModel {
         let radio = radio()
         let mode = radio.flatMap { EntryModel.contactMode($0.mode) } ?? last.map(LogbookText.mode) ?? ""
-        let draft = SpotDraft(call: activations.call, hertz: radio?.hertz ?? last.flatMap { LogText.hertz(of: $0.record) },
-                              mode: LogText.modeGroup(mode) == "PHONE" && ["USB", "LSB"].contains(mode) ? "SSB" : mode,
-                              program: activation.program, reference: activation.reference)
-        return SpotModel(draft, logbook: logbook) { [weak spots] in
-            guard let spots, spots.available, spots.status(.dxCluster).state != .connected else {
-                return nil
-            }
-            return "The DX cluster is not connected."
+        return spot(SpotDraft(call: activations.call, hertz: radio?.hertz ?? last.flatMap { LogText.hertz(of: $0.record) },
+                              mode: SpotDraft.mode(mode), program: activation.program, reference: activation.reference))
+    }
+
+    /// A spot of a station: on the frequency of a contact with it, or on the radio's without one. Nothing is sent by it.
+    func spot(_ call: String, _ contact: LogContact?) -> SpotModel {
+        guard let contact else {
+            let radio = radio()
+            return spot(SpotDraft(call: call, hertz: radio?.hertz,
+                                  mode: SpotDraft.mode(radio.flatMap { EntryModel.contactMode($0.mode) } ?? ""), program: nil, reference: ""))
         }
+        let place = [contact.record["POTA_REF"], contact.record["SOTA_REF"]].first { !$0.isEmpty } ?? ""
+        return spot(SpotDraft(call: contact.call, hertz: LogText.hertz(of: contact.record),
+                              mode: SpotDraft.mode(LogbookText.mode(contact)), program: nil, reference: place))
+    }
+
+    /// A spot of the station being typed. Nothing is sent by it, and the contact stays as it is.
+    func spot(_ entry: EntryModel) -> SpotModel {
+        let tuned = entry.tuned
+        return spot(SpotDraft(call: entry.typedCall ?? entry.call, hertz: tuned.hertz, mode: SpotDraft.mode(tuned.mode), program: nil,
+                              reference: entry.reference.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()))
+    }
+
+    private func spot(_ draft: SpotDraft) -> SpotModel {
+        SpotModel(draft, logbook: logbook) { [weak self] in self?.clusterReason }
+    }
+
+    /// Why no station can be spotted now, or nil.
+    var spotReason: String? { logbook.reason ?? clusterReason }
+
+    /// Why the Core's DX cluster takes nothing now, or nil.
+    private var clusterReason: String? {
+        spots.available && spots.status(.dxCluster).state != .connected ? "The DX cluster is not connected." : nil
     }
 }
 
@@ -89,7 +163,7 @@ struct AwardsPage: View {
     let find: (String, LogAwards.Entry?) -> Void
     @State private var opened: LogAward?
 
-    private static let workedColor = WorkspacePalette.rgb(0x28587C), confirmedColor = WorkspacePalette.rgb(0x3C9258)
+    static let workedColor = WorkspacePalette.rgb(0x28587C), confirmedColor = WorkspacePalette.rgb(0x3C9258)
     private static let mostRows = 30
 
     init(study: LogStudyModel, opened: LogAward? = nil, find: @escaping (String, LogAwards.Entry?) -> Void) {
@@ -239,13 +313,14 @@ struct AwardsPage: View {
             LogbookChrome.Reason(text: worked == 0 ? "Nothing worked yet." : "Everything here is confirmed.")
         }
         ForEach(open.prefix(Self.mostRows)) { row in
+            let country = award == .dxcc ? row.key : ""
             if award == .dxcc || award == .grids {
-                Button { find(row.name, nil) } label: { line(row, opens: true) }
+                Button { find(row.name, nil) } label: { line(row, country, opens: true) }
                     .buttonStyle(.plain)
                     .accessibilityHint("Shows its contacts")
                     .accessibilityIdentifier("awards.\(award.rawValue).\(row.key)")
             } else {
-                line(row, opens: false)
+                line(row, country, opens: false)
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("awards.\(award.rawValue).\(row.key)")
             }
@@ -255,10 +330,10 @@ struct AwardsPage: View {
         }
     }
 
-    private func line(_ row: LogAwards.Row, opens: Bool) -> some View {
+    private func line(_ row: LogAwards.Row, _ country: String, opens: Bool) -> some View {
         HStack(spacing: 8) {
             LogbookChrome.Side(alignment: .firstTextBaseline) {
-                Text(verbatim: row.name)
+                FlaggedText(text: row.name, country: country)
                     .logbookFont(15)
                     .foregroundStyle(ChromeColours.textBright)
                     .multilineTextAlignment(.leading)

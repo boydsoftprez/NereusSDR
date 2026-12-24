@@ -66,6 +66,9 @@ final class LogbookSettingsModel {
         self.place = place
     }
 
+    /// What this device is called.
+    var here: String { settings.isPad ? "iPad" : "phone" }
+
     // MARK: Reading
 
     /// Moves when the Core must be asked again.
@@ -171,7 +174,7 @@ final class LogbookSettingsModel {
         guard isOffered(answer) else {
             return Self.notOffered("QRZ lookups")
         }
-        return answer.canSignIn == false ? "This phone may not change the Core's sign-ins." : nil
+        return answer.canSignIn == false ? "This \(here) may not change the Core's sign-ins." : nil
     }
 
     func signIn() async {
@@ -282,6 +285,8 @@ struct LogbookSettingsPage: View {
     @Bindable var model: LogbookSettingsModel
     @ObservedObject var settings: PhoneSettings
 
+    private var here: String { model.here }
+
     var body: some View {
         SetupPageContainer {
             radioScreen
@@ -290,6 +295,8 @@ struct LogbookSettingsPage: View {
             services
             phoneCopy
         }
+        .logbookSharpTop()
+        .environment(\.thisDevice, here)
         .environment(\.colorScheme, .dark)
         .task(id: model.readKey) { await model.read() }
         .task(id: model.logbook.client.revision) { await model.count() }
@@ -309,9 +316,9 @@ struct LogbookSettingsPage: View {
 
     private var logging: some View {
         SetupPanelSection("Logging", tag: .thisPhone,
-                          note: "This phone's place stays on this phone. Only the grid square is saved, in the contact.") {
+                          note: "This \(here)'s place stays on this \(here). Only the grid square is saved, in the contact.") {
             row("Stay open after logging", "Ready for the next callsign", isOn: $settings.logStaysOpen, id: "logSettings.staysOpen")
-            row("Log from where this phone is", fromHereText,
+            row("Log from where this \(here) is", fromHereText,
                 isOn: Binding { settings.logFromHere } set: { on in Task { await model.setFromHere(on) } },
                 problem: model.place.problem, id: "logSettings.fromHere")
             row("Suggest parks and summits nearby", "For a contact made from one, or with one",
@@ -329,7 +336,7 @@ struct LogbookSettingsPage: View {
     }
 
     private var phoneCopy: some View {
-        SetupPanelSection("The log on this phone", tag: .thisPhone,
+        SetupPanelSection("The log on this \(here)", tag: .thisPhone,
                           note: "Changes that wait to be sent are kept when the log is copied again.") {
             LabeledContent("Contacts", value: model.contacts.formatted(.number.locale(Locale(identifier: "en_US"))))
                 .accessibilityIdentifier("logSettings.contacts")

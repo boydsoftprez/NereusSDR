@@ -174,6 +174,7 @@ struct ContactEditor: View {
             .padding(16)
         }
         .scrollDismissesKeyboard(.interactively)
+        .logbookSharpTop()
         .background(ConnectChrome.sheetFill.ignoresSafeArea())
         .environment(\.colorScheme, .dark)
         .workspacePresentationRoot()

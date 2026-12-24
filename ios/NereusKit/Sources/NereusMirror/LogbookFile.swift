@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 
 import Foundation
+import NereusModels
 import SQLite3
 
 /// Why the log on this phone could not be read or written. Nothing was
@@ -11,11 +12,11 @@ public enum LogbookFileError: Error, Equatable, LocalizedError, Sendable {
 
     public var errorDescription: String? {
         switch self {
-        case .damaged: "This phone's copy of the logbook is damaged. Nothing was saved."
-        case .full: "There is no room left on this phone. Nothing was saved."
-        case .notOpened: "This phone's copy of the logbook could not be opened. Nothing was saved."
-        case .newerApp: "This phone's copy of the logbook was made by a newer version of the app. Nothing was saved."
-        case .failed: "This phone's copy of the logbook could not be written. Nothing was saved."
+        case .damaged: "The copy of the logbook on this device is damaged. Nothing was saved."
+        case .full: "There is no room left on this device. Nothing was saved."
+        case .notOpened: "The copy of the logbook on this device could not be opened. Nothing was saved."
+        case .newerApp: "The copy of the logbook on this device was made by a newer version of the app. Nothing was saved."
+        case .failed: "The copy of the logbook on this device could not be written. Nothing was saved."
         }
     }
 }
@@ -35,7 +36,7 @@ enum LogbookValue {
 final class LogbookFile {
     private var handle: OpaquePointer?
     private var statements: [String: OpaquePointer] = [:]
-    private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+    fileprivate static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
     /// Opens the file, or makes it. It and the files SQLite keeps beside it
     /// can be read once the phone was unlocked after it started, so that a
@@ -56,6 +57,7 @@ final class LogbookFile {
             try run("PRAGMA journal_mode=WAL")
             try run("PRAGMA synchronous=FULL")
             try run("PRAGMA foreign_keys=OFF")
+            try addFieldReader()
         } catch {
             close()
             throw error
@@ -64,6 +66,25 @@ final class LogbookFile {
 
     deinit {
         close()
+    }
+
+    /// `adif_field(record, 'NAME')`: a detail of a contact as it is sorted,
+    /// in small letters, or NULL when the record does not have it.
+    private func addFieldReader() throws {
+        let flags = SQLITE_UTF8 | SQLITE_DETERMINISTIC | SQLITE_DIRECTONLY
+        guard sqlite3_create_function_v2(handle, "adif_field", 2, flags, nil, { context, _, values in
+            guard let values, let name = sqlite3_value_text(values[1]), let start = sqlite3_value_blob(values[0]) else {
+                return sqlite3_result_null(context)
+            }
+            let record = AdifRecord(bytes: Data(bytes: start, count: Int(sqlite3_value_bytes(values[0]))))
+            let text = LogText.searchable(record[String(cString: name)]).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else {
+                return sqlite3_result_null(context)
+            }
+            sqlite3_result_text(context, text, Int32(text.utf8.count), LogbookFile.transient)
+        }, nil, nil, nil) == SQLITE_OK else {
+            throw error()
+        }
     }
 
     private func close() {

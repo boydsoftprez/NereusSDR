@@ -220,6 +220,7 @@ struct LogStudyTests {
         #expect(shack.app.logStudy.spotMyself(activation, nil).draft.call == "W1QRA")
         for (edit, problem) in [
             ({ $0.call = "" }, "Enter a callsign."), ({ $0.call = "ALMA" }, "Check the callsign."),
+            ({ $0.megahertz = " " }, "Enter the frequency in MHz, such as 14.250."),
             ({ $0.megahertz = "13.5" }, "This frequency is outside the amateur bands."),
             ({ $0.comment = "a;b" }, "The comment cannot have a semicolon. The cluster would read a command after it."),
             ({ $0.comment = "caf\u{00E9}" }, "The cluster only takes plain English letters, numbers and signs in a comment."),
@@ -257,6 +258,33 @@ struct LogStudyTests {
         shack.logbook.noSignal = true
         #expect(model.reason == "No signal" && model.pageReason == "No signal")
         #expect(core.requests.filter { $0 == "spot" }.count == 2)
+    }
+
+    @Test("a station is spotted on its contact's frequency or as it is typed, the form stays as it was, and nothing goes by itself")
+    func spotStation() async throws {
+        let (shack, _) = try await Self.shack(places: false)
+        let core = shack.station.coreLog, study = shack.app.logStudy, entry = shack.app.logEntry
+        #expect(study.spotReason == nil)
+        let uid = try shack.log([["CALL": "K4QSH", "QSO_DATE": "20261220", "TIME_ON": "120000", "BAND": "20m", "FREQ": "14.285",
+                                  "MODE": "SSB", "SUBMODE": "USB", "POTA_REF": "US-9010"]])[0]
+        await shack.tell()
+        let contact = try #require(try await shack.logbook.client.copy?.contact(uid))
+        let model = study.spot("K4QSH", contact)
+        #expect(model.draft.line == "DX 14285.0 K4QSH SSB US-9010" && model.title == "Spot K4QSH" && model.reason == nil)
+        entry.choose(other: true)
+        entry.otherMegahertz = "7.030"
+        entry.otherMode = "CW"
+        entry.call = "k7qrc"
+        entry.note = "Porch"
+        #expect(study.spot(entry).draft.line == "DX 7030.0 K7QRC CW")
+        #expect(entry.call == "k7qrc" && entry.note == "Porch")
+        #expect(core.spots.isEmpty && !core.requests.contains("spot"), "nothing goes by itself")
+        await model.send()
+        #expect(core.spots == ["DX 14285.0 K4QSH SSB US-9010"])
+        entry.clear()
+        #expect(study.spot(entry).reason == "Enter a callsign.")
+        await shack.app.disconnect()
+        #expect(study.spotReason == "Core offline" && model.reason == "Core offline")
     }
 
     // MARK: Nearby

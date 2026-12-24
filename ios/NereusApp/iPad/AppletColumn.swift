@@ -13,6 +13,8 @@
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-12-22: Station logbook plan Task 34, the Log panel under the S-Meter, with PTT and
 //   Log contact over the keyboard. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-23: Station logbook plan Task 34, Spot beside Log contact.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import SwiftUI
 
@@ -58,6 +60,7 @@ struct AppletColumn: View {
     @State private var logField: String?
     /// Each press of Log contact in the foot over the keyboard.
     @State private var logPresses = 0
+    @State private var spotPresses = 0
     /// The column's foot on the screen, where the keyboard's top is measured.
     @State private var columnFoot: CGFloat = 0
     @Environment(\.keyboardTop) private var keyboardTop
@@ -146,7 +149,7 @@ struct AppletColumn: View {
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if covered > 0, let log {
-                    LogPanelFoot(config: log) { logPresses += 1 }
+                    LogPanelFoot(config: log, log: { logPresses += 1 }, spot: { spotPresses += 1 })
                         .padding(.bottom, covered)
                 } else if pinned, let roundtable {
                     RoundtableAppletFoot(roundtable: roundtable.roundtable, transmit: transmit, scroll: roomScroll,
@@ -193,7 +196,7 @@ struct AppletColumn: View {
             AnalogSMeter(model: main.sMeter)
         case .log:
             if let log {
-                LogPanel(log, hasForm: true, asks: EntrySheet.Asks(callsign: log.request, log: logPresses),
+                LogPanel(log, hasForm: true, asks: EntrySheet.Asks(callsign: log.request, log: logPresses, spot: spotPresses),
                          footIsApart: covered > 0, typingIn: { logField = $0 })
                     .id(LogPanel.id)
             }
