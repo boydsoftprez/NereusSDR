@@ -8,6 +8,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-24 - Auto spacing thins the frequency scale's labels where they
+//                would run together (144.10 and up is wider than 14.10).
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-23 - Transverters (VHF0-VHF13): the extended view can be held with
 //                a reason. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-23 - Transverters (VHF0-VHF13): band zoom shows
@@ -9440,7 +9443,8 @@ void SpectrumWidget::drawFreqScale(QPainter& p, const QRect& r)
     qreal lastNarrowLabelRight = r.left() - 8.0;
     const qreal narrowLabelRight = std::min<qreal>(r.right(), waterfallLiveButtonRect(QRect(0, r.bottom() + 1, width(), 1)).left() - 6.0);
     // Display pill plan Task 4: with a fixed spacing the labels are thinned
-    // so they do not run into each other. Auto never thins.
+    // so they do not run into each other. Auto thins further down, and only
+    // where its labels do not fit.
     // From AetherSDR src/gui/SpectrumWidget.cpp:17021-17028, 17039 [@1e0718ad]
     // NereusSDR, based on AetherSDR: a label is kept by its frequency
     // (every Nth multiple of the spacing), not by its place among the
@@ -9479,31 +9483,25 @@ void SpectrumWidget::drawFreqScale(QPainter& p, const QRect& r)
         }
     }
 
-    double startFreq = std::ceil((m_centerHz - m_bandwidthHz / 2.0) / freqStep) * freqStep;
-    for (double f = startFreq; f < m_centerHz + m_bandwidthHz / 2.0; f += freqStep) {
-        // Label only every Nth line to prevent overlap
-        if (labelEvery > 1
-            && (std::llround(f / freqStep) % labelEvery) != 0) {
-            continue;
-        }
-
-        int x = hzToX(f, r);
-        // Format as MHz with appropriate decimals
-        double mhz = f / 1.0e6;
-        QString label;
+    // Format as MHz with appropriate decimals
+    const auto labelText = [&](double f) {
+        const double mhz = f / 1.0e6;
         if (fixedNeedsKhzDigit) {
-            label = QString::number(mhz, 'f', 3);
-        } else if (freqStep >= 100000.0) {
-            label = QString::number(mhz, 'f', 1);
-        } else if (freqStep >= 10000.0) {
-            label = QString::number(mhz, 'f', 2);
-        } else {
-            label = QString::number(mhz, 'f', 3);
+            return QString::number(mhz, 'f', 3);
         }
-
-        // Cached QStaticText render — see m_freqLabelCache comment in
-        // SpectrumWidget.h.  Working set grows as the user pans but
-        // converges quickly because the format strings repeat.
+        if (freqStep >= 100000.0) {
+            return QString::number(mhz, 'f', 1);
+        }
+        if (freqStep >= 10000.0) {
+            return QString::number(mhz, 'f', 2);
+        }
+        return QString::number(mhz, 'f', 3);
+    };
+    // Cached QStaticText render — see m_freqLabelCache comment in
+    // SpectrumWidget.h.  Working set grows as the user pans but
+    // converges quickly because the format strings repeat.
+    const auto cachedLabel = [&](double f) -> const QStaticText& {
+        const QString label = labelText(f);
         auto cit = m_freqLabelCache.find(label);
         if (cit == m_freqLabelCache.end()) {
             QStaticText st(label);
@@ -9511,6 +9509,36 @@ void SpectrumWidget::drawFreqScale(QPainter& p, const QRect& r)
             cit = m_freqLabelCache.insert(label, std::move(st));
         }
         cit.value().prepare(p.transform(), font);
+        return cit.value();
+    };
+
+    const double startFreq = std::ceil((m_centerHz - m_bandwidthHz / 2.0) / freqStep) * freqStep;
+    const double endFreq = m_centerHz + m_bandwidthHz / 2.0;
+
+    // Auto: every line has its label while the widest one, and a small gap,
+    // fits the step; otherwise every Nth, by frequency as above. The ticks
+    // are already drawn and keep their places. The narrow layout below drops
+    // its own crowded labels.
+    if (m_freqGridSpacingHz <= 0 && r.width() >= kFreqScaleNarrowWidth && m_bandwidthHz > 0.0) {
+        const double pxPerStep = (freqStep / m_bandwidthHz) * r.width();
+        qreal widest = 0.0;
+        for (double f = startFreq; f < endFreq; f += freqStep) {
+            widest = std::max(widest, cachedLabel(f).size().width());
+        }
+        if (widest + kFreqScaleLabelGap > pxPerStep) {
+            labelEvery = static_cast<int>(std::ceil((widest + kFreqScaleLabelGap) / pxPerStep));
+        }
+    }
+
+    for (double f = startFreq; f < endFreq; f += freqStep) {
+        // Label only every Nth line to prevent overlap
+        if (labelEvery > 1
+            && (std::llround(f / freqStep) % labelEvery) != 0) {
+            continue;
+        }
+
+        int x = hzToX(f, r);
+        const QStaticText& label = cachedLabel(f);
 
         // Position the cached text inside the same 60-wide rect that
         // drawText was using, honoring the configured alignment.  The
@@ -9518,7 +9546,7 @@ void SpectrumWidget::drawFreqScale(QPainter& p, const QRect& r)
         // The numbers sit below the ticks, centred in the room left.
         const QRectF textRect(x - 30, r.top() + kFreqScaleTickH, 60,
                               r.height() - kFreqScaleTickH);
-        const QSizeF labelSize = cit.value().size();
+        const QSizeF labelSize = label.size();
         qreal lx = textRect.left();   // AlignLeft default
         if (baseFlags & Qt::AlignHCenter) {
             lx = textRect.center().x() - labelSize.width() / 2.0;
@@ -9526,12 +9554,12 @@ void SpectrumWidget::drawFreqScale(QPainter& p, const QRect& r)
             lx = textRect.right() - labelSize.width();
         }
         // Narrow rail/inspector layouts keep readable labels without changing the RF grid.
-        if (r.width() < 520) {
+        if (r.width() < kFreqScaleNarrowWidth) {
             if (lx < lastNarrowLabelRight + 8.0 || lx + labelSize.width() > narrowLabelRight) { continue; }
             lastNarrowLabelRight = lx + labelSize.width();
         }
         const qreal ly = textRect.center().y() - labelSize.height() / 2.0;
-        p.drawStaticText(QPointF(lx, ly), cit.value());
+        p.drawStaticText(QPointF(lx, ly), label);
         // 2026-10-16: counted only once drawn, after the narrow-layout skip
         // above, so the test counter matches the labels on screen.
         ++m_freqScaleLabelsDrawn;

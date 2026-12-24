@@ -4714,6 +4714,10 @@ private:
     // in the label colour at kFreqScaleTickAlpha.
     static constexpr int kFreqScaleTickH = 2;
     static constexpr int kFreqScaleTicksPerLabel = 5;
+    // Below this width the scale drops each label that would touch the last.
+    static constexpr int kFreqScaleNarrowWidth = 520;
+    // Auto spacing keeps this much room between two labels, in pixels.
+    static constexpr qreal kFreqScaleLabelGap = 4.0;
     static constexpr int kFreqScaleTickAlpha = 128;
     static constexpr int kDividerH = 4;
     static constexpr int kDbmStripW = 36;
