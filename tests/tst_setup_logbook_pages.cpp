@@ -423,7 +423,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(words(page, "wavelogPlacesHelp").contains("A newer key lists them all."), 30000);
         QCOMPARE(row()->currentText(), "Do not send");
         QVERIFY(row()->findData("3") >= 0);
-        QVERIFY(row()->findData("7") < 0);
+        QVERIFY(row()->findData("7") >= 0); // Its name is known from the sign-in.
         const QJsonObject known = desk.does("wavelog", "locations");
         QCOMPARE(known.value("locations").toArray().first().toObject().value("wavelog").toString(), "doNotSend");
     }
