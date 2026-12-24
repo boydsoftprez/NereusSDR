@@ -51,6 +51,7 @@
 
 #include <QMetaProperty>
 #include <QSignalSpy>
+#include <QTimeZone>
 
 #include "OperatorWording.h"
 #include "core/AppSettings.h"
@@ -272,7 +273,7 @@ private slots:
         spot.source = QStringLiteral("Cluster");
         spot.spotterCallsign = QStringLiteral("W3LPL");
         spot.comment = QStringLiteral("big signal");
-        spot.timestamp = QDateTime(QDate(2026, 9, 26), QTime(18, 24), Qt::UTC);
+        spot.timestamp = QDateTime(QDate(2026, 9, 26), QTime(18, 24), QTimeZone::utc());
         const QJsonObject f = SpotSourceHost::spotRecordFields(spot, nullptr);
         QCOMPARE(f.keys(), (QStringList{"band", "bearingDeg", "call", "comment", "dxccColour",
                                         "dxccPriority", "frequencyHz", "mode", "resolvedMode",
@@ -402,7 +403,7 @@ private slots:
         spot.callsign = QStringLiteral("W1AW");
         spot.mode = QStringLiteral("FT8");
         spot.source = QStringLiteral("PSK");
-        spot.timestamp = QDateTime(QDate(2026, 9, 28), QTime(12, 0), Qt::UTC);
+        spot.timestamp = QDateTime(QDate(2026, 9, 28), QTime(12, 0), QTimeZone::utc());
         spot.rxFreqMhz = 144.174;
         QCOMPARE(SpotSourceHost::spotRecordFields(spot, nullptr).value("band").toInt(), 27);
         spot.rxFreqMhz = 144.0;
