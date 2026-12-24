@@ -8,6 +8,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-24 - The CW page's serial port list resets its model before its
+//                 rows change (resetItemsBeforeRowChange). J.J. Boyd
+//                 (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-23 - Transverters: the key in the radio's jack needs MOX first
 //                 where the output pins switch. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Claude Code.
@@ -2813,6 +2816,7 @@ void CwSetupPage::refreshSerialPorts()
         ports.prepend(current);
     }
     QSignalBlocker block(m_serialPort);
+    resetItemsBeforeRowChange(m_serialPort);
     m_serialPort->clear();
     m_serialPort->addItem(QStringLiteral("None"), QString());
     for (const QString& port : std::as_const(ports)) {

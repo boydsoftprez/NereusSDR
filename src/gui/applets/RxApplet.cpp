@@ -9,6 +9,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-24 - syncCombo resets the model before its rows change
+//                (resetItemsBeforeRowChange). J.J. Boyd (KG4VCF), AI-assisted
+//                via Claude Code.
 //   2026-12-23 - Transverters (VHF0-VHF13): the receive antenna button shows
 //                the jack in use, and why it cannot be changed. J.J. Boyd
 //                (KG4VCF), AI-assisted via Claude Code.
@@ -3173,6 +3176,7 @@ void syncCombo(const QComboBox* from, QComboBox* to)
         }
     }
     if (!same) {
+        resetItemsBeforeRowChange(to);
         to->clear();
         for (int i = 0; i < from->count(); ++i) {
             to->addItem(from->itemText(i), from->itemData(i));

@@ -22,10 +22,13 @@
 //                Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): original test. J.J. Boyd
 //                (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-24 - Accessibility over the list.
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
 
+#include <QAccessible>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -38,6 +41,7 @@
 #include <QSpinBox>
 #include <QTableWidget>
 
+#include "ExpiredAccessibleCells.h"
 #include "core/AppSettings.h"
 #include "core/BoardCapabilities.h"
 #include "core/IoBoardHl2.h"
@@ -103,6 +107,36 @@ struct Bench {
     QString text(const char* name) const { return find<QLabel>(name)->text(); }
     void set(const char* name, double value) const { find<QDoubleSpinBox>(name)->setValue(value); }
 };
+
+// What an assistive client reads in the list, row by row.
+QStringList readRows(QTableWidget* list)
+{
+    QStringList rows;
+    QAccessibleInterface* const table = QAccessible::queryAccessibleInterface(list);
+    for (int row = 0; row < list->rowCount(); ++row) {
+        QStringList cells;
+        for (int column = 1; column < list->columnCount(); ++column) {
+            QAccessibleInterface* const cell = table->tableInterface()->cellAt(row, column);
+            cells << (cell != nullptr && cell->isValid() ? cell->text(QAccessible::Name)
+                                                         : QStringLiteral("<gone>"));
+        }
+        rows << cells.join(QLatin1Char('|'));
+    }
+    return rows;
+}
+
+QStringList shownRows(const QTableWidget* list)
+{
+    QStringList rows;
+    for (int row = 0; row < list->rowCount(); ++row) {
+        QStringList cells;
+        for (int column = 1; column < list->columnCount(); ++column) {
+            cells << list->item(row, column)->text();
+        }
+        rows << cells.join(QLatin1Char('|'));
+    }
+    return rows;
+}
 
 } // namespace
 
@@ -448,6 +482,74 @@ private slots:
         QCOMPARE(b.table().tunePowerFromTransverter(), !before);
         b.table().setTunePowerFromTransverter(before);
         QCOMPARE(tune->isChecked(), before);
+    }
+
+    // Adding one with the list read by VoiceOver crashed: macOS had deleted
+    // the cells it read, and Qt looked one up when the rows went.
+    void the_list_survives_changes_with_accessibility_on()
+    {
+        ExpiredAccessibleCells::ActiveScope accessibility;
+        QVERIFY(QAccessible::isActive());
+        Bench b;
+        auto* const list = b.find<QTableWidget>("transverterList");
+        auto* const input = b.find<QComboBox>("transverterInput");
+        auto* const add = b.find<QPushButton>("transverterAdd");
+        auto* const remove = b.find<QPushButton>("transverterRemove");
+        // The boxes of rows built again go with the event loop.
+        const auto settle = []() {
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        };
+
+        for (int count = 1; count <= 3; ++count) {
+            QVERIFY(ExpiredAccessibleCells::expire(list) > 0);
+            add->click();
+            settle();
+            QCOMPARE(list->rowCount(), count);
+            QCOMPARE(readRows(list), shownRows(list));
+        }
+
+        // On and off, and new text, change no row: the cells already read
+        // stay, with the new words in them.
+        QVERIFY(b.table().setSlot(1, transverter(QStringLiteral("432"), 432, 434, 404)));
+        const QList<QAccessible::Id> read = ExpiredAccessibleCells::walk(list);
+        QSignalSpy announced(list->model(), &QAbstractItemModel::dataChanged);
+        auto* const box = b.find<QCheckBox>("transverterEnabled1");
+        for (const bool on : {false, true}) {
+            box->click();
+            QCOMPARE(b.table().slot(1).enabled, on);
+            QCOMPARE(b.find<QCheckBox>("transverterEnabled1"), box);
+            QAccessibleInterface* const boxRead = QAccessible::queryAccessibleInterface(box);
+            QCOMPARE(boxRead->text(QAccessible::Name), QStringLiteral("432 on"));
+            QCOMPARE(bool(boxRead->state().checked), on);
+        }
+        QVERIFY(b.table().setSlot(1, transverter(QStringLiteral("70CM"), 432, 434, 404)));
+        QCOMPARE(announced.count(), 0);
+        QCOMPARE(ExpiredAccessibleCells::walk(list), read);
+        QVERIFY(readRows(list).at(1).startsWith(QStringLiteral("70CM|432.000 to 434.000")));
+
+        // The middle one, then the rest.
+        b.tab->selectSlot(1);
+        for (int left = 2; left >= 0; --left) {
+            QVERIFY(ExpiredAccessibleCells::expire(list) > 0);
+            remove->click();
+            settle();
+            QCOMPARE(b.text("transverterCount"), QStringLiteral("%1 of 14").arg(left));
+            if (left > 0) {
+                QCOMPARE(readRows(list), shownRows(list));
+            }
+        }
+        QCOMPARE(QAccessible::queryAccessibleInterface(list)->tableInterface()->cellAt(0, 0)
+                     ->text(QAccessible::Name),
+                 QStringLiteral("No transverters."));
+
+        // Another radio's jacks fill the Input list again.
+        QVERIFY(b.table().setSlot(0, transverter(QStringLiteral("144H"), 144, 146, 116)));
+        QVERIFY(ExpiredAccessibleCells::expire(input->view()) > 0);
+        const int before = input->count();
+        b.model.setHpsdrModelForTest(HPSDRModel::HERMESLITE);
+        b.model.setBoardRowForTest(BoardCapsTable::forModel(HPSDRModel::HERMESLITE));
+        b.table().setTunePowerFromTransverter(!b.table().tunePowerFromTransverter());
+        QVERIFY(input->count() != before);
     }
 
     void on_the_air_drive_pins_and_remove_are_locked()

@@ -46,6 +46,10 @@
 //                and leftover height goes to the bottom of the tab instead of
 //                a blank band above the TX Pin Action header row. J.J. Boyd
 //                (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-24 - The USB BCD lists are filled again only when their rows
+//                changed, after a model reset (resetItemsBeforeRowChange), so
+//                keying with accessibility on cannot read a deleted cell.
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): the XVTR row is gone; the TX
 //                Pin Action box is OcPinActionBox. J.J. Boyd (KG4VCF),
 //                AI-assisted via Claude Code.
@@ -101,6 +105,7 @@
 #include "core/OcMatrix.h"
 #include "core/accessories/PennyLaneController.h"
 #include "gui/ComboStyle.h"
+#include "gui/QtCocoaAccessibleTableCache.h"
 #include "models/Band.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
@@ -121,7 +126,38 @@
 #include <QTimer>
 #include <QVBoxLayout>
 
+#include <algorithm>
+#include <utility>
+
 namespace NereusSDR {
+
+namespace {
+
+using ComboRow = std::pair<QString, QVariant>;  ///< Text and data.
+
+// Shows `rows` in the combo with the one holding `current` chosen. The rows
+// are touched only when they differ, without a signal either way.
+void showRows(QComboBox* combo, const QList<ComboRow>& rows, const QVariant& current)
+{
+    const QSignalBlocker blocker(combo);
+    bool same = combo->count() == rows.size();
+    for (int i = 0; same && i < rows.size(); ++i) {
+        same = combo->itemText(i) == rows.at(i).first && combo->itemData(i) == rows.at(i).second;
+    }
+    if (!same) {
+        resetItemsBeforeRowChange(combo);
+        combo->clear();
+        for (const auto& [text, data] : rows) {
+            combo->addItem(text, data);
+        }
+    }
+    const auto chosen = std::find_if(rows.cbegin(), rows.cend(), [&current](const ComboRow& row) {
+        return row.second == current;
+    });
+    combo->setCurrentIndex(chosen == rows.cend() ? 0 : int(chosen - rows.cbegin()));
+}
+
+} // namespace
 
 // Returns true if the band should be greyed out (GEN/WWV have no OC sense)
 static bool bandIsGrey(Band b)
@@ -314,30 +350,33 @@ OcOutputsHfTab::OcOutputsHfTab(RadioModel* model, OcMatrix* ocMatrix,
                     const QSignalBlocker blocker(enabled);
                     enabled->setChecked(choice.enabled);
                     if (!adapter->view()->isVisible()) {
-                        const QSignalBlocker blockSerial(adapter);
-                        adapter->clear();
-                        adapter->addItem(tr("Select an FTDI adapter"), QString());
+                        QList<ComboRow> rows{{tr("Select an FTDI adapter"), QString()}};
+                        const auto listed = [&rows](const QString& serial) {
+                            return std::any_of(rows.cbegin(), rows.cend(), [&serial](const ComboRow& row) {
+                                return row.second.toString() == serial;
+                            });
+                        };
                         for (const auto& serial : view.devices) {
-                            if (adapter->findData(serial) < 0) { adapter->addItem(serial, serial); }
+                            if (!listed(serial)) { rows.append({serial, serial}); }
                         }
-                        if (!choice.serial.isEmpty() && adapter->findData(choice.serial) < 0) {
-                            adapter->addItem(tr("%1 (saved)").arg(choice.serial), choice.serial);
+                        if (!listed(choice.serial)) {
+                            rows.append({tr("%1 (saved)").arg(choice.serial), choice.serial});
                         }
-                        adapter->setCurrentIndex(choice.serial.isEmpty() ? 0 : adapter->findData(choice.serial));
+                        showRows(adapter, rows, choice.serial);
                     }
                     if (!source->view()->isVisible()) {
-                        const QSignalBlocker blockSource(source);
-                        source->clear();
-                        source->addItem(tr("Receiver 1"), 0);
-                        source->addItem(tr("Transmit slice"), -1);
+                        QList<ComboRow> rows{{tr("Receiver 1"), 0}, {tr("Transmit slice"), -1}};
                         for (const auto* slice : model->slices()) {
                             if (slice->sliceIndex() == 0) { continue; }
-                            source->addItem(tr("Slice %1").arg(slice->sliceLetter()), slice->sliceIndex());
+                            rows.append({tr("Slice %1").arg(slice->sliceLetter()), slice->sliceIndex()});
                         }
-                        if (source->findData(choice.source) < 0) {
-                            source->addItem(tr("Selected slice unavailable"), choice.source);
+                        const bool listed = std::any_of(rows.cbegin(), rows.cend(), [&choice](const ComboRow& row) {
+                            return row.second.toInt() == choice.source;
+                        });
+                        if (!listed) {
+                            rows.append({tr("Selected slice unavailable"), choice.source});
                         }
-                        source->setCurrentIndex(source->findData(choice.source));
+                        showRows(source, rows, choice.source);
                     }
                 };
                 connect(output, &UsbBcdOutput::changed, bcdGroup, render);

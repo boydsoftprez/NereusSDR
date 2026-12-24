@@ -6,6 +6,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-24 - The list and the Input box change rows only after a model
+//                reset (resetItemsBeforeRowChange), so accessibility cannot
+//                read a deleted cell. J.J. Boyd (KG4VCF), AI-assisted via
+//                Claude Code.
 //   2026-12-23 - Transverters (VHF0-VHF13): the On box is a transmit setting.
 //                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-23 - The warning about a Hermes Lite 2's key jack. J.J. Boyd
@@ -38,6 +42,7 @@
 #include "core/SkuUiProfile.h"
 #include "core/accessories/AlexController.h"
 #include "core/accessories/TransverterFacade.h"
+#include "gui/QtCocoaAccessibleTableCache.h"
 #include "gui/StyleConstants.h"
 #include "gui/setup/HotKeySetupCommon.h"
 #include "gui/setup/SetupFit.h"
@@ -785,6 +790,8 @@ void TransvertersTab::refreshList()
         m_listSlots = used;
         m_enabledBoxes.clear();
         m_list->clearSpans();
+        // Drops the cell widgets too; every row is built again below.
+        resetItemsBeforeRowChange(m_list);
         m_list->setRowCount(0);
         m_list->setRowCount(std::max(1, int(used.size())));
         for (int row = 0; row < used.size(); ++row) {
@@ -815,6 +822,10 @@ void TransvertersTab::refreshList()
         }
     }
 
+    // With accessibility on, macOS drops the cells VoiceOver holds each time
+    // the table announces a change, and they then read as nothing. The cells
+    // read their text from the items, so new text is only painted.
+    const QSignalBlocker quietItems(itemViewResetsActive() ? m_list->model() : nullptr);
     const SkuUiProfile sku = skuUiProfileFor(m_model->hardwareProfile().model);
     for (int row = 0; row < used.size(); ++row) {
         const Transverter t = shown(used.at(row));
@@ -845,6 +856,7 @@ void TransvertersTab::refreshList()
                         : complete ? tr("Off keeps the settings but takes %1 out of use.").arg(t.name)
                                    : ifText(t));
     }
+    m_list->viewport()->update();
     if (const int row = int(used.indexOf(m_slot)); row >= 0 && m_list->currentRow() != row) {
         m_list->setCurrentCell(row, kColumnName);
     }
@@ -891,6 +903,7 @@ void TransvertersTab::refreshReceive(const Transverter& transverter)
             && m_input->itemText(i) == jackLabel(sku, jacks.at(i));
     }
     if (!same) {
+        resetItemsBeforeRowChange(m_input);
         m_input->clear();
         for (const RxJack jack : jacks) {
             m_input->addItem(jackLabel(sku, jack), int(jack));
