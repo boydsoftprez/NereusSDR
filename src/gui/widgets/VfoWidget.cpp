@@ -24,6 +24,9 @@
 //   2026-12-25 - A digit step past the lowest or highest frequency does
 //                nothing. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                Claude Code.
+//   2026-12-24 - The flag measures itself again once a new mode's filter
+//                buttons are shown, so none is cut off. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 //   2026-12-25 - The APF rows say why they are disabled on an older Core.
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-23 - APF type, bandwidth and gain under the tune slider, in CW
@@ -3254,6 +3257,16 @@ void VfoWidget::rebuildFilterButtons(DSPMode mode)
     }
     QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
     adjustSize();
+    // Qt shows a button added to a visible flag in a queued call, and setMode()
+    // shows or hides the RADE row after this, so the height above can still be
+    // the last mode's. Measure again behind both.
+    QMetaObject::invokeMethod(this, [this] {
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
+        adjustSize();
+        if (parentWidget()) {
+            parentWidget()->update();
+        }
+    }, Qt::QueuedConnection);
 }
 
 // ---- Stage C2: FilterPresetStore coupling ----
