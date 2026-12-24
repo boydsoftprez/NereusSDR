@@ -10,33 +10,16 @@ struct ContactsList: View {
     @Bindable var model: LogbookModel
     let open: (ToolsTab.Page) -> Void
     @FocusState private var typing: Bool
+    @Environment(\.bandOnScreen) private var tabShown
 
     static let prompt = "Look up or search\u{2026}"
 
     var body: some View {
         searchBox
-        bandChoice
-        if let state = model.state {
-            LogbookChrome.Side {
-                Text(verbatim: "Only \(state.name)")
-                    .logbookFont(14, .semibold)
-                    .foregroundStyle(ChromeColours.textBright)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityIdentifier("logbook.state")
-                Button {
-                    model.state = nil
-                } label: {
-                    Text("Show all states")
-                        .logbookFont(14, .semibold)
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: 36)
-                }
-                .buttonStyle(WorkspaceButtonStyle(.raised))
-                .accessibilityIdentifier("logbook.state.all")
-            }
-        }
+        BandChoice(chosen: $model.band)
+        StateLine(model: model)
         LogbookChrome.Side {
-            Text(countText)
+            Text(Self.countText(model))
                 .logbookFont(13)
                 .foregroundStyle(ChromeColours.textDim)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -60,7 +43,7 @@ struct ContactsList: View {
             }
         }
         if model.rows.isEmpty {
-            if let empty {
+            if let empty = Self.empty(model) {
                 Text(empty)
                     .logbookFont(14)
                     .foregroundStyle(ChromeColours.textDim)
@@ -90,22 +73,23 @@ struct ContactsList: View {
         }
     }
 
-    private var countText: String {
+    static func countText(_ model: LogbookModel) -> String {
         if model.client.isCopying {
             return "Copying the log from the Core\u{2026}"
         }
-        return LogbookText.contacts(model.total) + (model.reason == nil ? "" : " \u{00B7} this phone's copy")
+        return LogbookText.contacts(model.total) + (model.reason == nil ? "" : " \u{00B7} this \(LogbookText.here)'s copy")
     }
 
     /// What an empty list says; nil when there is no log to be empty.
-    private var empty: String? {
+    static func empty(_ model: LogbookModel) -> String? {
         guard model.client.copy != nil, !model.client.isCopying else {
             return nil
         }
-        if model.entered != nil, model.band == nil, model.state == nil {
+        let isWhole = model.band == nil && model.state == nil && !model.unconfirmed
+        if model.entered != nil, isWhole {
             return "Not in your log yet."
         }
-        return model.search.isEmpty && model.band == nil && model.state == nil ? "No contacts yet." : "Nothing matches."
+        return model.search.isEmpty && isWhole ? "No contacts yet." : "Nothing matches."
     }
 
     private var searchBox: some View {
@@ -128,6 +112,11 @@ struct ContactsList: View {
             .padding(.horizontal, 12)
             .frame(minHeight: 44)
             .workspaceInset()
+            .background {
+                if tabShown {
+                    LogbookKey("Search the log", "f", .command) { typing = true }
+                }
+            }
             if typing || !model.search.isEmpty {
                 Button {
                     model.search = ""
@@ -143,8 +132,14 @@ struct ContactsList: View {
             }
         }
     }
+}
 
-    private var bandChoice: some View {
+/// All, or one band.
+struct BandChoice: View {
+    @Binding var chosen: String?
+    var identifier = "logbook.band"
+
+    var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
                 chip("All", nil)
@@ -154,9 +149,9 @@ struct ContactsList: View {
     }
 
     private func chip(_ title: String, _ band: String?) -> some View {
-        let chosen = model.band == band
+        let chosen = self.chosen == band
         return Button {
-            model.band = band
+            self.chosen = band
         } label: {
             Text(title)
                 .logbookFont(14, .semibold)
@@ -166,7 +161,34 @@ struct ContactsList: View {
         .buttonStyle(WorkspaceButtonStyle(chosen ? .glass : .raised))
         .accessibilityLabel(band == nil ? "All bands" : title)
         .accessibilityAddTraits(chosen ? .isSelected : [])
-        .accessibilityIdentifier("logbook.band.\(title)")
+        .accessibilityIdentifier("\(identifier).\(title)")
+    }
+}
+
+/// The state the list is cut to, and the way out of it.
+struct StateLine: View {
+    let model: LogbookModel
+
+    var body: some View {
+        if let state = model.state {
+            LogbookChrome.Side {
+                Text(verbatim: "Only \(state.name)")
+                    .logbookFont(14, .semibold)
+                    .foregroundStyle(ChromeColours.textBright)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("logbook.state")
+                Button {
+                    model.state = nil
+                } label: {
+                    Text("Show all states")
+                        .logbookFont(14, .semibold)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 36)
+                }
+                .buttonStyle(WorkspaceButtonStyle(.raised))
+                .accessibilityIdentifier("logbook.state.all")
+            }
+        }
     }
 }
 
@@ -183,7 +205,7 @@ private struct LookUpCard: View {
                 .logbookFont(18, .bold, .monospaced)
                 .foregroundStyle(ConnectChrome.codeText)
             if !station.status.place.country.isEmpty {
-                Text(verbatim: station.status.place.country)
+                FlaggedText(text: station.status.place.country, country: station.status.place.prefix)
                     .logbookFont(14)
                     .foregroundStyle(ChromeColours.text)
             }
@@ -209,6 +231,25 @@ struct StationTags: View {
                 LogbookChrome.Tag(text: "New country", tone: .new)
             }
             LogbookChrome.Tag(text: LogbookText.worked(station.all.count { $0.deletedAt == nil }))
+        }
+    }
+}
+
+/// Contacts under one another in a box.
+struct ContactCard: View {
+    let contacts: [LogContact]
+    let open: (LogContact) -> Void
+
+    var body: some View {
+        SpotHubPage.Card {
+            LazyVStack(spacing: 0) {
+                ForEach(contacts) { contact in
+                    if contact.uid != contacts.first?.uid {
+                        SpotHubPage.Line()
+                    }
+                    ContactRow(contact: contact) { open(contact) }
+                }
+            }
         }
     }
 }
@@ -249,7 +290,7 @@ struct ContactRow: View {
                             .fixedSize()
                     }
                     if !who.isEmpty {
-                        Text(verbatim: who)
+                        FlaggedText(text: who, country: showsCall ? contact.place.prefix : "")
                             .logbookFont(13)
                             .foregroundStyle(ChromeColours.textDim)
                             .multilineTextAlignment(.leading)
@@ -274,7 +315,8 @@ struct ContactRow: View {
         return parts.filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
     }
 
-    private var spoken: String {
+    /// What VoiceOver says of it.
+    var spoken: String {
         let mark = contact.needsYou ? "needs you" : contact.isWaiting ? "waiting" : ""
         return [contact.call, contact.band, LogbookText.mode(contact), contact.name, contact.place.country, LogbookText.day(contact),
                 mark].filter { !$0.isEmpty }.joined(separator: ", ")

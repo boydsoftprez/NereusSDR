@@ -41,6 +41,8 @@ public struct LogSort: Codable, Equatable, Sendable {
     public enum Column: String, Codable, CaseIterable, Sendable {
         case time, call, band, frequency, mode, modeGroup, country, continent, state, cqZone, ituZone, grid
         case park, myPark, summit, mySummit, contest, confirmed, deleted
+        /// The operator's name in any letters, and the reports as numbers.
+        case name, sent, received
     }
 
     public var column: Column

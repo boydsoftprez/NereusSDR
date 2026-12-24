@@ -81,6 +81,7 @@ struct QuestionPage: View {
             }
             .padding(16)
         }
+        .logbookSharpTop()
         .background(ConnectChrome.sheetFill.ignoresSafeArea())
         .environment(\.colorScheme, .dark)
         .workspacePresentationRoot()

@@ -14,8 +14,13 @@ struct LogCardPlace: Equatable {
     var frequency = CGRect.null
     /// The other slices' flags, which it covers only where there is no other room.
     var flags: [CGRect] = []
-    /// What it keeps off where it can: VOICE, the dial, zoom, and where the transmit meters come.
+    /// VOICE, which it covers only where a keyboard leaves no other room.
+    var voice = CGRect.null
+    /// What it keeps off where it can: the dial and zoom.
     var rather: [CGRect] = []
+    /// Where the transmit meters come with no card. The card leaves them
+    /// that room, or room beside itself, where there is either.
+    var meters = CGRect.null
     /// The top of the screen's keyboard; the band's foot without one.
     var keyboard: CGFloat = .infinity
 
@@ -27,22 +32,51 @@ struct LogCardPlace: Equatable {
     /// Lower than this it shows too little of the form, which scrolls between its top line and its foot.
     static let leastHeight: CGFloat = 200
 
-    /// The card's frame. Whole, or most of it with the form scrolling, off
-    /// everything it can keep off; else off less; else what there is. On a small iPad with the column beside the band and the
-    /// keyboard up there may be no room beside the frequency: the card then
-    /// covers as little of that flag as it can, and has the frequency on its
-    /// own top line. It never covers PTT or the button column, and is null
-    /// where only that is possible.
+    /// What the card keeps off, how much of the form it shows at least, and
+    /// how narrow the transmit meters may be beside it; nil leaves them out.
+    /// `over` lets those come over the dial and zoom.
+    private typealias Tier = (clear: [CGRect], share: CGFloat, meters: CGFloat?, over: Bool)
+
+    /// The card's frame. The transmit meters come first: the form is cut,
+    /// and scrolls, before it covers them. Then whole, or most of it, off
+    /// everything it can keep off; else off less; else what there is. On a
+    /// small iPad with the column beside the band and the keyboard up there
+    /// may be no room beside the frequency: the card then covers as little of
+    /// that flag as it can, and has the frequency on its own top line. It
+    /// never covers PTT or the button column, and is null where only that is
+    /// possible.
     var frame: CGRect {
-        let tiers = [never + [frequency] + flags + rather, never + [frequency] + flags, never + [frequency]]
-        for least in [0.7, 0] {
-            for tier in tiers {
-                for share in [1, least] {
-                    let found = Self.sizes.flatMap { places(size: $0, clear: tier, share: share) }
-                    if let best = Self.best(found) {
-                        return best
-                    }
+        let flagged = never + [frequency, voice] + flags, all = flagged + rather
+        // Under the keyboard there are no meters to keep off.
+        let shows = !meters.isNull && meters.maxY <= foot + Self.margin
+        let full = meters.width, narrowed = KeyedOverlay.gaugesNarrowest
+        let withMeters: [Tier] = !shows ? [] : [
+            (all, 1, full, false), (all, 0.8, full, false), (all, 0.55, full, false),
+            (all, 0.8, narrowed, false), (all, 0, full, false), (all, 0, narrowed, false), (all, 0, narrowed, true),
+        ]
+        let tiers = withMeters + [
+            (all, 1, nil, false), (all, 0.8, nil, false), (flagged, 1, nil, false), (flagged, 0.7, nil, false),
+            (never + [frequency, voice], 0.7, nil, false), (flagged, 0, nil, false),
+            (never + [frequency, voice], 0, nil, false), (never + [frequency], 0, nil, false),
+        ]
+        // What the meters come over with no card they may come over beside one.
+        let dial = rather.filter { !$0.intersects(meters) }
+        for tier in tiers {
+            let found = Self.sizes.flatMap { size in
+                guard let narrowest = tier.meters else {
+                    return places(size: size, clear: tier.clear, share: tier.share)
                 }
+                return places(size: size, clear: tier.clear + [meters], share: tier.share)
+                    + places(size: size, clear: tier.clear, share: tier.share).filter { place in
+                        guard let moved = Self.metersMoved(meters, by: place, width: band.width, controls: rather),
+                              moved.width >= narrowest else {
+                            return false
+                        }
+                        return !(never + [voice] + (tier.over ? [] : dial)).contains { $0.intersects(moved) }
+                    }
+            }
+            if let best = Self.best(found) {
+                return best
             }
         }
         let found = Self.sizes.flatMap { places(size: $0, clear: never, share: 0) }
@@ -52,6 +86,27 @@ struct LogCardPlace: Equatable {
         }
         let least = found.map(covered).min()
         return Self.best(found.filter { covered($0) == least }) ?? .null
+    }
+
+    /// Where the transmit meters go beside a card that is where they come
+    /// with none: right of it and short of the recorder's strip, as
+    /// ``KeyedOverlay`` puts them, and short of the dial and zoom
+    /// (`controls`) where that leaves them enough. Nil when the card leaves
+    /// them their place, or has no room at its right.
+    static func metersMoved(_ meters: CGRect, by card: CGRect, width: CGFloat, controls: [CGRect] = []) -> CGRect? {
+        guard !card.isNull, !meters.isNull, card.insetBy(dx: -margin, dy: -margin).intersects(meters) else {
+            return nil
+        }
+        let from = card.maxX + BandColumnLayout.clearance, room = width - DsrStripPlace.stripWidth - from
+        guard room >= KeyedOverlay.gaugesNarrowest else {
+            return nil
+        }
+        let moved = CGRect(x: from, y: meters.minY, width: min(meters.width, room), height: meters.height)
+        let end = controls.filter { $0.intersects(moved) && !$0.intersects(meters) }.map { $0.minX - BandColumnLayout.clearance }.min()
+        guard let end, end - from >= KeyedOverlay.gaugesNarrowest else {
+            return moved
+        }
+        return CGRect(x: from, y: moved.minY, width: end - from, height: moved.height)
     }
 
     /// The one that shows most of the form, then the nearest to the button column, then the highest.
@@ -111,10 +166,14 @@ struct LogCardLayer: View {
     let band: CGSize
     let ptt: CGRect
     let boxes: [CGRect]
+    let voice: CGRect
     let rather: [CGRect]
+    let meters: CGRect
     let keyed: Bool
     let linkUp: Bool
     var holdObserver: ((PttHold.Action) -> Void)?
+    /// Told where the card is, and null once it is gone: the transmit meters keep beside it.
+    var placed: (CGRect) -> Void = { _ in }
     let close: () -> Void
 
     @Environment(\.keyboardTop) private var keyboardTop
@@ -138,7 +197,8 @@ struct LogCardLayer: View {
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { bandTop = $0 }
             if !place.isNull {
                 EntrySheet(model: app.logEntry, transmit: app.main.transmit, slices: app.main.slices, settings: app.phoneSettings,
-                           linkUp: linkUp, holdObserver: holdObserver, opensKeyboard: opensKeyboard, place: .card, close: close)
+                           linkUp: linkUp, holdObserver: holdObserver, opensKeyboard: opensKeyboard, place: .card,
+                           study: app.logStudy, close: close)
                     .background(ConnectChrome.sheetFill)
                     .clipShape(RoundedRectangle(cornerRadius: WorkspacePalette.panelRadius))
                     .overlay(RoundedRectangle(cornerRadius: WorkspacePalette.panelRadius)
@@ -153,7 +213,8 @@ struct LogCardLayer: View {
                     .offset(x: place.minX, y: place.minY)
             }
         }
-        .onChange(of: place, initial: true) { held = place; heldFor = room }
+        .onChange(of: place, initial: true) { held = place; heldFor = room; placed(place) }
+        .onDisappear { placed(.null) }
         .onChange(of: room) { heldFor = room }
         .onReceive(changes) { tick &+= 1 }
     }
@@ -178,7 +239,8 @@ struct LogCardLayer: View {
                 }
             }
         }
-        return LogCardPlace(band: band, never: never, frequency: own, flags: flags, rather: rather, keyboard: keyboardTop - bandTop)
+        return LogCardPlace(band: band, never: never, frequency: own, flags: flags, voice: voice, rather: rather, meters: meters,
+                            keyboard: keyboardTop - bandTop)
     }
 
     /// The slice a contact is logged on: the one that transmits, else the active one.

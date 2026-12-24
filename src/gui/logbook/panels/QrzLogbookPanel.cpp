@@ -2,6 +2,7 @@
 // no-port-check: NereusSDR-original QRZ logbook panel of the station logbook.
 #include "QrzLogbookPanel.h"
 
+#include "gui/logbook/CountryFlags.h"
 #include "gui/logbook/FlowLayout.h"
 #include "gui/logbook/LogChanger.h"
 #include "gui/logbook/LogbookLayouts.h"
@@ -192,7 +193,13 @@ public:
             lower.setTop(upper.bottom() + 1);
             const bool aCall = row.kind != Row::Kind::Confirmations;
             const int used = line(upper, 13, true, aCall ? QColor(QLatin1String(kCallColour)) : strong, row.call);
-            line(upper.adjusted(used + 8, 0, 0, 0), 12, false, strong, row.more);
+            QRect more = upper.adjusted(used + 8, 0, 0, 0);
+            if (row.kind == Row::Kind::There) {
+                QFont font = option.font;
+                font.setPixelSize(12);
+                more = CountryFlags::drawBeside(p, more, row.more, QFontMetrics(font));
+            }
+            line(more, 12, false, strong, row.more);
             line(lower, 12, false, quiet, row.details);
         }
         p->restore();

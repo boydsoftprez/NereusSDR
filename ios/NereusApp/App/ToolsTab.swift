@@ -14,6 +14,8 @@
 //             (KG4VCF), AI-assisted via Claude Code.
 // 2026-11-17: Voice Keyer is given this device's settings for its VOICE
 //             switch. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-23: Station logbook plan Task 34, a contact opened from the iPad's radio screen shows
+//   beside the Logbook's list, and Log again. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-12-23: Station logbook plan Task 33, the Logbook's Activate, Awards and Map pages.
 // 2026-12-22: Station logbook plan Task 32, the Logbook's settings behind its gear, and Log a contact.
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
@@ -21,6 +23,8 @@
 //   row, and Edit beside a contact.
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-12-22: Station logbook plan Task 34, the iPad's Log panel opens the Logbook or a page of it.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-23: Station logbook plan Task 34, the iPad's Activate page is given the logging form.
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Foundation
@@ -107,6 +111,7 @@ struct ToolsTab: View {
     @State private var askingToClear = false
     /// The entry sheet, from the Logbook.
     @State private var logsContact = false
+    @Environment(\.iPadLayout) private var iPadLayout
     /// CAT Control's model, shared by its pages while one is open.
     @StateObject private var cat: CatControlHolder
 
@@ -291,7 +296,14 @@ struct ToolsTab: View {
                 LogbookSettingsPage(model: app.logbookSettings, settings: app.phoneSettings)
             } else if let page = route.last, page.isLogbook {
                 LogbookScreen(model: app.logbook, study: app.logStudy, rotor: rotor, page: page, open: { open($0) },
-                              logContact: { logsContact = true }) {
+                              logContact: { logsContact = true },
+                              logAgain: { call in
+                                  app.logEntry.start(with: call)
+                                  logsContact = true
+                              },
+                              form: LogPanelConfig(model: app.logEntry, transmit: app.main.transmit, slices: app.main.slices,
+                                                   settings: app.phoneSettings, linkUp: app.connection == .connected,
+                                                   study: app.logStudy)) {
                     if route.last == page {
                         route.removeLast()
                     }
@@ -325,7 +337,13 @@ struct ToolsTab: View {
             route = [.voiceKeyer]
         }
         .onChange(of: router.logbookRequest) { _, _ in
-            route = [.logbook] + (router.logbookPage.map { [$0] } ?? [])
+            if iPadLayout.isIPad, case .logbookStation? = router.logbookPage {
+                // Beside the list, which then has the station's contacts.
+                app.logStudy.show(router.logbookPage)
+                route = [.logbook]
+            } else {
+                route = [.logbook] + (router.logbookPage.map { [$0] } ?? [])
+            }
         }
         .onChange(of: router.listRequest) { _, _ in
             route = []

@@ -23,8 +23,8 @@ protocol PhoneLocator: AnyObject {
 @MainActor
 @Observable
 final class PhonePlace {
-    static let refusedReason = "Location is off for NereusSDR. Turn it on in the iPhone's Settings."
-    static let unknownReason = "This phone cannot tell where it is now."
+    static let refusedReason = "Location is off for NereusSDR. Turn it on in the \(LogbookText.here == "iPad" ? "iPad" : "iPhone")'s Settings."
+    static let unknownReason = "This \(LogbookText.here) cannot tell where it is now."
 
     private(set) var grid: String?
     private(set) var isFinding = false

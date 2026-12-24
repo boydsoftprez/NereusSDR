@@ -48,8 +48,9 @@ final class IPadLogbookUITests: XCTestCase {
     func testWithNoFieldInTypingTheKeysDoWhatTheyDidBefore() throws {
         let app = try launch(.landscapeLeft, column: true)
         let before = standing(app)
-        for key in [" ", "t", "p", XCUIKeyboardKey.return.rawValue, XCUIKeyboardKey.escape.rawValue,
-                    XCUIKeyboardKey.upArrow.rawValue, XCUIKeyboardKey.leftArrow.rawValue] {
+        pressEscape(app)
+        // Not Tab: iPadOS itself takes it to the screen's first text field.
+        for key in [" ", "t", "p", XCUIKeyboardKey.upArrow.rawValue, XCUIKeyboardKey.leftArrow.rawValue] {
             app.typeKey(key, modifierFlags: [])
         }
         Thread.sleep(forTimeInterval: 0.5)
@@ -79,7 +80,7 @@ final class IPadLogbookUITests: XCTestCase {
         // A tap on the card's own ground is not the band's.
         card.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5)).tap()
         try keys(app, before: before, name: name)
-        app.typeKey(XCUIKeyboardKey.escape.rawValue, modifierFlags: [])
+        pressEscape(app)
         XCTAssertTrue(card.waitForNonExistence(timeout: 10), "Escape with nothing typed did not close the card")
         Thread.sleep(forTimeInterval: 1)
         assertSame(app, before)
@@ -109,7 +110,7 @@ final class IPadLogbookUITests: XCTestCase {
         app.typeKey(XCUIKeyboardKey.upArrow.rawValue, modifierFlags: [])
         app.typeKey(XCUIKeyboardKey.leftArrow.rawValue, modifierFlags: [])
         assertSame(app, before)
-        app.typeKey(XCUIKeyboardKey.escape.rawValue, modifierFlags: [])
+        pressEscape(app)
         waitUntil("Escape did not clear") { (call.value as? String ?? "").isEmpty }
         XCTAssertTrue(types(app, "entry.call"))
         // Round the fields and back.
@@ -124,11 +125,11 @@ final class IPadLogbookUITests: XCTestCase {
         app.typeText("t8xx")
         Thread.sleep(forTimeInterval: 0.6)
         try save("\(name)-filled")
-        app.typeKey(XCUIKeyboardKey.return.rawValue, modifierFlags: [])
+        app.typeText("\n")
         let logged = element(app, "entry.logged")
         XCTAssertTrue(logged.waitForExistence(timeout: 10), "Return did not log")
         XCTAssertTrue(logged.isHittable, "what was logged is out of sight")
-        XCTAssertTrue(logged.label.hasPrefix("Logged T8XX, 40m"), logged.label)
+        XCTAssertTrue(logged.label.hasPrefix("Logged T8XX on 40m"), logged.label)
         XCTAssertFalse(element(app, "entry.problem").exists, "Return logged twice")
         XCTAssertTrue((call.value as? String ?? "").isEmpty)
         waitUntil("the next callsign cannot be typed at once") { self.types(app, "entry.call") }
@@ -137,6 +138,13 @@ final class IPadLogbookUITests: XCTestCase {
     }
 
     // MARK: Helpers
+
+    /// Command and period, which iPadOS gives an app as Escape. A simulator
+    /// is sent nothing at all for the Escape and Return keys' own names.
+    @MainActor
+    private func pressEscape(_ app: XCUIApplication) {
+        app.typeKey(".", modifierFlags: .command)
+    }
 
     private struct Standing {
         let ptt: CGRect

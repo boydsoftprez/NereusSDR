@@ -51,6 +51,8 @@ final class ActivationModel {
     }
     var typed = ""
     private(set) var problem: String?
+    /// When Start was pressed, for the form that opens with it.
+    @ObservationIgnored private var begun: ContinuousClock.Instant?
     private(set) var shown: [LogActivation.Program: Shown] = [:]
     var shared: Shared?
 
@@ -79,6 +81,21 @@ final class ActivationModel {
         LogActivation.Program.allCases.compactMap(latest).filter { $0.end == nil }
     }
 
+    /// How far a running activation is, for the LOG buttons.
+    struct Tally: Equatable {
+        let counted: Int
+        let needed: Int
+    }
+
+    /// What counts at `now` for the activation that runs, the park's where a
+    /// summit runs too; nil without one, and until its contacts were read.
+    func tally(at now: Date) -> Tally? {
+        guard let one = running.first, let shown = shown[one.program], shown.activation.id == one.id else {
+            return nil
+        }
+        return Tally(counted: shown.progress.on(now).counted, needed: shown.progress.needed)
+    }
+
     /// What a contact logged now is marked with, by ADIF name.
     var fields: [String: String] {
         guard !running.isEmpty else {
@@ -96,7 +113,7 @@ final class ActivationModel {
     // MARK: Starting and finishing
 
     /// Why nothing can be started now, or nil.
-    var startReason: String? { logbook.client.copy == nil ? "There is no log on this phone yet." : nil }
+    var startReason: String? { logbook.client.copy == nil ? "There is no log on this \(LogbookText.here) yet." : nil }
 
     /// Whether what is typed can be a reference.
     var canStart: Bool { !LogActivations.reference(program, typed: typed).isEmpty }
@@ -119,7 +136,14 @@ final class ActivationModel {
             own.call = call
         }
         typed = ""
+        begun = .now
         await read()
+    }
+
+    /// Whether the activation started just now, once: the form that opens beside it then takes the typing.
+    func takeBegun() -> Bool {
+        defer { begun = nil }
+        return begun.map { ContinuousClock.now - $0 < .seconds(3) } ?? false
     }
 
     /// Ends the activation and offers its files.
@@ -154,7 +178,7 @@ final class ActivationModel {
             shared = Shared(urls: try made.files.map { try LogActivations.file($0) },
                             note: notes.isEmpty ? nil : notes.joined(separator: " "))
         } catch {
-            problem = "The file could not be saved on this phone."
+            problem = "The file could not be saved on this \(LogbookText.here)."
         }
     }
 

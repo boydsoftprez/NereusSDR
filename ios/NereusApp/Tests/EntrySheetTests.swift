@@ -94,6 +94,32 @@ struct EntrySheetTests {
         #expect(entry.usesOther, "another radio by choice stays")
     }
 
+    @Test("Log again never throws away a half-typed contact, and says that it was kept")
+    func logAgain() async throws {
+        let shack = try await LogbookShack(), entry = entry(shack, Dial())
+        entry.start(with: "W1QRA")
+        #expect(entry.call == "W1QRA" && entry.passedOver == nil)
+        // Nothing was typed since, so the next one takes its place.
+        entry.start(with: "K4QSH")
+        #expect(entry.call == "K4QSH" && entry.passedOver == nil)
+        entry.note = "Porch"
+        entry.start(with: "K7QRC")
+        #expect(entry.call == "K4QSH" && entry.note == "Porch" && entry.passedOver == "K7QRC")
+        // The same station goes on with what is typed.
+        entry.start(with: "K4QSH")
+        #expect(entry.note == "Porch" && entry.passedOver == nil)
+        entry.start(with: "K7QRC")
+        entry.use("K7QRC")
+        #expect(entry.call == "K7QRC" && entry.note.isEmpty && entry.passedOver == nil)
+        entry.clear()
+        entry.call = "W1"
+        entry.start(with: "K7QRC")
+        #expect(entry.call == "W1" && entry.passedOver == "K7QRC")
+        entry.clear()
+        entry.start(with: "K7QRC")
+        #expect(entry.call == "K7QRC" && entry.passedOver == nil)
+    }
+
     @Test("a park or a summit is saved by its own name, and anything else is asked again")
     func references() throws {
         #expect(try EntryModel.reference(" us-1234 ") == ["POTA_REF": "US-1234"])
@@ -117,7 +143,7 @@ struct EntrySheetTests {
         entry.received = "57"
         #expect(!entry.nameIsFromQrz)
         #expect(await entry.log())
-        #expect(entry.logged == "Logged W1QRA, 20m, 22:33 UTC." && entry.call.isEmpty && entry.name.isEmpty)
+        #expect(entry.message?.text == "Logged W1QRA on 20m \u{00B7} New country" && entry.call.isEmpty && entry.name.isEmpty)
         #expect(await shack.settle { shack.station.coreLog.head == 1 })
         let row = try #require(try await shack.logbook.client.copy?.page(LogFilter(), offset: 0, limit: 1).rows.first)
         #expect(row.name == "Al" && row.record["RST_RCVD"] == "57" && row.record["GRIDSQUARE"] == "FN54aa" && row.record["QTH"] == "Sampletown")
@@ -127,6 +153,90 @@ struct EntrySheetTests {
         #expect(entry.station?.all.count == 1 && entry.station?.status.newCountry == false)
     }
 
+    @Test("Undo takes back the contact just logged, here and on the Core, and the message goes by itself")
+    func undo() async throws {
+        let shack = try await LogbookShack(), dial = Dial(), entry = entry(shack, dial), core = shack.station.coreLog
+        // QRZ would fill it in: not while its Undo is there, or the Undo would be refused.
+        core.setStation("W1QRA", ["call": "W1QRA", "name": "Alma Example"])
+        core.setStation("K7QRC", ["call": "K7QRC", "name": "Enid Example"])
+        await shack.connect()
+        entry.messageTime = .seconds(60)
+        entry.call = "W1QRA"
+        #expect(await entry.log())
+        #expect(await shack.settle { shack.logbook.client.waiting == 0 && core.head == 1 })
+        await shack.logbook.lookUp("W1QRA")
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(core.head == 1, "it was filled in under its Undo")
+        await entry.undo()
+        #expect(entry.message?.kind == .undone && entry.message?.text == "Undone. W1QRA is out of the log.")
+        #expect(await shack.settle { shack.logbook.client.waiting == 0 && core.head == 2 })
+        await shack.logbook.refresh()
+        #expect(shack.logbook.total == 0)
+        // Pressed again it does nothing.
+        await entry.undo()
+        #expect(core.head == 2)
+        // The next one is logged, and its message goes after its time, when QRZ fills it in.
+        entry.messageTime = .milliseconds(200)
+        entry.call = "K7QRC"
+        #expect(await entry.log())
+        #expect(await shack.settle { entry.message == nil })
+        #expect(await shack.settle { core.head == 4 })
+        await shack.logbook.refresh()
+        #expect(shack.logbook.total == 1 && shack.logbook.rows.first?.name == "Enid Example")
+    }
+
+    @Test("a contact that waits for the Core is taken back at once, and is neither lost nor doubled when the Core comes")
+    func undoWaiting() async throws {
+        let shack = try await LogbookShack(), dial = Dial(), entry = entry(shack, dial), core = shack.station.coreLog
+        entry.messageTime = .seconds(60)
+        entry.call = "K7QRC"
+        #expect(await entry.log())
+        let kept = try #require(entry.message)
+        #expect(kept.text.hasSuffix("it waits on this \(entry.here)"), "\(kept.text)")
+        entry.call = "W1QRA"
+        #expect(await entry.log())
+        let undone = try #require(entry.message)
+        await entry.undo()
+        #expect(entry.message?.kind == .undone && entry.message?.text.contains("the Core follows") == true)
+        await shack.logbook.refresh()
+        #expect(shack.logbook.rows.map(\.call) == ["K7QRC"])
+        await shack.connect()
+        #expect(await shack.settle { shack.logbook.client.waiting == 0 && core.head == 3 })
+        #expect(core.contact(kept.contact)?.deleted == false && core.contact(undone.contact)?.deleted == true)
+        await shack.logbook.refresh()
+        #expect(shack.logbook.rows.map(\.uid) == [kept.contact])
+    }
+
+    @Test("an Undo that is refused says why, and stays until it is read")
+    func undoRefused() async throws {
+        let shack = try await LogbookShack(), dial = Dial(), entry = entry(shack, dial)
+        await shack.connect()
+        entry.messageTime = .seconds(1)
+        entry.call = "W1QRA"
+        #expect(await entry.log())
+        let message = try #require(entry.message)
+        let contact = try #require(try await shack.logbook.client.copy?.contact(message.contact))
+        #expect(await shack.logbook.edit(contact, ["COMMENT": "Porch"], title: "Edited W1QRA") == nil)
+        await entry.undo()
+        #expect(entry.message?.kind == .refused)
+        #expect(entry.message?.text == "W1QRA was changed after this. Undo that change first.")
+        try await Task.sleep(for: .milliseconds(1300))
+        #expect(entry.message?.kind == .refused)
+        entry.dismissMessage()
+        #expect(entry.message == nil)
+        await shack.logbook.refresh()
+        #expect(shack.logbook.total == 1)
+    }
+
+    @Test("Log contact and Spot wait for a callsign, and say so")
+    func dimmed() async throws {
+        let shack = try await LogbookShack(), dial = Dial(), entry = entry(shack, dial)
+        for (call, missing) in [("", true), ("W1", true), ("not a call", true), ("w1qra", false)] {
+            entry.call = call
+            #expect((entry.missing == "Enter a callsign.") == missing, "\(call)")
+        }
+    }
+
     @Test("a contact logged before QRZ answered, or with no Core, gets its details later")
     func detailsLater() async throws {
         let shack = try await LogbookShack(), dial = Dial(), entry = entry(shack, dial)
@@ -134,7 +244,7 @@ struct EntrySheetTests {
         shack.station.coreLog.setStation("W1QRA", ["call": "W1QRA", "name": "Alma Example"])
         entry.call = "K7QRC"
         await entry.look()
-        #expect(entry.lookupNote?.contains("saved on this phone") == true)
+        #expect(entry.lookupNote?.contains("saved on this \(entry.here)") == true)
         #expect(await entry.log())
         await shack.connect()
         func name(_ call: String) async -> String? {
@@ -180,13 +290,15 @@ struct EntrySheetTests {
 
     // MARK: Pictures
 
-    @Test("pictures of the sheet: empty, filled, another radio, logged, without a Core, sideways and at the largest text")
+    @Test("pictures of the sheet: empty, filled, another radio, logged, without a Core, sideways and at the largest text",
+          .enabled("The sheet is drawn on an iPhone simulator") { await MainActor.run { UIDevice.current.userInterfaceIdiom == .phone } })
     func pictures() async throws {
         let phone = try LogButtonShotTests.thisPhone()
         let shack = try await LogbookShack(), dial = Dial(), entry = entry(shack, dial)
         dial.radio = EntryModel.Radio(hertz: 7_236_400, mode: "LSB")
         shack.station.coreLog.setStation("T8XX", ["call": "T8XX", "name": "Invented Operator", "city": "Koror", "country": "Palau",
-                                                  "grid": "PJ77FI"])
+                                                  "grid": "PJ77FI", "photoUrl": "https://example.invalid/t8xx.jpg"],
+                                         photo: LogbookPagesShotTests.photo())
         await shack.connect()
         try shack.log(try LogbookShack.invented())
         await shack.tell()
@@ -206,9 +318,15 @@ struct EntrySheetTests {
         try await shoot("empty-sideways", sideways: true)
         entry.call = "T8XX"
         try await shoot("filled")
+        #expect(shack.logbook.photos["T8XX"] != nil)
         try await shoot("filled-sideways", sideways: true)
         try await shoot("filled-largest", type: .accessibility5)
+        entry.messageTime = .seconds(600)
         #expect(await entry.log())
+        try await shoot("logged")
+        try await shoot("logged-sideways", sideways: true)
+        try await shoot("logged-largest", type: .accessibility5)
+        entry.dismissMessage()
         entry.call = "W1QRA"
         try await shoot("worked")
         entry.choose(other: true)
@@ -222,6 +340,31 @@ struct EntrySheetTests {
         await shack.app.disconnect()
         entry.call = "K7QRC"
         try await shoot("no-core")
+    }
+
+    @Test("no field moves when the photo arrives, and nothing is asked for it but the lookup that was made anyway")
+    func photo() async throws {
+        let shack = try await LogbookShack(), dial = Dial(), entry = entry(shack, dial), core = shack.station.coreLog
+        core.setStation("T8XX", ["call": "T8XX", "photoUrl": "https://example.invalid/t8xx.jpg"], photo: LogbookPagesShotTests.photo())
+        entry.call = "T8XX"
+        try await window(try #require(LogPhone.all.first { $0.name == "17e" }), sideways: false, type: .large, shack, entry) { window in
+            @MainActor func frames() async -> [CGRect?] {
+                await ShotWait.laidOut(window)
+                var out: [CGRect?] = []
+                for id in ["entry.call", "entry.sent", "entry.name", "entry.grid", "entry.reference", "entry.log", "ptt"] {
+                    out.append(Self.frame(id, window))
+                }
+                return out
+            }
+            let before = await frames()
+            #expect(!before.contains(nil))
+            await shack.connect()
+            #expect(await shack.settle { shack.logbook.photos["T8XX"] != nil })
+            try await Task.sleep(for: .milliseconds(300))
+            #expect(await frames() == before)
+        }
+        // The answer and its picture, once each, as the station page asks them.
+        #expect(core.requests.filter { $0 == "lookup" }.count <= 2)
     }
 
     private static func frame(_ id: String, _ window: UIWindow) -> CGRect? {

@@ -11,6 +11,7 @@
 #include "core/logbook/LogbookWorker.h"
 #include "gui/applets/QrzApplet.h"
 #include "gui/logbook/ContactActions.h"
+#include "gui/logbook/CountryFlags.h"
 #include "gui/logbook/FlowLayout.h"
 #include "gui/logbook/LogbookLook.h"
 #include "models/RotorModel.h"
@@ -291,6 +292,7 @@ void ChosenContact::refreshStation()
     put(m_call, m_contact->entry.call.trimmed().toUpper());
     put(m_name, known("NAME"));
     put(m_country, country);
+    CountryFlags::putBeside(m_country, country);
     QStringList place;
     for (const QString& part : {known("QTH"), known("STATE")}) {
         if (!part.isEmpty()) { place << part; }

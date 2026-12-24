@@ -2510,6 +2510,7 @@ set(GUI_SOURCES
     src/gui/setup/logbook/WsjtxPage.cpp
     # The station logbook's window and its panels.
     src/gui/logbook/CardPicture.cpp
+    src/gui/logbook/CountryFlags.cpp
     src/gui/logbook/ContactActions.cpp
     src/gui/logbook/LogChanger.cpp
     src/gui/logbook/LogWorkBar.cpp
@@ -2722,6 +2723,9 @@ endif()
 qt_add_resources(RESOURCES resources.qrc)
 # The logbook map's outlines. The iPhone app reads the same two JSON files.
 qt_add_resources(RESOURCES resources/maps.qrc)
+# The flags beside its countries, for the app alone: the Core shows none. The
+# iPhone app reads the same table and has the system's flags.
+qt_add_resources(RESOURCES resources/flags.qrc)
 
 # R-R3-10 / R-R3-21: the band plans belong to the Core, not the GUI.
 # BandPlanManager (a NereusCore source, called from RadioModel) reads

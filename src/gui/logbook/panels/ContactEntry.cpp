@@ -4,6 +4,7 @@
 
 #include "StationViews.h"
 #include "core/logbook/ContactFields.h"
+#include "gui/logbook/CountryFlags.h"
 #include "gui/logbook/LogbookLook.h"
 #include "gui/logbook/RunningBar.h"
 #include "models/logbook/ContactInProgress.h"
@@ -332,6 +333,7 @@ void ContactEntry::refresh()
         if (!part.trimmed().isEmpty()) { who << part.trimmed(); }
     }
     setWords(m_who, who.join(QStringLiteral(", ")));
+    CountryFlags::putBeside(m_who, contact.worked().country);
     const QString where = contact.places()->words(contact.value("POTA_REF"), contact.value("SOTA_REF"));
     setWords(m_where, where);
     m_where->setVisible(!where.isEmpty());

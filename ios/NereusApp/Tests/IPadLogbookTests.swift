@@ -59,6 +59,31 @@ struct IPadLogbookTests {
         #expect(checked > 1000)
     }
 
+    @Test("the transmit meters have room beside the card on every band without the keyboard, whole or narrowed")
+    func metersFirst() {
+        for band in Self.bands where !band.name.hasSuffix("column") {
+            let size = band.size, sideways = !band.name.hasSuffix("upright")
+            let column = CGRect(x: 4, y: 4, width: 84, height: 340)
+            let ptt = CGRect(x: 96, y: size.height - 88, width: 76, height: 76), voice = VoiceButton.frame(besidePtt: ptt)
+            let meters = KeyedOverlay.usualFrame(bandSize: size, waterfallTop: (size.height * 0.43).rounded(), sideways: sideways,
+                                                 avoid: [column], movedPtt: nil)
+            for x in stride(from: CGFloat(96), through: size.width - 242, by: 23) {
+                let flag = CGRect(x: x, y: 0, width: 242, height: 157)
+                let card = LogCardPlace(band: size, never: [column, ptt], frequency: flag, voice: voice, meters: meters).frame
+                let name = "\(band.name) flag \(x): card \(card), meters \(meters)"
+                #expect(!card.isNull && ![column, ptt, voice, flag].contains { $0.intersects(card) }, "\(name)")
+                if card.insetBy(dx: -8, dy: -8).intersects(meters) {
+                    let moved = LogCardPlace.metersMoved(meters, by: card, width: size.width)
+                    #expect(moved != nil, "\(name)")
+                    if let moved {
+                        #expect(!moved.intersects(card) && !moved.intersects(ptt) && !moved.intersects(voice) && moved.maxX <= size.width - 10
+                                && moved.width >= KeyedOverlay.gaugesNarrowest, "\(name), moved \(moved)")
+                    }
+                }
+            }
+        }
+    }
+
     @Test("the card stays put as the radio is tuned, until a flag comes under it or the keyboard does")
     func cardStays() {
         var place = LogCardPlace(band: CGSize(width: 1133, height: 610), never: [],

@@ -850,7 +850,7 @@ public actor LogbookCopy {
             let kept = url.deletingPathExtension().path + "-kept-\(incoming.number).sqlite"
             try file.run("VACUUM INTO ?", [.text(kept)])
             try LogbookFile.protect(URL(fileURLWithPath: kept))
-            notices.append("This Core has a different logbook now. The copy of the earlier one is kept on this phone.")
+            notices.append("This Core has a different logbook now. The copy of the earlier one is kept on this device.")
         }
         try file.atOnce {
             // What waits here is made again in the order it was logged in.
@@ -1065,6 +1065,10 @@ public actor LogbookCopy {
         case .contest: "c.contest_id"
         case .confirmed: "c.confirmed"
         case .deleted: "c.deleted_at"
+        // The log has no column of its own for these.
+        case .name: "adif_field(c.adif,'NAME')"
+        case .sent: "CAST(adif_field(c.adif,'RST_SENT') AS INTEGER)"
+        case .received: "CAST(adif_field(c.adif,'RST_RCVD') AS INTEGER)"
         }
         return column.isEmpty ? "c.utc \(way),c.id \(way)" : "\(column) \(way) NULLS LAST,c.utc DESC,c.id DESC"
     }

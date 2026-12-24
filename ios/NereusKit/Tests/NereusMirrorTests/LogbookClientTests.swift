@@ -357,7 +357,7 @@ import Testing
         let file = LogbookClient.file(in: folder.url, core: "damaged core")
         try Data(repeating: 0x5a, count: 8192).write(to: file)
         await client.use(core: "damaged core")
-        #expect(client.problem == "This phone's copy of the logbook is damaged. Nothing was saved.")
+        #expect(client.problem == "The copy of the logbook on this device is damaged. Nothing was saved.")
         await #expect(throws: LogbookFileError.damaged) { try await client.save(Invented.add(UUID())) }
         #expect(client.waiting == 0)
         await feed(.stateChanged(.idle))

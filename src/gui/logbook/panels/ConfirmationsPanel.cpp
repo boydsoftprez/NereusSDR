@@ -8,6 +8,7 @@
 #include "core/logbook/ContactFields.h"
 #include "core/logbook/LogbookWorker.h"
 #include "core/logbook/ServiceQueue.h"
+#include "gui/logbook/CountryFlags.h"
 #include "gui/logbook/FlowLayout.h"
 #include "gui/logbook/LogChanger.h"
 #include "gui/logbook/LogbookLayouts.h"
@@ -125,15 +126,17 @@ public:
         const QFontMetrics metrics(bold);
         const QString call = Rows::callOf(card);
         const int forCall = std::min(metrics.horizontalAdvance(call), upper.width() / 2);
-        const QString name = metrics.elidedText(Rows::nameOf(card), Qt::ElideRight, upper.width() - forCall - 6);
+        QRect named = upper.adjusted(0, 0, -forCall - 6, 0);
+        if (card.what == CardToAsk::For::Country) { named = CountryFlags::drawBeside(p, named, card.name, metrics); }
+        const QString name = metrics.elidedText(Rows::nameOf(card), Qt::ElideRight, named.width());
         p->setFont(bold);
         p->setPen(colour(Style::kTextPrimary, "text"));
-        p->drawText(upper, Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, name);
+        p->drawText(named, Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, name);
         QFont plain = option.font;
         plain.setPixelSize(13);
         p->setFont(plain);
         p->setPen(QColor(QLatin1String(kCallColour)));
-        p->drawText(upper.adjusted(metrics.horizontalAdvance(name) + 6, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine,
+        p->drawText(upper.adjusted(named.left() - upper.left() + metrics.horizontalAdvance(name) + 6, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine,
                     QFontMetrics(plain).elidedText(call, Qt::ElideRight, forCall));
         plain.setPixelSize(12);
         p->setFont(plain);

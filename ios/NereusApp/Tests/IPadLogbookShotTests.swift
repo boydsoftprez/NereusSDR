@@ -78,6 +78,7 @@ struct IPadLogbookShotTests {
         window.windowLevel = .alert + 1
         let host = ShotHosting.host(LogPadRoot(model: screen.model, way: way)
             .environment(\.logOpensKeyboard, false)
+            .environment(\.iPadLayout, IPadLayout.arrangement(horizontal: way == .shared ? .compact : .regular, size: size))
             .environment(\.horizontalSizeClass, way == .shared ? .compact : .regular)
             .preferredColorScheme(.dark))
         host.view.frame = CGRect(origin: .zero, size: size)
@@ -251,6 +252,23 @@ struct IPadLogbookShotTests {
             let surface = [was["pan.1"], was["pan.2"]].compactMap { $0 }.reduce(first) { $0.union($1) }
             #expect(!card.intersects(ptt) && !card.intersects(flag) && !card.intersects(block) && surface.contains(card),
                     "\(name): card \(card), PTT \(ptt), flag \(flag), block \(block), band \(surface)")
+            // The transmit meters make way for it, or it for them, and PTT stays.
+            let beside = await Self.settled(window)
+            #expect(beside["ptt"] == ptt, "\(name): PTT moved")
+            // The tightest band of all: pictures to look at.
+            if name.hasPrefix("mini upright 2"), name.hasSuffix("voice-on keyed") {
+                LogButtonShotTests.write(window, name.replacingOccurrences(of: " ", with: "-"))
+            }
+            // A small iPad upright has no room for both with two bands stacked, or with the thumbwheel, which has VOICE over PTT:
+            // the card is over the meters there, and the TX panel under the band still shows power and SWR.
+            let tight = name.hasPrefix("mini upright 2 pans") || name.hasPrefix("mini upright") && name.contains("thumbwheel voice-on")
+            if let meters = beside["keyedGauges"], !tight {
+                #expect(!meters.intersects(card) && !meters.intersects(ptt) && surface.contains(meters),
+                        "\(name): meters \(meters), card \(card), PTT \(ptt), band \(surface)")
+            }
+            if let voice = beside["voiceKeyer.voice"] {
+                #expect(!voice.intersects(card), "\(name): VOICE \(voice), card \(card)")
+            }
             #expect(button.accessibilityActivate())
             #expect(await ShotWait.until { IPadShotTests.element("logCard", in: window) == nil }, "\(name): the card stayed")
         }
@@ -262,6 +280,7 @@ struct IPadLogbookShotTests {
         let screen = try await LogRadioScreen(additions: [.remoteTx, .txStageReadings, .notchAtSlice, .logbook])
         await screen.model.logbook.use(core: "invented core")
         let transmit = screen.model.main.transmit, entry = screen.model.logEntry
+        entry.messageTime = .seconds(60)
         var asks: [String] = []
         transmit.keyObserver = { asks.append($0) }
         defer { transmit.keyObserver = nil }
@@ -278,11 +297,15 @@ struct IPadLogbookShotTests {
                 await ShotWait.laidOut(window)
                 let save = try #require(IPadShotTests.element("entry.log", in: window))
                 #expect(save.accessibilityActivate())
-                #expect(await ShotWait.until { entry.logged?.hasPrefix("Logged \(call), 40m") == true }, "\(entry.problem ?? "")")
+                #expect(await ShotWait.until { entry.message?.text.hasPrefix("Logged \(call) on 40m") == true }, "\(entry.problem ?? "")")
                 // The panel's own rows have it, too.
                 if way != .hidden {
                     #expect(await ShotWait.until { IPadShotTests.element("logPanel.contact.\(call)", in: window) != nil }, "\(way)")
                 }
+                // Its Undo, in the form or on the band.
+                #expect(await ShotWait.until { IPadShotTests.element("entry.undo", in: window) != nil }, "\(way): no Undo")
+                #expect(IPadShotTests.element("entry.undo", in: window)?.accessibilityActivate() == true)
+                #expect(await ShotWait.until { entry.message?.kind == .undone }, "\(way): \(entry.message?.text ?? "")")
             }
         }
         #expect(asks.isEmpty && screen.transmitCommands == sent && !transmit.holding && !transmit.ptt.transmitting)

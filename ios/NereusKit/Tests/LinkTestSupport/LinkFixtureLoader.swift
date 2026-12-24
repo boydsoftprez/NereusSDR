@@ -33,12 +33,18 @@ public enum LinkFixtureLoader {
     }
 
     /// The country file at the top of the checkout, which the app bundles.
-    public static func countryFile() throws -> String {
+    public static func countryFile() throws -> String { try shared("cty.dat") }
+
+    /// The table of the countries' flags, which the app bundles.
+    public static func flagFile() throws -> String { try shared("resources/dxcc-flags.csv") }
+
+    /// A file of the checkout that the app bundles.
+    private static func shared(_ path: String) throws -> String {
         var top = root
         for _ in 0..<4 {
             top.deleteLastPathComponent()
         }
-        return try String(contentsOf: top.appendingPathComponent("cty.dat"), encoding: .utf8)
+        return try String(contentsOf: top.appendingPathComponent(path), encoding: .utf8)
     }
 
     /// A fixture the suite does not describe the way the link document says.

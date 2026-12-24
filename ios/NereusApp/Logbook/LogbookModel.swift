@@ -7,6 +7,7 @@ import NereusMirror
 import NereusModels
 import Observation
 import os
+import UIKit
 
 /// The app's one logbook, for the Core it is on (spec sections 9.1 and 9.5).
 /// It reads this phone's copy of the log, so the list, a station's earlier
@@ -90,6 +91,21 @@ final class LogbookModel {
             }
         }
     }
+    /// The iPad's list: its order, and whether what is confirmed is left out.
+    var sort = LogSort() {
+        didSet {
+            if sort != oldValue {
+                shown = Self.pageRows
+            }
+        }
+    }
+    var unconfirmed = false {
+        didSet {
+            if unconfirmed != oldValue {
+                shown = Self.pageRows
+            }
+        }
+    }
     private var shown = LogbookModel.pageRows
     private(set) var rows: [LogContact] = []
     private(set) var total = 0
@@ -118,6 +134,11 @@ final class LogbookModel {
     /// Contacts logged without the Core, by Core, that still get their QRZ details.
     @ObservationIgnored private var wanted: [String: [UUID]] = [:]
     @ObservationIgnored private var filling: Task<Void, Never>?
+    /// There is more to fill in than what is being filled in now.
+    @ObservationIgnored private var fillsAgain = false
+    /// Contacts whose Undo is on the screen. Their details wait: filling
+    /// them in is a change after the one Undo takes back, which it would refuse.
+    @ObservationIgnored private var held: Set<UUID> = []
 
     init(client: LogbookClient, folder: URL) {
         self.client = client
@@ -156,6 +177,8 @@ final class LogbookModel {
             core = identity
             filling?.cancel()
             filling = nil
+            fillsAgain = false
+            held = []
             lookups = [:]
             photos = [:]
             done = nil
@@ -197,7 +220,28 @@ final class LogbookModel {
     }
 
     /// Moves when the list must be read again.
-    var listKey: String { "\(client.revision)|\(shown)|\(band ?? "")|\(state?.key ?? "")|\(search)" }
+    var listKey: String { "\(client.revision)|\(shown)|\(sort.column)|\(sort.descending)|\(filterKey)" }
+
+    /// Moves when the list shows other contacts, not when it is only read again.
+    var filterKey: String { "\(unconfirmed)|\(band ?? "")|\(state?.key ?? "")|\(search)" }
+
+    /// What the list is cut to.
+    private var filter: LogFilter {
+        var filter = LogFilter(text: search)
+        filter.bands = band.map { [$0] } ?? []
+        filter.confirmed = unconfirmed ? false : nil
+        if let state {
+            // As the award counts them: the District of Columbia with Maryland, and no other country's "CA".
+            filter.states = state.key == "MD" ? ["MD", "DC"] : [state.key]
+            filter.countries = ["United States", "Alaska", "Hawaii"]
+        }
+        return filter
+    }
+
+    /// Everything the list is cut to, newest first, however much of it is on screen.
+    func everything() async -> [LogContact] {
+        (try? await client.copy?.page(filter, offset: 0, limit: -1).rows) ?? []
+    }
 
     func refresh() async {
         guard let copy = client.copy else {
@@ -207,16 +251,9 @@ final class LogbookModel {
             entered = nil
             return
         }
-        var filter = LogFilter(text: search)
-        filter.bands = band.map { [$0] } ?? []
-        if let state {
-            // As the award counts them: the District of Columbia with Maryland, and no other country's "CA".
-            filter.states = state.key == "MD" ? ["MD", "DC"] : [state.key]
-            filter.countries = ["United States", "Alaska", "Hawaii"]
-        }
         let call = Self.callsign(in: search)
         do {
-            let page = try await copy.page(filter, offset: 0, limit: shown)
+            let page = try await copy.page(filter, sort: sort, offset: 0, limit: shown)
             let open = try await copy.questions()
             var typed: (String, Station)?
             if let call {
@@ -344,17 +381,35 @@ final class LogbookModel {
     /// Saves changes here and sends them when there is a Core. It throws
     /// when nothing was saved, also when the log refused it. New contacts
     /// saved without the Core get their QRZ details later; `detailsLater`
-    /// asks that too for one saved before QRZ answered.
-    func save(_ set: ChangeSet, detailsLater: Bool = false) async throws {
+    /// asks that too for one saved before QRZ answered. With `held` they
+    /// wait until ``letGo(_:)``.
+    func save(_ set: ChangeSet, detailsLater: Bool = false, held holds: Bool = false) async throws {
         let away = client.state != .ready || detailsLater
-        let result = try await client.save(set)
+        let added = set.changes.filter { $0.action == .add }.map(\.uid)
+        if holds {
+            held.formUnion(added)
+        }
+        let result: ApplyResult
+        do {
+            result = try await client.save(set)
+        } catch {
+            held.subtract(added)
+            throw error
+        }
         guard result.status != .refused else {
+            held.subtract(added)
             throw LogbookError.refused(result.reason)
         }
-        let added = set.changes.filter { $0.action == .add }.map(\.uid)
         if away, let core, !added.isEmpty, set.source == .operator {
             wanted[core, default: []] += added
             keepWanted()
+            fillWanted()
+        }
+    }
+
+    /// The Undo of a contact just logged is gone: its details are filled in now.
+    func letGo(_ contact: UUID) {
+        if held.remove(contact) != nil {
             fillWanted()
         }
     }
@@ -371,12 +426,20 @@ final class LogbookModel {
     }
 
     /// Moves a contact to Deleted; the reason when it was not.
-    func delete(_ contact: LogContact) async -> String? {
-        let set = ChangeSet(title: "Deleted \(contact.call)",
-                            ContactChange(uid: contact.uid, action: .delete, base: contact.revision))
+    func delete(_ contact: LogContact) async -> String? { await delete([contact]) }
+
+    /// Moves contacts to Deleted as one change, which one Undo takes back; the reason when they were not.
+    func delete(_ contacts: [LogContact]) async -> String? {
+        guard let first = contacts.first else {
+            return nil
+        }
+        let one = contacts.count == 1
+        let set = ChangeSet(title: "Deleted \(one ? first.call : LogbookText.contacts(contacts.count))",
+                            changes: contacts.map { ContactChange(uid: $0.uid, action: .delete, base: $0.revision) })
         do {
             try await save(set)
-            done = Done(group: set.group, text: "Deleted \(contact.call), \(LogbookText.day(contact)).")
+            done = Done(group: set.group, text: one ? "Deleted \(first.call), \(LogbookText.day(first))."
+                : "Deleted \(LogbookText.contacts(contacts.count)).")
             undoRefusal = nil
             return nil
         } catch {
@@ -449,19 +512,27 @@ final class LogbookModel {
 
     /// Contacts logged with no Core get their QRZ details now, blanks only.
     private func fillWanted() {
-        guard client.state == .ready, filling == nil, let core, wanted[core]?.isEmpty == false, client.copy != nil else {
+        guard client.state == .ready, let core, wanted[core]?.contains(where: { !held.contains($0) }) == true, client.copy != nil else {
+            return
+        }
+        guard filling == nil else {
+            fillsAgain = true
             return
         }
         filling = Task { [weak self] in
             await self?.fillAll(of: core)
             if !Task.isCancelled {
                 self?.filling = nil
+                if self?.fillsAgain == true {
+                    self?.fillsAgain = false
+                    self?.fillWanted()
+                }
             }
         }
     }
 
     private func fillAll(of core: String) async {
-        for uid in wanted[core] ?? [] {
+        for uid in wanted[core] ?? [] where !held.contains(uid) {
             guard !Task.isCancelled, client.state == .ready, let copy = client.copy else {
                 return
             }
@@ -496,7 +567,7 @@ final class LogbookModel {
     }
 
     static func words(_ error: any Error) -> String {
-        (error as? any LocalizedError)?.errorDescription ?? "The logbook on this phone could not be changed."
+        (error as? any LocalizedError)?.errorDescription ?? "The logbook on this \(LogbookText.here) could not be changed."
     }
 }
 
@@ -569,6 +640,9 @@ struct LogPath: Equatable {
 
 /// How the logbook's screens write a contact.
 enum LogbookText {
+    /// What this device is called.
+    @MainActor static let here = UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "phone"
+
     /// `2026-12-20`, or a dash for a contact without a date.
     static func day(_ contact: LogContact) -> String {
         contact.madeAt.map { String(LogTime.text($0).prefix(10)) } ?? "-"
@@ -609,10 +683,11 @@ enum LogbookText {
     }
 
     /// Who made a change, from where.
+    @MainActor
     static func by(device: String, source: LogSource) -> String {
         switch source {
         case .operator, .oldDevice:
-            return device.isEmpty ? "This phone" : device
+            return device.isEmpty ? "This \(here)" : device
         case .import: return device.isEmpty ? "Imported" : "Imported on \(device)"
         case .wavelog: return "Wavelog"
         case .qrz: return "QRZ"
@@ -626,6 +701,7 @@ enum LogbookText {
     /// What a row of Changes says: what was done, and to whom. A title that
     /// names no station gets the callsign, and a contact this phone no
     /// longer has is said to be gone.
+    @MainActor
     static func change(_ group: LogChangeGroup) -> (title: String, detail: String) {
         let verb = switch group.action {
         case .add: "Logged"
@@ -640,7 +716,7 @@ enum LogbookText {
             return (title.isEmpty ? "Changed" : title, "")
         }
         let who = switch group.call?.trimmingCharacters(in: .whitespacesAndNewlines) {
-        case nil: "a contact this phone no longer has"
+        case nil: "a contact this \(here) no longer has"
         case ""?: "a contact without a callsign"
         case let call?: call
         }
