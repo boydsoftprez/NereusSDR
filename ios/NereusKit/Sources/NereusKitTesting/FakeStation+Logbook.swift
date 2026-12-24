@@ -283,6 +283,8 @@ public final class FakeCoreLog: @unchecked Sendable {
             case "answer": reply = answering(request, device)
             case "service": reply = service(request)
             case "spot": reply = spot(request)
+            case "history": reply = history(request)
+            case "send": reply = send(request)
             default: reply = ["error": "This logbook does not know that request."]
             }
             reply["v"] = 2
@@ -352,9 +354,7 @@ public final class FakeCoreLog: @unchecked Sendable {
             }
         }
         let entries = log.history.enumerated().dropFirst(after).prefix(replyEntries).map { index, entry -> [String: Any] in
-            ["seq": index + 1, "uid": entry.uid, "rev": entry.revision, "action": entry.action, "fields": entry.fields,
-             "at": entry.at, "received": entry.received, "device": entry.device.name, "source": entry.source,
-             "group": entry.group, "op": entry.op, "undoes": entry.undoes, "title": entry.title]
+            Self.json(entry, at: index)
         }
         let more = after + entries.count < log.history.count
         var reply: [String: Any] = ["book": bookId, "head": log.history.count, "more": more, "results": results,
@@ -366,6 +366,32 @@ public final class FakeCoreLog: @unchecked Sendable {
             }
         }
         return reply
+    }
+
+    private static func json(_ entry: Entry, at index: Int) -> [String: Any] {
+        ["seq": index + 1, "uid": entry.uid, "rev": entry.revision, "action": entry.action, "fields": entry.fields,
+         "at": entry.at, "received": entry.received, "device": entry.device.name, "source": entry.source,
+         "group": entry.group, "op": entry.op, "undoes": entry.undoes, "title": entry.title]
+    }
+
+    /// What happened to one contact, newest first. A computer asks it; the phone has its own copy to read.
+    private func history(_ request: [String: Any]) -> [String: Any] {
+        guard let uid = (request["uid"] as? String).flatMap(UUID.init(uuidString:)) else {
+            return ["error": "The Core cannot read this request."]
+        }
+        let changes = log.history.enumerated().filter { $0.element.uid == uid.wireText }.reversed()
+        return ["ok": true, "changes": changes.map { Self.json($0.element, at: $0.offset) }, "more": false]
+    }
+
+    /// Contacts for the logging services, asked by a computer. This Core has none that takes them.
+    private func send(_ request: [String: Any]) -> [String: Any] {
+        if request["names"] as? Bool == true {
+            return ["ok": true, "services": [String]()]
+        }
+        guard let uids = request["uids"] as? [String], !uids.isEmpty, uids.allSatisfy({ UUID(uuidString: $0) != nil }) else {
+            return ["error": "The Core cannot read this request."]
+        }
+        return ["ok": false, "reason": "No logging service is set up to take contacts."]
     }
 
     // MARK: Changes
