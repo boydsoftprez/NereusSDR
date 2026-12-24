@@ -374,6 +374,9 @@ public:
     // Key, the straight key, a remote window's Key or paddle) stays off the
     // line until it is let go and pressed again. Text goes on either way.
     void setBreakInActive(bool on, bool heldKeysWait = false);
+    // A key or paddle another device holds now, its link paused or not, stays
+    // off the line until it is pressed again. Nothing without one.
+    void makeRemoteKeyWait();
     void setMoxActive(bool on);
     // R-CW-33: asked before every send and Key press. Unset: allowed.
     void setRequestGate(RequestGate gate);
@@ -586,7 +589,8 @@ private:
     bool m_paddleDash{false};
     // The serial straight key (setHandKey).
     bool m_handKey{false};
-    // Down since before break-in came on: off the line until pressed again.
+    // Down since before break-in came on, or stopped (makeRemoteKeyWait): off
+    // the line until pressed again.
     bool m_handWaits{false};
     bool m_keyWaits{false};
     bool m_dotWaits{false};

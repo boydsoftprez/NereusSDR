@@ -11144,6 +11144,7 @@ private:
     void dropCwKeying();
     QTimer* m_cwAppHangTimer{nullptr};
     MoxController::CwKeyerStep m_cwKeyerStepSeen{MoxController::CwKeyerStep::Off};
+    bool m_cwAppHangEnds{false};   // the app's hang time is letting go of MOX
     // The key line's posts to onCwKeyLineActivity: one at a time.
     std::shared_ptr<std::atomic<bool>> m_cwActivityPosted{
         std::make_shared<std::atomic<bool>>(false)};

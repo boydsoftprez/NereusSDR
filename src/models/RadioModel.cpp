@@ -38020,12 +38020,26 @@ void RadioModel::wireCwPinSequence()
     };
     m_moxController->setCwPinSequence(std::move(sequence));
     connect(m_moxController, &MoxController::cwKeyerStepChanged, this, [this]() {
-        const MoxController::CwKeyerStep before =
-            std::exchange(m_cwKeyerStepSeen, m_moxController->cwKeyerStep());
-        if (m_connection && m_cwKeyerStepSeen == MoxController::CwKeyerStep::Off
-            && before != MoxController::CwKeyerStep::Tail) {
-            // Cut short: what waited for its turn never goes out.
+        using Step = MoxController::CwKeyerStep;
+        const Step now = m_moxController->cwKeyerStep();
+        const Step before = std::exchange(m_cwKeyerStepSeen, now);
+        const bool starting = before == Step::Pins || before == Step::Settling
+            || before == Step::Enabling;
+        const bool semi = m_cwKeyerController
+            && m_cwKeyerController->effectiveBreakInMode() == CwBreakInMode::Semi;
+        // Cut short: what waited for its turn never goes out. A key cut as it
+        // starts may still end through Stopping or Tail. In Off the line
+        // itself forgets it, and what is still down starts with the next MOX.
+        const bool cut = (now == Step::Off && before != Step::Tail)
+            || (semi && starting && (now == Step::Stopping || now == Step::Tail));
+        if (m_connection && cut) {
             m_connection->cwKeyLine()->drop();
+        }
+        // MOX let go, not the hang time's end: another device's key still held
+        // must not come back as a new press when its paused link resumes.
+        if (m_cwxSender && semi && (starting || before == Step::On)
+            && !m_moxController->isMox() && !m_cwAppHangEnds) {
+            m_cwxSender->makeRemoteKeyWait();
         }
         if (m_cwKeyerController) { m_cwKeyerController->reevaluate(); }
         syncCwPinKeying();
@@ -38167,7 +38181,9 @@ void RadioModel::onCwAppHangTimer()
             int(std::chrono::ceil<std::chrono::milliseconds>(due - now).count()));
         return;
     }
+    m_cwAppHangEnds = true;
     m_moxController->onAppCwKey(false);
+    m_cwAppHangEnds = false;
 }
 
 void RadioModel::pushCwWireState(const CwWireState& state)

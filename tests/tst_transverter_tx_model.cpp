@@ -1833,6 +1833,129 @@ private slots:
         QCOMPARE(s.leftOff(), QString());
     }
 
+    // MOX off before a key's first element could go out: it never does, and
+    // the key needs a new press. The keyer has been on by then, or the last
+    // key's tail still runs, so it ends through the tail.
+    void aKeyCutOffBeforeItGoesOutIsNotSent_data()
+    {
+        QTest::addColumn<QString>("source");
+        QTest::addColumn<bool>("keyerOn");
+        for (const QString& source : Station::heldSources()) {
+            QTest::addRow("%s, behind a tail", qPrintable(source)) << source << false;
+            QTest::addRow("%s, keyer coming on", qPrintable(source)) << source << true;
+        }
+    }
+    void aKeyCutOffBeforeItGoesOutIsNotSent()
+    {
+        using Step = MoxController::CwKeyerStep;
+        QFETCH(QString, source);
+        QFETCH(bool, keyerOn);
+        Station s;
+        QVERIFY(s.slice);
+        s.goCw();
+        s.openSerialKey(source == QLatin1String("a serial paddle"));
+        MoxController* const mox = s.model.moxController();
+        if (!keyerOn) {
+            s.press(source, true);
+            QVERIFY(s.reaches(Step::On));
+            s.press(source, false);
+            QVERIFY(s.reaches(Step::Tail));
+        }
+        s.connection.answerSteps = false;
+        s.connection.stepAsked = 0;
+        s.connection.log.clear();
+        s.press(source, true);
+        QVERIFY(s.reaches(Step::Pins));
+        if (keyerOn) {
+            QTRY_VERIFY(s.connection.stepAsked != 0);
+            emit s.connection.cwKeyerStepSent(s.connection.stepAsked);
+            QVERIFY(s.reaches(Step::Enabling));
+        }
+        QVERIFY(s.line().busy());
+        mox->setMox(false);
+        QVERIFY(!mox->isMox());
+        QCOMPARE(int(mox->cwKeyerStep()), int(keyerOn ? Step::Stopping : Step::Tail));
+        s.connection.answerSteps = true;
+        QVERIFY(s.reaches(Step::Off));
+        s.connection.log.clear();
+        s.press(source, false);
+        QTest::qWait(60);
+        QVERIFY2(s.quiet(), qPrintable(s.logged()));
+
+        s.press(source, true);
+        QTRY_VERIFY2(s.at(Station::sentAs(source)) >= 0, qPrintable(s.logged()));
+        s.press(source, false);
+        QTRY_VERIFY2(s.lastAt(QStringLiteral("mox 0")) >= 0, qPrintable(s.logged()));
+        QCOMPARE(s.leftOff(), QString());
+    }
+
+    // Another device's key, held through its own MOX's release and a pause of
+    // its link, does not start again as the link comes back. Without that
+    // release it does, also when the hang time has ended the key meanwhile.
+    void aRemoteKeyStoppedByMoxDoesNotComeBackWithTheLink_data()
+    {
+        QTest::addColumn<QString>("source");
+        QTest::addColumn<QString>("moxOff");
+        for (const char* source : {"another device's key", "another device's paddle"}) {
+            for (const char* when : {"before the pause", "during the pause", "never"}) {
+                QTest::addRow("%s, MOX off %s", source, when)
+                    << QString::fromLatin1(source) << QString::fromLatin1(when);
+            }
+        }
+    }
+    void aRemoteKeyStoppedByMoxDoesNotComeBackWithTheLink()
+    {
+        using Step = MoxController::CwKeyerStep;
+        QFETCH(QString, source);
+        QFETCH(QString, moxOff);
+        const bool stopped = moxOff != QLatin1String("never");
+        // As RemoteKeying keys and unkeys for a device.
+        KeyerIdentity phone;
+        phone.deviceId = "phone";
+        Station s;
+        QVERIFY(s.slice);
+        s.goCw();
+        MoxController* const mox = s.model.moxController();
+        const QString sent = Station::sentAs(source);
+        if (stopped) {
+            mox->setMox(true, phone);
+            QVERIFY(s.reaches(Step::On));
+        }
+        s.press(source, true);
+        QTRY_VERIFY2(s.at(sent) >= 0, qPrintable(s.logged()));
+        const quint32 epoch = s.model.remoteCwActivity().epoch;
+        QVERIFY(epoch != 0);
+        const auto unkey = [&] {
+            mox->setMox(false, phone);
+            QVERIFY(!mox->isMox());
+        };
+        if (moxOff == QLatin1String("before the pause")) {
+            unkey();
+        }
+        QVERIFY(s.model.pauseRemoteCw(epoch));
+        QTRY_COMPARE(int(s.line().p1Bits(false)), 0);
+        if (moxOff == QLatin1String("during the pause")) {
+            unkey();
+        }
+        QVERIFY(s.reaches(Step::Off));
+        pump();
+        QCOMPARE(s.model.remoteCwActivity().epoch, epoch);   // it survives that
+        s.connection.log.clear();
+        QVERIFY(s.model.resumeRemoteCw(epoch));
+        if (stopped) {
+            QTest::qWait(60);
+            QVERIFY2(s.quiet(), qPrintable(s.logged()));
+            s.press(source, false);
+            QTest::qWait(30);
+            QVERIFY2(s.quiet(), qPrintable(s.logged()));
+            s.press(source, true);
+        }
+        QTRY_VERIFY2(s.at(sent) >= 0, qPrintable(s.logged()));
+        s.press(source, false);
+        QTRY_VERIFY2(s.lastAt(QStringLiteral("mox 0")) >= 0, qPrintable(s.logged()));
+        QCOMPARE(s.leftOff(), QString());
+    }
+
     // The MOX button let go while the app is still sending: its hang time
     // ends the key, not the button.
     void theAppKeepsItsKeyWhenMoxIsLetGo()

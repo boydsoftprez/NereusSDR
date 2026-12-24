@@ -2158,6 +2158,18 @@ void CwxSender::setBreakInActive(bool on, bool heldKeysWait)
     applyLineLocked();
 }
 
+void CwxSender::makeRemoteKeyWait()
+{
+    const std::lock_guard<std::mutex> lock(m_mutex);
+    if (m_heldEpoch == 0) {
+        return;
+    }
+    m_keyWaits = m_keyHeld;
+    m_dotWaits = m_paddleDot;
+    m_dashWaits = m_paddleDash;
+    applyLineLocked();
+}
+
 void CwxSender::setMoxActive(bool on)
 {
     const std::lock_guard<std::mutex> lock(m_mutex);
