@@ -82,6 +82,20 @@ bool readText(QDataStream& ds, QString& out)
     return true;
 }
 
+// What another program wrote as one line each, as readText() leaves it.
+void cleanWords(LogEntry& entry)
+{
+    const auto clean = [](QString& text) {
+        text.removeIf([](QChar c) { return c.category() == QChar::Other_Control; });
+        text = text.trimmed();
+    };
+    for (QString LogEntry::*field : {&LogEntry::call, &LogEntry::band, &LogEntry::mode, &LogEntry::submode, &LogEntry::rstSent, &LogEntry::rstRcvd,
+                                      &LogEntry::gridSquare, &LogEntry::myGridSquare, &LogEntry::mySotaRef, &LogEntry::sotaRef,
+                                      &LogEntry::myPotaRef, &LogEntry::potaRef, &LogEntry::name, &LogEntry::qth, &LogEntry::country,
+                                      &LogEntry::comment}) { clean(entry.*field); }
+    for (auto& extra : entry.extras) { clean(extra.second); }
+}
+
 // Whole seconds in UTC, as ADIF has them. No time at all is an invalid one.
 bool readTime(QDataStream& ds, QDateTime& out)
 {
@@ -444,6 +458,7 @@ void WsjtxClient::parseLoggedAdif(QDataStream& ds)
         return;
     }
     out.entry = contacts.first();
+    cleanWords(out.entry);
     out.entry.uploadedToQrz = false;
     out.entry.extras.removeIf([](const auto& field) { return !isForContact(field.first); });
     if (!settle(out.entry)) {

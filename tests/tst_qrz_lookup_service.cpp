@@ -263,6 +263,37 @@ private slots:
         QCOMPARE(bench.qrz.requests.size(), 2);
     }
 
+    // The client keeps answers of its own, so one can come without a request.
+    void anAnswerIsAboutTheStationThatWasAsked()
+    {
+        Bench bench;
+        bench.service->setMostKeptForTest(1);
+        bench.qrz.answer(200, kLogin);
+        bench.qrz.answer(200, station("K1ABC"));
+        bench.qrz.answer(200, station("W9QXY"));
+        QCOMPARE(bench.lookup("K1ABC").value("record").toObject().value("call").toString(), "K1ABC");
+        QCOMPARE(bench.lookup("W9QXY").value("record").toObject().value("call").toString(), "W9QXY");
+        QCOMPARE(bench.lookup("K1ABC").value("record").toObject().value("call").toString(), "K1ABC");
+        QCOMPARE(bench.qrz.requests.size(), 3);
+    }
+
+    // The password does not go again with every callsign.
+    void aSignInThatIsTurnedAwayRests_data()
+    {
+        QTest::addColumn<int>("status");
+        QTest::newRow("forbidden") << 403;
+        QTest::newRow("elsewhere") << 302;
+    }
+    void aSignInThatIsTurnedAwayRests()
+    {
+        QFETCH(int, status);
+        Bench bench;
+        bench.qrz.answerAlways(status, "no");
+        QVERIFY(!bench.lookup("K1ABC").value("ok").toBool(true));
+        QVERIFY(!bench.lookup("W9QXY").value("ok").toBool(true));
+        QCOMPARE(bench.qrz.requests.size(), 1);
+    }
+
     void aWrongPasswordIsTriedOnce()
     {
         Bench bench;

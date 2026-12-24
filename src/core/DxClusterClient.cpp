@@ -256,10 +256,9 @@ void DxClusterClient::onReadyRead()
             if (!m_loggedIn) {
                 QString partial = QString::fromLatin1(m_readBuffer).trimmed();
                 qCInfo(lcSpots) << "DxClusterClient: partial buffer (no newline yet)"
-                                << "len=" << partial.length()
-                                << "tail=" << partial.right(40);
+                                << "len=" << partial.length();
                 if (isLoginPrompt(partial)) {
-                    qCInfo(lcSpots) << "DxClusterClient: login prompt detected (no newline):" << partial;
+                    qCInfo(lcSpots) << "DxClusterClient: login prompt detected (no newline)";
                     m_readBuffer.clear();
                     m_socket->write((m_callsign + "\r\n").toLatin1());
                     m_loggedIn = true;
@@ -292,7 +291,7 @@ void DxClusterClient::handleLine(const QString& line)
 {
     // Login prompt detection (line-based)
     if (!m_loggedIn && isLoginPrompt(line)) {
-        qCInfo(lcSpots) << "DxClusterClient: login prompt (line):" << line;
+        qCInfo(lcSpots) << "DxClusterClient: login prompt (line)";
         m_socket->write((m_callsign + "\r\n").toLatin1());
         m_loggedIn = true;
         qCInfo(lcSpots) << "DxClusterClient: sent the callsign";

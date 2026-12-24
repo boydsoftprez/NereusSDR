@@ -41,6 +41,7 @@
 #include <QTextStream>
 #include <QThread>
 #include <QTemporaryDir>
+#include <exception>
 #include <QUuid>
 #include <QXmlStreamReader>
 #include <QXmlStreamWriter>
@@ -451,7 +452,11 @@ QByteArray SupportBundle::logbookJson(const Inputs& inputs)
     } else if (inputs.logbook.wait_for(kLogbookWait) != std::future_status::ready) {
         obj[QStringLiteral("note")] = QStringLiteral("The logbook was busy and did not answer in time.");
     } else {
-        obj = inputs.logbook.get();
+        try {
+            obj = inputs.logbook.get();
+        } catch (const std::exception&) { // Whoever was to answer is gone.
+            obj[QStringLiteral("note")] = QStringLiteral("The logbook could not answer.");
+        }
     }
     return QJsonDocument(obj).toJson(QJsonDocument::Indented);
 }

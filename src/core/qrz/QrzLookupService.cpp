@@ -22,7 +22,6 @@ constexpr qint64 kMostXmlBytes = 1024 * 1024;
 constexpr qint64 kMostPhotoBytes = 8 * 1024 * 1024;
 // After QRZ would not start a session for another reason than the password.
 constexpr int kRestMs = 60 * 1000;
-constexpr qsizetype kMostKept = 5000;
 constexpr qsizetype kMostPhotos = 100;
 constexpr int kLongestField = 200;
 constexpr int kLongestAddress = 1000;
@@ -217,8 +216,8 @@ void QrzLookupService::use(const std::optional<SignIn>& signIn, const QString& s
         m_line = newLine();
         m_line->client.setCredentials(m_signIn->user, m_signIn->secret);
         m_line->client.restoreSession(sessionKey);
-        connect(&m_line->client, &QrzClient::lookupReady, this, [this] { lookedUp(true); });
-        connect(&m_line->client, &QrzClient::lookupFailed, this, [this] { lookedUp(false); });
+        connect(&m_line->client, &QrzClient::lookupReady, this, [this](const QrzRecord& record) { lookedUp(true, record); });
+        connect(&m_line->client, &QrzClient::lookupFailed, this, [this] { lookedUp(false, {}); });
         if (!sessionKey.isEmpty()) {
             m_refused = false; // QRZ took it just now.
             if (m_logbook) {
@@ -304,11 +303,15 @@ void QrzLookupService::next()
         tellAll(stopped);
     } else {
         m_busy = true;
+        // The client can know the answer already, and then QRZ says nothing.
+        m_line->trouble = ServiceProblem::None;
+        m_line->heard = QrzReply();
+        m_line->startingSession = false;
         m_line->client.lookup(m_wanted.first().call);
     }
 }
 
-void QrzLookupService::lookedUp(bool found)
+void QrzLookupService::lookedUp(bool found, const QrzRecord& answered)
 {
     if (!m_busy) { return; }
     Result result;
@@ -318,7 +321,7 @@ void QrzLookupService::lookedUp(bool found)
         if (m_line->heard.subExp.compare(u"non-subscriber", Qt::CaseInsensitive) == 0) {
             result.problem = ServiceProblem::SubscriptionEnded;
         }
-        QrzRecord record = m_line->heard.callsign;
+        QrzRecord record = answered; // About the callsign that was asked, wherever it came from.
         if (record.call.isEmpty()) { record.call = m_wanted.first().call; }
         result.record = jsonOf(record);
     } else {
@@ -327,7 +330,7 @@ void QrzLookupService::lookedUp(bool found)
     m_problem = result.problem;
     if (m_problem != ServiceProblem::PasswordRefused) { tellIfChanged(); }
     if (found || result.problem == ServiceProblem::None) {
-        if (m_kept.size() >= kMostKept) { m_kept.clear(); }
+        if (m_kept.size() >= m_mostKept) { m_kept.clear(); }
         Result kept = result;
         kept.kept = true;
         m_kept.insert(m_wanted.first().call, kept);
@@ -339,7 +342,7 @@ void QrzLookupService::lookedUp(bool found)
     } else if (result.problem == ServiceProblem::BadAnswer && !m_line->startingSession) {
         tellFirst(result); // It may be about this callsign only.
         return;
-    } else if (m_line->startingSession && m_line->trouble == ServiceProblem::None) {
+    } else if (m_line->startingSession && m_line->trouble != ServiceProblem::NoAnswer) {
         // The password is not sent again with every callsign.
         m_rest = QDeadlineTimer(kRestMs);
     }

@@ -64,6 +64,7 @@ public:
     // A stand-in for QRZ, and one for whoever has the photos, with what a host
     // name stands for.
     void setEndpointForTest(const QUrl& endpoint);
+    void setMostKeptForTest(int answers) { m_mostKept = answers; }
     using Places = std::function<QList<QHostAddress>(const QString& host)>;
     void setPhotosForTest(const QUrl& standIn, Places places);
 
@@ -90,7 +91,7 @@ private:
     void whenKnown(std::function<void()> then);
     void lookUp(const QString& call, std::function<void(Result)> done);
     void next();
-    void lookedUp(bool found);
+    void lookedUp(bool found, const QrzRecord& answered);
     void tellFirst(const Result& result);
     void tellAll(const Result& result);
     void refused();
@@ -127,6 +128,7 @@ private:
     QJsonObject m_told;
     QDeadlineTimer m_rest{0}; // No new session before this.
 
+    int m_mostKept{5000}; // Answers.
     bool m_busy{false}; // The first of m_wanted is being looked up.
     QList<Wanted> m_wanted;
     QHash<QString, Result> m_kept;

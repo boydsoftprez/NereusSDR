@@ -331,13 +331,14 @@ void TestWsjtxDecoder::leavesOutWhatIsDamaged()
 void TestWsjtxDecoder::takesNothingElseFromAdif()
 {
     Test::WsjtxContact sent;
-    sent.moreAdif = "<LOTW_QSL_RCVD:1>Y<APP_NEREUS_LOCATION:4>home<APP_NEREUS_QRZUP:1>Y<CONTEST_ID:7>WW-DIGI";
+    sent.moreAdif = "<LOTW_QSL_RCVD:1>Y<APP_NEREUS_LOCATION:4>home<APP_NEREUS_QRZUP:1>Y<CONTEST_ID:9>WW\x1b-DIGI\n<QTH:6>Bos\x07""to";
     const auto all = contactsIn({Test::wsjtxAdif(sent)});
     QCOMPARE(all.size(), 1);
     QVERIFY(extra(all.first().entry, "LOTW_QSL_RCVD").isEmpty());
     QVERIFY(extra(all.first().entry, "APP_NEREUS_LOCATION").isEmpty());
     QVERIFY(!all.first().entry.uploadedToQrz);
     QCOMPARE(extra(all.first().entry, "CONTEST_ID"), "WW-DIGI");
+    QCOMPARE(all.first().entry.qth, "Bosto"); // Without the control character.
 }
 
 void TestWsjtxDecoder::listensOnThisComputerOnly()

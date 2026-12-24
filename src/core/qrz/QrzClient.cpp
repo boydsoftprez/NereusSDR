@@ -282,6 +282,8 @@ void QrzClient::request(const QUrl& url, const std::function<void(const QrzReply
     QNetworkRequest req(url);
     req.setTransferTimeout(kTransferTimeoutMs);
     req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("NereusSDR"));
+    // The address can hold the password, so it goes nowhere else.
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
     QNetworkReply* reply = m_network->get(req);
     reply->setParent(this);
     connect(reply, &QNetworkReply::finished, this, [reply, done]() {
@@ -291,6 +293,11 @@ void QrzClient::request(const QUrl& url, const std::function<void(const QrzReply
             // URL, and the login URL carries the password.
             const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
             done(QrzReply{}, qrzNetworkErrorText(reply->error(), status));
+            return;
+        }
+        // Sent somewhere else, which is not followed, or no answer at all.
+        if (const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(); status >= 300) {
+            done(QrzReply{}, qrzNetworkErrorText(QNetworkReply::ProtocolFailure, status));
             return;
         }
         done(parseQrzXml(reply->readAll()), QString{});
