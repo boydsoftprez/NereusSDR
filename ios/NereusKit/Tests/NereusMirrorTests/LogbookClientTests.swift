@@ -391,6 +391,56 @@ import Testing
         #expect(client.waiting == 0 && line.core.head == 1)
     }
 
+    @Test("While the Core has no log, contacts are kept and wait; with an older backup they go once, and what it lacks is offered",
+          arguments: [false, true])
+    func coreHasNoLog(isNamed: Bool) async throws {
+        await connect()
+        let kept = UUID(), later = UUID(), changed = UUID(), new = UUID(), second = UUID()
+        _ = try await client.save(Invented.add(kept, Invented.fields("K1QSH")))
+        await client.settled()
+        let backup = line.core.backup()
+        for (uid, call) in [(later, "K2QSH"), (changed, "K3QSH")] {
+            _ = try await client.save(Invented.add(uid, Invented.fields(call)))
+        }
+        await client.settled()
+        #expect(client.waiting == 0 && line.core.head == 3 && !client.coreHasNoLog)
+
+        line.core.loseLog("The log file is damaged.", isNamed: isNamed)
+        await tell()
+        #expect(client.coreHasNoLog && client.status?.logProblem == "The log file is damaged.")
+        #expect(try await total(client.copy) == 3 && client.onlyHere.count == 0)
+        // Logging goes on: two new ones, and details of one the backup has and of one it lacks.
+        for (uid, call) in [(new, "W1QRA"), (second, "W2QRA")] {
+            #expect(try await client.save(Invented.add(uid, Invented.fields(call))).status == .applied)
+        }
+        for uid in [kept, changed] {
+            let base = try #require(try await client.copy?.contact(uid)).revision
+            let set = ChangeSet(title: "Changed", ContactChange(uid: uid, action: .edit, base: base, fields: ["NAME": "Alma"]))
+            #expect(try await client.save(set).status == .applied)
+        }
+        await client.settled()
+        #expect(client.waiting == 4 && client.notices.isEmpty && line.core.head == 3)
+        #expect(try await total(client.copy) == 5)
+        // It waits longer after each try, but not once the Core has a log again.
+        await clock.advance(by: 2_000)
+        await client.settled()
+        #expect(client.waiting == 4 && clock.pendingDueTimes.isEmpty == !isNamed)
+
+        line.core.use(backup)
+        await tell()
+        #expect(!client.coreHasNoLog && client.waiting == 0 && clock.pendingDueTimes.isEmpty)
+        #expect(line.core.contact(new) != nil && line.core.contact(second) != nil)
+        #expect(line.core.contact(kept)?.fields["NAME"] == "Alma")
+        #expect(line.core.contact(later) == nil && client.onlyHere.calls.sorted() == ["K2QSH", "K3QSH"])
+        #expect(line.requests.contains { $0.contains("W1QRA") && $0.contains("\"offline\":true") })
+        _ = try await client.addOnlyHere { "Added \($0)" }
+        await client.settled()
+        #expect(client.waiting == 0 && client.onlyHere.count == 0)
+        #expect(line.core.contact(later) != nil && line.core.contact(changed)?.fields["NAME"] == "Alma")
+        #expect(try await #require(client.copy).page(LogFilter(), offset: 0, limit: -1).rows.map(\.call).sorted()
+            == ["K1QSH", "K2QSH", "K3QSH", "W1QRA", "W2QRA"], "none lost, none twice")
+    }
+
     @Test("A question is shown, answered and gone")
     func question() async throws {
         let mine = UUID(), theirs = UUID()

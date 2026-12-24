@@ -433,7 +433,7 @@ final class ConnectionFlow: ObservableObject {
         core.isEmpty ? "That address reaches another Core." : "That address reaches another Core, not \(core)."
     }
     static let couldNotKeepText = "This phone couldn't keep the pairing. Try again."
-    static let offlineWaitText = "This phone is offline. It connects as soon as Wi-Fi or cellular is back."
+    static let offlineWaitText = "This \(LogbookText.here) is offline. It connects as soon as Wi-Fi or cellular is back."
     // Renaming a Core (D76).
     static let renameTitle = "Rename this Core"
     static let renameRule = "Your callsign, then / and a name, like KG4VCF/shack."
@@ -451,7 +451,7 @@ final class ConnectionFlow: ObservableObject {
             ? " Changes to 1 contact still wait to be sent to its log. They stay on this \(here), and go when you pair with the Core again."
             : " Changes to \(waiting) contacts still wait to be sent to its log. They stay on this \(here), and go when you pair with the Core again.")
     }
-    static let removeSaveFailedText = "This phone couldn't remove the saved Core. It is still listed. Try again."
+    static let removeSaveFailedText = "This \(LogbookText.here) couldn't remove the saved Core. It is still listed. Try again."
     static let removeTransmitText = "Stop transmitting before removing this Core."
     static let removeBusyText = "Wait for the current Core action to finish."
     // Finding a Core (picture 06, Looking on this Wi-Fi and Found it; picture 24).

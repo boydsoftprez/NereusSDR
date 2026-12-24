@@ -53,6 +53,8 @@ public struct LogbookStatus: Codable, Equatable, Sendable {
     public var questions: Int?
     public var services: [Service]?
     public var backup: Backup?
+    /// The Core's words while its own log is missing, damaged or one it cannot use; not there otherwise.
+    public var logProblem: String?
 }
 
 /// What QRZ knows of a station, through the Core. Every value is text from
@@ -247,6 +249,9 @@ public final class LogbookClient {
         case .ready: nil
         }
     }
+
+    /// The Core says that it has no log it can use. What is saved here waits until it has one.
+    public var coreHasNoLog: Bool { state == .ready && status?.logProblem?.isEmpty == false }
 
     /// Takes away the notices that were read. One that was not shown yet stays.
     public func dismissNotices(_ read: [String]) {
@@ -712,7 +717,16 @@ public final class LogbookClient {
         let next = try? JSONDecoder().decode(LogbookStatus.self, from: Data(json.utf8))
         if next != status {
             let moved = next?.book != status?.book || next?.head != status?.head || next?.questions != status?.questions
+            let isBack = status?.logProblem != nil && next != nil && next?.logProblem == nil
             status = next
+            if isBack {
+                // What was saved meanwhile was made without the Core's log, and goes now, not when the next try is due.
+                isMarked = false
+                retry?.cancel()
+                retry = nil
+                retryAfter = Self.firstRetry
+                sessionReady()
+            }
             if moved {
                 sync()
             }

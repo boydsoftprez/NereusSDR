@@ -289,6 +289,9 @@ struct LogbookSettingsPage: View {
 
     var body: some View {
         SetupPageContainer {
+            if let text = model.logbook.coreProblemText {
+                LogbookChrome.Notice(title: LogbookModel.coreProblemTitle, text: text, identifier: "logSettings.coreProblem")
+            }
             radioScreen
             logging
             lookups
@@ -363,7 +366,8 @@ struct LogbookSettingsPage: View {
             }
             VStack(alignment: .leading, spacing: 6) {
                 LogbookChrome.Wide(title: model.logbook.client.isCopying ? "Copying the log\u{2026}" : "Copy the log from the Core again",
-                                   reason: model.logbook.reason, busy: model.logbook.client.isCopying,
+                                   reason: model.logbook.reason ?? (model.logbook.client.coreHasNoLog ? LogbookModel.coreProblemTitle : nil),
+                                   busy: model.logbook.client.isCopying,
                                    identifier: "logSettings.copy") { Task { await model.copyAgain() } }
                 if let problem = model.copyProblem {
                     wrong(problem, id: "logSettings.copy.problem")

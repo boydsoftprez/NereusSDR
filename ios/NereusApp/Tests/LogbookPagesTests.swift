@@ -427,6 +427,67 @@ struct LogbookPagesTests {
         await shack.app.disconnect()
     }
 
+    @Test("while the Core has no log it can use, the page says so and logging goes on; with an older backup nothing is lost or logged twice")
+    func coreHasNoLog() async throws {
+        let shack = try await LogbookShack(), core = shack.station.coreLog, logbook = shack.logbook, here = LogbookText.here
+        func contact(_ call: String) -> [String: String] {
+            ["CALL": call, "QSO_DATE": "20261220", "TIME_ON": "120000", "BAND": "20m", "MODE": "CW"]
+        }
+        func save(_ call: String) async throws {
+            _ = try await logbook.save(ChangeSet(title: "Logged \(call)", ContactChange(uid: UUID(), action: .add, fields: contact(call))))
+        }
+        let help = "On a computer, open the logbook and choose a backup under Backups."
+        await shack.connect()
+        try shack.log([contact("K1QSH")])
+        await shack.tell()
+        let backup = core.backup()
+        try shack.log([contact("K2QSH")])
+        await shack.tell()
+        #expect(logbook.coreProblemText == nil)
+
+        core.loseLog("The log file is missing or empty.")
+        await shack.station.deliverLogbook()
+        #expect(await shack.settle { logbook.coreProblemText != nil })
+        #expect(logbook.coreProblemText == "Your contacts are safe on this \(here). New ones wait here. \(help)")
+        try await save("W1QRA")
+        #expect(logbook.coreProblemText == "Your contacts are safe on this \(here). 1 contact waits here to be sent. \(help)")
+        try await save("W2QRA")
+        #expect(logbook.coreProblemText == "Your contacts are safe on this \(here). 2 contacts wait here to be sent. \(help)")
+        await logbook.refresh()
+        #expect(logbook.total == 4 && logbook.reason == nil)
+        let size = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.screen.bounds.size ?? .zero
+        for (route, id) in [([ToolsTab.Page.logbook], "logbook.coreProblem"), ([.logbook, .logbookSettings], "logSettings.coreProblem")] {
+            try await LogbookWindow.open(shack, size, route: route) { page in
+                #expect(page.element(id) != nil && page.element("logbook.waiting") == nil)
+                #expect(page.element("\(id).button") == nil)
+            }
+        }
+
+        core.use(backup)
+        await shack.station.deliverLogbook()
+        #expect(await shack.settle { logbook.client.waiting == 0 && logbook.client.onlyHere.count == 1 })
+        #expect(logbook.coreProblemText == nil && logbook.onlyHereTitle == "1 contact is only on this \(here).")
+        try await LogbookWindow.open(shack, size) { page in
+            #expect(page.element("logbook.coreProblem") == nil && page.element("logbook.onlyHere") != nil)
+        }
+        await logbook.addOnlyHere()
+        #expect(await shack.settle { logbook.client.waiting == 0 && core.head == 4 })
+        await logbook.refresh()
+        #expect(logbook.rows.map(\.call).sorted() == ["K1QSH", "K2QSH", "W1QRA", "W2QRA"])
+        await shack.app.disconnect()
+        #expect(logbook.coreProblemText == nil, "offline, nobody says it")
+    }
+
+    @Test("a phone that never had the Core's log does not say that contacts are safe on it")
+    func coreHasNoLogFromTheStart() async throws {
+        let shack = try await LogbookShack(), logbook = shack.logbook
+        shack.station.coreLog.loseLog("The log file is missing or empty.")
+        await shack.connect()
+        #expect(await shack.settle { logbook.coreProblemText != nil })
+        #expect(logbook.coreProblemText == "New ones wait here. On a computer, open the logbook and choose a backup under Backups.")
+        await shack.app.disconnect()
+    }
+
     @Test("details of another callsign than the one asked for are not filled in")
     func anotherCall() async throws {
         let shack = try await LogbookShack(), logbook = shack.logbook

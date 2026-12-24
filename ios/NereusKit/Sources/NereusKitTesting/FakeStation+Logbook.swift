@@ -111,6 +111,7 @@ public final class FakeCoreLog: @unchecked Sendable {
     private var replyEntries = 500
     private var mostContacts = 64
     private var failing = 0
+    private var lost: (words: String, isNamed: Bool)?
     private var records: [String: [String: String]] = [:]
     private var photos: [String: Data] = [:]
     private var asked: [String] = []
@@ -156,6 +157,21 @@ public final class FakeCoreLog: @unchecked Sendable {
     /// An older file takes the log's place, and nobody saw it: the log keeps its identity.
     public func putBack(_ backup: Backup) {
         lock.withLock { log = backup.log as? Log ?? log }
+    }
+
+    /// The Core's log is missing or damaged, in these words. It says so and
+    /// shares nothing. One that is damaged can still say which log it was.
+    public func loseLog(_ words: String, isNamed: Bool = false) {
+        lock.withLock { lost = (words, isNamed) }
+    }
+
+    /// "Use this backup": the Core has a log again, and it is another one to every device.
+    public func use(_ backup: Backup) {
+        lock.withLock {
+            log = backup.log as? Log ?? log
+            bookId = UUID().wireText
+            lost = nil
+        }
     }
 
     /// The Core's own copy of its history has no name for its last change, as one made by an older Core.
@@ -256,11 +272,16 @@ public final class FakeCoreLog: @unchecked Sendable {
     /// The `logbook` object's document.
     public var document: String {
         lock.withLock {
-            Self.text(["version": 2, "book": bookId, "head": log.history.count,
-                       "contacts": log.contacts.values.filter { $0.deleted == nil }.count,
-                       "questions": log.questions.filter(log.isOpen).count,
-                       "services": [["id": "wavelog", "state": "ok", "problem": "", "waiting": 0, "lastOk": ""]],
-                       "backup": ["problem": ""]])
+            let isShared = lost?.isNamed ?? true
+            var told: [String: Any] = [
+                "version": 2, "book": isShared ? bookId : "", "head": isShared ? log.history.count : 0,
+                "contacts": isShared ? log.contacts.values.filter { $0.deleted == nil }.count : 0,
+                "questions": isShared ? log.questions.filter(log.isOpen).count : 0,
+                "services": [["id": "wavelog", "state": "ok", "problem": "", "waiting": 0, "lastOk": ""]],
+                "backup": ["problem": ""],
+            ]
+            told["logProblem"] = lost?.words
+            return Self.text(told)
         }
     }
 
@@ -277,6 +298,7 @@ public final class FakeCoreLog: @unchecked Sendable {
             texts.append(batch)
             var reply: [String: Any]
             switch type {
+            case "snapshot" where lost != nil, "exchange" where lost != nil: reply = ["error": lost?.words ?? ""]
             case "snapshot": reply = snapshot(request)
             case "exchange": reply = exchange(request, device)
             case "lookup": reply = lookup(request)

@@ -192,7 +192,9 @@ too.
 
 If the log file is missing, empty or damaged, the logbook says so and does not
 make a new one by itself. Choose a backup and press **Look...**, then
-**Use this backup**, or choose **Start a new, empty log**.
+**Use this backup**, or choose **Start a new, empty log**. The iPhone and iPad
+say it too, at the top of the Logbook and in **Logbook settings**. Their own copy
+stays, and what you log there waits until the Core has a log again.
 
 [![The Backups panel after the log file was lost, with one backup opened and Use this backup](images/logbook-backups.png)](images/logbook-backups.png)
 

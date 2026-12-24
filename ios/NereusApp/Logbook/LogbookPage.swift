@@ -112,7 +112,9 @@ struct LogbookPage: View {
 
     @ViewBuilder
     private var notices: some View {
-        if let problem = model.client.problem {
+        if let text = model.coreProblemText {
+            LogbookChrome.Notice(title: LogbookModel.coreProblemTitle, text: text, identifier: "logbook.coreProblem")
+        } else if let problem = model.client.problem {
             LogbookChrome.Notice(title: "The logbook on this \(LogbookText.here) cannot be opened.", text: problem,
                                  button: model.client.isDamaged ? "Copy the log again" : "Try again",
                                  reason: model.client.isDamaged ? model.reason : nil, identifier: "logbook.problem") {

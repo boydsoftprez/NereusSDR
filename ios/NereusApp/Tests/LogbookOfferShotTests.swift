@@ -75,6 +75,37 @@ struct LogbookOfferShotTests {
         await app.disconnect()
     }
 
+    @Test("the Core has no log it can use: the Logbook page and its settings, each way up and at the largest text")
+    func coreHasNoLog() async throws {
+        let shack = try await IPadLogbookPageTests.shack(), logbook = shack.logbook
+        shack.app.logStudy.segment = .contacts
+        shack.station.coreLog.loseLog("The log file is missing or empty.")
+        await shack.station.deliverLogbook()
+        #expect(await shack.settle { logbook.coreProblemText != nil })
+        let size = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.screen.bounds.size ?? .zero
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad, device = isPad ? "ipad" : "phone"
+        let up = CGSize(width: min(size.width, size.height), height: max(size.width, size.height))
+        let side = CGSize(width: up.height, height: up.width)
+        @MainActor func shoot(_ name: String, _ size: CGSize, _ route: [ToolsTab.Page], type: DynamicTypeSize = .large) async throws {
+            try await LogbookWindow.open(shack, size, route: route, type: type) { page in
+                await page.settle()
+                #expect(page.element(route.count == 1 ? "logbook.coreProblem" : "logSettings.coreProblem") != nil, "\(name)")
+                LogButtonShotTests.write(page.window, "\(device)-\(name)")
+            }
+        }
+        try await shoot("up-no-core-log", up, [.logbook])
+        for call in ["W1QRA", "W2QRA", "W3QRA"] {
+            _ = try await logbook.save(ChangeSet(title: "Logged \(call)", ContactChange(uid: UUID(), action: .add, fields:
+                ["CALL": call, "QSO_DATE": "20261222", "TIME_ON": "130000", "BAND": "20m", "MODE": "CW"])))
+        }
+        for (way, size) in [("up", up), ("side", side)] {
+            try await shoot("\(way)-no-core-log-waiting", size, [.logbook])
+            try await shoot("\(way)-no-core-log-settings", size, [.logbook, .logbookSettings])
+        }
+        try await shoot("up-no-core-log-largest", up, [.logbook], type: .accessibility5)
+        await shack.app.disconnect()
+    }
+
     @Test("Remove Core's question, with contacts that still wait")
     func remove() async throws {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)

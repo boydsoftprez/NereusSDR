@@ -473,6 +473,28 @@ final class LogbookModel {
         }
     }
 
+    // MARK: The Core has no log
+
+    static let coreProblemTitle = "The Core has no log it can use."
+
+    /// What to do while the Core has no log it can use, and what becomes of
+    /// the contacts here; nil while it has one.
+    var coreProblemText: String? {
+        guard client.coreHasNoLog else {
+            return nil
+        }
+        let help = "On a computer, open the logbook and choose a backup under Backups."
+        guard client.copy != nil else {
+            // Nothing can be said of a copy that cannot be opened.
+            return help
+        }
+        let waits = client.waiting == 0 ? "New ones wait here."
+            : "\(LogbookText.contacts(client.waiting)) \(client.waiting == 1 ? "waits" : "wait") here to be sent."
+        // Before the first copy there are none here but the new ones.
+        let isCopied = core.map { hasLog(core: $0) } ?? false
+        return (isCopied ? "Your contacts are safe on this \(LogbookText.here). " : "") + "\(waits) \(help)"
+    }
+
     // MARK: Contacts that are only on this device
 
     /// "3 contacts are only on this phone.", or nil where there are none.
