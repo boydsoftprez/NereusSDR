@@ -138,6 +138,10 @@ std::optional<WavelogMirror::View> WavelogMirror::view(ServiceQueue& queue, cons
             if (!station) { return std::nullopt; }
             out.station = *station;
         }
+    } else if (look->next && look->next->action == u"add") {
+        const auto station = WavelogReceive::stationFor(queue, look->next->adif);
+        if (!station) { return std::nullopt; }
+        out.station = *station;
     }
     return out;
 }
@@ -194,13 +198,17 @@ void WavelogMirror::step(const QString& target, const View& view)
         return;
     }
     const QStringList missing = lacking();
-    if (!view.compared && can(WavelogV2Client::kReadContacts)) {
+    if (!view.compared && !can(WavelogV2Client::kReadContacts)) {
+        m_uploads.lookAgain(kKeyKnownMs, cannotCompare(), Trouble::Stopped);
+        return;
+    }
+    if (!view.compared) {
         m_uploads.lookAgain(kKeyKnownMs, m_uploads.words(ServiceProblem::LogsNotCompared), Trouble::Stopped);
         return;
     }
     if (lookIfDue(target, view)) { return; }
     if (view.known.value(QStringLiteral("refilled")).toBool()) {
-        m_uploads.lookAgain(kKeyKnownMs, tr("Wavelog may have been replaced or filled again. Answer the question about it. "
+        m_uploads.lookAgain(kKeyKnownMs, tr("Wavelog may have been replaced, restored or filled again. Answer the question about it. "
                                             "Nothing is sent until then."), Trouble::Stopped);
         return;
     }
@@ -238,6 +246,13 @@ void WavelogMirror::step(const QString& target, const View& view)
     } else {
         m_uploads.nothingToSend(status);
     }
+}
+
+// Nothing goes before both logs were compared, and that needs reading.
+QString WavelogMirror::cannotCompare() const
+{
+    return m_uploads.words(ServiceProblem::LogsNotCompared,
+                           WavelogV2Client::permissionName(QString::fromLatin1(WavelogV2Client::kReadContacts)));
 }
 
 void WavelogMirror::askToken(const QString& target)

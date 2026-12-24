@@ -109,7 +109,7 @@ private:
     struct Read; // What a look at the log found.
     void show(const QString& target, const Read& read);
     void nothingToSend(const ServiceQueue::Status& status);
-    void send(const QString& target, const ServiceQueue::Contact& contact);
+    void send(const QString& target, const ServiceQueue::Contact& contact, int station);
     // How sending something went. Nothing else is sent before the log has it,
     // or the same contact would be sent again and again.
     struct Outcome {
@@ -138,6 +138,9 @@ private:
     void tryKey(const QJsonObject& request, bool keep, const LogDevice& device, std::function<void(QJsonObject)> answer);
     void tryNow(const Trial& trial);
     void answerTrial(const Trial& trial, ServiceProblem problem, const QString& missing, const Stations& found,
+                     const std::optional<QJsonArray>& permissions);
+    // Asks first when the key can do less than the one in use.
+    void compareKeys(const Trial& trial, const Stations& found, const QJsonObject& more,
                      const std::optional<QJsonArray>& permissions);
     void keepSignIn(const Trial& trial, const Stations& found, const QJsonObject& more);
     void tellState(std::function<void(QJsonObject)> answer);

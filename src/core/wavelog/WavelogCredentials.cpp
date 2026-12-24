@@ -4,6 +4,7 @@
 
 #include "WavelogSync.h"
 #include "WavelogUploads.h"
+#include "WavelogV2Client.h"
 #include "core/AppSettings.h"
 #include "core/logbook/SignInStore.h"
 
@@ -68,8 +69,13 @@ bool configureService(WavelogSync& sync, const QString& input)
         return applyConfig(sync, next, true);
     }
     if (action != "set" || request.size() != 4) { return false; }
-    const SignIn next{{}, request.value("key").toString().trimmed(),
-                      {{"server", request.value("server")}, {"station", request.value("station")}, {"enabled", true}}};
+    const QString key = request.value("key").toString().trimmed();
+    // This older way asks nobody, so a key that can only add contacts does not
+    // take the place of a newer one, and what was turned off stays off.
+    const bool has = !sync.key().isEmpty() && uploads->station() > 0;
+    if (has && !sync.keyIsRefused() && WavelogV2Client::isVersion2Key(sync.key()) && !WavelogV2Client::isVersion2Key(key)) { return false; }
+    const SignIn next{{}, key, {{"server", request.value("server")}, {"station", request.value("station")},
+                                {"enabled", !has || uploads->enabled()}}};
     if (!applyConfig(sync, next, true)) { return false; }
     uploads->signInReplaced();
     return true;

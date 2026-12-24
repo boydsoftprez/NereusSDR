@@ -166,9 +166,14 @@ bool isWhole(const Values& values)
 
 bool isAnother(const Values& last, const Values& now)
 {
-    const QString call = QStringLiteral("call");
-    return isWhole(now) && !WavelogFields::same(call, last.value(call), now.value(call))
-        && !WavelogFields::same(kTimeOn, last.value(kTimeOn), now.value(kTimeOn));
+    // The same station at another time on another band or mode is another
+    // contact too. Only one of these is a correction.
+    const auto isOther = [&](const char* field) {
+        const QString name = QString::fromLatin1(field);
+        return !last.value(name).isEmpty() && !WavelogFields::same(name, last.value(name), now.value(name));
+    };
+    return isWhole(now) && !WavelogFields::same(kTimeOn, last.value(kTimeOn), now.value(kTimeOn))
+        && (isOther("call") || isOther("band") || isOther("mode"));
 }
 
 bool isWavelogsOwn(const QString& field, const Values& theirs)

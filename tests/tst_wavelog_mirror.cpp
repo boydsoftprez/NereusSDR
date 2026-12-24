@@ -2,6 +2,7 @@
 // no-port-check: NereusSDR-original tests of what comes from Wavelog into the log.
 #include "TestFunctionGroups.h"
 #include "core/logbook/LogbookBackups.h"
+#include "core/logbook/SignInStore.h"
 #include "fakes/FakeWavelogServer.h"
 #include "fakes/WavelogTestLog.h"
 
@@ -34,6 +35,25 @@ QString callOf(int i) { return QString("W%1A%2%3").arg(i / 100).arg(QChar('A' + 
 QString text(const QUuid& uid) { return uid.toString(QUuid::WithoutBraces); }
 const QJsonObject kCheckNow{{"do", "checkNow"}};
 const QJsonObject kFirstLook{{"do", "firstLook"}};
+const QString kOther = QStringLiteral("wl2_pickle-orbit");
+const QString kOldKind = QStringLiteral("0123marmot");
+
+// Keeps the sign-in of one run.
+struct Kept final : SignInStore {
+    explicit Kept(std::shared_ptr<std::optional<SignIn>> to) : at(std::move(to)) {}
+    std::optional<SignIn> read(const QString&) override { return *at; }
+    bool write(const QString&, const SignIn& signIn) override
+    {
+        *at = signIn;
+        return true;
+    }
+    bool forget(const QString&) override
+    {
+        at->reset();
+        return true;
+    }
+    std::shared_ptr<std::optional<SignIn>> at;
+};
 
 QJsonObject answerTo(const QUuid& question, const QString& choice, const QJsonObject& fields = {})
 {
@@ -138,6 +158,207 @@ private slots:
         m_server->keys.insert(kKey, {});
     }
     void cleanup() { QCOMPARE(m_server->wrongs, QStringList()); }
+
+    // ---- Another key
+
+private:
+    QJsonObject signIn(Run& run, const QString& key, bool yes = false)
+    {
+        QJsonObject request{{"do", "signIn"}, {"server", m_server->address()}, {"key", key}, {"station", 3}, {"enabled", true}};
+        if (yes) { request.insert("weaker", true); }
+        QJsonObject answer;
+        do {
+            run.idle();
+            answer = run.ask(request);
+        } while (answer["busy"].toBool());
+        return answer;
+    }
+
+private slots:
+    void aNewKeyLeavesSendingOff()
+    {
+        m_server->keys.insert(kOther, {});
+        const auto kept = std::make_shared<std::optional<SignIn>>();
+        Run run(m_path, m_now);
+        run.uploads->setSignIns(std::make_unique<Kept>(kept), false);
+        QVERIFY(signIn(run, kKey)["ok"].toBool());
+        QVERIFY(run.uploads->enabled()); // The first one turns it on.
+        fill(run, 3);
+        QVERIFY(run.ask({{"do", "set"}, {"enabled", false}})["ok"].toBool());
+        run.apply(LogAction::Delete, uidOf(callOf(0)));
+        const QJsonObject answer = signIn(run, kOther);
+        QVERIFY2(answer["ok"].toBool(), qPrintable(answer["reason"].toString()));
+        QCOMPARE(answer["enabled"].toBool(true), false);
+        QCOMPARE((*kept)->secret, kOther);
+        QCOMPARE((*kept)->options["enabled"].toBool(true), false);
+        QCOMPARE(run.ask({{"do", "state"}})["enabled"].toBool(true), false);
+        run.pass(61 * kMinute);
+        run.idle();
+        QCOMPARE(m_server->count("DELETE", "/qso"), 0);
+        // It goes once the operator turns it on.
+        QVERIFY(run.ask({{"do", "set"}, {"enabled", true}})["ok"].toBool());
+        QTRY_COMPARE(m_server->count("DELETE", "/qso"), 1);
+        // And one that is on stays on.
+        QVERIFY(signIn(run, kKey)["ok"].toBool());
+        QVERIFY(run.uploads->enabled());
+    }
+
+    void aKeyThatCanDoLessIsAskedAbout_data()
+    {
+        QTest::addColumn<QString>("key");
+        QTest::addColumn<QStringList>("missing");
+        QTest::newRow("version 2") << kOther << QStringList{"Delete QSOs", "Create and update radios"};
+        QTest::newRow("version 1") << kOldKind << QStringList{"Read QSOs", "Delete QSOs"};
+    }
+    void aKeyThatCanDoLessIsAskedAbout()
+    {
+        QFETCH(QString, key);
+        QFETCH(QStringList, missing);
+        m_server->oldKeys << kOldKind;
+        m_server->keys.insert(kOther, {1, {"qso:read", "qso:write", "station:read"}});
+        const auto kept = std::make_shared<std::optional<SignIn>>();
+        Run run(m_path, m_now);
+        run.uploads->setSignIns(std::make_unique<Kept>(kept), false);
+        // With nothing better there is nothing to ask.
+        QVERIFY(signIn(run, key)["ok"].toBool());
+        QVERIFY(signIn(run, kKey)["ok"].toBool());
+        const QJsonObject no = signIn(run, key);
+        QVERIFY(!no["ok"].toBool());
+        QVERIFY(no["weaker"].toBool());
+        QStringList named;
+        for (const QJsonValue& one : no["missing"].toArray()) { named << one.toString(); }
+        QCOMPARE(named, missing);
+        for (const QString& one : missing) { QVERIFY2(no["reason"].toString().contains(one), qPrintable(no["reason"].toString())); }
+        QVERIFY(no["reason"].toString().contains("still in use"));
+        QCOMPARE((*kept)->secret, kKey);
+        QCOMPARE(run.sync.key(), kKey);
+        QVERIFY(signIn(run, key, true)["ok"].toBool());
+        QCOMPARE((*kept)->secret, key);
+        // One that Wavelog refuses is no better one.
+        QVERIFY(signIn(run, kKey)["ok"].toBool());
+        m_server->keys.remove(kKey);
+        run.idle();
+        QVERIFY(!run.ask({{"do", "test"}})["ok"].toBool());
+        QVERIFY(signIn(run, key)["ok"].toBool());
+        QCOMPARE((*kept)->secret, key);
+    }
+
+    void anOlderKindOfKeyKeepsToTheLocations()
+    {
+        m_server->oldKeys << kOldKind;
+        Run run(m_path, m_now);
+        fill(run, 1);
+        for (const char* id : {"home", "hill", "shed"}) {
+            QVERIFY(run.inLog<bool>([id](LogbookStore& store) {
+                return store.saveLocation({{"id", id}, {"name", QString("The %1").arg(id)}, {"callsign", "K1ABC"}});
+            }));
+        }
+        QVERIFY(run.ask({{"do", "mapLocations"}, {"map", QJsonObject{{"home", 7}, {"hill", "doNotSend"}}}})["ok"].toBool());
+        run.idle();
+        run.use(*m_server, kOldKind);
+        run.add("K1HILL", {{"APP_NEREUS_LOCATION", "hill"}});
+        run.add("K1HOME", {{"APP_NEREUS_LOCATION", "home"}});
+        run.add("K1NONE");
+        run.add("K1SHED", {{"APP_NEREUS_LOCATION", "shed"}});
+        QTRY_VERIFY(run.uploads->status().contains("1 rejected"));
+        run.idle();
+        QMap<QString, int> went;
+        for (const QJsonObject& one : std::as_const(m_server->contacts)) { went.insert(one["call"].toString(), one["station_id"].toInt()); }
+        QCOMPARE(went, (QMap<QString, int>{{callOf(0), 3}, {"K1HOME", 7}, {"K1NONE", 3}}));
+        const QJsonObject state = run.ask({{"do", "state"}});
+        QCOMPARE(state["waiting"].toInt(), 1);
+        QVERIFY(state["refused"][0]["reason"].toString().contains("The shed"));
+    }
+
+    void aKeyThatCannotReadSaysThatNothingGoes()
+    {
+        m_server->keys[kKey].scopes = {"qso:write", "station:read", "radio:write"};
+        Run run(m_path, m_now);
+        run.use(*m_server);
+        run.add("K1ABC");
+        QTRY_VERIFY(run.uploads->problem().contains("Read QSOs"));
+        run.idle();
+        QCOMPARE(writes(), 0);
+        QVERIFY2(!run.uploads->problem().contains("still go"), qPrintable(run.uploads->problem()));
+        QVERIFY(run.uploads->problem().contains("Nothing is sent"));
+        QVERIFY(!run.ask(kFirstLook)["reason"].toString().contains("still go"));
+    }
+
+    // ---- Much that is different at once
+
+    void whatWasAddedHereAfterTheLookIsNotSent()
+    {
+        Run run(m_path, m_now);
+        run.use(*m_server);
+        run.add("K1HERE");
+        QCOMPARE(run.ask(kFirstLook)["onlyHere"].toInt(), 1);
+        for (int i = 0; i < 4; ++i) { run.add(callOf(i)); }
+        const QJsonObject answer = run.ask({{"do", "match"}, {"bringIn", true}, {"send", true}});
+        QVERIFY(!answer["ok"].toBool());
+        QCOMPARE(answer["look"]["onlyHere"].toInt(), 5);
+        run.idle();
+        QCOMPARE(writes(), 0);
+        QCOMPARE(run.ask({{"do", "match"}, {"bringIn", true}, {"send", true}})["queued"].toInt(), 5);
+    }
+
+    void manyCorrectionsAtOnceAreAskedAbout()
+    {
+        Run run(m_path, m_now);
+        fill(run, 30);
+        const auto rename = [this](int many, const QString& name) {
+            for (QJsonObject& one : m_server->contacts) {
+                if (many-- > 0) { one["name"] = name; }
+            }
+        };
+        const auto named = [this](const QString& name) { return count("contacts WHERE adif LIKE '%>" + name + "%'"); };
+        rename(19, "Ann");
+        QCOMPARE(run.ask(kCheckNow)["corrected"].toInt(), 19);
+        QCOMPARE(named("Ann"), 19);
+
+        rename(20, "Old");
+        run.pass(61 * kMinute);
+        QTRY_COMPARE(questions(run).size(), 1);
+        run.idle();
+        QCOMPARE(named("Old"), 0);
+        QCOMPARE(run.ask(kCheckNow)["questions"].toInt(-1), 0);
+        LogQuestion question = questions(run).value(0);
+        // An older device shows it like the others of this kind.
+        QCOMPARE(question.kind, QuestionKind::GoneFromWavelog);
+        QVERIFY(question.details["refilled"].toBool() && question.details["checkFirst"].toBool());
+        QVERIFY(question.details["corrected"].toBool());
+        QCOMPARE(question.details["count"].toInt(), 20);
+        QVERIFY(question.details["words"].toString().contains("20 contacts"));
+        // Nothing goes either way until there is an answer.
+        const int sent = writes();
+        run.apply(LogAction::Edit, uidOf(callOf(25)), {{"COMMENT", "Here"}});
+        run.idle();
+        QCOMPARE(writes(), sent);
+
+        // The answer is about what was asked.
+        rename(22, "Older");
+        const QJsonObject no = run.ask(answerTo(question.id, "useWavelog"));
+        QVERIFY(!no["ok"].toBool());
+        QVERIFY(no["reason"].toString().contains("Look at the question again"));
+        QCOMPARE(named("Older"), 0);
+        QCOMPARE(questions(run).size(), 1);
+        question = questions(run).value(0);
+        QCOMPARE(question.details["count"].toInt(), 22);
+        const QJsonObject yes = run.ask(answerTo(question.id, "useWavelog"));
+        QVERIFY2(yes["ok"].toBool(), qPrintable(yes["reason"].toString()));
+        QCOMPARE(yes["corrected"].toInt(), 22);
+        QCOMPARE(named("Older"), 22);
+        QVERIFY(questions(run).isEmpty());
+        QVERIFY(run.ask(answerTo(question.id, "useWavelog"))["ok"].toBool()); // Said twice.
+        QTRY_COMPARE(writes(), sent + 1);
+
+        // Another time is asked about again, and the other answer keeps what is here.
+        rename(20, "Eve");
+        QCOMPARE(run.ask(kCheckNow)["questions"].toInt(), 1);
+        QVERIFY(run.ask(answerTo(questions(run).value(0).id, "firstLook"))["ok"].toBool());
+        QCOMPARE(named("Eve"), 0);
+        QCOMPARE(contacts(run).size(), 30);
+        QTRY_VERIFY(run.uploads->problem().contains("Look at both logs first"));
+    }
 
     // ---- Readings that do not count
 
@@ -451,6 +672,39 @@ private slots:
         QCOMPARE(answer["contacts"].toInt(), 1);
         QCOMPARE(contacts(run).size(), 21);
         QVERIFY(questions(run).isEmpty());
+    }
+
+    // It has another number there since the question was asked.
+    void whatIsBackUnderAnotherNumberIsNotDeleted()
+    {
+        Run run(m_path, m_now);
+        fill(run, 3);
+        const QJsonObject one = m_server->contacts.take(m_server->contacts.firstKey());
+        QVERIFY(run.ask(kCheckNow)["ok"].toBool());
+        const LogQuestion question = questions(run).value(0);
+        const int number = m_server->put(one);
+        const QJsonObject answer = run.ask(answerTo(question.id, "deleteHere"));
+        QVERIFY2(answer["ok"].toBool() && !answer["note"].toString().isEmpty(), QJsonDocument(answer).toJson().constData());
+        QCOMPARE(answer["contacts"].toInt(), 0);
+        QCOMPARE(contacts(run).size(), 3);
+        QVERIFY(questions(run).isEmpty());
+        QTRY_COMPARE(count("wavelog_links WHERE contact_number=" + QString::number(number)), 1);
+    }
+
+    void theSameStationOnAnotherBandIsAnotherContact()
+    {
+        Run run(m_path, m_now);
+        fill(run, 1);
+        const int number = m_server->put(there("K1OLD", {{"band", "20m"}}, "15:00:00"));
+        run.pass(5 * kMinute);
+        QTRY_COMPARE(count("contacts"), 2);
+        run.idle();
+        const QUuid old = uidOf("K1OLD");
+        m_server->reuse(number, there("K1OLD", {{"band", "40m"}}, "16:00:00"));
+        QVERIFY(run.ask(kCheckNow)["ok"].toBool());
+        QCOMPARE(questions(run).value(0).contacts, QVector<QUuid>{old});
+        QCOMPARE(contact(run, old).field("TIME_ON"), "150000");
+        QCOMPARE(contact(run, old).field("BAND").toLower(), "20m");
     }
 
     // ---- Both sides changed
@@ -1172,7 +1426,8 @@ private slots:
         const qint64 before = head(run);
         run.logbook.backups()->setFreeBytesForTest(0);
         for (QJsonObject& one : m_server->contacts) { one["name"] = "Changed"; }
-        QJsonObject answer = run.ask(kCheckNow);
+        QCOMPARE(run.ask(kCheckNow)["questions"].toInt(), 1);
+        QJsonObject answer = run.ask(answerTo(questions(run).value(0).id, "useWavelog"));
         QVERIFY(!answer["ok"].toBool());
         QVERIFY2(answer["reason"].toString().contains("No backup could be made, so nothing was changed"), qPrintable(answer["reason"].toString()));
         QCOMPARE(head(run), before);

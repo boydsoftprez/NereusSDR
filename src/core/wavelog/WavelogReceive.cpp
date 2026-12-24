@@ -36,6 +36,9 @@ const QString kTimeOn = QStringLiteral("time_on");
 const QString kTimeOff = QStringLiteral("time_off");
 const QString kCall = QStringLiteral("call");
 const QString kRefilled = QStringLiteral("refilled");
+const QString kCorrected = QStringLiteral("corrected");
+const QString kState = QStringLiteral("state");
+const QString kUseWavelog = QStringLiteral("useWavelog");
 constexpr auto kNoBackup = "No backup could be made, so nothing was changed. %1";
 
 QString text(const QUuid& uid) { return uid.toString(QUuid::WithoutBraces); }
@@ -301,7 +304,7 @@ std::optional<QString> WavelogReceive::locationOf(int station, const QMap<int, Q
     if (isHere) { return own; }
     if (!stations.contains(station)) { return QStringLiteral(""); }
     const QJsonObject theirs = stations.value(station);
-    const auto word = [&theirs](const char* name) { return theirs.value(QLatin1StringView(name)).toString().trimmed(); };
+    const auto word = [&theirs](const char* name) { return WavelogFields::plainLine(theirs.value(QLatin1StringView(name)).toString()); };
     const QString name = word("name");
     QJsonObject ours{{QStringLiteral("id"), own}, {QStringLiteral("callsign"), word("callsign")},
                      {QStringLiteral("name"), name.isEmpty() ? QStringLiteral("Wavelog %1").arg(station) : name},
@@ -661,6 +664,32 @@ bool WavelogReceive::startPlan(WavelogRun& run)
     return true;
 }
 
+void WavelogReceive::noteCorrection(WavelogRun& run, const Prepared& one)
+{
+    if (one.kind != Prepared::Corrected && one.kind != Prepared::Filled && one.kind != Prepared::Back) { return; }
+    run.corrections.append(one.uid);
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    hash.addData(one.uid.toByteArray());
+    for (auto it = one.change.fields.cbegin(); it != one.change.fields.cend(); ++it) {
+        hash.addData(it.key().toUtf8() + '=' + it.value().toUtf8() + '\n');
+    }
+    run.becomes += hash.result();
+}
+
+// Nothing is done with so many until the operator says so, about just these.
+void WavelogReceive::holdMany(WavelogRun& run)
+{
+    if (run.refilled || run.corrections.size() < kManyMissing) { return; }
+    run.state = QString::fromLatin1(QCryptographicHash::hash(run.becomes, QCryptographicHash::Sha256).toHex().left(16));
+    if (run.state == run.allowed) { return; }
+    run.manyCorrected = true;
+    run.todo.clear();
+    run.missing.clear();
+    run.moved.clear();
+    run.unknownStations.clear();
+    run.touched = 0;
+}
+
 // Those whose number has a link: what was corrected, and which numbers stand for
 // another contact now.
 bool WavelogReceive::planLinks(WavelogRun& run)
@@ -683,6 +712,7 @@ bool WavelogReceive::planLinks(WavelogRun& run)
         if (one->isNews) {
             run.todo.append(number);
             run.touched += one->kind != Prepared::Nothing ? 1 : 0;
+            noteCorrection(run, *one);
         }
     }
     if (run.at < run.links.size()) { return true; }
@@ -741,6 +771,7 @@ bool WavelogReceive::planLoose(WavelogRun& run)
             if (one->isNews) {
                 run.todo.append(number);
                 run.touched += one->kind != Prepared::Nothing ? 1 : 0;
+                noteCorrection(run, *one);
             }
         }
     }
@@ -810,6 +841,7 @@ bool WavelogReceive::plan(WavelogRun& run)
     } else if (run.phase == Phase::Missing) {
         ok = planMissing(run);
     }
+    if (ok && run.phase == Phase::Planned) { holdMany(run); }
     run.failed = !ok;
     return ok && run.phase != Phase::Planned;
 }
@@ -822,7 +854,7 @@ bool WavelogReceive::apply(WavelogRun& run)
     bool ok = true;
     if (run.phase == Phase::Planned) {
         run.at = 0;
-        run.phase = run.refilled ? Phase::Ask : Phase::Apply;
+        run.phase = run.refilled || run.manyCorrected ? Phase::Ask : Phase::Apply;
         // Told of all of it at once, so that the copy is from before it.
         const QString reason = m_setup.backups ? m_setup.backups->beforeChange(m_store, m_setup.group, run.touched, m_setup.now) : QString();
         if (!reason.isEmpty()) {
@@ -928,26 +960,38 @@ bool WavelogReceive::askAboutRefill(WavelogRun& run)
 {
     const QVector<LogQuestion> open = m_store.openQuestions(QuestionKind::GoneFromWavelog);
     if (!m_store.error().isEmpty()) { return false; }
-    const bool isAsked = std::any_of(open.cbegin(), open.cend(), [this](const LogQuestion& one) {
+    const auto asked = std::find_if(open.cbegin(), open.cend(), [this](const LogQuestion& one) {
         return one.details.value(kRefilled).toBool() && one.details.value(QStringLiteral("account")).toString() == account();
     });
-    if (!isAsked) {
+    const bool isAsked = asked != open.cend();
+    // What is asked has to be what the operator reads, so it follows Wavelog.
+    if (!isAsked || (run.manyCorrected && asked->details.value(kState).toString() != run.state)
+        || asked->details.value(kCorrected).toBool() != run.manyCorrected) {
+        const QVector<QUuid>& contacts = run.manyCorrected ? run.corrections : run.strange;
         QStringList calls;
-        for (const QUuid& uid : run.strange.mid(0, kSamples)) {
+        for (const QUuid& uid : contacts.mid(0, kSamples)) {
             const auto ours = oursOf(uid);
             if (!ours) { return false; }
             if (*ours) { calls.append(WavelogFields::ofRecord((*ours)->adif).value(kCall)); }
         }
-        const QString words = QStringLiteral("Wavelog has another callsign or start time for %1 contacts at once. It may have been "
-                                             "replaced or filled again. Nothing was changed here or there, and nothing is sent until "
-                                             "you answer. Keep the contacts to look at both logs again as the first time.")
-                                  .arg(run.strange.size());
-        const QJsonObject details{{"account", account()}, {"count", run.strange.size()}, {"checkFirst", true}, {kRefilled, true},
-                                  {"words", words}, {"calls", QJsonArray::fromStringList(calls)}};
-        if (!m_store.saveQuestion({QUuid::createUuid(), QuestionKind::GoneFromWavelog, run.strange, details, m_setup.now, {}})) {
+        const QString words = (run.manyCorrected
+            ? QStringLiteral("Wavelog has other details for %1 contacts at once than when both logs last agreed. You may have corrected "
+                             "them there, or an older backup of Wavelog was restored. Nothing was changed here or there, and nothing "
+                             "is sent until you answer. Keep the contacts to look at both logs again as the first time.")
+            : QStringLiteral("Wavelog has another callsign or start time for %1 contacts at once. It may have been "
+                             "replaced or filled again. Nothing was changed here or there, and nothing is sent until "
+                             "you answer. Keep the contacts to look at both logs again as the first time.")).arg(contacts.size());
+        QJsonObject details{{"account", account()}, {"count", contacts.size()}, {"checkFirst", true}, {kRefilled, true},
+                            {"words", words}, {"calls", QJsonArray::fromStringList(calls)}};
+        if (run.manyCorrected) {
+            details.insert(kCorrected, true);
+            details.insert(kState, run.state);
+        }
+        if (!m_store.saveQuestion({isAsked ? asked->id : QUuid::createUuid(), QuestionKind::GoneFromWavelog, contacts, details,
+                                   isAsked ? asked->askedAt : m_setup.now, {}})) {
             return false;
         }
-        ++run.questions;
+        run.questions += isAsked ? 0 : 1;
     }
     const qint64 now = m_setup.now.toSecsSinceEpoch();
     return m_links.remember({{kRefilled, true}, {"lookedAt", now}, {"readAt", now}});
@@ -981,10 +1025,14 @@ bool WavelogReceive::finish(WavelogRun& run)
     using Phase = WavelogRun::Phase;
     if (run.phase == Phase::Stale) {
         run.phase = Phase::Ask;
+        if (!run.answers.isNull()) {
+            const std::optional<LogQuestion> open = m_store.openQuestion(run.answers);
+            if (!m_store.error().isEmpty() || (open && !close(*open, kUseWavelog))) { return false; }
+        }
         return !run.whole || closeStale(&run.notThere, false);
     }
     if (run.phase == Phase::Ask) {
-        if (run.refilled) {
+        if (run.refilled || run.manyCorrected) {
             run.phase = Phase::Done;
             return askAboutRefill(run);
         }
@@ -1315,6 +1363,9 @@ bool WavelogReceive::describe(WavelogLook& look)
     }
     for (const auto& pair : found.different) { hash.addData(QByteArray::number(look.theirs.at(pair.theirs)) + ','); }
     hash.addData(";");
+    // What would be sent.
+    for (const qsizetype i : found.onlyHere) { hash.addData(text(look.ours.at(i)).toLatin1() + ','); }
+    hash.addData(";");
     // All of them: one that was the same and is gone now would be sent again.
     for (auto it = look.contacts.keyBegin(); it != look.contacts.keyEnd(); ++it) { hash.addData(QByteArray::number(*it) + ','); }
     look.signature = QString::fromLatin1(hash.result().toHex());
@@ -1472,11 +1523,14 @@ bool WavelogReceive::findAsked(Asked& asked, const QUuid& question, const QStrin
         asked.question = *open;
         asked.isRefilled = open->details.value(kRefilled).toBool();
         const bool fits = open->kind == QuestionKind::BothChanged ? choice == u"merge"
-            : open->kind == QuestionKind::GoneFromWavelog && choice != u"merge" && (asked.isRefilled || choice != u"firstLook");
+            : open->kind != QuestionKind::GoneFromWavelog || choice == u"merge" ? false
+            : choice == kUseWavelog ? asked.isRefilled && open->details.value(kCorrected).toBool()
+                                    : asked.isRefilled || choice != u"firstLook";
         if (!fits) { return refuse(cannot); }
         if (open->details.value(QStringLiteral("account")).toString() != account()) {
             return refuse(QStringLiteral("This question is about another Wavelog than the one in use."));
         }
+        asked.usesWavelog = choice == kUseWavelog;
         if (asked.isRefilled) {
             return choice == u"deleteHere"
                 ? refuse(QStringLiteral("Nothing is deleted for this question. Keep the contacts, and look at both logs again."))
@@ -1497,6 +1551,16 @@ bool WavelogReceive::findAsked(Asked& asked, const QUuid& question, const QStrin
         asked.contacts.append({uid, (*link)->number, (*link)->wavelog, false});
     }
     return asked.at < asked.question.contacts.size();
+}
+
+std::optional<bool> WavelogReceive::isFree(const QVector<qint64>& numbers, const QUuid& uid)
+{
+    for (const qint64 number : numbers) {
+        const std::optional<bool> taken = m_links.isTaken(number, uid);
+        if (!taken) { return std::nullopt; }
+        if (!*taken) { return true; }
+    }
+    return false;
 }
 
 bool WavelogReceive::startAgain(const LogQuestion& question, const QString& choice)
@@ -1656,11 +1720,35 @@ std::optional<WavelogReceive::Station> WavelogReceive::stationFor(const QByteArr
     const QString location = LogbookStore::fieldsIn(adif).value(kLocation).trimmed();
     if (location.isEmpty()) { return Station{0, {}}; }
     const std::optional<QJsonObject> known = m_links.state();
-    if (!known) { return std::nullopt; }
-    const QJsonValue goes = known->value(kStations).toObject().value(location);
+    return known ? stationIn(m_store, known->value(kStations).toObject(), location) : std::nullopt;
+}
+
+std::optional<WavelogReceive::Station> WavelogReceive::stationFor(ServiceQueue& queue, const QByteArray& adif)
+{
+    const QString location = LogbookStore::fieldsIn(adif).value(kLocation).trimmed();
+    if (location.isEmpty()) { return Station{0, {}}; }
+    const QString accounts = queue.m_destination.left(queue.m_destination.lastIndexOf(QStringLiteral("qso#"))) + QStringLiteral("v2#");
+    const auto rows = queue.rows(QStringLiteral("SELECT resume FROM service_state WHERE service=? AND substr(destination,1,length(?))=?"),
+                                 {queue.m_service, accounts, accounts});
+    if (!rows) { return std::nullopt; }
+    QJsonObject map;
+    for (const QVariantList& row : *rows) {
+        const QJsonObject one = QJsonDocument::fromJson(row.first().toString().toUtf8()).object().value(kStations).toObject();
+        for (auto it = one.begin(); it != one.end(); ++it) {
+            // What one of them does not send stays here.
+            if (map.value(it.key()).toString() != kDoNotSend) { map.insert(it.key(), it.value()); }
+        }
+    }
+    // Nobody ever said where anything goes, as with only this kind of key.
+    return map.isEmpty() ? Station{0, {}} : stationIn(queue.m_store, map, location);
+}
+
+std::optional<WavelogReceive::Station> WavelogReceive::stationIn(LogbookStore& store, const QJsonObject& map, const QString& location)
+{
+    const QJsonValue goes = map.value(location);
     if (goes.toString() == kDoNotSend) { return Station{-1, {}}; }
     if (goes.toInt() > 0) { return Station{goes.toInt(), {}}; }
-    for (const QJsonObject& one : m_store.locations()) {
+    for (const QJsonObject& one : store.locations()) {
         if (one.value(QStringLiteral("id")).toString() == location) {
             return Station{std::nullopt, one.value(QStringLiteral("name")).toString()};
         }

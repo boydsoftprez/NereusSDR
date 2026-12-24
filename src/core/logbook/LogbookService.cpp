@@ -281,7 +281,7 @@ void LogbookService::request(const QJsonObject& request, const LogDevice& device
     } else if (request.value("request").toString() == "answer") {
         const QUuid question(request.value("question").toString());
         const QString choice = request.value("choice").toString();
-        if (choice == "merge" || choice == "putBack" || choice == "deleteHere" || choice == "firstLook") {
+        if (choice == "merge" || choice == "putBack" || choice == "deleteHere" || choice == "firstLook" || choice == "useWavelog") {
             // Only with what Wavelog has at this moment.
             QJsonObject asked = request;
             asked.insert("service", "wavelog");

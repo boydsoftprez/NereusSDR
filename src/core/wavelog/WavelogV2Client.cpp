@@ -297,6 +297,14 @@ bool takesTimes(const Values& whole)
     return off.left(10) == QDate::fromString(on.left(10), Qt::ISODate).addDays(isNextDay ? 1 : 0).toString(Qt::ISODate);
 }
 
+QString plainLine(QString text)
+{
+    for (QChar& c : text) {
+        if (c.category() == QChar::Other_Control) { c = u' '; }
+    }
+    return text.simplified();
+}
+
 } // namespace WavelogFields
 
 namespace {

@@ -168,6 +168,10 @@ QString wordsFor(const QString& service, ServiceProblem problem, const QString& 
         return QStringLiteral("The %1 key may not use this location. Choose another Wavelog location in Setup, "
                               "or enter a key of the account that owns it.").arg(name);
     case ServiceProblem::LogsNotCompared:
+        if (!missing.isEmpty()) { // Begins as a missing permission does, which it is.
+            return QStringLiteral("The %1 key lacks a permission: %2. Nothing is sent until both logs have been compared, "
+                                  "and that needs it. Enter a key that has it in Setup.").arg(name, missing);
+        }
         return QStringLiteral("Look at both logs first. Until then nothing is sent to %1 and nothing is changed "
                               "there or here.").arg(name);
     }

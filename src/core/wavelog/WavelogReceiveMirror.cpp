@@ -193,6 +193,8 @@ void WavelogMirror::startJob(const QString& target, const View& view)
     const char* const needed = isAboutLocations ? WavelogV2Client::kReadStations : WavelogV2Client::kReadContacts;
     if (m_job->device.isRemoved()) {
         endJob(refusal(tr("This device is no longer paired with the Core.")));
+    } else if (!isAboutLocations && !view.compared && !can(needed)) {
+        endJob(refusal(cannotCompare()));
     } else if (!can(needed)) {
         endJob(refusal(m_uploads.words(ServiceProblem::KeyLacksPermission,
                                        WavelogV2Client::permissionName(QString::fromLatin1(needed)))));
@@ -212,7 +214,9 @@ void WavelogMirror::startJob(const QString& target, const View& view)
                     QJsonArray theirs;
                     for (const QJsonObject& one : stations) {
                         // Wavelog 3.2.6, Station_resource.php, format_station().
-                        const auto word = [&one](const char* name) { return one.value(QLatin1StringView(name)).toString(); };
+                        const auto word = [&one](const char* name) {
+                            return WavelogFields::plainLine(one.value(QLatin1StringView(name)).toString());
+                        };
                         theirs.append(QJsonObject{{"id", one.value(QStringLiteral("id"))}, {"name", word("name")},
                                                   {"callsign", word("callsign")}, {"grid", word("gridsquare")},
                                                   {"park", word("pota")}, {"summit", word("sota")}});
@@ -363,7 +367,11 @@ void WavelogMirror::confirmMissing(const QString& target, const std::shared_ptr<
 void WavelogMirror::finishTakingIn(const QString& target, const std::shared_ptr<WavelogRun>& run,
                                    const WavelogReceive::Setup& with)
 {
-    batches(target, with, [run](WavelogReceive& receive) { return receive.apply(*run); }, [this, run] {
+    if (m_job && m_job->device.isRemoved()) {
+        endJob(refusal(tr("This device is no longer paired with the Core.")));
+        return;
+    }
+    batches(target, with, [run](WavelogReceive& receive) { return receive.apply(*run); }, [this, target, run] {
         if (run->failed) {
             logFailed();
             return;
@@ -378,6 +386,15 @@ void WavelogMirror::finishTakingIn(const QString& target, const std::shared_ptr<
         m_lookAgainAt = {};
         m_lookProblem.clear();
         m_readNow = m_readNow && !run->whole;
+        if (!run->answers.isNull() && (run->manyCorrected || run->refilled)) {
+            endJob(refusal(tr("Wavelog was changed meanwhile. Nothing was changed here. Look at the question again.")));
+            return;
+        }
+        if (!run->answers.isNull()) {
+            endJobWithHead(target, withNotTaken({{"ok", true}, {"added", run->added}, {"corrected", run->corrected},
+                                                 {"broughtBack", run->broughtBack}, {"questions", run->questions}}, run->notTaken));
+            return;
+        }
         endJob(withNotTaken({{"ok", true}, {"added", run->added}, {"corrected", run->corrected}, {"broughtBack", run->broughtBack},
                              {"questions", run->questions}, {"unsure", run->unsure}}, run->notTaken));
     });
@@ -461,6 +478,8 @@ void WavelogMirror::answerQuestion(const QString& target)
             endJobWithHead(target, {{"ok", true}});
         } else if (!asked->reason.isEmpty()) {
             endJob(refusal(asked->reason));
+        } else if (asked->usesWavelog) {
+            useWavelogs(target, *asked);
         } else if (asked->isRefilled) {
             lookAgainAsFirst(target, *asked);
         } else if (asked->contacts.isEmpty()) {
@@ -470,6 +489,20 @@ void WavelogMirror::answerQuestion(const QString& target)
         } else {
             goneAnswer(target, *asked);
         }
+    });
+}
+
+// The operator says that the many corrections are right. That is about those,
+// so all of Wavelog is read again and has to say the same.
+void WavelogMirror::useWavelogs(const QString& target, const WavelogReceive::Asked& asked)
+{
+    const auto run = std::make_shared<WavelogRun>();
+    run->whole = true;
+    run->answers = asked.question.id;
+    run->allowed = asked.question.details.value(QStringLiteral("state")).toString();
+    readAll(target, std::make_shared<WavelogReading>(), 0, [this, target, run](const QMap<qint64, QJsonObject>& contacts) {
+        run->contacts = contacts;
+        takeIn(target, run);
     });
 }
 
@@ -553,13 +586,27 @@ void WavelogMirror::goneAnswer(const QString& target, const WavelogReceive::Aske
     const auto isThere = [](const WavelogRun::Missing& one, const QJsonObject& reported) {
         return !reported.isEmpty() && !WavelogCompare::isAnother(one.last, WavelogFields::ofWavelog(reported));
     };
-    if (asked.contacts.size() >= WavelogReceive::kManyMissing) {
-        readAll(target, std::make_shared<WavelogReading>(), 0, [this, target, asked, isThere](const QMap<qint64, QJsonObject>& contacts) {
-            QVector<QUuid> still;
-            for (const WavelogRun::Missing& one : asked.contacts) {
-                if (!isThere(one, contacts.value(one.number))) { still.append(one.uid); }
+    // One that came back under another number is not gone, and only the whole
+    // log shows that.
+    const bool deletes = m_job->request.value(QStringLiteral("choice")).toString() == u"deleteHere";
+    if (deletes || asked.contacts.size() >= WavelogReceive::kManyMissing) {
+        readAll(target, std::make_shared<WavelogReading>(), 0, [this, target, asked, isThere, deletes](const QMap<qint64, QJsonObject>& contacts) {
+            const auto callOf = [](const QString& call) { return call.trimmed().toUpper(); };
+            QHash<QString, QVector<qint64>> byCall;
+            for (auto it = contacts.cbegin(); it != contacts.cend() && deletes; ++it) {
+                byCall[callOf(it.value().value(QStringLiteral("call")).toString())].append(it.key());
             }
-            settleGone(target, asked, still);
+            QVector<QUuid> still;
+            QHash<QUuid, QVector<qint64>> alike;
+            for (const WavelogRun::Missing& one : asked.contacts) {
+                if (isThere(one, contacts.value(one.number))) { continue; }
+                still.append(one.uid);
+                for (const qint64 number : byCall.value(callOf(one.last.value(QStringLiteral("call"))))) {
+                    const auto found = WavelogCompare::compareLogs({one.last}, {WavelogFields::ofWavelog(contacts.value(number))});
+                    if (number != one.number && !(found.same.isEmpty() && found.different.isEmpty())) { alike[one.uid].append(number); }
+                }
+            }
+            settleGone(target, asked, still, alike);
         });
         return;
     }
@@ -590,10 +637,12 @@ void WavelogMirror::goneAnswer(const QString& target, const WavelogReceive::Aske
     (*ask)(0);
 }
 
-void WavelogMirror::settleGone(const QString& target, const WavelogReceive::Asked& asked, const QVector<QUuid>& still)
+void WavelogMirror::settleGone(const QString& target, const WavelogReceive::Asked& asked, const QVector<QUuid>& still,
+                               const QHash<QUuid, QVector<qint64>>& alike)
 {
     struct Doing {
         qsizetype at{0};
+        int back{0}; // Under another number, so neither gone nor deleted.
         bool failed{false};
         QString refused;
         std::atomic<bool> stopped{false};
@@ -601,7 +650,7 @@ void WavelogMirror::settleGone(const QString& target, const WavelogReceive::Aske
     const auto doing = std::make_shared<Doing>();
     m_stopWork = [doing] { doing->stopped = true; };
     const QString choice = m_job->request.value(QStringLiteral("choice")).toString();
-    batches(target, setup(), [doing, asked, still, choice, device = m_job->device](WavelogReceive& receive) {
+    batches(target, setup(), [doing, asked, still, alike, choice, device = m_job->device](WavelogReceive& receive) {
         if (doing->stopped) { return false; }
         if (device.isRemoved()) {
             doing->refused = tr("This device is no longer paired with the Core.");
@@ -611,12 +660,22 @@ void WavelogMirror::settleGone(const QString& target, const WavelogReceive::Aske
             doing->failed = !receive.close(asked.question, still.isEmpty() ? QStringLiteral("settled") : choice);
             return false;
         }
-        const QVector<QUuid> some = still.mid(doing->at, kBatch);
+        QVector<QUuid> some = still.mid(doing->at, kBatch);
         const int all = int(still.size());
+        doing->at += some.size();
+        for (auto it = some.begin(); it != some.end();) {
+            const std::optional<bool> isBack = alike.contains(*it) ? receive.isFree(alike.value(*it), *it) : std::optional(false);
+            if (!isBack) {
+                doing->failed = true;
+                return false;
+            }
+            doing->back += *isBack ? 1 : 0;
+            it = *isBack ? some.erase(it) : it + 1;
+        }
+        if (some.isEmpty()) { return true; }
         const WavelogReceive::Outcome outcome = choice == u"deleteHere" ? receive.deleteHere(some, all) : receive.putBack(some, all);
         doing->refused = outcome.reason;
         doing->failed = !outcome.ok && outcome.reason.isEmpty();
-        doing->at += some.size();
         return outcome.ok;
     }, [this, target, doing, asked, still] {
         if (doing->failed) {
@@ -627,9 +686,11 @@ void WavelogMirror::settleGone(const QString& target, const WavelogReceive::Aske
             endJob(refusal(doing->refused)); // The question is still open.
             return;
         }
-        QJsonObject answer{{"ok", true}, {"contacts", still.size()}};
-        const qsizetype back = asked.question.contacts.size() - still.size();
-        if (still.isEmpty()) {
+        const qsizetype done = still.size() - doing->back;
+        QJsonObject answer{{"ok", true}, {"contacts", done}};
+        const qsizetype back = asked.question.contacts.size() - done;
+        m_readNow = m_readNow || doing->back > 0; // That one gets its new number.
+        if (done == 0) {
             answer.insert(QStringLiteral("note"), tr("There is nothing left to answer. Nothing was changed."));
         } else if (back > 0) {
             answer.insert(QStringLiteral("note"), tr("%1 of these contacts were left as they are, because Wavelog has them again "

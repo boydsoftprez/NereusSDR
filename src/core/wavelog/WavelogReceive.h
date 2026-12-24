@@ -46,6 +46,10 @@ struct WavelogRun {
     // So many have another callsign or start at once that nothing is done, and
     // the operator is asked whether Wavelog was filled again.
     bool refilled{false};
+    // So many would be corrected here at once that the operator is asked first.
+    bool manyCorrected{false};
+    QUuid answers;   // The question about that which the operator answered with yes,
+    QString allowed; // and `state` in its details.
 
     bool failed{false}; // The log could not be read or written.
     QString refused;    // Why nothing more was done, in words. Not a failure of the log.
@@ -82,6 +86,9 @@ private:
     qint64 floor{0};
     bool bringIn{true};
     int touched{0};
+    QVector<QUuid> corrections; // Contacts of ours that Wavelog has other details of,
+    QByteArray becomes;         // and what each would become.
+    QString state;              // Stands for these.
     QVector<QUuid> strange; // With another callsign or start than before.
     QVector<QUuid> removed;
     QSet<QUuid> elsewhere; // Came back under another number.
@@ -99,7 +106,7 @@ struct WavelogLook {
     bool bringIn{false}, send{false}; // The operator's two boxes.
 
     QJsonObject said;     // The answer to the operator.
-    QString signature;    // The same for the same two logs, but for contacts that are only here.
+    QString signature;    // The same for the same two logs.
     QSet<int> unknownStations;
     bool failed{false};
     QString refused; // As in WavelogRun.
@@ -184,6 +191,7 @@ public:
         LogQuestion question;
         QVector<WavelogRun::Missing> contacts; // With a number while Wavelog may have it.
         bool isRefilled{false}; // Whether Wavelog was filled again.
+        bool usesWavelog{false}; // Yes to the many corrections.
         bool failed{false};     // The log could not be read.
 
     private:
@@ -204,6 +212,8 @@ public:
     // Outcomes as above. `ofAll` is how many the answer is about.
     Outcome putBack(const QVector<QUuid>& contacts, int ofAll);
     Outcome deleteHere(const QVector<QUuid>& contacts, int ofAll);
+    // Whether one of these numbers of Wavelog stands for no other contact here.
+    std::optional<bool> isFree(const QVector<qint64>& numbers, const QUuid& uid);
     // Wavelog was filled again: everything stays, and the logs count as never
     // matched. The question is closed.
     bool startAgain(const LogQuestion& question, const QString& choice);
@@ -220,6 +230,9 @@ public:
         QString name;
     };
     std::optional<Station> stationFor(const QByteArray& adif);
+    // The same for a key that cannot say whose it is, from what is known of
+    // every account at that address.
+    static std::optional<Station> stationFor(ServiceQueue& queue, const QByteArray& adif);
 
 private:
     using Values = WavelogFields::Values;
@@ -246,6 +259,9 @@ private:
     bool commit(QVector<Prepared>& all, const QString& title = {});
     bool commitChanges(QVector<Prepared>& all, int kind, const QString& title);
     bool startPlan(WavelogRun& run);
+    static void noteCorrection(WavelogRun& run, const Prepared& one);
+    static void holdMany(WavelogRun& run);
+    static std::optional<Station> stationIn(LogbookStore& store, const QJsonObject& map, const QString& location);
     bool planLinks(WavelogRun& run);
     bool planLoose(WavelogRun& run);
     bool planMissing(WavelogRun& run);

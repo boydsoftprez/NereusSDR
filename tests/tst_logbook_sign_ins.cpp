@@ -346,7 +346,8 @@ private slots:
         QVERIFY(WavelogCredentials::configureService(*bench.sync, QString::fromUtf8(json(
             {{"action", "set"}, {"server", "https://two.example"}, {"key", kOther}, {"station", 9}}))));
         old = readByVersion1(bench.bin());
-        QVERIFY(old.uses && old.enabled);
+        // Another key does not turn sending on again.
+        QVERIFY(old.uses && !old.enabled);
         QCOMPARE(old.key, kOther);
         QCOMPARE(old.station, 9);
         QCOMPARE(store->read("wavelog")->secret, kOther);

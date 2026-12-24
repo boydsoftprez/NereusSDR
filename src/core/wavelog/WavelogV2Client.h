@@ -45,6 +45,9 @@ NEREUS_CORE_EXPORT QJsonObject toChange(const Values& fields, const Values& whol
 // Whether PATCH can say when `whole` starts and ends. If not, the times must not
 // go: Wavelog would put the end on another day.
 NEREUS_CORE_EXPORT bool takesTimes(const Values& whole);
+// A name from Wavelog as one line, without control characters.
+NEREUS_CORE_EXPORT QString plainLine(QString text);
+
 } // namespace WavelogFields
 
 // What Wavelog says in HTML, as plain text.

@@ -91,6 +91,7 @@ private:
     void ready();
     bool can(const char* permission) const;
     QStringList lacking() const;
+    QString cannotCompare() const;
     void askToken(const QString& target);
     void add(const QString& target, const Contact& contact, int station);
     void added(const QString& target, const Contact& contact, int station, const Answer& answer);
@@ -138,7 +139,10 @@ private:
     void answerQuestion(const QString& target);
     void mergeAnswer(const QString& target, const WavelogReceive::Asked& asked);
     void goneAnswer(const QString& target, const WavelogReceive::Asked& asked);
-    void settleGone(const QString& target, const WavelogReceive::Asked& asked, const QVector<QUuid>& still);
+    // `alike` are numbers of Wavelog that may be one of them, come back.
+    void settleGone(const QString& target, const WavelogReceive::Asked& asked, const QVector<QUuid>& still,
+                    const QHash<QUuid, QVector<qint64>>& alike = {});
+    void useWavelogs(const QString& target, const WavelogReceive::Asked& asked);
     void lookAgainAsFirst(const QString& target, const WavelogReceive::Asked& asked);
     // Work on the log's thread, while nothing is asked of Wavelog. When what is
     // being done was given up meanwhile, `then` does not run.
