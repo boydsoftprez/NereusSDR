@@ -22764,7 +22764,7 @@ void RadioModel::onBandButtonClicked(SliceModel* slice, Band band)
             const QString reason = transverter.used
                 ? tr("Band %1 ignored: the transverter is off. Turn it on in Setup.")
                       .arg(transverter.name)
-                : tr("Band %1 ignored: no transverter is set up for it.").arg(bandLabel(band));
+                : tr("No transverter is set up for that band.");
             emit bandClickIgnored(band, reason);
             return;
         }

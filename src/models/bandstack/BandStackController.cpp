@@ -391,7 +391,7 @@ BandStackController::resolve(const BandStackRecallRequest& request) const
         if (!transverter.used || !transverter.enabled) {
             r.plan.refusal = transverter.used
                 ? tr("Band %1 ignored: the transverter is off. Turn it on in Setup.").arg(name)
-                : tr("Band %1 ignored: no transverter is set up for it.").arg(bandLabel(band));
+                : tr("No transverter is set up for that band.");
             return r;
         }
         r.plan.refusal = m_model->transverterRefusalWhileKeyed(*slice, band);

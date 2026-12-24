@@ -142,6 +142,12 @@
 //                                    AI-assisted via Anthropic Claude Code.
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-24  J.J. Boyd / KG4VCF  Transverters (VHF0-VHF13): the band
+//                                    stack's names for a transverter, the
+//                                    tuner's and Diversity's refusals on one
+//                                    scanned; receiveInputHeldReason is the
+//                                    window's own. AI-assisted via Claude
+//                                    Code.
 //   2026-12-22  J.J. Boyd / KG4VCF  Transverters (VHF0-VHF13): the
 //                                    transverter.* refusals scanned.
 //                                    AI-assisted via Claude Code.
@@ -1324,7 +1330,7 @@ const QList<ReasonSource>& reasonSources()
           QStringLiteral("olderWindowAskReason(namesOf(check.named))"),
           // Band stack plan: a recall's retune the allocator would refuse.
           // RadioModel::retuneRefusalFor is scanned in its entry below.
-          QStringLiteral("m_radioModel->retuneRefusalFor(slice, target->frequencyHz)"),
+          QStringLiteral("m_radioModel->retuneRefusalFor(slice, target->frequencyHz, target->band)"),
           QStringLiteral("withHolderNames(refusal, requester)"),
           // takerName and moverName are sliceHolderWords' (StationServer.cpp,
           // scanned there): a name, or the Core's own words for a device
@@ -1673,6 +1679,9 @@ const QList<ReasonSource>& reasonSources()
           // literals and the words above, all scanned here), passed on by
           // startTgxlAutotuneFor.
           QStringLiteral("notStarted"), QStringLiteral("busy"),
+          // Transverters: tunerTransverterReason's words, scanned in its
+          // entry below.
+          QStringLiteral("off"),
           // beginTgxlAutotune's transmit block, with its own literal
           // alongside (both scanned: MoxController.cpp and here).
           QStringLiteral("transmitBlockReasonAlongside(remoteReason)"),
@@ -1855,18 +1864,25 @@ const QList<ReasonSource>& reasonSources()
         {"src/models/RoundtableModel.cpp", {QStringLiteral("notRunningReason")}, {}, 1},
         // Band stack plan: the bandStack.* refusals the Core answers with.
         // Inserted: a band's name, a slice letter, a frequency as shown
-        // (7.185), an entry's mode name, and its place on the band.
+        // (7.185), an entry's mode name, and its place on the band. A
+        // transverter's band is named by what the operator typed for that
+        // transverter ("144H"): name, bandName(band) and the table's
+        // bandName all give that, or the band's own label ("40m").
         {"src/models/bandstack/BandStackController.cpp", {}, {}, 15,
-         {QStringLiteral("bandLabel(band)"), QStringLiteral("bandLabel(band), QString(letter)"),
-          QStringLiteral("bandKeyName(band)"),
-          QStringLiteral("bandKeyName(band), BandStackStore::displayFrequency(entry->frequencyHz), "
+         {QStringLiteral("name"), QStringLiteral("name, QString(letter)"),
+          QStringLiteral("BandStackStore::displayFrequency(entry->frequencyHz), name"),
+          QStringLiteral("bandName(band)"),
+          QStringLiteral("BandStackStore::displayFrequency(spot.frequencyHz), bandName(band)"),
+          QStringLiteral("m_model->transverterTable().bandName(band)"),
+          QStringLiteral("bandName(band), BandStackStore::displayFrequency(entry->frequencyHz), "
                          "entry->mode"),
-          QStringLiteral("bandKeyName(band), BandStackStore::displayFrequency(last->frequencyHz), "
+          QStringLiteral("bandName(band), BandStackStore::displayFrequency(last->frequencyHz), "
                          "last->mode"),
           QStringLiteral("position + 1"), QStringLiteral("onBand.size()"),
           QStringLiteral("QString(slice->sliceLetter()), "
                          "BandStackStore::displayFrequency(qRound64(slice->frequency()))"),
-          QStringLiteral("QString(slice->sliceLetter()), bandLabel(entry->band)")},
+          QStringLiteral("QString(slice->sliceLetter()), "
+                         "m_model->transverterTable().bandName(entry->band)")},
          {// setRefusal's own parameter; every caller's words are scanned here.
           QStringLiteral("text"),
           // This file's constant, its literal scanned here.
@@ -1874,7 +1890,10 @@ const QList<ReasonSource>& reasonSources()
           // The plan's refusal, scanned here, and RadioModel's words for a
           // retune the allocator would refuse (retuneRefusalFor, below).
           QStringLiteral("r.plan.refusal"), QStringLiteral("retuneRefusal"),
-          QStringLiteral("m_model->retuneRefusalFor(slice, targetHz)")}},
+          QStringLiteral("m_model->retuneRefusalFor(slice, targetHz, r.plan.band)"),
+          // Transverters: a slice on the air may not go to one yet
+          // (RadioModel's transverterRefusalWhileKeyed, below).
+          QStringLiteral("m_model->transverterRefusalWhileKeyed(*slice, band)")}},
         // Band stack plan: the Add refusal for a duplicate, from the store.
         // A frequency as shown (7.185) and a band's name.
         {"src/models/bandstack/BandStackStore.cpp", {QStringLiteral("add")}, {}, 1,
@@ -1890,6 +1909,14 @@ const QList<ReasonSource>& reasonSources()
         // for it.
         {"src/models/RadioModel.cpp", {QStringLiteral("transmitRefusalReason")}, {}, 1,
          {QStringLiteral("transverter.name")}},
+        // Transverters: the Tuner Genius's TUNE while transmit is on one,
+        // sent to a device by startTgxlAutotuneFor and RemoteKeying.
+        {"src/models/RadioModel.cpp", {QStringLiteral("tunerTransverterReason")}, {}, 1},
+        // Transverters: Diversity needs the RX2 jack this slice receives on.
+        // The transverter's name as the operator typed it, or "This slice".
+        {"src/models/RadioModel.cpp", {QStringLiteral("diversityJackRefusal")}, {}, 1,
+         {QStringLiteral("slice.transverterSlot() >= 0 ? m_transverterTable.bandName(slice.band()) "
+                         ": tr(\"This slice\")")}},
         // Transverters: the transverter.* refusals, by the operator's own
         // name for it, and RadioModel's on-air words (scanned below).
         {"src/core/accessories/TransverterFacade.cpp", {}, {}, 9,
@@ -2270,6 +2297,9 @@ const QList<ReasonSource>& reasonSources()
           QStringLiteral("server->stationFreezeRefusal(id)"),
           QStringLiteral("frozen.text"), QStringLiteral("this->diversityEligibility(target, &code)"),
           QStringLiteral("diversityEligibility(sliceId)"),
+          // Transverters: diversityJackRefusal's words, scanned in its entry
+          // above.
+          QStringLiteral("jack"),
           QStringLiteral("diversityEligibility(slice->sliceIndex(), &code)"),
           QStringLiteral("diversityEligibility(live->sliceIndex(), &code)")}},
         // iPhone app plan Task 25 (R-IOS-18): a `vax` level outside 0 to 1,
@@ -2377,6 +2407,11 @@ const QList<AppSideReason>& appSideReasons()
          "the serial CW key's failure, shown on the local CW Setup page only"},
         {"src/models/RadioModel.h", "cwSerialKeyRefusal",
          "the serial CW key's failure, shown on the local CW Setup page only"},
+        // Transverters: why a slice's antenna button is held. Only src/gui
+        // asks for it (the RX applet, the panadapter's panel, the container
+        // buttons), and receiveInputLabel, which returns no words of it.
+        {"src/models/RadioModel.cpp", "receiveInputHeldReason",
+         "a window's own tooltip on the antenna button a transverter holds"},
         // Hot keys: a knob binding's refusal, shown on this window's Knobs
         // Setup page only; never sent to an app.
         {"src/core/hotkeys/HotKeyDeviceBindings.cpp", "turnRefusal",

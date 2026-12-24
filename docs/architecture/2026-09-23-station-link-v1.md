@@ -3328,11 +3328,11 @@ resume below 250 ms remains independent of warning presentation.
 | 8 | `filterLow` | `i64` | outbound |  |
 | 9 | `filterHigh` | `i64` | outbound |  |
 | 10 | `txSlice` | `bool` | outbound |  |
-| 11 | `band` | `enum` | outbound | 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27 |
+| 11 | `band` | `enum` | outbound | 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41 |
 | 12 | `streamIndex` | `i64` | outbound |  |
 | 13 | `psPaused` | `bool` | outbound |  |
 
-**SliceModel** (168 properties)
+**SliceModel** (170 properties)
 
 | Ordinal | Property | Wire kind | Direction | Enum values |
 | --- | --- | --- | --- | --- |
@@ -3350,7 +3350,7 @@ resume below 250 ms remains independent of warning presentation.
 | 11 | `active` | `bool` | outbound |  |
 | 12 | `txSlice` | `bool` | outbound |  |
 | 13 | `sliceIndex` | `i64` | constantSnapshot |  |
-| 14 | `band` | `enum` | outbound | 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27 |
+| 14 | `band` | `enum` | outbound | 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41 |
 | 15 | `signalStrengthDbm` | `f64` | outbound |  |
 | 16 | `signalPeakDbm` | `f64` | outbound |  |
 | 17 | `signalAverageDbm` | `f64` | outbound |  |
@@ -3823,6 +3823,13 @@ resume below 250 ms remains independent of warning presentation.
 | 54 | `remoteCwDeviceId` | `utf8` | outbound |  |
 | 55 | `remoteCwEpoch` | `i64` | outbound |  |
 | 56 | `remoteCwActive` | `bool` | outbound |  |
+
+**TransverterFacade** (2 properties)
+
+| Ordinal | Property | Wire kind | Direction | Enum values |
+| --- | --- | --- | --- | --- |
+| 0 | `json` | `utf8` | outbound |  |
+| 1 | `revision` | `i64` | outbound |  |
 
 **TunerModel** (21 properties)
 

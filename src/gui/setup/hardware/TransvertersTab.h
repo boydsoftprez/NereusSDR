@@ -14,6 +14,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-24 - NEREUS_GUI_EXPORT: its test connects ocOutputsRequested from
+//                outside the GUI DLL. J.J. Boyd (KG4VCF), AI-assisted via
+//                Claude Code.
 //   2026-12-23 - The warning about a Hermes Lite 2's key jack. J.J. Boyd
 //                (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Works in a remote window (TransverterFacade). J.J. Boyd
@@ -23,6 +26,7 @@
 //                AI-assisted via Claude Code.
 // =================================================================
 
+#include "gui/NereusGuiExport.h"
 #include "models/TransverterTable.h"
 
 #include <QList>
@@ -51,7 +55,7 @@ class PaProfile;
 class RadioModel;
 class TransverterFacade;
 
-class TransvertersTab : public QWidget {
+class NEREUS_GUI_EXPORT TransvertersTab : public QWidget {
     Q_OBJECT
 
 public:
