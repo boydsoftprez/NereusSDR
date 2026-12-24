@@ -221,6 +221,7 @@ BackupsPanel::BackupsPanel(LogbookAccess* logbook, SecondCopy* second, QWidget* 
             m_cannotSave.clear(); // It may be another Core.
             if (isVisible()) { read(); }
         });
+        connect(LogWork::of(logbook), &LogWork::changed, this, &BackupsPanel::showOnlyHere);
         // What a restore would do is another thing after the log has changed.
         // An import changes it many times, and each comparison reads all of it.
         m_compareAgain.setSingleShot(true);
@@ -343,10 +344,16 @@ void BackupsPanel::showOnlyHere()
 {
     const QString title = onlyHereTitle(m_logbook);
     m_onlyBox->setVisible(!title.isEmpty());
-    m_onlyAdd->setEnabled(!m_busy);
-    m_onlyLeave->setEnabled(!m_busy);
-    if (title.isEmpty() || !isVisible() || title == m_onlyWords->text()) { return; }
+    // Another panel, now closed, may have begun it.
+    const LogWork* const work = LogWork::of(m_logbook);
+    const bool can = !m_busy && !(work && work->isBusy());
+    m_onlyAdd->setEnabled(can);
+    m_onlyLeave->setEnabled(can);
+    if (title.isEmpty() || !isVisible()) { return; }
     setWords(m_onlyWords, title);
+    // While they are added there are fewer after each batch.
+    if (!can || title == m_onlyShown) { return; }
+    m_onlyShown = title;
     m_logbook->log()->ask<QStringList>(this, [](LogbookStore& store) {
         QStringList calls;
         for (const ContactChange& one : store.onlyHere()) { calls << one.fields.value(QStringLiteral("CALL")); }
@@ -377,18 +384,26 @@ void BackupsPanel::addOnlyHere()
     m_busy = true;
     m_said->say(tr("Adding them to the log…"));
     refresh();
-    m_logbook->log()->ask<QVector<ContactChange>>(this, [](LogbookStore& store) { return store.onlyHere(); },
-                                                  [this](const QVector<ContactChange>& contacts) {
+    // For the log, and not for this panel, which may be closed meanwhile.
+    m_logbook->log()->ask<QVector<ContactChange>>(m_logbook, [](LogbookStore& store) { return store.onlyHere(); },
+                                                  [self = QPointer<BackupsPanel>(this), log = m_logbook](const QVector<ContactChange>& contacts) {
         LogChanger::Job job;
         job.title = tr("Added %1 from this computer's older copy").arg(contactsInWords(contacts.size()));
         job.source = LogSource::Import;
         job.changes = contacts;
-        m_changer->run(job, [this](const LogChanger::Outcome& outcome) {
-            m_busy = false;
-            const QString added = tr("Added %1 to the log.").arg(contactsInWords(outcome.done));
-            m_said->say(outcome.problem.isEmpty() ? added : outcome.done > 0 ? added + u' ' + outcome.problem : outcome.problem,
-                        undoOf(outcome.group));
-            refresh();
+        job.said = [](const LogChanger::Outcome& outcome) {
+            const QString added = tr("Added %1 to the log.").arg(partInWords(outcome.done, outcome.asked));
+            return outcome.problem.isEmpty() ? added : outcome.done > 0 ? added + u' ' + outcome.problem : outcome.problem;
+        };
+        if (!self) {
+            LogChanger(log, nullptr).run(job, {}); // It goes on without this one.
+            return;
+        }
+        self->m_changer->run(job, [panel = self.data()](const LogChanger::Outcome& outcome) {
+            panel->m_busy = false;
+            panel->m_said->say(outcome.words, panel->undoOf(outcome.group));
+            // What restoring a backup would do is another thing now.
+            panel->m_open.isEmpty() ? panel->refresh() : panel->look(QString(panel->m_open));
         });
     });
 }

@@ -71,6 +71,7 @@ private:
     QLabel* m_onlySome;
     QPushButton* m_onlyAdd;
     QPushButton* m_onlyLeave;
+    QString m_onlyShown; // What the callsigns under it are for.
     LogChanger* m_changer;
     QPushButton* m_now;
     QLabel* m_secondWords;

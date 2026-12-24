@@ -8,6 +8,7 @@
 #include "core/logbook/LogFiles.h"
 #include "core/logbook/LogbookBackups.h"
 #include "core/logbook/LogbookSchema.h"
+#include "gui/logbook/LogChanger.h"
 #include "gui/logbook/LogExporter.h"
 #include "gui/logbook/panels/BackupsPanel.h"
 
@@ -270,6 +271,48 @@ private slots:
         QTest::qWait(100);
         QCOMPARE(offered(laptop), 0);
         QCOMPARE(offered(desktop), 0);
+    }
+
+    // They are added for the log and not for the panel, as one change.
+    void contactsThatOnlyADeviceHasGoInWithoutThePanel()
+    {
+        constexpr int kOnly = 150;
+        LogbookCore core;
+        QVector<ContactChange> log{{QUuid::createUuid(), LogAction::Add, 0, logbookFields("W1AQRA", 0)}};
+        for (int i = 0; i < kOnly; ++i) { log.append({QUuid::createUuid(), LogAction::Add, 0, logbookFields(QStringLiteral("K%1QRB").arg(i), (i + 1) * 3600)}); }
+        QCOMPARE(core.apply(logbookSet(log)).status, ApplyResult::Status::Applied);
+        LogbookDevice laptop(core, "Laptop");
+        laptop.open();
+        QVERIFY(laptop.connect());
+        QVERIFY(laptop.inStep());
+        laptop.disconnect();
+        {
+            RawLog raw(core.logPath);
+            QVERIFY(raw.run("UPDATE meta SET value='another' WHERE key='book'"));
+            QVERIFY(raw.run("DELETE FROM contacts WHERE callsign LIKE 'K%'"));
+        }
+        QVERIFY(laptop.connect());
+        QVERIFY(laptop.inStep());
+        const auto offered = [&laptop] { return laptop.log->document().value("onlyHere").toInt(); };
+        QTRY_COMPARE_WITH_TIMEOUT(offered(), kOnly, kLogbookWaitMs);
+        const auto there = [&core] { return inLog<qint64>(*core.logbook.worker(), [](LogbookStore& store) { return store.page({}, {}, 0, -1).rows.size(); }); };
+        {
+            BackupsPanel panel(laptop.log.get(), nullptr, nullptr);
+            panel.show();
+            QTRY_VERIFY(button(panel, "onlyHereAdd") && button(panel, "onlyHereAdd")->isEnabled());
+            button(panel, "onlyHereAdd")->click();
+        } // Closed before the first of them was read.
+        LogWork* const work = LogWork::of(laptop.log.get());
+        QTRY_COMPARE_WITH_TIMEOUT(work->untold().words, "Added 150 contacts to the log.", kLogbookWaitMs);
+        QVERIFY(laptop.inStep());
+        QCOMPARE(there(), kOnly + 1);
+        QTRY_COMPARE_WITH_TIMEOUT(offered(), 0, kLogbookWaitMs);
+        const auto groups = inLog<QVector<LogGroup>>(*core.logbook.worker(), [](LogbookStore& store) { return store.groups(0, 1); });
+        QCOMPARE(groups.first().contacts, kOnly);
+        work->undo();
+        QTRY_COMPARE_WITH_TIMEOUT(work->untold().words, "Undone.", kLogbookWaitMs);
+        QVERIFY(laptop.inStep());
+        QCOMPARE(there(), 1);
     }
 
     void anotherCore()
