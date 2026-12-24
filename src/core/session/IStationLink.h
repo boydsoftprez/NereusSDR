@@ -46,6 +46,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-21: Receive plugins phase 2: rxPluginsAvailable and
+//               sendRxPluginsCommand (rxPluginsVersion 1). Brian Sutton
+//               (W4KZO), AI-assisted via Anthropic Claude Code.
 //   2026-12-07: Zero beat: zeroBeatAvailable and requestZeroBeat (zeroBeatVersion 1).
 //               Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
 //   2026-11-17: requestTxProfileImport. Brian Sutton (W4KZO), AI-assisted
@@ -905,6 +908,16 @@ public:
     { return QStringLiteral("This Core cannot zero beat for this app. Updating the Core may help."); }
     virtual CommandOutcome requestZeroBeat(int /*sliceId*/)
     { return { false, zeroBeatUnavailableReason() }; }
+
+    // Receive plugins phase 2 (rxPluginsVersion 1): the Core's plugins, the
+    // rxPlugins object and verbs. `arguments` holds a verb's arguments by
+    // name (RxPluginController). The defaults refuse.
+    virtual bool rxPluginsAvailable() const { return false; }
+    static QString rxPluginsUnavailableReason()
+    { return QStringLiteral("This Core cannot run plugins for this app. Updating the Core may help."); }
+    virtual CommandOutcome sendRxPluginsCommand(const QString& /*verb*/,
+                                                const QJsonObject& /*arguments*/)
+    { return { false, rxPluginsUnavailableReason() }; }
 
     // Radio speaker (R-SPK-06, R-SPK-14, radioSpeakerVersion 1): the Core
     // sends radio's RADIO level, mute, amplifier choice and the two reports

@@ -122,6 +122,9 @@ boydsoftprez@gmail.com
 //                 hook (WDSPSetTestDrainHook, WdspTestDrainHook). By J.J.
 //                 Boyd (KG4VCF), with AI-assisted implementation via
 //                 Anthropic Claude Code.
+//   2026-12-19 - WDSP_NR_STAGE_FX, the receive plugin slot's stage (receive
+//                 plugins plan Task 2). Brian Sutton (W4KZO), AI-assisted
+//                 via Anthropic Claude Code.
 // =================================================================
 
 #ifndef _dsplock_h
@@ -278,6 +281,7 @@ enum
 	WDSP_NR_NNR_FROM_PREMIUM = 0x0100,
 	WDSP_NR_NNR_TO_STANDARD = 0x0200,
 	WDSP_NR_NNR_TO_PREMIUM = 0x0400,
+	WDSP_NR_STAGE_FX = 0x0800,             // NereusSDR, after fexchange2: the receive plugin slot
 	WDSP_NR_STAGE_DFNR = 0x1000,           // NereusSDR, after fexchange2
 	WDSP_NR_STAGE_MNR = 0x2000,            // NereusSDR, after fexchange2
 	WDSP_NR_STAGE_NNR_MODEL2 = 0x4000,

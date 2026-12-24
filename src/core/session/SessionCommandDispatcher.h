@@ -86,6 +86,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-21: Receive plugins phase 2: the rxPlugins.* verbs
+//               (handleRxPlugins). Brian Sutton (W4KZO), AI-assisted via
+//               Anthropic Claude Code.
 //   2026-12-07  Simo / IU3QEZ       Zero beat: the zeroBeat verb
 //                                    (zeroBeatVersion 1), a slice verb.
 //                                    AI-assisted via Anthropic Claude Code.
@@ -767,6 +770,9 @@ private:
     // Zero beat (zeroBeatVersion 1): Thetis's zero beat on a slice
     // (RadioModel::requestZeroBeat).
     void handleZeroBeat(const NereusSDR::SessionMessage& invoke);
+    // Receive plugins phase 2 (rxPluginsVersion 1): the rxPlugins.* verbs
+    // (RxPluginController).
+    void handleRxPlugins(const NereusSDR::SessionMessage& invoke);
     // Parity Task 16 (dspInfoVersion 1): the filter graph's curve for a
     // slice's receiver (RadioModel::filterResponseForStation).
     void handleFilterResponse(const NereusSDR::SessionMessage& invoke);

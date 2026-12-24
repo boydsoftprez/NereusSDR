@@ -13,6 +13,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - rxPluginStateKey: a plugin's state is no longer saved under
+//                 a Slice key. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-12 - Track the pending WDSP gain source.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Track a Max Gain edit awaiting its threshold.
@@ -176,6 +179,14 @@
 //                 Anthropic Claude Code.
 //   2026-11-05 - savedBandSpot, for the band stack.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-19 - Receive plugin (FX) state: rxPluginId, rxPluginOn,
+//                 rxPluginState (saved as RxPluginId, RxPluginOn,
+//                 RxPluginState) and the runtime rxPluginStatus, kept out
+//                 of the mirror until phase 2 (receive plugins plan Task 7).
+//                 Brian Sutton (W4KZO), AI-assisted via Anthropic Claude
+//                 Code.
+//   2026-12-20 - rxPluginStatus Loading. Brian Sutton (W4KZO),
+//                 AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -1544,6 +1555,45 @@ public:
     double dfnrPostFilterBeta() const { return m_dfnrPostFilterBeta; }
     void   setDfnrPostFilterBeta(double v);
 
+    // ── Receive plugin (FX) — receive plugins plan Task 7 ──────────────────
+    // Not Q_PROPERTYs on purpose: the station link mirrors every
+    // Q_PROPERTY, and remote plugin control is phase 2 (design 4.6), which
+    // adds them with their MirrorPolicy entries. Saved with the slice,
+    // band-agnostic: RxPluginId, RxPluginOn ("True"/"False"), and under
+    // rxPluginStateKey the state (base64).
+    // The plugin's identifier ("vst3:<class id>"); empty for none.
+    QString rxPluginId() const { return m_rxPluginId; }
+    void setRxPluginId(const QString& id);
+    bool rxPluginOn() const { return m_rxPluginOn; }
+    void setRxPluginOn(bool on);
+    // The plugin's own saved state (AudioPlugin::saveState).
+    QByteArray rxPluginState() const { return m_rxPluginState; }
+    void setRxPluginState(const QByteArray& state);
+    // Where the state is saved. Not a Slice key: the Core sends those to
+    // every device, and only the computer running the plugin reads this. By
+    // plugin, so a device layout that brings the slice another plugin does
+    // not hand it this one's state.
+    static QString rxPluginStateKey(int sliceIndex, const QString& pluginId);
+
+    // What the slot is doing, set by RxPluginController (not saved).
+    enum class RxPluginStatus {
+        None,          // no plugin chosen
+        Off,           // chosen and loaded, FX off
+        On,            // running
+        Bypassed,      // loaded and on, but bypassed; rxPluginStatusText says why
+        NotInstalled,  // chosen, not installed on this Core (design V12)
+        Unavailable,   // cannot run here; rxPluginStatusText says why
+        Loading,       // chosen, its load about to start or running
+        Skipped,       // its last start never finished (PluginLoadGuard)
+    };
+    RxPluginStatus rxPluginStatus() const { return m_rxPluginStatus; }
+    QString rxPluginStatusText() const { return m_rxPluginStatusText; }
+    // The plugin's display name and maker, when loaded or known.
+    QString rxPluginName() const { return m_rxPluginName; }
+    QString rxPluginVendor() const { return m_rxPluginVendor; }
+    void setRxPluginStatus(RxPluginStatus status, const QString& text,
+                           const QString& name, const QString& vendor);
+
     // BNR + MNR
     double bnrStrength() const { return m_bnrStrength; }
     void   setBnrStrength(double v);
@@ -2031,6 +2081,11 @@ signals:
     void nr4AlgoChanged(NereusSDR::SbnrAlgo v);
     void dfnrAttenLimitChanged(double v);
     void dfnrPostFilterBetaChanged(double v);
+    // Receive plugin (FX), plan Task 7.
+    void rxPluginIdChanged(const QString& id);
+    void rxPluginOnChanged(bool on);
+    void rxPluginStateChanged();
+    void rxPluginStatusChanged();
     void bnrStrengthChanged(double v);
     void mnrStrengthChanged(double v);
     void mnrOversubChanged(double v);
@@ -2305,6 +2360,15 @@ private:
     // in Thetis). m_attenLimit{100.0f}, m_postFilterBeta{0.0f} verbatim.
     double m_dfnrAttenLimit     = ControlRanges::kDfnrAttenLimit.defaultValue;      // 100
     double m_dfnrPostFilterBeta = ControlRanges::kDfnrPostFilterBeta.defaultValue;  // 0
+
+    // Receive plugin (FX), plan Task 7: off and empty by default (design V3).
+    QString m_rxPluginId;
+    bool m_rxPluginOn{false};
+    QByteArray m_rxPluginState;
+    RxPluginStatus m_rxPluginStatus{RxPluginStatus::None};
+    QString m_rxPluginStatusText;
+    QString m_rxPluginName;
+    QString m_rxPluginVendor;
 
     // BNR + MNR — AetherSDR filter defaults (post-WDSP, not in Thetis).
     double m_bnrStrength = 1.0;

@@ -119,6 +119,13 @@
 //                 playButton(), floatingButtonsBuilt() and
 //                 floatingButtonStyleSheet() for it. J.J. Boyd (KG4VCF),
 //                 with AI-assisted implementation via Anthropic Claude Code.
+//   2026-12-19 - The FX button (the slice's receive plugin slot): row 2,
+//                 column 3 of the DSP grid, its quick controls and the
+//                 chooser (receive plugins plan Task 8). Brian Sutton
+//                 (W4KZO), AI-assisted via Anthropic Claude Code.
+//   2026-12-21 - Receive plugins phase 2: FX follows its Core's availability.
+//                 Brian Sutton (W4KZO), AI-assisted via Anthropic
+//                 Claude Code.
 // =================================================================
 
 //=================================================================
@@ -747,6 +754,8 @@ public:
     QString nrRefusalForTest() const { return m_nrRefusal; }
     // R-R3-49: the DSP grid's DFNR button (hidden while DFNR cannot run).
     QPushButton* dfnrButtonForTest() const { return m_dfnrBtn; }
+    // Receive plugins plan Task 8: the FX button (the slice's plugin slot).
+    QPushButton* fxButtonForTest() const { return m_fxBtn; }
     QPushButton* mnrButtonForTest() const { return m_mnrBtn; }
 
     int sliceIndex() const { return m_sliceIndex; }
@@ -967,6 +976,8 @@ signals:
     // --- NR setup dialog request (right-click on any NR bank button → Task 18) ---
     void openNrSetupRequested(NereusSDR::NrSlot slot);
     void openNrSetupForSliceRequested(NereusSDR::NrSlot slot, int sliceId);
+    // Receive plugins plan Task 8: Setup's NR/ANF page, Plugins tab.
+    void openPluginSetupRequested(int sliceId);
     void openNnrModelsRequested(int sliceId);
 
     // --- Setup dialog request (e.g. AGC-T right-click → open settings) ---
@@ -1066,6 +1077,11 @@ private:
     void onNrSelectionRefused(const QString& reason);
     void showNr1Popup(const QPoint& globalPos);
     void showRxlPopup(const QPoint& globalPos);
+    // Receive plugins plan Task 8: FX (design 4.8, V14-V16).
+    void showFxPopup(const QPoint& globalPos);
+    void onFxClicked(bool checked);
+    void openFxChooser();
+    void refreshFxButton();
     void showNr2Popup(const QPoint& globalPos);
     void showNr3Popup(const QPoint& globalPos);
     void showNr4Popup(const QPoint& globalPos);
@@ -1097,6 +1113,10 @@ private:
     NereusSDR::RadioModel* m_radioModel{nullptr};
     // R-R3-49: the model's DFNR and MNR availability signals.
     std::array<QMetaObject::Connection, 3> m_nrAvailabilityConns;
+    // Receive plugins plan Task 8: the FX button follows the slice.
+    std::array<QMetaObject::Connection, 3> m_fxSliceConns;
+    // Receive plugins phase 2: whether FX can be used follows the Core.
+    QMetaObject::Connection m_fxAvailabilityConn;
     QMetaObject::Connection m_radeV2AvailabilityConn;
     void refreshRadeV2Modes();
     void refreshRadePolicy();
@@ -1313,6 +1333,7 @@ private:
     QPushButton*        m_anfToggle{nullptr};
     QPushButton*        m_snbToggle{nullptr};
     QPushButton*        m_rxlToggle{nullptr};
+    QPushButton*        m_fxBtn{nullptr};   // receive plugin slot (plan Task 8)
     RxLevelerMode       m_rxlMode{RxLevelerMode::Off};
     // The mode a left-click restores after Off. Auto until the operator
     // picks Custom on the setup page.

@@ -282,6 +282,10 @@ public actor PttController {
     /// The next transmit state is the first of a new session.
     private var firstReportOfSession = true
     private var report = TransmitStateReport()
+    /// The Core is starting a plugin (``setCoreLoading(_:)``).
+    private var coreLoading = false
+    /// The Core's own words for a key it would refuse then.
+    public static let coreLoadingText = "A plugin is starting. Transmit again when it has finished."
     /// The keying verbs' queue: each waits for the one before to be sent.
     private var sendTail: Task<Void, Never>?
     /// Commands still waiting for their answers (the tests wait on them).
@@ -717,9 +721,20 @@ public actor PttController {
         }
     }
 
+    /// While the Core starts a plugin no key is sent: it would wait there and
+    /// reach the radio when the plugin has started. A release always goes.
+    public func setCoreLoading(_ loading: Bool) {
+        coreLoading = loading
+    }
+
     private func start(_ kind: KeyKind, trigger: String) {
         pruneCancelledIdleSleepRetirement()
         guard idleSleepRetirement == nil else { return }
+        guard !coreLoading else {
+            snapshot.state = .refused(TxRefusalInfo(reason: Self.coreLoadingText, code: "notReady"))
+            changed()
+            return
+        }
         guard unresolvedOffs.isEmpty, !failedOff else {
             snapshot.state = .refused(TxRefusalInfo(reason: Self.unresolvedOffText, code: "reconnectRequired"))
             changed()

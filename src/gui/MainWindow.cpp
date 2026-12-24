@@ -1410,6 +1410,15 @@
 //   2026-12-05 - J.J. Boyd (KG4VCF), rotor other-programs plan Task 1: the window's
 //                PstRotatorListener, made at startup and handed to Setup > Rotor. AI-assisted
 //                implementation via Anthropic Claude Code (Opus 5.5).
+//   2026-12-19 - Routes the FX panel's More Settings to Setup's NR/ANF
+//                 Plugins tab (receive plugins plan Task 9). Brian Sutton
+//                 (W4KZO), AI-assisted via Anthropic Claude Code.
+//   2026-12-21 - Covers the window with "Loading FX plugin…" while a
+//                 receive plugin loads (PluginLoadingOverlay). Brian Sutton
+//                 (W4KZO), AI-assisted via Anthropic Claude Code.
+//   2026-12-21 - Receive plugins phase 2: a plugin change the Core refused is toasted.
+//                 Brian Sutton (W4KZO), AI-assisted via Anthropic
+//                 Claude Code.
 // =================================================================
 
 /*  MeterManager.cs
@@ -1673,6 +1682,8 @@ warren@wpratt.com
 #include "core/FFTRouter.h"
 #include "StyleConstants.h"
 #include "models/RadioModel.h"
+#include "models/RxPluginController.h"
+#include "gui/plugins/PluginLoadingOverlay.h"
 #include "models/MainPowerMeter.h"
 #include "models/StationTciModel.h"
 #include "core/session/IStationLink.h"
@@ -7663,6 +7674,22 @@ VfoWidget* MainWindow::createSliceFlag(SliceModel* slice, SpectrumWidget* sw)
         }
         dialog->show();
     });
+    // Receive plugins plan Task 9: the FX panel's More Settings opens
+    // Setup's NR/ANF page on its Plugins tab.
+    connect(newFlag, &VfoWidget::openPluginSetupRequested, this, [this](int sliceId) {
+        if (!m_radioModel->sliceById(sliceId)) {
+            return;
+        }
+        auto* dialog = createSetupDialog();
+        if (dialog == nullptr) {
+            return;  // the gate refused and has already said why
+        }
+        dialog->selectPage(QStringLiteral("NR/ANF"));
+        if (auto* nrPage = dialog->findChild<NrAnfSetupPage*>()) {
+            nrPage->selectPluginsTab();
+        }
+        dialog->show();
+    });
     connect(newFlag, &VfoWidget::openNnrModelsRequested, this, [this](int sliceId) {
         if (!m_radioModel->sliceById(sliceId)) {
             return;
@@ -11886,6 +11913,19 @@ void MainWindow::buildUI()
     }
     startupStep(StartupStep::AddingControls);
 
+    // Receive plugins: a plugin's load holds this thread for seconds
+    // (Clear: 10-25 s on Windows). Cover the window with what is happening,
+    // drawn before the load starts and taken off when it ends.
+    if (RxPluginController* plugins = m_radioModel->rxPlugins()) {
+        auto* loadingOverlay = new PluginLoadingOverlay(this);
+        connect(plugins, &RxPluginController::pluginLoadStarted, loadingOverlay,
+                [loadingOverlay](SliceModel*, const QString&) {
+                    loadingOverlay->showLoading();
+                });
+        connect(plugins, &RxPluginController::pluginLoadFinished, loadingOverlay,
+                [loadingOverlay](SliceModel*) { loadingOverlay->hideLoading(); });
+    }
+
     // Phase 3F Sub-Epic E Task 3: the badge clicks are armed for every pan
     // from the countChanged hook above, alongside the status-overlay
     // triggers. See wirePanBadgeHandlers.
@@ -13806,6 +13846,13 @@ void MainWindow::buildUI()
     // as Thetis's btnZeroBeat_Click (console.cs:36095-36182 [v2.10.3.15]).
     connect(m_radioModel, &RadioModel::zeroBeatRefused, this,
             [this](const QString& reason) { showContainerButtonReason(reason); });
+    // Receive plugins phase 2: a plugin change the Core did not take.
+    if (RxPluginController* plugins = m_radioModel->rxPlugins()) {
+        connect(plugins, &RxPluginController::requestRefused, this,
+                [this](const QString& reason) {
+            showToast(OperatorReasonText::forDisplay(reason), ToastSeverity::Warning, 4000);
+        });
+    }
 
     // Phase 3F Sub-Epic I closeout, defect F4.
     //

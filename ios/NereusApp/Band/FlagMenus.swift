@@ -644,7 +644,7 @@ struct FlagPanel: View {
                     AgcSection(model: modes, rx: rx)
                     FlagVaxSection(controls: controls, entry: entry)
                 case .dsp:
-                    NoiseSection(model: modes, rx: rx)
+                    NoiseSection(model: modes, rx: rx, fxSurface: .flag)
                 case .mode:
                     ModePicker(model: modes)
                     FilterSection(model: modes, rx: rx)

@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - A plugin's state is saved under rxPluginStateKey. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-17 - Accept bare RADE2 as upper sideband, like RADE.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Persist the latest gain until AGC-T arrives.
@@ -253,6 +255,12 @@
 //                AI-assisted via Claude Code.
 //   2026-11-05 - savedBandSpot, for the band stack.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-19 - Receive plugin (FX) state: rxPluginId, rxPluginOn,
+//                 rxPluginState (saved as RxPluginId, RxPluginOn,
+//                 RxPluginState) and the runtime rxPluginStatus, kept out
+//                 of the mirror until phase 2 (receive plugins plan Task 7).
+//                 Brian Sutton (W4KZO), AI-assisted via Anthropic Claude
+//                 Code.
 // =================================================================
 
 //=================================================================
@@ -2887,6 +2895,41 @@ void SliceModel::setDfnrAttenLimit(double v)
     m_dfnrAttenLimit = v;
     emit dfnrAttenLimitChanged(v);
 }
+void SliceModel::setRxPluginId(const QString& id)
+{
+    if (m_rxPluginId == id) { return; }
+    m_rxPluginId = id;
+    emit rxPluginIdChanged(id);
+}
+void SliceModel::setRxPluginOn(bool on)
+{
+    if (m_rxPluginOn == on) { return; }
+    m_rxPluginOn = on;
+    emit rxPluginOnChanged(on);
+}
+void SliceModel::setRxPluginState(const QByteArray& state)
+{
+    if (m_rxPluginState == state) { return; }
+    m_rxPluginState = state;
+    emit rxPluginStateChanged();
+}
+QString SliceModel::rxPluginStateKey(int sliceIndex, const QString& pluginId)
+{
+    return QStringLiteral("RxPluginState/Slice%1/%2").arg(sliceIndex).arg(pluginId);
+}
+void SliceModel::setRxPluginStatus(RxPluginStatus status, const QString& text,
+                                   const QString& name, const QString& vendor)
+{
+    if (m_rxPluginStatus == status && m_rxPluginStatusText == text
+        && m_rxPluginName == name && m_rxPluginVendor == vendor) {
+        return;
+    }
+    m_rxPluginStatus = status;
+    m_rxPluginStatusText = text;
+    m_rxPluginName = name;
+    m_rxPluginVendor = vendor;
+    emit rxPluginStatusChanged();
+}
 void SliceModel::setDfnrPostFilterBeta(double v)
 {
     if (holdsListenerWrite(dfnrPostFilterBeta(), v)) { return; }
@@ -4066,6 +4109,20 @@ void SliceModel::saveToSettings(Band band)
     // DFNR
     s.setValue(sp + QStringLiteral("DfnrAttenLimit"),     m_dfnrAttenLimit);
     s.setValue(sp + QStringLiteral("DfnrPostFilterBeta"), m_dfnrPostFilterBeta);
+    // Receive plugin (FX), plan Task 7
+    s.setValue(sp + QStringLiteral("RxPluginId"),      m_rxPluginId);
+    s.setValue(sp + QStringLiteral("RxPluginOn"),      boolStr(m_rxPluginOn));
+    if (s.contains(sp + QStringLiteral("RxPluginState"))) {   // where test builds kept it
+        s.remove(sp + QStringLiteral("RxPluginState"));
+    }
+    if (!m_rxPluginId.isEmpty()) {
+        const QString stateKey = rxPluginStateKey(m_sliceIndex, m_rxPluginId);
+        if (m_rxPluginState.isEmpty()) {
+            s.remove(stateKey);
+        } else {
+            s.setValue(stateKey, QString::fromLatin1(m_rxPluginState.toBase64()));
+        }
+    }
     // BNR + MNR
     s.setValue(sp + QStringLiteral("BnrStrength"),     m_bnrStrength);
     s.setValue(sp + QStringLiteral("MnrStrength"),     m_mnrStrength);
@@ -4477,6 +4534,20 @@ void SliceModel::restoreFromSettings(Band band, bool restoreTuning)
     }
     if (s.contains(sp + QStringLiteral("DfnrPostFilterBeta"))) {
         setDfnrPostFilterBeta(s.value(sp + QStringLiteral("DfnrPostFilterBeta")).toDouble());
+    }
+    // Receive plugin (FX), plan Task 7. The state first, so the plugin is
+    // loaded with it when the id arrives.
+    if (s.contains(sp + QStringLiteral("RxPluginId"))) {
+        const QString pluginId = s.value(sp + QStringLiteral("RxPluginId")).toString();
+        // Test builds kept the state under the Slice key.
+        const QString stateKey = rxPluginStateKey(m_sliceIndex, pluginId);
+        setRxPluginState(QByteArray::fromBase64(
+            s.value(s.contains(stateKey) ? stateKey : sp + QStringLiteral("RxPluginState"))
+                .toString().toLatin1()));
+        setRxPluginId(pluginId);
+    }
+    if (s.contains(sp + QStringLiteral("RxPluginOn"))) {
+        setRxPluginOn(s.value(sp + QStringLiteral("RxPluginOn")).toString() == QStringLiteral("True"));
     }
     // BNR + MNR
     if (s.contains(sp + QStringLiteral("BnrStrength"))) {

@@ -59,6 +59,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-21: Receive plugins phase 2: rxPluginsVersion, for a peer that
+//               declared rxPlugins. Brian Sutton (W4KZO), AI-assisted via
+//               Anthropic Claude Code.
 //   2026-12-07: Zero beat: zeroBeatVersion, for a peer that declared zeroBeat.
 //               Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
 //   2026-11-15: Recording plan Task 5: recordingsVersion, for a peer that declared recordings.
@@ -1009,6 +1012,12 @@ struct StationCapabilities {
     /// minor 11 whose hello declared `zeroBeat` 1, on a Core that runs its
     /// own radio. 0 (absent): a window's zero beat is unavailable.
     int zeroBeatVersion = 0;
+    /// Receive plugins phase 2: 1 means the Core sends the `rxPlugins`
+    /// object (its plugins and each slice's) and takes the rxPlugins.*
+    /// verbs. Sent last, right before coreBuildInfo, only to a peer at
+    /// minor 11 whose hello declared `rxPlugins` 1, on a Core that
+    /// runs its own radio. 0 (absent): FX is disabled in a remote window.
+    int rxPluginsVersion = 0;
     int psAlgorithmVersion = 0;
     int propertyResultVersion = 0;
     int dspAssetVersion = 0;

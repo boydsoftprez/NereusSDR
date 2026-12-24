@@ -1493,7 +1493,7 @@ const QList<ReasonSource>& reasonSources()
          {// ZeroBeatRIT's stored values, never shown.
           "True", "False"},
          6},
-        {"src/core/safety/TxRefusal.cpp", {}, {}, 15,
+        {"src/core/safety/TxRefusal.cpp", {}, {}, 16,
          {QStringLiteral("holderName"), QStringLiteral("holderShortName")},
          {QStringLiteral("reason"), QStringLiteral("std::move(text)"),
           QStringLiteral("bandPlanReasonIsPlain(reason) ? reason : QStringLiteral(\"The band plan does not allow transmitting here.\")")}},
@@ -2331,6 +2331,16 @@ const QList<AppSideReason>& appSideReasons()
          "the serial CW key's failure, shown on the local CW Setup page only"},
         {"src/models/RadioModel.h", "cwSerialKeyRefusal",
          "the serial CW key's failure, shown on the local CW Setup page only"},
+        // Receive plugins phase 2: why FX is disabled in this window; the
+        // Core only asks whether it is empty. And a window passing on the
+        // Core's refusal of a plugin command (handleRxPlugins, scanned).
+        {"src/models/RxPluginController.cpp", "cannotRunReason",
+         "why FX is disabled, shown on its own window only"},
+        {"src/models/RxPluginController.cpp", "reportRefusal",
+         "a remote window passes on the Core's own refusal"},
+        // Receive plugins: why this window did not send a press.
+        {"src/core/session/RemoteTransmitClient.cpp", "notSentReason",
+         "this window's own reason for a press it did not send"},
         // Hot keys: a knob binding's refusal, shown on this window's Knobs
         // Setup page only; never sent to an app.
         {"src/core/hotkeys/HotKeyDeviceBindings.cpp", "turnRefusal",
@@ -2513,6 +2523,10 @@ const QList<AppSideReason>& appSideReasons()
          "a remote window's own reason when its Core cannot take the request"},
         // Zero beat: a remote window's zero beat on a Core without zeroBeat.
         {"src/core/session/IStationLink.h", "zeroBeatUnavailableReason",
+         "a remote window's own reason when its Core cannot take the request"},
+        // Receive plugins phase 2: a remote window's FX on a Core without
+        // rxPlugins.
+        {"src/core/session/IStationLink.h", "rxPluginsUnavailableReason",
          "a remote window's own reason when its Core cannot take the request"},
         // R-SPK-06 / R-SPK-14: the radio speaker (RADIO and the amplifier
         // choice) on a Core without radioSpeakerVersion 1.

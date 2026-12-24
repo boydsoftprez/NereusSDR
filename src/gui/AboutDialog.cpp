@@ -105,6 +105,9 @@ mw0lge@grange-lane.co.uk
 //   2026-10-31 — Added Brian Sutton (W4KZO / funsutton) to the
 //                 NereusSDR contributor roster. J.J. Boyd (KG4VCF),
 //                 AI-assisted via OpenAI Codex.
+//   2026-12-19 - Also built with: Steinberg's audio plugin SDK, in plain
+//                 words (receive plugins plan Task 12, design 4.9). Brian
+//                 Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "AboutDialog.h"
@@ -402,7 +405,8 @@ void AboutDialog::buildUI()
     // §D exception: #aabbcc matches the card subtitle colour above.
     auto* alsoBuiltWith = new QLabel(
         QStringLiteral("Also built with RADE, Opus, PortAudio, RtMidi, hidapi, r8brain, rnnoise, "
-                       "DeepFilterNet, libspecbleach, libdatachannel, libjuice, "
+                       "DeepFilterNet, libspecbleach, Steinberg's audio plugin SDK, "
+                       "libdatachannel, libjuice, "
                        "usrsctp, libsrtp, plog, nlohmann json, OpenSSL and zlib. "
                        "Their licenses ship with NereusSDR in its licenses folder."),
         this);

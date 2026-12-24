@@ -81,6 +81,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - RxPluginState/ stays on the Core. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-11-05  J.J. Boyd / KG4VCF  DisplayPaintFps: each window's own paint
 //                                    rate; the DisplaySpectrumFps straddle
 //                                    ends. AI-assisted via Anthropic Claude
@@ -411,6 +413,11 @@ const Rule kPrefixes[] = {
     // important prefix in this table -- it is the live VFO/AGC/filter/NR
     // state that R2 exists to keep in sync.
     { "Slice", SettingsScope::Station },
+
+    // A receive plugin's saved state (SliceModel::rxPluginStateKey). Only
+    // the computer running the plugin reads it, and it can be megabytes, so
+    // no device is sent it.
+    { "RxPluginState/", SettingsScope::OperatorLocal },
 
     // Legacy flat "Vfo*" keys, one-shot migrated into the Slice<N>/...
     // namespace above by SliceModel::migrateLegacyKeys() on startup

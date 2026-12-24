@@ -182,6 +182,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-21: Receive plugins phase 2: peerGetsRxPlugins. Brian Sutton
+//               (W4KZO), AI-assisted via Anthropic Claude Code.
 //   2026-12-07: Zero beat: zeroBeatVersion 1 and the zeroBeat gate
 //               (peerGetsZeroBeat). Simo (IU3QEZ), AI-assisted via
 //               Anthropic Claude Code.
@@ -2190,6 +2192,12 @@ private:
     /// Zero beat: zeroBeatVersion 1 reaches `transport` (minor 11, a Core
     /// that runs its own radio, and zeroBeat 1 declared).
     bool peerGetsZeroBeat(SessionTransport* transport) const;
+    /// Receive plugins phase 2: rxPluginsVersion 1 reaches `transport`
+    /// (minor 11, a Core that runs its own radio, and rxPlugins 1 declared).
+    bool peerGetsRxPlugins(SessionTransport* transport) const;
+    /// Tells the plugin choosers whether an app without rxPlugins is
+    /// connected: a plugin starting may cost it the link.
+    void noteOlderApps();
     /// The signed-in sessions of the device whose listener id is `who`.
     QList<SessionTransport*> recordingsListenerSessions(const QString& who) const;
     /// RecordingService::playbackChanged and playbackRefused, to that device.

@@ -20,6 +20,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: no key while a receive plugin starts. Brian Sutton (W4KZO),
+//               AI-assisted via Anthropic Claude Code.
 //   2026-12-17 - RADE desktop and Reporter updates. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-17 - Carry each station's reported sideband with its dial.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
@@ -1759,6 +1761,25 @@
 //                 of about 4 ms (SpectrumFeedHold), sent early before a gap,
 //                 a rate change, a stopped stream and a disconnect. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-19 - nrStagesLogName names WDSP_NR_STAGE_FX "FX" (receive
+//                 plugins plan Task 2). Brian Sutton (W4KZO), AI-assisted
+//                 via Anthropic Claude Code.
+//   2026-12-19 - The receive plugin (FX) controller, m_rxPlugins, wired in
+//                 wireSliceSignals and activateSliceChannel (receive
+//                 plugins plan Task 7). Brian Sutton (W4KZO), AI-assisted
+//                 via Anthropic Claude Code.
+//   2026-12-19 - Slice A's saved plugin is loaded at connect too: its
+//                 channel is activated in connectToRadio's WDSP-ready
+//                 handler, so activateSliceChannel never reached its plugin
+//                 step. Brian Sutton (W4KZO), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-12-23 - Receive plugins: a closing slice lets go of its plugin first,
+//                 and a blocking save takes every plugin's settings. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-21 - Receive plugins phase 2: the rxPlugins object, and a remote window's
+//                 plugin commands.
+//                 Brian Sutton (W4KZO), AI-assisted via Anthropic
+//                 Claude Code.
 // =================================================================
 
 //=================================================================
@@ -2108,6 +2129,8 @@ mw0lge@grange-lane.co.uk
 #include "core/AlexSettingsKeys.h"
 #include "models/PureSignalSettings.h"
 #include "models/CwKeyerController.h"
+#include "models/RxPluginController.h"
+#include "core/session/RxPluginsFacade.h"
 #include "core/CwxSender.h"
 #include "core/safety/RemoteCwSafetyState.h"
 #include "core/CwSerialKeyInput.h"
@@ -2761,6 +2784,52 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
         }
     });
     m_dspAssets = new DspAssetService(AppSettings::instance(), role == Role::Local, this);
+    // Receive plugins plan Task 7: the FX slots. The hooks are read when
+    // used, so the engine may come later.
+    m_rxPlugins = new RxPluginController(
+        RxPluginController::Hooks{
+            [this](int sliceIndex) -> RxChannel* {
+                return m_wdspEngine ? m_wdspEngine->rxChannel(sliceIndex) : nullptr;
+            },
+            [this]() { return m_role == Role::Remote; },
+            [this](SliceModel* slice) { scheduleSettingsSave(slice); },
+            [this]() { return isTransmitting(); },
+            [this]() -> QString {
+                if (m_station == nullptr || !m_station->stationLinkReady()) {
+                    return QStringLiteral("Not connected to a Core.");
+                }
+                return m_station->rxPluginsAvailable()
+                    ? QString() : IStationLink::rxPluginsUnavailableReason();
+            },
+            [this](const QString& verb, const QJsonObject& arguments) -> QString {
+                if (m_station == nullptr) {
+                    return QStringLiteral(
+                        "Not connected to a Core, so the plugin change was not sent.");
+                }
+                const IStationLink::CommandOutcome outcome =
+                    m_station->sendRxPluginsCommand(verb, arguments);
+                if (!outcome.sent) {
+                    return outcome.reason;
+                }
+                m_rxPluginCommands.insert(outcome.commandId);
+                return {};
+            }},
+        this);
+    // The radio's own CW keyer is told before a load holds this thread.
+    connect(m_rxPlugins, &RxPluginController::transmitHoldChanged, this, [this]() {
+        if (m_cwKeyerController) {
+            m_cwKeyerController->reevaluate();
+        }
+    });
+    // Receive plugins phase 2: the `rxPlugins` object. The Core fills it
+    // from the controller once a StationServer serves it; a remote window's
+    // controller reads what the Core sent.
+    m_rxPluginsFacade = new RxPluginsFacade(this);
+    if (m_role == Role::Remote) {
+        m_rxPlugins->setRemoteState(m_rxPluginsFacade);
+    } else {
+        m_rxPluginsFacade->bind(m_rxPlugins);
+    }
     connect(m_dspAssets, &DspAssetService::configurationChanged, this, [this]() {
         scheduleSettingsSave();
     });
@@ -5952,6 +6021,11 @@ RadioModel::~RadioModel()
     // Recording plan Task 5: the facade stops following it first.
     if (m_recordingsFacade != nullptr) {
         m_recordingsFacade->bind(nullptr);
+    }
+    // Receive plugins phase 2: nor may it read a plugin while the slices
+    // and channels go.
+    if (m_rxPluginsFacade != nullptr) {
+        m_rxPluginsFacade->bind(nullptr);
     }
     // Recording plan Task 10: no transmit block may still read its on-air
     // source.
@@ -12589,6 +12663,10 @@ void RadioModel::reportStationCommandFinished(quint32 commandId, bool accepted,
     // Follow-up 3: the command is over, so no page's claim on it remains
     // (a refusal's claim was already taken by reportStationAccessoryRefusal).
     m_pageShownAccessoryRequests.remove(commandId);
+    // Receive plugins phase 2: the Core refused a plugin change.
+    if (m_rxPluginCommands.remove(commandId) && !accepted) {
+        m_rxPlugins->reportRefusal(reason);
+    }
     // Zero beat: the Core refused the request this window sent.
     if (commandId != 0 && commandId == m_zeroBeatCommandId) {
         m_zeroBeatCommandId = 0;
@@ -13763,6 +13841,8 @@ void RadioModel::activateSliceChannel(SliceModel* slice)
     ch->setActive(true);
     if (!current()) { return; }
     if (auto* tools = findChild<AudioTools*>()) { tools->reload(); }
+    // Receive plugins plan Task 7: the slice's plugin, into this channel.
+    if (m_rxPlugins != nullptr) { m_rxPlugins->applyToChannel(slice); }
 }
 
 // NereusSDR-original acceptance boundary for the WDSP 2.10 controls.
@@ -17685,6 +17765,7 @@ QString RadioModel::nrStagesLogName(int stages)
         {WDSP_NR_STAGE_NNR_MODEL3, "NNR CW Premium"},
         {WDSP_NR_STAGE_DFNR, "DFNR"},
         {WDSP_NR_STAGE_MNR, "MNR"},
+        {WDSP_NR_STAGE_FX, "FX"},
     };
     QStringList names;
     for (const Stage& stage : kStages) {
@@ -19146,6 +19227,7 @@ void RadioModel::removeSliceImpl(int sliceId, bool persist, bool mayCloseLast, b
     //
     SliceModel* victim = m_slices.at(position);
     if (role() == Role::Local && persist) {
+        if (m_rxPlugins != nullptr) { m_rxPlugins->captureState(victim); }
         saveSliceState(victim);
         m_dirtySettingsSliceIds.remove(victim->sliceIndex());
         m_settingsSaveScheduled = true;
@@ -19229,6 +19311,12 @@ void RadioModel::removeSliceImpl(int sliceId, bool persist, bool mayCloseLast, b
     // deleted; it never held a pointer to it.
     publishSliceAudioView();
     if (!currentVictim()) { return; }
+    // Receive plugins: the channel outlives the slice, so the plugin's
+    // window and the plugin go now, while the window still exists.
+    if (m_rxPlugins != nullptr) {
+        m_rxPlugins->closeSlice(slice);
+        if (!currentVictim()) { return; }
+    }
     // R-R3-40: a slice created later with this ID must not inherit this
     // one's load snapshot or measure from its baseline.
     m_dspLoadSampler.forget(sliceId);
@@ -23067,6 +23155,20 @@ void RadioModel::connectToRadioImpl(const RadioInfo& info, bool preserveSlices)
             }
             if (pushed) {
                 rxCh->setActive(primarySlice && primarySlice->streamIndex() >= 0);
+                // The slice's saved plugin, into this channel. Slice A's
+                // channel is live before activateSliceChannel sees it, so
+                // that function returns before its own plugin step.
+                // Queued: this handler runs inside connectToRadio, and a
+                // plugin can take seconds to load on this thread (Clear
+                // took 10 s on Windows), which must not hold up the connect.
+                if (primarySlice && m_rxPlugins != nullptr) {
+                    const QPointer<SliceModel> restored(primarySlice);
+                    QTimer::singleShot(0, this, [this, restored]() {
+                        if (restored && m_rxPlugins != nullptr) {
+                            m_rxPlugins->applyToChannel(restored.data());
+                        }
+                    });
+                }
             }
         }
 
@@ -26746,6 +26848,15 @@ void RadioModel::installBandPlanMoxCheck()
             refused.refusalCode = TxRefusals::kNotReady;
             return refused;
         }
+        // Receive plugins: a plugin starting holds this thread for up to
+        // half a minute, so a key pressed meanwhile, on any device, would
+        // key the radio when it ends. Never queued, as above.
+        if (m_rxPlugins != nullptr && m_rxPlugins->holdsTransmit()) {
+            const TxRefusal starting = TxRefusals::pluginStarting();
+            safety::BandPlanGuard::MoxCheckResult refused{false, starting.text, /*notQueued=*/true};
+            refused.refusalCode = starting.code;
+            return refused;
+        }
         // Slice control plan Task 7: a Core with no slice has nothing to
         // transmit on; every key is refused, the radio's own PTT included,
         // before any other check.
@@ -27738,6 +27849,10 @@ void RadioModel::wireBandTrackingForTest(SliceModel* slice)
 // Called from wireConnectionSignals after connection is established.
 void RadioModel::wireSliceSignals(SliceModel* slice)
 {
+    // Receive plugins plan Task 7: the slice's FX slot follows its state.
+    if (slice != nullptr && m_rxPlugins != nullptr) {
+        m_rxPlugins->attachSlice(slice);
+    }
     // Every slice, not just the active one.
     //
     // This used to open `SliceModel* slice = m_activeSlice;` and run once,
@@ -31477,6 +31592,9 @@ void RadioModel::noteOfflineReceiverPropertyEdit()
 // re-save the same state, which is harmless.
 void RadioModel::flushPendingSettingsSave()
 {
+    // A plugin's controls are otherwise looked at every few seconds, so the
+    // last ones moved before a quit or disconnect are taken here.
+    if (m_rxPlugins != nullptr) { m_rxPlugins->captureAll(); }
     flushPendingSettingsSave(SettingsSaveMode::Blocking);
 }
 

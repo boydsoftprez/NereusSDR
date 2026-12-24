@@ -3324,6 +3324,64 @@ nereus_add_test(tst_rx_channel_stop_feed REALTIME)
 # a connect's five channels load nothing.
 nereus_add_test(tst_rx_channel_dfnr_lazy)
 
+# Receive plugins plan Task 3 (A8): Vst3Plugin loads Steinberg's adelay
+# sample, built as a real plugin module by tests/plugins, runs it at 48 kHz
+# stereo in 64-sample blocks, and checks the delay sample by sample.
+if(NEREUS_ENABLE_PLUGINS)
+    add_subdirectory(plugins)
+    nereus_add_test(tst_vst3_plugin)
+    add_dependencies(tst_vst3_plugin adelay)
+    target_compile_definitions(tst_vst3_plugin PRIVATE
+        NEREUS_TEST_VST3_DIR="${NEREUS_TEST_VST3_DIR}")
+    # Task 4 (A3, A4, A5): the slot's NaN guard, overrun bypass, and
+    # lock-free publish and retire, with FakeAudioPlugin.
+    nereus_add_test(tst_rx_plugin_slot)
+    # Task 5 (A1, A2): the slot in RxChannel::processIq, after DFNR and MNR
+    # and before the TCI tap, on two real WDSP channels.
+    nereus_add_test(tst_rx_channel_plugin_insert EXTRA_LABELS core)
+    # Task 6 (A7): the scan helper and catalog: adelay is found, a module
+    # that crashes while read is reported and the scan goes on, and an
+    # unchanged module comes from the cache.
+    nereus_add_test(tst_plugin_scan)
+    add_dependencies(tst_plugin_scan adelay crash_on_load nereus-plugin-scan)
+    target_compile_definitions(tst_plugin_scan PRIVATE
+        NEREUS_TEST_VST3_DIR="${NEREUS_TEST_VST3_DIR}"
+        NEREUS_PLUGIN_SCAN_HELPER="$<TARGET_FILE:nereus-plugin-scan>")
+    # The window's loading overlay while a plugin loads.
+    nereus_add_test(tst_plugin_loading_overlay EXTRA_LABELS gui)
+    # Tasks 8 and 9: the FX button, its quick controls, the chooser and
+    # Setup's Plugins tab; no "VST" in what the operator sees (A10).
+    nereus_add_test(tst_vfo_fx_button EXTRA_LABELS gui)
+    add_dependencies(tst_vfo_fx_button adelay nereus-plugin-scan)
+    target_compile_definitions(tst_vfo_fx_button PRIVATE
+        NEREUS_TEST_VST3_DIR="${NEREUS_TEST_VST3_DIR}"
+        NEREUS_PLUGIN_SCAN_HELPER="$<TARGET_FILE:nereus-plugin-scan>")
+    # Task 7 (A6): slice settings and RxPluginController.
+    nereus_add_test(tst_rx_plugin_controller)
+    add_dependencies(tst_rx_plugin_controller adelay nereus-plugin-scan)
+    target_compile_definitions(tst_rx_plugin_controller PRIVATE
+        NEREUS_TEST_VST3_DIR="${NEREUS_TEST_VST3_DIR}"
+        NEREUS_PLUGIN_SCAN_HELPER="$<TARGET_FILE:nereus-plugin-scan>")
+    # Phase 2: a remote window's FX over the session (rxPluginsVersion 1):
+    # the Core's list, choosing, on and off, controls both ways, refusals,
+    # slice ownership, and waiting for a Core that is loading.
+    nereus_add_test(tst_rx_plugins_station
+        fakes/P1FakeRadio.cpp fakes/ConnectableRadioModel.cpp fakes/LoopbackTransport.cpp
+        EXTRA_LABELS session gui)
+    add_dependencies(tst_rx_plugins_station adelay nereus-plugin-scan)
+    target_compile_definitions(tst_rx_plugins_station PRIVATE
+        NEREUS_TEST_VST3_DIR="${NEREUS_TEST_VST3_DIR}"
+        NEREUS_PLUGIN_SCAN_HELPER="$<TARGET_FILE:nereus-plugin-scan>")
+    # Slice A's saved plugin is loaded when the app connects (its channel is
+    # activated by connectToRadio, not activateSliceChannel).
+    nereus_add_test(tst_rx_plugin_restore_at_connect
+        fakes/P1FakeRadio.cpp fakes/ConnectableRadioModel.cpp)
+    add_dependencies(tst_rx_plugin_restore_at_connect adelay nereus-plugin-scan)
+    target_compile_definitions(tst_rx_plugin_restore_at_connect PRIVATE
+        NEREUS_TEST_VST3_DIR="${NEREUS_TEST_VST3_DIR}"
+        NEREUS_PLUGIN_SCAN_HELPER="$<TARGET_FILE:nereus-plugin-scan>")
+endif()
+
 # R-R3-49, Sub-epic C-1: DFNR is offered only while it can run. No model (or
 # no DFNR in the build) hides the VFO flag's DFNR button and refuses DFNR; a
 # model failing at a channel's first selection turns it off with the reason;

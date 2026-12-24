@@ -13,6 +13,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - The plugin slot (FX) is skipped during RADE. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-17 - Preserve requested SNB across a channel rebuild in RADE.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Display-only complex response of the RX passband, isolated
@@ -117,6 +119,11 @@
 //                 Control lane only; no I/Q or audio path changes.
 //                 NereusSDR-original. J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
+//   2026-12-19 - The receive plugin slot (FX): m_pluginSlot, run in
+//                 processIq after DFNR and MNR, before the TCI tap
+//                 (receive plugins plan Task 5). NereusSDR-original.
+//                 Brian Sutton (W4KZO), AI-assisted via Anthropic Claude
+//                 Code.
 // =================================================================
 
 //=================================================================
@@ -3319,6 +3326,24 @@ void RxChannel::processIq(float* inI, float* inQ,
         const auto nrStart = std::chrono::steady_clock::now();
         m_mnr->process(outI, outQ, postCount);
         WdspNoteNrCall(m_channelId, elapsedNsSince(nrStart), WDSP_NR_STAGE_MNR);
+    }
+#endif
+
+#ifdef HAVE_PLUGIN_HOST
+    // Receive plugins plan Task 5 — post-fexchange2 plugin slot (FX).
+    // Runs after DFNR and MNR and before the TCI tap, so the plugin hears
+    // what the operator would hear and its output reaches the speaker, VAX,
+    // TCI and recording alike (design V2). outI/outQ are 48 kHz stereo
+    // float here. The slot does nothing unless a plugin is published, on
+    // and not bypassed; it locks nothing and allocates nothing
+    // (RxPluginSlot.h). Timed for the slow NR call log as the FX stage.
+    // Not during RADE, as the noise reduction above: the decoder is fed
+    // this audio.
+    if (!modemNoiseBypass()) {
+        const qint64 fxNs = m_pluginSlot.process(outI, outQ, postCount);
+        if (fxNs >= 0) {
+            WdspNoteNrCall(m_channelId, fxNs, WDSP_NR_STAGE_FX);
+        }
     }
 #endif
 

@@ -151,6 +151,10 @@ public actor StationSession {
     /// schedule only once its media connection is up.
     private var waitsForMedia = false
     private var acceleratedHeartbeat = false
+    /// How much longer unanswered pings are forgiven (``setCoreBusy(_:)``).
+    private var busyGrace: Duration = .zero
+    /// A Core starting a plugin has taken 27 s; give it up after this long.
+    public static let coreBusyGrace: Duration = .seconds(90)
     private var generation = 0
     /// Each native connect timer arm has its own identity. Cancellation does
     /// not stop an action that already left the timer queue for this actor.
@@ -502,6 +506,13 @@ public actor StationSession {
         }
         attempt?.resetAwaitsMedia = false
         policy.reset()
+    }
+
+    /// The Core said it is starting a plugin, which holds the thread that
+    /// answers pings (`rxPlugins`, link document section 7.1): they are not
+    /// counted until it says otherwise, for ``coreBusyGrace`` at most.
+    public func setCoreBusy(_ busy: Bool) {
+        busyGrace = busy ? Self.coreBusyGrace : .zero
     }
 
     /// The app enables this for a selected relay path (rank 3 or 4) or a
@@ -1535,6 +1546,10 @@ public actor StationSession {
         guard var current = attempt, current.generation == gen,
               current.heartbeatToken == token else {
             return
+        }
+        if busyGrace > .zero {
+            busyGrace -= acceleratedHeartbeat ? Self.acceleratedHeartbeatInterval : Self.heartbeatInterval
+            current.pingsAwaitingPong = 0
         }
         if current.pingsAwaitingPong >= Self.maxMissedPongs {
             Self.logger.warning("The Core stopped answering pings")

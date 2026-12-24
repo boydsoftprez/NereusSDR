@@ -208,6 +208,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-21: Receive plugins phase 2: rxPluginsAvailable and
+//               sendRxPluginsCommand. Brian Sutton (W4KZO), AI-assisted via
+//               Anthropic Claude Code.
 //   2026-12-07: Zero beat: declares zeroBeat; zeroBeatAvailable and
 //               requestZeroBeat (verb zeroBeat, zeroBeatVersion 1). Simo
 //               (IU3QEZ), AI-assisted via Anthropic Claude Code.
@@ -1643,6 +1646,9 @@ public:
     /// only to a window that declared zeroBeat).
     bool zeroBeatAvailable() const override;
     CommandOutcome requestZeroBeat(int sliceId) override;
+    // Receive plugins phase 2: see IStationLink.
+    bool rxPluginsAvailable() const override;
+    CommandOutcome sendRxPluginsCommand(const QString& verb, const QJsonObject& arguments) override;
     /// Level Cal: the Core's stepAtt carries rx2PreampMode
     /// (radioHardwareVersion 12).
     bool rx2PreampModeAvailable() const override;

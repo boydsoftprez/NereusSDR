@@ -34,6 +34,7 @@ directory alongside NereusSDR's own `LICENSE`.
 | Mbed TLS 3.6.7 | DTLS and SRTP cryptography for the media connection in the iPhone and iPad app (not in the desktop) | Apache-2.0 (dual Apache-2.0 OR GPL-2.0-or-later, taken under Apache-2.0) | `mbedtls.txt` | `Apache-2.0.txt` |
 | RtMidi 6.0.0 | MIDI controller input in the desktop app (not in the Core); changed by one patch that lets CoreMIDI errors propagate, listed in `rtmidi.txt` | MIT | `rtmidi.txt` | `rtmidi.txt` |
 | hidapi 0.15.0 | USB tuning knobs and controllers in the desktop app (not in the Core), under its BSD-style license choice | BSD-style | `hidapi.txt` | `hidapi.txt` |
+| Steinberg audio plugin SDK 3.8.1 (vst3sdk) | loading audio effect plugins on receive, in the Core (desktop and `nereusd`), and building the test tree's sample plugin | MIT | `vst3sdk.txt` | `vst3sdk.txt` |
 | libsodium 1.0.22 | the cryptography under the pairing code's key exchange (password hashing, the exchange's curve arithmetic, the confirmation boxes), in the desktop, the Core, and the iPhone and iPad app | ISC | `libsodium.txt`, `libsodium-notices.txt` | `libsodium.txt` |
 | SPAKE2+EE (spake2-ee fd3ea61f) | the pairing code's key exchange, in the desktop, the Core, and the iPhone and iPad app | BSD-2-Clause | `spake2-ee.txt` | `spake2-ee.txt` |
 | libftdi1 and libusb | USB BCD band data on macOS and Linux | LGPL-2.1-only and LGPL-2.1-or-later | `ftdi.txt` | `LGPLv2.1.txt` |
@@ -98,6 +99,7 @@ directory, or when a text file here is named by no row.
 | OpenSSL 3 | vcpkg on Windows; Homebrew, or 3.0.21 built from source for Intel, on macOS; system package on Linux | the release workflow's OpenSSL | desktop packages and the Core | `openssl.txt` |
 | RtMidi | `third_party/rtmidi`, tag 6.0.0's `RtMidi.h`, `RtMidi.cpp` and `LICENSE` (hashes in `third_party/rtmidi/VERSION.txt`), with `RtMidi.cpp` changed by AetherSDR commit `5769f480`'s hunks, which remove `throw()` from the CoreMIDI client singleton | 1e5b49925aa60065db52de44c366d446a902547b (6.0.0) | desktop packages | `rtmidi.txt` |
 | hidapi | `third_party/hidapi`, tag hidapi-0.15.0's platform C files, headers and `LICENSE-bsd.txt`, unchanged (hashes in `third_party/hidapi/VERSION.txt`) | d6b2a974608dec3b76fb1e36c189f22b9cf3650c (hidapi-0.15.0) | desktop packages | `hidapi.txt` |
+| Steinberg audio plugin SDK | `third_party/vst3sdk`, tag v3.8.1_build_84's `base`, `pluginterfaces` and the hosting, plugin and `adelay` sample parts of `public.sdk`, unchanged (hashes in `third_party/vst3sdk/VERSION.txt`, kept and left-out paths in `docs/attribution/VST3SDK-PROVENANCE.md`) | 3cdf9ca5d1f5b1b21e0a86832aa4abe55607bd96 (v3.8.1_build_84) | desktop packages and the Core | `vst3sdk.txt` |
 | libASPL | FetchContent `libASPL` in `hal-plugin/CMakeLists.txt` | v3.1.2 | the macOS audio driver package | `libaspl.txt` |
 | Opus (iPhone and iPad app) | `ios/NereusKit/Sources/COpus`, written by `ios/scripts/vendor-sources.sh opus` | 940d4e5af64351ca8ba8390df3f555484c567fbb | the iPhone and iPad app | `opus.txt`, `opus-notices.txt` |
 | libdatachannel (iPhone and iPad app) | `ios/NereusKit/Sources/CDataChannel`, written by `ios/scripts/vendor-sources.sh libdatachannel`, patched by the five numbered patches in `ios/patches/libdatachannel/` (Mbed TLS fingerprint checks, C API gathering/fingerprint access, bounded agent retirement, candidate-resource lifetime, and deferred DTLS startup) | v0.24.5 | the iPhone and iPad app | `libdatachannel.txt`, `libdatachannel-notices.txt` |
@@ -311,6 +313,7 @@ the §6(b) fallback.
 - `ulanzi-sdk.txt`      Ulanzi Studio plugin SDK licence, as it ships
 - `rtmidi.txt`          RtMidi full MIT-style notice and the one change made to it
 - `hidapi.txt`          hidapi BSD-style notice, the license choice NereusSDR makes
+- `vst3sdk.txt`         Steinberg audio plugin SDK full MIT notice
 - `fftw3-notices.txt`   notices in the FFTW header NereusSDR compiles
 - `wdsp-notices.txt`    notices in the WDSP sources NereusSDR compiles
 - `rade-notices.txt`    notices in the RADE sources NereusSDR compiles
