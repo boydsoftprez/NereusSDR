@@ -7676,7 +7676,11 @@ These command groups need a sentence beyond the table:
   `services` they go to, and how many of them are now `waiting`, were `there`
   already, or are `missing`: not in the Core's log yet, as when the device's
   changes are still on their way. One in Deleted is left out. With no service
-  set up `ok` is false. Asked again, it adds nothing twice.
+  set up `ok` is false. Asked again, it adds nothing twice. The `services` are
+  all that are turned on, a contact counts once however many it goes to, and
+  `to` names those that get at least one. With `names` true instead of `uids`
+  nothing is sent and only `services` is answered, which may be empty. An older
+  Core refuses that.
 
   `contest` is about the contest the station is in, which every device
   shares. `do` is `state`, `start`, `change`, `end`, `resume` or `number`. The
@@ -7749,7 +7753,11 @@ These command groups need a sentence beyond the table:
   done with that service, so the same can be asked again in a
   moment. `signIn` also has `station` and
   may have `enabled`. It tries the sign-in first, and until that works the
-  one before stays in use. `set` changes `station`, `enabled` or both,
+  one before stays in use. `enabled` counts for the first sign-in only. After
+  that the operator's choice stays, and the answer has it as `enabled`. A key
+  that can do less than the one in use is not kept: `ok` is false, `weaker` is
+  true, `missing` has the names of what it lacks, and the same `signIn` with
+  `weaker` true keeps it. `set` changes `station`, `enabled` or both,
   `retry` tries everything again now, or with a `note` once what is being done
   is done, and `signOut` forgets the sign-in and ends the live radio updates.
   After `signIn`, `waitingElsewhere` and a `note` say what still waits for an
@@ -7761,7 +7769,11 @@ These command groups need a sentence beyond the table:
   the last reading did not count. These need such a key and are done one after
   the other. `checkNow` reads and compares the whole log and answers how many
   were `added`, `corrected` and `broughtBack`, how many `questions` there are
-  now for the first time, and `unsure`. Contacts that the log would not take
+  now for the first time, and `unsure`. When it would correct 20 or more
+  contacts here, it changes nothing and asks a `gone-from-wavelog` question whose `details`
+  have `refilled` and `corrected`. The answer `useWavelog`, which only that one
+  takes, reads Wavelog again and does it if the same would change. It is refused
+  otherwise. Contacts that the log would not take
   are in `notTaken`, up to 20 with `call`, `at` and `reason`, with all of them
   in `notTakenCount` and a `note` in words. When 20 or more contacts would
   change and no backup can be made, nothing is changed and it is refused.
@@ -7811,7 +7823,12 @@ These command groups need a sentence beyond the table:
   send nothing from there, or `enabled`. To turn it on it also needs `older`,
   true to send the contacts from before today too. Without that nothing
   changes, `ok` is false, and the answer has `needsStart` and the count as
-  `older`. `retry` tries everything again, and `checkInbox` reads the inbox
+  `older`. While sending is on, `state` also has `before`, how many contacts
+  stay here because they are from before `beforeDay`, the day it was turned on,
+  here and at `qrzLogbook` and `lotw`. `signIn` here and at `qrzLogbook` answers
+  `newAccount` true when it is another account than before. Sending is off then,
+  and what was sent is remembered for each account.
+  `retry` tries everything again, and `checkInbox` reads the inbox
   now, with `all` true from the beginning. Both answer before that is done. No
   answer has the user.
 
@@ -7878,10 +7895,15 @@ These command groups need a sentence beyond the table:
   `enabled`. To turn it on it also needs `older`, true to send the contacts
   from before today too. Without that nothing changes, `ok` is false, and the
   answer has `needsStart` and the count as `older`. Sending needs no sign-in.
+  With `tqsl`, `set` also takes the `callsign` and `grid` of that TQSL location,
+  so that one of the same name on another computer is not taken for it. `state`
+  has `leftOut`, how many contacts TQSL may have left out of what it sent, with
+  `leftOutWords` for the operator and the latest as `leftOutContacts` (`uid`,
+  `call` and `at`). `retry` with `leftOut` true sends those again.
   Contacts of a location that is not chosen, or not to be sent, are never lent.
 
   `take` has `locations`, the names of the station locations in that computer's
-  TQSL, or `tqsl` false when it has no TQSL. Without either any location will
+  TQSL, and may have `stations`, each with `name`, `callsign` and `grid`, or `tqsl` false when it has no TQSL. Without either any location will
   do. The answer has `lease`, `location`, `contacts` (up to 500, all of that
   location), `adif`, `until` (15 minutes on) and `waitSec` 0, or an empty
   `lease` and `waitSec`, when to ask again. No contact is lent twice at a time,

@@ -133,7 +133,8 @@ Nothing is added until you press **Add**.
 [![The import preview, listing new, already logged, close and unreadable contacts](images/logbook-import.png)](images/logbook-import.png)
 
 Imported contacts go into your log only. To send them to your services, click
-**Send these to my services** afterwards. **Undo** takes the import back.
+**Send these to my services** afterwards. The line above the button names the
+services. They are the ones you have turned on. **Undo** takes the import back.
 
 **Export** saves ADIF (all, shown or selected), a CSV table, or Cabrillo for
 a contest.
@@ -203,7 +204,8 @@ Wavelog is kept in step both ways.
    fourth one **Read station locations**. Wavelog shows the key only once.
 2. On the **Wavelog** page, enter your **Address** and the **Key**, and click
    **Test and save**. A missing permission is marked. The key is still saved,
-   and new contacts still go if it allows that.
+   and new contacts still go if it allows that. If a better key is already
+   saved, that one stays in use until you click **Use the new key anyway**.
 3. Choose the **Wavelog location** for contacts that name none.
 4. Under **Locations**, say where each of your places goes, or choose
    **Do not send**.
@@ -219,7 +221,8 @@ Wavelog is kept in step both ways.
 New contacts, corrections and deletions then go within seconds. New contacts
 made in Wavelog arrive within 5 minutes, and corrections within the hour.
 **Check now** looks at once. Something deleted in Wavelog is never deleted
-here until you say so.
+here until you say so. If 20 or more contacts here would change at once,
+nothing changes until you answer a question about it.
 
 **Your radio in Wavelog** sends the frequency and mode for Wavelog's logging
 page. It runs on the computer you are using. If it says the key stays on the
@@ -251,6 +254,10 @@ subscription.
 2. Turn on **Send new contacts** and, if you like,
    **Bring back confirmations every night**.
 
+If the QRZ, eQSL or LoTW page says that contacts from before a day were not
+sent, click **Send them too** beside it. After you sign in to another account,
+turn sending on again.
+
 Only new contacts are sent. Corrections and deletions are not sent to QRZ. QRZ
 confirmations do not count for DXCC.
 
@@ -274,6 +281,10 @@ computer you are using.
 Contacts are sent only while NereusSDR is open on a computer with TQSL. Until
 then they wait. Corrections and deletions are not sent to LoTW. A contact you
 correct after it was sent is not sent again.
+
+TQSL can leave contacts out, because LoTW has them already or because they are
+outside the dates of your certificate. The page says how many. Once the cause is
+fixed, click **Send them again**.
 
 ### eQSL
 
@@ -332,6 +343,9 @@ questions wait. Nothing is changed or removed until you answer.
 - **Wavelog may have been replaced or filled again.** Many contacts no longer
   match. Check the address. If it is the right Wavelog, click
   **Compare both logs again**.
+- **20 contacts are different in Wavelog now**, or more. If you corrected them
+  there on purpose, click **Use Wavelog's details here**. If an old backup of
+  Wavelog was restored, click **Compare both logs again**.
 
 ## Look at your log
 
