@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-24 - txChannelChanged: each TX channel a connect builds, and its
+//                removal on disconnect. J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-12-17 - Bound RADE mic capture and drain to one PTT interval.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Expose the active response tap count to the mini graph.
@@ -7314,6 +7317,11 @@ signals:
     // elapsed wall-clock milliseconds for the rebuild. Used by
     // DspOptionsPage's "Time to last change" readout.
     void dspChangeMeasured(qint64 elapsedMs);
+    // txChannel() changed: the new channel once a connect has built and
+    // wired it, or nullptr on disconnect, before WDSP destroys the old one.
+    // Every reconnect builds a new channel, so a holder of the pointer
+    // follows this instead of reading txChannel() once.
+    void txChannelChanged(TxChannel* channel);
     // Remote-window parity Task 16: stationDspInfoVersion() changed (the
     // filter curve's availability follows it).
     void stationDspInfoVersionChanged();

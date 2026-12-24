@@ -821,6 +821,9 @@ nereus_add_test(tst_workspace_reset_layout fakes/RemoteWindowHarness.cpp)
 nereus_add_test(tst_widget_style_scoping)
 # The meter poller publishes nothing while MainWindow's RadioModel is destroyed (real MainWindow offscreen).
 nereus_add_test(tst_mainwindow_meter_teardown fakes/RemoteWindowHarness.cpp)
+# The transmit audio meters read after every reconnect (real MainWindow, loopback P1 fake, offscreen).
+nereus_add_test(tst_tx_meters_reconnect fakes/RemoteWindowHarness.cpp fakes/P1FakeRadio.cpp)
+target_compile_definitions(tst_tx_meters_reconnect PRIVATE NEREUS_BUILD_TESTS)
 nereus_add_test(tst_longpath_instruments)
 nereus_add_test(tst_longpath_trace)
 add_executable(nereus_longpath_replay EXCLUDE_FROM_ALL tools/nereus_longpath_replay.cpp)
