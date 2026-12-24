@@ -95,7 +95,7 @@ not sent to either one.
    panel).
 
 Frequency, band, mode and UTC time come from your transmit slice. In a split,
-the frequency you listen on is saved too. In DIGU and DIGL, choose the mode,
+the frequency you listen on is saved too, when it is on the same band. In DIGU and DIGL, choose the mode,
 such as FT8: the radio does not know which one it is. **Esc** or **Clear**
 empties the form without saving.
 
@@ -171,8 +171,9 @@ To keep a second copy on the computer you are using, click **Folder...** under
 **Keep a second copy on this computer**. Do this. A backup on the same disk as
 the log does not survive a dead disk. If the Core's disk dies, copy that file
 into the new Core's `logbook-backups` folder. Click **Look...** beside it there,
-then **Use this backup**, or **Restore** if that Core has a log already. When the log suddenly has far fewer contacts, the copy from before stays
-in the folder too.
+then **Use this backup**, or **Restore** if that Core has a log already. When the
+log suddenly has far fewer contacts, the copy from before stays in the folder
+too.
 
 If the log file is missing, empty or damaged, the logbook says so and does not
 make a new one by itself. Choose a backup and press **Look...**, then
@@ -241,7 +242,9 @@ page. It runs on the computer you are using. If it says the key stays on the
 Core, press **Replace...** and enter the address and key again.
 
 This needs Wavelog 3.1.0 or later. An older-style key can only add contacts.
-Corrections and deletions then stay here, and nothing comes back.
+Corrections and deletions then stay here, and nothing comes back. **Locations**
+and **Do not send** still hold. If Wavelog does not list its locations for that
+key, only the ones known from before are there. A newer key lists them all.
 
 Wavelog cannot hold everything. A value too long for Wavelog is shortened
 there, and your log keeps the whole value. A correction to the times of some

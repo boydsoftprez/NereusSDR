@@ -214,12 +214,21 @@ outbox and shows "This Core needs an update to receive corrections."
 
 ### 5.4 Questions
 
-There are three kinds: the same contact on two devices, the same detail changed
-here and in Wavelog, and a contact deleted in Wavelog. They live on the Core,
+There are four kinds: the same contact on two devices, the same detail changed
+here and in Wavelog, a contact deleted in Wavelog, and many contacts corrected
+in Wavelog at once. They live on the Core,
 so any device can answer and the answer clears it everywhere. An answer needs a
 connection to the Core. A Wavelog question also needs Wavelog to be reachable
 and its key to be sufficient. When it cannot be answered, its buttons are
 disabled with the reason beside them.
+
+One offer is not a question on the Core, because only one device can answer it.
+When the Core has another log than before, as after a backup took its place, a
+device can hold contacts that the new log lacks. That device says how many, in
+the problem strip and in Backups. **Add to the log** adds them as one change with
+one **Undo**. It shows how far it is, can be stopped, and goes on when the window
+is closed. **Leave out** can be undone too. A contact is not offered when it is
+in Deleted, or when the same callsign, time, band and mode is in the new log.
 
 ## 6. Wavelog, both ways
 
@@ -267,7 +276,7 @@ values Wavelog last reported. For each field:
 
 | Core changed | Wavelog changed | Result |
 |---|---|---|
-| No | Yes | Take Wavelog's value. |
+| No | Yes | Take Wavelog's value. When one reading would change 20 or more contacts here, ask once first. |
 | Yes | No | Send ours. |
 | Yes, to the same value | Yes | Nothing to do. |
 | Yes, to a different value | Yes | Ask, line by line. |
@@ -345,8 +354,12 @@ old one.
 ### 6.8 The key in use today
 
 The older add-only key keeps working as now, through the version 1 interface:
-new contacts and radio frequency continue. Setup says "This key can only add contacts" and leads to making a new
-one. Switching keeps the waiting contacts and runs the first look.
+new contacts and radio frequency continue. Setup says "This key can only add
+contacts" and leads to making a new one. The table of locations and **Do not
+send** hold for it too, and Setup shows the table. When Wavelog does not list its
+locations for that key, Setup shows the ones known from before and says that a
+newer key lists them all. Switching keeps the waiting contacts and runs the
+first look. A key that can do less than the saved one is kept only after a yes.
 
 ## 7. Other services
 
@@ -377,13 +390,16 @@ so.
 **eQSL.** Requests use HTTPS form posts, never a password in an address. Each
 contact carries the eQSL location nickname from the location map. The reply is
 read record by record. A duplicate counts as sent. Turning it on asks whether
-to start from today or send older contacts, with the count.
+to start from today or send older contacts, with the count. For eQSL and for the
+QRZ logbook, a different account counts as new and is asked again.
 
 **LoTW.** TQSL signs on the computer that holds the certificate. Contacts wait
 on the Core until that computer is available. NereusSDR runs TQSL unattended
 with its duplicate-safe option and reads its final status code. Setup maps each
 NereusSDR location to a TQSL station location, or to **Do not send**. A contact is
-marked sent only on success. Confirmations are requested from the last date
+marked sent only on success. Contacts that TQSL left out are marked as left out,
+shown with their count, and not tried again until the operator asks.
+Confirmations are requested from the last date
 LoTW reported, and that date is saved only after the whole file is applied.
 
 **Confirmations.** LoTW and paper cards count toward DXCC, States and Zones.
@@ -579,7 +595,9 @@ day; the status dot stays.
   has its own worker, and long tasks yield between batches.
 * On the Core, service sign-ins live in the encrypted service store already used
   for Wavelog. On a desktop they live in the system's credential store. None go
-  into settings files, logs, support bundles, backups or replies to a device.
+  into settings files, logs, support bundles, backups or replies to a device,
+  with one exception: a QRZ sign-in that an older desktop saved in its settings
+  file stays there until the operator moves it, or where there is no safe store.
 * Every connection uses HTTPS except to the same computer. Redirects are
   refused, so a key cannot be sent elsewhere. The DX cluster and WSJT-X are the
   exceptions: they have no encryption and carry no password.
