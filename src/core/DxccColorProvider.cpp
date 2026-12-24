@@ -80,9 +80,16 @@
 //                                    for a country not confirmed.
 //                                    AI-assisted via Anthropic Claude
 //                                    Code.
+//   2026-12-23  J.J. Boyd / KG4VCF  The country table is the one the
+//                                    logbook has, read without the window
+//                                    waiting for it, and the countries of
+//                                    logged contacts are worked out on
+//                                    another thread. AI-assisted via
+//                                    Anthropic Claude Code.
 
 #include "DxccColorProvider.h"
 #include "AdifParser.h"
+#include "LogCategories.h"
 #include "core/logbook/ContactFields.h"
 
 #include <QFileInfo>
@@ -180,7 +187,26 @@ bool DxccColorProvider::ensureCtyDatLoaded()
         return true;
     }
     initCtyDatResource();
-    return loadCtyDat();
+    m_ctyParser = ContactFields::countryTable();
+    return m_ctyParser.isLoaded();
+}
+
+void DxccColorProvider::loadCtyDatSoon()
+{
+    if (m_ctySoon || m_ctyParser.isLoaded()) { return; }
+    m_ctySoon = true;
+    // The destructor waits for this thread, and drops what it has queued here.
+    QMetaObject::invokeMethod(m_parser, [this] {
+        ContactFields::countryTable();
+        QMetaObject::invokeMethod(this, [this] {
+            m_ctySoon = false;
+            if (!ensureCtyDatLoaded()) {
+                qCWarning(lcSpots) << "DXCC country table (:/cty.dat) did not load;"
+                                   << "spots have no country or bearing";
+            }
+            emit colorsChanged();
+        }, Qt::QueuedConnection);
+    }, Qt::QueuedConnection);
 }
 
 // From AetherSDR src/core/DxccColorProvider.cpp:79-85 [@0cd4559]
@@ -230,15 +256,22 @@ QString DxccColorProvider::prefixOf(const QString& callsign) const
 
 std::optional<GeoPosition> DxccColorProvider::positionForCallsign(const QString& callsign) const
 {
-    return ContactFields::isAtSeaOrInTheAir(callsign) ? std::nullopt : m_ctyParser.positionForCallsign(callsign);
+    if (ContactFields::isAtSeaOrInTheAir(callsign)) { return std::nullopt; }
+    return (m_ctySoon ? ContactFields::countryTable() : m_ctyParser).positionForCallsign(callsign);
 }
 
-void DxccColorProvider::appendLocalContacts(QVector<QsoRecord> records)
+void DxccColorProvider::resolveLocal(QVector<QsoRecord>& records, DxccWorkedStatus& into)
 {
     for (auto& record : records) {
-        record.dxccPrefix = prefixOf(record.callsign);
+        record.dxccPrefix = ContactFields::isAtSeaOrInTheAir(record.callsign)
+            ? QString() : ContactFields::countryTable().resolvePrimaryPrefix(record.callsign);
     }
-    m_workedStatus.append(records);
+    into.append(records);
+}
+
+void DxccColorProvider::appendLocalContacts(const DxccWorkedStatus& worked)
+{
+    m_workedStatus.append(worked);
     emit importFinished(qsoCount(), entityCount());
     emit colorsChanged();
 }

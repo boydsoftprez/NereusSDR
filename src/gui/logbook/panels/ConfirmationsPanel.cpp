@@ -31,6 +31,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <memory>
 #include <utility>
 
 namespace NereusSDR {
@@ -545,20 +546,33 @@ void ConfirmationsPanel::read()
         std::optional<LogContact> contact;
         QString problem;
     };
-    log->ask<Answer>(this, [chosen = m_chosen](LogbookStore& store) {
-        Answer out;
-        out.cards = Confirmations::whoToAsk(store);
-        out.problem = store.error();
-        if (!out.problem.isEmpty()) { return out; }
-        out.needed = std::max(0, kForDxcc - awards(store, Award::Dxcc).confirmed);
-        if (!chosen.isNull()) { out.contact = store.contact(chosen); }
-        if (!out.contact) {
-            const QVector<LogContact> latest = store.page({}, {}, 0, 1).rows;
-            if (!latest.isEmpty()) { out.contact = latest.first(); }
+    if (m_dropped) { *m_dropped = true; }
+    m_dropped = std::make_shared<std::atomic<bool>>(false);
+    // In parts, so that a contact can be logged between them.
+    const auto found = std::make_shared<Answer>();
+    log->inBatches(this, [found, chosen = m_chosen, dropped = m_dropped, part = 0](LogbookStore& store) mutable {
+        if (*dropped) { return false; }
+        Answer& out = *found;
+        switch (part++) {
+        case 0:
+            out.cards = Confirmations::whoToAsk(store);
+            break;
+        case 1:
+            out.needed = std::max(0, kForDxcc - awards(store, Award::Dxcc).confirmed);
+            break;
+        default:
+            if (!chosen.isNull()) { out.contact = store.contact(chosen); }
+            if (!out.contact) {
+                const QVector<LogContact> latest = store.page({}, {}, 0, 1).rows;
+                if (!latest.isEmpty()) { out.contact = latest.first(); }
+            }
+            return false;
         }
-        return out;
-    }, [this, asked = ++m_asked](const Answer& answer) {
+        out.problem = store.error();
+        return out.problem.isEmpty();
+    }, [this, found, asked = ++m_asked] {
         if (asked != m_asked) { return; }
+        const Answer& answer = *found;
         m_problem = answer.problem;
         if (m_problem.isEmpty()) {
             m_known = true;
@@ -645,7 +659,14 @@ void ConfirmationsPanel::ask(const QVector<CardToAsk>& cards)
     }
     if (job.changes.isEmpty()) { return; }
     job.title = job.changes.size() == 1 ? tr("Asked %1 for a card").arg(call) : tr("Asked for %1").arg(cardsInWords(job.changes.size()));
-    m_changer->run(job, [this, call](const LogChanger::Outcome& outcome) {
+    job.said = [call](const LogChanger::Outcome& outcome) {
+        return outcome.done == 0 ? outcome.problem
+            : outcome.done == 1 && outcome.asked == 1
+                ? tr("%1 is marked as asked. Nothing was sent. Copy addresses has the address.").arg(call)
+                : tr("%1 marked as asked. Nothing was sent. Copy addresses has their addresses. %2")
+                      .arg(cardsInWords(outcome.done), outcome.problem).trimmed();
+    };
+    m_changer->run(job, [this](const LogChanger::Outcome& outcome) {
         const auto undo = [this, group = outcome.group] {
             if (!m_logbook) { return; }
             m_logbook->undo(group, [self = QPointer<ConfirmationsPanel>(this)](const ApplyResult& result) {
@@ -654,12 +675,7 @@ void ConfirmationsPanel::ask(const QVector<CardToAsk>& cards)
                 self->m_message->say(result.status == Status::Applied || result.status == Status::AlreadyApplied ? tr("Undone.") : result.reason);
             });
         };
-        const QString said = outcome.done == 0 ? outcome.problem
-            : outcome.done == 1 && outcome.asked == 1
-                ? tr("%1 is marked as asked. Nothing was sent. Copy addresses has the address.").arg(call)
-                : tr("%1 marked as asked. Nothing was sent. Copy addresses has their addresses. %2")
-                      .arg(cardsInWords(outcome.done), outcome.problem).trimmed();
-        m_message->say(said, outcome.group.isNull() ? std::function<void()>() : std::function<void()>(undo));
+        m_message->say(outcome.words, outcome.group.isNull() ? std::function<void()>() : std::function<void()>(undo));
         showCards();
     });
     showCards();

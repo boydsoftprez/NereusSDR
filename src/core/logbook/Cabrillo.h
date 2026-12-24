@@ -33,6 +33,7 @@ struct NEREUS_CORE_EXPORT CabrilloNotes {
     QStringList spelled; // "The name is written as Lucja Muller."
     int notCounted{0};   // Contacts marked X-QSO, which sponsors leave out.
     bool madeUpFrequency{false};
+    bool oneTransmitter{false}; // Of two, as the log does not say which.
     QString inWords() const; // Empty when there is nothing to say.
 };
 

@@ -78,7 +78,8 @@ const QHash<QString, QString>& provinces()
 }
 
 // The ADIF 3.1.4 Mode enumeration with the submodes and older names that logs
-// have as a mode, and the names of NereusSDR's own modes.
+// have as a mode. Not the sidebands, which services refuse as a mode, nor what
+// a radio calls its modes.
 bool isMode(const QString& name)
 {
     static const QSet<QString> kNames = [] {
@@ -91,7 +92,7 @@ bool isMode(const QString& name)
             "JT65A JT65B JT65B2 JT65C JT65C2 MFSK4 MFSK8 MFSK11 MFSK16 MFSK22 MFSK31 MFSK32 MFSK64 MFSK128 PAC2 PAC3 PAC4 "
             "PAX2 PCW PSK10 PSK31 PSK63 PSK63F PSK125 PSK220 PSK250 PSK500 PSK1000 PSKAM10 PSKAM31 PSKAM50 PSKFEC31 PSKHELL "
             "QPSK31 QPSK63 QPSK125 QPSK250 QPSK500 THRBX SITORB NAVTEX AMTOR PACTOR PACKET CLOVER "
-            "USB LSB DSB SAM NFM WFM PHONE DV FREEDV RADE DMR D-STAR FUSION M17 CWL CWU CWR DIGU DIGL DRM DATA DIGITAL "
+            "FREEDV DMR M17 "
             "FT4 FT2 FST4 FST4W JS8 Q65 JTMS FSQCALL FSQ SCAMP VARA IMDPSK QRSS TTY");
         for (const QString& word : words.split(u' ')) { out.insert(word); }
         // These have a space in them.
@@ -101,6 +102,27 @@ bool isMode(const QString& name)
         return out;
     }();
     return kNames.contains(name);
+}
+
+// What a radio or another program calls a mode that ADIF has under another
+// name, with its submode. Not known for a name that several modes go by, such
+// as "DIGU" or "DATA".
+std::optional<QPair<QString, QString>> modeMeant(const QString& name)
+{
+    static const QHash<QString, QPair<QString, QString>> kNames{
+        {QStringLiteral("USB"), {QStringLiteral("SSB"), QStringLiteral("USB")}},
+        {QStringLiteral("LSB"), {QStringLiteral("SSB"), QStringLiteral("LSB")}},
+        {QStringLiteral("DSB"), {QStringLiteral("SSB"), {}}},
+        {QStringLiteral("CWL"), {QStringLiteral("CW"), {}}},
+        {QStringLiteral("CWU"), {QStringLiteral("CW"), {}}},
+        {QStringLiteral("CWR"), {QStringLiteral("CW"), {}}},
+        {QStringLiteral("SAM"), {QStringLiteral("AM"), {}}},
+        {QStringLiteral("NFM"), {QStringLiteral("FM"), {}}},
+        {QStringLiteral("WFM"), {QStringLiteral("FM"), {}}},
+        {QStringLiteral("D-STAR"), {QStringLiteral("DIGITALVOICE"), QStringLiteral("DSTAR")}},
+        {QStringLiteral("RADE"), {QStringLiteral("DIGITALVOICE"), QStringLiteral("FREEDV")}}};
+    const auto known = kNames.constFind(name);
+    return known == kNames.cend() ? std::nullopt : std::optional(*known);
 }
 
 QString inWords(double mhz) { return QString::number(mhz, 'g', 12) + QStringLiteral(" MHz"); }
@@ -201,8 +223,19 @@ QVector<LogProblem> problemsOf(const LogContact& contact, QSet<QString> own)
     const QString mode = (entry.mode.trimmed().isEmpty() ? entry.submode : entry.mode).trimmed();
     if (mode.isEmpty()) {
         found(kMode, QStringLiteral("Mode is blank"));
+    } else if (const auto meant = modeMeant(mode.toUpper())) {
+        LogProblem& problem = found(kMode, QStringLiteral("Mode is \"%1\", which other logs do not take").arg(mode));
+        QMap<QString, QString> fields{{QStringLiteral("MODE"), meant->first}};
+        // One that is there already says more.
+        const bool more = !entry.mode.trimmed().isEmpty() && !entry.submode.trimmed().isEmpty();
+        if (!more && meant->second != entry.submode.trimmed().toUpper()) { fields.insert(QStringLiteral("SUBMODE"), meant->second); }
+        problem.fix = ContactChange{contact.uid, LogAction::Edit, contact.rev, fields};
+        problem.fixWords = QStringLiteral("Set mode to %1").arg(meant->second.isEmpty() ? meant->first : meant->first + u' ' + meant->second);
     } else if (!isMode(mode.toUpper())) {
-        found(kMode, QStringLiteral("Mode is \"%1\"").arg(mode));
+        static const QSet<QString> kSetting{QStringLiteral("DIGU"), QStringLiteral("DIGL"), QStringLiteral("DATA"),
+                                            QStringLiteral("DIGITAL"), QStringLiteral("PHONE"), QStringLiteral("DV")};
+        found(kMode, (kSetting.contains(mode.toUpper()) ? QStringLiteral("Mode is \"%1\", which other logs do not take")
+                                                        : QStringLiteral("Mode is \"%1\"")).arg(mode));
     }
 
     if (entry.freqMHz <= 0.0) { found(kNoFrequency, QStringLiteral("Frequency is blank")); }

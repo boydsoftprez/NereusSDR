@@ -356,7 +356,7 @@ void WsjtxPanel::drawLogged()
         more->setSpacing(8);
         QLabel* const country = makeLabel(QStringLiteral("loggedCountry"), 12, Style::kTextPrimary, m_logged);
         country->setText(contact.country);
-        country->setToolTip(contact.country);
+        country->setToolTip(contact.country.toHtmlEscaped());
         country->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         more->addWidget(country, 1);
         if (!tag.isEmpty()) {

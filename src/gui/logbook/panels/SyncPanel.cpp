@@ -344,12 +344,12 @@ void SyncPanel::refreshTiles()
         const bool addsOnly = wavelog && !json.value("note").toString().isEmpty();
         if (tile->check) {
             tile->check->setEnabled(why.isEmpty() && !tile->busy && !addsOnly);
-            tile->check->setToolTip(!why.isEmpty() ? why : addsOnly ? json.value("note").toString() : QString());
+            tile->check->setToolTip((!why.isEmpty() ? why : addsOnly ? json.value("note").toString() : QString()).toHtmlEscaped());
         }
         if (tile->send) {
             tile->send->setText(waiting > 0 ? tr("Send %1").arg(waits) : tr("Send"));
             tile->send->setEnabled(why.isEmpty() && !tile->busy && waiting > 0);
-            tile->send->setToolTip(!why.isEmpty() ? why : waiting == 0 ? tr("Everything is sent.") : QString());
+            tile->send->setToolTip((!why.isEmpty() ? why : waiting == 0 ? tr("Everything is sent.") : QString()).toHtmlEscaped());
         }
         tile->fix->setText(off ? tr("Set up…") : tr("Fix…"));
         tile->fix->setVisible(off || !problem.isEmpty() || state == "broken");

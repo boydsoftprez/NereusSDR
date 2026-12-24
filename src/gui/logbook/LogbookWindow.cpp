@@ -4,11 +4,13 @@
 
 #include "FlowLayout.h"
 #include "LogMenus.h"
+#include "LogWorkBar.h"
 #include "LogbookLayouts.h"
 #include "LogbookLinks.h"
 #include "LogbookLook.h"
 #include "PanelArea.h"
 #include "ProblemStrip.h"
+#include "RunningBar.h"
 #include "SentPanels.h"
 #include "ServiceStates.h"
 #include "core/AppSettings.h"
@@ -114,8 +116,9 @@ public:
         const bool waits = service.waiting > 0;
         m_words->show(waits ? QStringList{all, tr("%1 %2").arg(m_title, count), m_title} : QStringList{m_title});
         const QString words = tr("%1: %2").arg(m_title, means.isEmpty() ? tr("not known") : means);
-        setToolTip(waits ? tr("%1 (%2 waiting)").arg(words, count) : words);
-        setAccessibleName(toolTip());
+        const QString full = waits ? tr("%1 (%2 waiting)").arg(words, count) : words;
+        setToolTip(full.toHtmlEscaped()); // Some of it comes from a service.
+        setAccessibleName(full);
         update();
     }
 
@@ -198,6 +201,7 @@ LogbookWindow::LogbookWindow(LogbookAccess* logbook, WavelogSync::Reader radio, 
     m_trouble = new ProblemStrip(this, [this] { return m_now().toLocalTime(); });
     connect(m_trouble, &ProblemStrip::fixRequested, this, &LogbookWindow::fix);
     column->addWidget(m_trouble);
+    column->addWidget(new LogWorkBar(logbook, this));
     m_panels = new PanelArea(this);
     connect(m_panels, &PanelArea::panelMade, m_links, &LogbookLinks::join);
     connect(m_links, &LogbookLinks::logWanted, this, [this] { m_panels->show(QStringLiteral("log")); });
@@ -340,6 +344,7 @@ QWidget* LogbookWindow::makeButtons()
 {
     auto* bar = new QWidget(this);
     auto* row = new FlowLayout(bar, 4);
+    m_buttons = row;
     row->setContentsMargins(8, 7, 8, 7);
     auto* group = new QButtonGroup(this);
     const QStringList names = LogbookLayouts::names();
@@ -634,14 +639,29 @@ void LogbookWindow::setLocalProblem(const LogbookProblem& problem)
     showTrail();
 }
 
+void LogbookWindow::showPanel(const QString& id)
+{
+    if (m_sent && m_sent->isAway(id)) {
+        emit sentPanelWanted(id);
+    } else {
+        m_panels->show(id);
+    }
+}
+
 void LogbookWindow::fix(const QString& service)
 {
     // The backups are what puts the log itself right.
     if ((service == "log" || service == "backup") && m_panels->hasKind(QStringLiteral("backups"))) {
-        m_panels->show(QStringLiteral("backups"));
+        showPanel(QStringLiteral("backups"));
         return;
     }
     emit fixRequested(service);
+}
+
+void LogbookWindow::setContact(ContactInProgress* contact)
+{
+    // After the layouts, where a narrow window has room for it too.
+    m_buttons->insertWidget(static_cast<int>(m_layoutButtons.size()), new RunningBar(contact, true, m_buttons->parentWidget()));
 }
 
 // ---- station locations ----------------------------------------------------
@@ -678,7 +698,7 @@ void LogbookWindow::fillPlaces()
     QAction* const open = m_placesMenu->addAction(tr("Your station locations…"));
     open->setObjectName(QStringLiteral("openLocations"));
     open->setEnabled(m_panels->hasKind(QStringLiteral("locations")));
-    connect(open, &QAction::triggered, this, [this] { m_panels->show(QStringLiteral("locations")); });
+    connect(open, &QAction::triggered, this, [this] { showPanel(QStringLiteral("locations")); });
 }
 
 } // namespace NereusSDR

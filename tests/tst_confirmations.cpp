@@ -143,7 +143,7 @@ private slots:
         Core core({contact("JA9QXD", "120000"), contact("JA9QXD", "121500"), contact("DL9QXC", "120000")});
         const qint64 before = core.head();
         const ConfirmationReport report = core.confirm(LogSource::Lotw, records(
-            "<CALL:6>JA9QXD <QSO_DATE:8>20260105 <TIME_ON:6>120000 <BAND:3>20M <MODE:3>FT8 <QSL_RCVD:1>Y <EOR>"    // Two.
+            "<CALL:6>JA9QXD <QSO_DATE:8>20260105 <TIME_ON:6>120730 <BAND:3>20M <MODE:3>FT8 <QSL_RCVD:1>Y <EOR>"    // Two.
             "<CALL:6>DL9QXC <QSO_DATE:8>20260105 <TIME_ON:6>123001 <BAND:3>20M <MODE:3>FT8 <QSL_RCVD:1>Y <EOR>"    // Too late.
             "<CALL:6>DL9QXC <QSO_DATE:8>20260105 <TIME_ON:6>120000 <BAND:3>40M <MODE:3>FT8 <QSL_RCVD:1>Y <EOR>"    // The band.
             "<CALL:6>DL9QXC <QSO_DATE:8>20260105 <TIME_ON:6>120000 <BAND:3>20M <MODE:2>CW <QSL_RCVD:1>Y <EOR>"     // The mode.
@@ -156,6 +156,27 @@ private slots:
         QCOMPARE(report.noMatch.size(), 4);
         QCOMPARE(report.others, 1);
         QCOMPARE(core.head(), before);
+    }
+
+    void theModeAndTheNearestTimeDecide()
+    {
+        const ContactChange ft8 = contact("JA9QXD", "120100"), rtty = contact("JA9QXD", "122000", {{"MODE", "RTTY"}}),
+                            later = contact("JA9QXD", "122500");
+        Core core({ft8, rtty, later});
+        const ConfirmationReport report = core.confirm(LogSource::Lotw, records(
+            "<CALL:6>JA9QXD <QSO_DATE:8>20260105 <TIME_ON:6>121200 <BAND:3>20M <MODE:3>FT8 <QSL_RCVD:1>Y <EOR>"
+            "<CALL:6>JA9QXD <QSO_DATE:8>20260105 <TIME_ON:6>120900 <BAND:3>20M <MODE:4>RTTY <QSL_RCVD:1>Y <EOR>"));
+        QVERIFY2(report.problem.isEmpty(), qPrintable(report.problem));
+        QCOMPARE(report.confirmed, 2);
+        QVERIFY(report.twoMatches.isEmpty());
+        QCOMPARE(core.field(ft8.uid, "LOTW_QSL_RCVD"), "Y");
+        QCOMPARE(core.field(rtty.uid, "LOTW_QSL_RCVD"), "Y");
+        QCOMPARE(core.field(later.uid, "LOTW_QSL_RCVD"), "");
+        // As much before it as after it, so it could be either.
+        const ConfirmationReport equal = core.confirm(LogSource::Lotw, records(
+            "<CALL:6>JA9QXD <QSO_DATE:8>20260105 <TIME_ON:6>121300 <BAND:3>20M <MODE:3>FT8 <QSL_RCVD:1>Y <EOR>"));
+        QCOMPARE(equal.confirmed, 0);
+        QCOMPARE(equal.twoMatches.size(), 1);
     }
 
     void manyAreOneStepToUndo()
@@ -192,7 +213,7 @@ private slots:
     void whatFitsNoContactIsKeptOnce()
     {
         Core core({contact("JA9QXD", "120000"), contact("JA9QXD", "121500"), contact("DL9QXC", "120000")});
-        const QByteArray two = "<CALL:6>JA9QXD <QSO_DATE:8>20260105 <TIME_ON:6>120000 <BAND:3>20M <MODE:3>FT8 <EOR>";
+        const QByteArray two = "<CALL:6>JA9QXD <QSO_DATE:8>20260105 <TIME_ON:6>120730 <BAND:3>20M <MODE:3>FT8 <EOR>";
         const QByteArray none = "<CALL:6>DL9QXC <QSO_DATE:8>20260107 <TIME_ON:6>120000 <BAND:3>40M <MODE:3>FT8 <EOR>";
         const QByteArray fits = "<CALL:6>DL9QXC <QSO_DATE:8>20260105 <TIME_ON:6>120000 <BAND:3>20M <MODE:3>FT8 <EOR>";
         const QByteArray stranger = "<CALL:5>G9QXA <QSO_DATE:8>20260106 <TIME_ON:6>120000 <BAND:3>20M <MODE:2>CW <EOR>";

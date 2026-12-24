@@ -13,6 +13,7 @@ class QLabel;
 namespace NereusSDR {
 
 class ContactEntry;
+class LogWorkBar;
 class ContactInProgress;
 class DxccColorProvider;
 class WavelogUploads;
@@ -57,6 +58,7 @@ private:
     QLabel* m_tx;
     QLabel* m_clock;
     ContactEntry* m_entry;
+    LogWorkBar* m_work{nullptr};
     QLabel* m_lastTitle;
     QVector<QLabel*> m_last;
 };

@@ -124,6 +124,23 @@ private slots:
         QVERIFY(all.first().field("BAND").compare("160m", Qt::CaseInsensitive) != 0);
     }
 
+    void aHeldContactKeepsThePlaceItWasMadeAt()
+    {
+        automatic(false);
+        Desk desk;
+        Window window(&desk.log, desk.list());
+        QString place = QStringLiteral("cabin");
+        window.logging.setPlace([&place] { return QMap<QString, QString>{{"APP_NEREUS_LOCATION", place}, {"MY_RIG", place}}; });
+        window.hear(wsjtxLogged({}));
+        QTRY_COMPARE(window.logging.held().size(), 1);
+        place = QStringLiteral("home"); // Where the operator is when it is logged.
+        window.logging.readHeld();      // From the file, as after a restart.
+        window.logging.logHeld(window.logging.held().first().uid);
+        QTRY_COMPARE(window.logging.logged().size(), 1);
+        QCOMPARE(desk.contacts().first().field("APP_NEREUS_LOCATION"), "cabin");
+        QCOMPARE(desk.contacts().first().field("MY_RIG"), "cabin");
+    }
+
     void leavesTheContactBeingTypedAlone()
     {
         Desk desk;

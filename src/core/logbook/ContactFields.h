@@ -10,6 +10,8 @@
 
 #include <optional>
 
+namespace NereusSDR { class CtyDatParser; }
+
 namespace NereusSDR::ContactFields {
 
 // A record carries this field, set to Y, once the operator has corrected its
@@ -19,6 +21,10 @@ constexpr auto kCountryCorrected = "APP_NEREUS_COUNTRY_CORRECTED";
 
 // The station location a contact was logged from, by its id in `locations`.
 constexpr auto kLocation = "APP_NEREUS_LOCATION";
+
+// The one table of countries by callsign in this program. Reading it takes a
+// while the first time, on whichever thread asks first.
+NEREUS_CORE_EXPORT const CtyDatParser& countryTable();
 
 NEREUS_CORE_EXPORT QStringList modeGroups();
 // "PHONE", "CW" or "DATA". Empty when the contact has no mode at all.

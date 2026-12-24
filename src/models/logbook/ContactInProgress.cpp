@@ -4,6 +4,7 @@
 #include "StationPlaces.h"
 #include "ContestInProgress.h"
 
+#include "core/AppSettings.h"
 #include "core/QrzBeam.h"
 #include "core/logbook/ContactFields.h"
 #include "core/logbook/LogbookWorker.h"
@@ -70,12 +71,15 @@ RadioNow RadioNow::from(const std::optional<WavelogRadio>& radio)
     out.known = true;
     out.hz = radio->tx.hz;
     out.band = ContactFields::bandOf(static_cast<double>(out.hz) / 1e6);
+    if (radio->rx && radio->rx->hz > 0 && radio->rx->hz != out.hz) { out.rxHz = radio->rx->hz; }
     if (radio->tx.letter.isLetter()) { out.slice = radio->tx.letter; }
     // ADIF has the sidebands as submodes, and FreeDV as one of digital voice.
     const QString mode = radio->tx.mode.trimmed().toUpper();
     if (mode == u"LSB" || mode == u"USB") {
         out.mode = QStringLiteral("SSB");
         out.submode = mode;
+    } else if (mode == u"DSB") { // ADIF has no name for it but this.
+        out.mode = QStringLiteral("SSB");
     } else if (mode == u"CWL" || mode == u"CWU") {
         out.mode = QStringLiteral("CW");
     } else if (mode == u"SAM") {
@@ -99,7 +103,13 @@ ContactInProgress::ContactInProgress(QObject* parent, std::function<QDateTime()>
     connect(&m_radioTimer, &QTimer::timeout, this, &ContactInProgress::readRadio);
     m_lookupTimer.setInterval(kLookupMs);
     m_lookupTimer.setSingleShot(true);
-    connect(&m_lookupTimer, &QTimer::timeout, this, [this] { ask(m_call, false); });
+    connect(&m_lookupTimer, &QTimer::timeout, this, [this] {
+        if (m_lookupShown && !m_lookupShown()) {
+            m_lookupTimer.start(); // It may be shown yet.
+        } else {
+            ask(m_call, false);
+        }
+    });
 }
 
 void ContactInProgress::setLogbook(LogbookAccess* logbook)
@@ -200,7 +210,35 @@ void ContactInProgress::setSpotted(const QString& park, const QString& summit)
     emit changed();
 }
 
-QString ContactInProgress::mode() const { return picksMode() && !m_mode.isEmpty() ? m_mode : m_radio.mode; }
+void ContactInProgress::replaceWith(const QString& call)
+{
+    if (m_call == call.trimmed().toUpper()) { return; }
+    std::optional<Replaced> before = m_replaced;
+    if (!m_typed.isEmpty()) { before = {m_call, m_typed, m_fromSpot}; }
+    clear();
+    m_replaced = before;
+    setCall(call);
+}
+
+std::optional<QString> ContactInProgress::replaced() const
+{
+    return m_replaced ? std::optional<QString>(m_replaced->call) : std::nullopt;
+}
+
+void ContactInProgress::goBack()
+{
+    if (!m_replaced) { return; }
+    const Replaced before = *m_replaced;
+    clear();
+    setCall(before.call);
+    m_typed = before.typed;
+    m_fromSpot = before.fromSpot;
+    askLog();
+    emit changed();
+}
+
+// "DIGU" says how the radio is set. Which mode that is only the operator knows.
+QString ContactInProgress::mode() const { return picksMode() ? m_mode : m_radio.mode; }
 
 bool ContactInProgress::picksMode() const
 {
@@ -210,6 +248,7 @@ bool ContactInProgress::picksMode() const
 QString ContactInProgress::group() const
 {
     const QString now = mode();
+    if (now.isEmpty() && !m_radio.mode.isEmpty()) { return ContactFields::modeGroup(m_radio.mode, {}); }
     return ContactFields::modeGroup(now, now == m_radio.mode ? m_radio.submode : QString());
 }
 
@@ -318,6 +357,7 @@ void ContactInProgress::clear()
 {
     m_call.clear();
     m_typed.clear();
+    m_replaced.reset();
     forgetStation();
     emit changed();
     emit cleared();
@@ -373,6 +413,7 @@ LogEntry ContactInProgress::entryNow() const
 QString ContactInProgress::problem() const
 {
     if (!m_logbook || !m_logbook->log()) { return tr("Pair with the Core to use its logbook."); }
+    if (m_radio.known && mode().isEmpty()) { return tr("Choose the mode of this contact."); }
     if (mode().isEmpty() || (!m_radio.known && m_band.isEmpty())) { return tr("Choose a band and mode."); }
     if (const QStringList wrong = ContactFields::problems(entryNow()); !wrong.isEmpty()) { return wrong.first(); }
     return m_contestRun->isRunning()
@@ -406,14 +447,31 @@ void ContactInProgress::log()
                               "STATE", "CNTY", "POTA_REF", "SOTA_REF"}) {
         put(QString::fromLatin1(field), value(QString::fromLatin1(field)));
     }
+    if (picksMode()) { // Picked by the name operators use, and saved as ADIF has it.
+        const auto [mode, submode] = ContactFields::modeNamed(m_mode);
+        put("MODE", mode);
+        put("SUBMODE", submode);
+    }
+    if (m_radio.known && m_radio.rxHz > 0) {
+        const double mhz = static_cast<double>(m_radio.rxHz) / 1e6;
+        put("FREQ_RX", QString::number(mhz, 'f', 6));
+        if (const QString on = ContactFields::bandOf(mhz); on != band()) { put("BAND_RX", on); }
+    }
     for (auto it = m_typed.cbegin(); it != m_typed.cend(); ++it) { put(it.key(), it.value()); }
     if (contact.fields.contains("GRIDSQUARE")) {
         contact.fields["GRIDSQUARE"] = ContactFields::normalized("GRIDSQUARE", contact.fields.value("GRIDSQUARE"));
     }
     put("CONTEST_ID", m_contest);
     put(QString::fromLatin1(ContactFields::kLocation), m_locationId);
-    put("STATION_CALLSIGN", m_location.value("callsign").toString().toUpper());
-    put("MY_GRIDSQUARE", m_location.value("grid").toString());
+    // Without a saved location, what the settings say of the station.
+    const QString from = m_location.value("callsign").toString().trimmed().toUpper();
+    put("STATION_CALLSIGN", from.isEmpty() ? ActivationInProgress::ownCall() : from);
+    const QString home = AppSettings::instance().value(QStringLiteral("User/GridSquare")).toString().trimmed();
+    if (!m_locationId.isEmpty()) {
+        put("MY_GRIDSQUARE", m_location.value("grid").toString());
+    } else if (GreatCircle::fromMaidenhead(home)) {
+        put("MY_GRIDSQUARE", ContactFields::normalized("MY_GRIDSQUARE", home));
+    }
     const double watts = m_radio.watts > 0 ? m_radio.watts : m_location.value("watts").toDouble();
     if (watts > 0) { put("TX_PWR", QString::number(watts)); }
     // From a park or a summit. Its grid is nearer than the location's.
@@ -461,8 +519,12 @@ void ContactInProgress::save(const ChangeSet& set)
             emit self->notLogged(result.reason.isEmpty() ? tr("The contact could not be saved.") : result.reason);
             return;
         }
+        if (self->m_replaced && self->m_replaced->call == call) { self->m_replaced.reset(); }
         if (self->m_call == call) {
+            const auto before = self->m_replaced; // Its contact is still to be logged.
             self->clear();
+            self->m_replaced = before;
+            if (before) { emit self->changed(); }
         } else {
             // The next callsign is there already. What belonged to this contact goes.
             for (auto it = typed.cbegin(); it != typed.cend(); ++it) {

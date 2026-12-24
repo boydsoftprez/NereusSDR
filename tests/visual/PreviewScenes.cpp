@@ -439,6 +439,7 @@
 #include <QRegularExpression>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QSemaphore>
 #include <QWheelEvent>
 #include <QWindow>
 #include <QSplitter>
@@ -499,6 +500,8 @@
 #include "core/SpotSourceHost.h"
 #include "gui/logbook/LogbookLayouts.h"
 #include "gui/applets/QrzApplet.h"
+#include "gui/logbook/LogChanger.h"
+#include "gui/logbook/LogWorkBar.h"
 #include "gui/logbook/LogbookWindow.h"
 #include "gui/logbook/PanelArea.h"
 #include "gui/logbook/panels/AwardsPanel.h"
@@ -532,6 +535,7 @@
 #include "gui/logbook/panels/StationPanel.h"
 #include "gui/logbook/panels/StatisticsPanel.h"
 #include "models/SpotModel.h"
+#include "models/logbook/ActivationInProgress.h"
 #include "models/logbook/ContactInProgress.h"
 #include "models/logbook/LiveSpots.h"
 #include "models/logbook/ContestInProgress.h"
@@ -12022,6 +12026,37 @@ void appendLogPanelScenes(const std::function<void(const QString&, const QString
             editor->reject();
         });
     }
+    // A change to many contacts while it runs, and what came of one whose
+    // panel is gone.
+    add(QStringLiteral("look-logbook-log-changing"), review, true, true,
+        [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess& log, const QString& image) {
+        LogChanger::Job job;
+        job.title = QStringLiteral("Moved contacts to Deleted");
+        job.action = LogAction::Delete;
+        job.said = [](const LogChanger::Outcome& outcome) {
+            return QStringLiteral("Moved %1 to Deleted.").arg(partInWords(outcome.done, outcome.asked));
+        };
+        log.log()->ask<QVector<LogContact>>(&window, [](LogbookStore& store) { return store.page({}, {}, 0, 200).rows; },
+                                            [&job](const QVector<LogContact>& rows) {
+            for (const LogContact& one : rows) { job.contacts.append(one.uid); }
+        });
+        pump(kDialogSettleMs);
+        auto* const asker = new QObject(&window);
+        auto* const changer = new LogChanger(&log, asker);
+        auto go = std::make_shared<QSemaphore>();
+        const QPointer<LogbookWorker> worker = log.log();
+        worker->ask<bool>(&window, [go](LogbookStore&) { return go->tryAcquire(1, 20000); }, {});
+        changer->run(job, {});
+        pump(LogWorkBar::kPatienceMs + kDialogSettleMs);
+        captureDialog(ctx, &window, image);
+        delete asker;
+        go->release();
+        pump(kDialogSettleMs);
+        captureDialog(ctx, &window, image + QStringLiteral("-told"));
+        LogWork::of(&log)->undo();
+        pump(kDialogSettleMs);
+        LogWork::of(&log)->setTold();
+    });
     add(QStringLiteral("look-logbook-log-import"), review, true, true,
         [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess& log, const QString& image) {
         // Two of the log, one close to one of them, one that is no contact and
@@ -12621,6 +12656,19 @@ void appendSyncScenes(const Add& add)
     }
 }
 
+// Two parks and a summit activated, in DIGU without a mode picked, and a spot
+// that took the place of what was typed.
+void askForInventedMode(ContactInProgress& contact)
+{
+    contact.setRadio(RadioNow::from(WavelogRadio{{14074000, QStringLiteral("DIGU"), 'A'}, std::nullopt}));
+    contact.activation()->start(Activation::Program::Pota, QStringLiteral("US-9004,NZ-9002"), QStringLiteral("EM85AA"));
+    pump(kDialogSettleMs);
+    contact.setCall(QStringLiteral("K4QRR"));
+    contact.type(QStringLiteral("COMMENT"), QStringLiteral("Heard twice"));
+    contact.replaceWith(QStringLiteral("ZL2QRI"));
+    pump(kDialogSettleMs);
+}
+
 void appendLogbookScenes(QVector<Scene>& scenes)
 {
     constexpr QSize kLarge(1512, 869);
@@ -12731,10 +12779,14 @@ void appendLogbookScenes(QVector<Scene>& scenes)
                 }
                 enterInventedContact(contact);
                 contact.setSpotted("NZ-9001,NZ-9002", {});
+                if (name == QStringLiteral("look-logbook-asks-mode")) { askForInventedMode(contact); }
             }
             AppSettings::instance().setValue(QStringLiteral("User/GridSquare"), radio ? QStringLiteral("EM85AA") : QString());
             window.setLocation(radio ? QStringLiteral("EM85AA") : QString());
-            if (panels) { window.setPlaces(&places); }
+            if (panels) {
+                window.setPlaces(&places);
+                window.setContact(&contact);
+            }
             window.showLayout(layout);
             if (panels && layout == QStringLiteral("Digital")) { hearInventedContacts(wsjtxClient, wsjtx); }
             for (const QSize size : {kLarge, kSmall}) {
@@ -12767,6 +12819,7 @@ void appendLogbookScenes(QVector<Scene>& scenes)
         pump(kDialogSettleMs);
         captureDialog(ctx, &window, image);
     });
+    add(QStringLiteral("look-logbook-asks-mode"), names.first(), true, true);
     add(QStringLiteral("look-logbook-no-panels"), names.first(), false, false);
     const auto file = [](SceneContext& ctx, LogbookWindow& window, const QString& image) {
         window.panels()->panel(QStringLiteral("contest"))->findChild<QPushButton*>(QStringLiteral("exportContest"))->click();
@@ -12881,11 +12934,12 @@ void appendLogbookScenes(QVector<Scene>& scenes)
         captureDialog(ctx, &window, image);
     });
     // The QSO Log and QRZ panels of the main window, with the same station.
-    scenes.append({QStringLiteral("look-logbook-main-window"), QStringLiteral("2v"), false, [](SceneContext& ctx) {
+    for (const QString& name : {QStringLiteral("look-logbook-main-window"), QStringLiteral("look-logbook-main-window-asks-mode")}) {
+    scenes.append({name, QStringLiteral("2v"), false, [name](SceneContext& ctx) {
         QTemporaryDir folder;
         Test::FakeLogbookAccess log;
         if (!openInventedLog(log, folder.path())) {
-            ctx.failure = QStringLiteral("look-logbook-main-window: the invented log could not be filled");
+            ctx.failure = QStringLiteral("%1: the invented log could not be filled").arg(name);
             return;
         }
         ContactInProgress* const contact = ctx.model->contactInProgress();
@@ -12901,8 +12955,10 @@ void appendLogbookScenes(QVector<Scene>& scenes)
             return request.value("do").toString() == "places" ? answerInventedPlaces(request) : log.answer;
         };
         qrz->setLogbook(&log); // Which is signed in to QRZ.
-        contact->setRadioReader([] {
-            return RadioNow::from(WavelogRadio{{14250300, QStringLiteral("USB"), 'A'}, std::nullopt});
+        const bool asks = name.endsWith(QStringLiteral("asks-mode"));
+        contact->setRadioReader([asks] {
+            return RadioNow::from(WavelogRadio{{asks ? 14074000 : 14250300, asks ? QStringLiteral("DIGU") : QStringLiteral("USB"), 'A'},
+                                               std::nullopt});
         });
         auto* const visibility = ctx.window->findChild<AppletVisibilityController*>();
         runWindowScene(ctx, twoBandPoses(), 0, [&](SceneContext&) {
@@ -12911,9 +12967,11 @@ void appendLogbookScenes(QVector<Scene>& scenes)
             visibility->setVisible(QStringLiteral("Qrz"), true);
             enterInventedContact(*contact);
             contact->setSpotted("NZ-9001,NZ-9002", {});
+            if (asks) { askForInventedMode(*contact); }
         });
-        if (ctx.failure.isEmpty()) { captureWindow(ctx, QStringLiteral("look-logbook-main-window")); }
+        if (ctx.failure.isEmpty()) { captureWindow(ctx, name); }
     }});
+    }
     // The dialog that sends a spot, in each of its states. The cluster is only
     // said to be connected: nothing here connects or sends.
     scenes.append({QStringLiteral("look-logbook-send-spot"), QStringLiteral("2v"), true, [](SceneContext& ctx) {

@@ -83,7 +83,7 @@ private slots:
         // Names, places and modes as other programs write them.
         QVERIFY(!add(*m_store, with(good("K4QSH"), {{"GRIDSQUARE", "EM73BN"}, {"COUNTRY", "UNITED STATES OF AMERICA"},
                                                    {"STATE", "ga"}, {"MODE", "DIGITALVOICE"}, {"SUBMODE", "FREEDV"}})).isNull());
-        QVERIFY(!add(*m_store, with(good("W3QSD"), {{"GRIDSQUARE", "FM18"}, {"COUNTRY", ""}, {"STATE", "DC"}, {"MODE", "LSB"}})).isNull());
+        QVERIFY(!add(*m_store, with(good("W3QSD"), {{"GRIDSQUARE", "FM18"}, {"COUNTRY", ""}, {"STATE", "DC"}, {"MODE", "SSB"}, {"SUBMODE", "LSB"}})).isNull());
         QVERIFY(!add(*m_store, with(good("VE7QUX"), {{"GRIDSQUARE", "CN89"}, {"COUNTRY", "Canada"}, {"STATE", "BC"}})).isNull());
         QVERIFY(!add(*m_store, with(good("IT9QSN"), {{"GRIDSQUARE", "JM68"}, {"COUNTRY", "Sicily"}, {"MODE", "VARA HF"}})).isNull());
         QVERIFY(!add(*m_store, with(good("K4QSH/MM"), {{"GRIDSQUARE", "GG66"}, {"COUNTRY", "Brazil"}})).isNull());
@@ -114,6 +114,9 @@ private slots:
             "State is \"OREGON\"", "STATE=OR");
         row("province", {{"CALL", "VE3QTQ"}, {"COUNTRY", ""}, {"GRIDSQUARE", "FN03"}, {"STATE", "XX"}}, "state", "Province is \"XX\"");
         row("mode", {{"MODE", "WARBLE"}}, "mode", "Mode is \"WARBLE\"");
+        row("mode that is a sideband", {{"MODE", "USB"}}, "mode", "Mode is \"USB\", which other logs do not take", "MODE=SSB SUBMODE=USB");
+        row("double sideband", {{"MODE", "DSB"}}, "mode", "Mode is \"DSB\", which other logs do not take", "MODE=SSB");
+        row("the radio's data mode", {{"MODE", "DIGU"}}, "mode", "Mode is \"DIGU\", which other logs do not take");
         row("no mode", {{"MODE", ""}}, "mode", "Mode is blank");
         row("no frequency", {{"FREQ", ""}}, "no-frequency", "Frequency is blank");
         row("no grid", {{"GRIDSQUARE", ""}}, "no-grid", "Grid is blank");
@@ -137,7 +140,11 @@ private slots:
         QVERIFY(!LogChecks::titleOf(rule).isEmpty());
         QCOMPARE(problem.fix.has_value(), !fixed.isEmpty());
         if (!problem.fix) { return; }
-        QCOMPARE(problem.fix->fields.firstKey() + "=" + problem.fix->fields.first(), fixed);
+        QStringList sets;
+        for (auto it = problem.fix->fields.cbegin(); it != problem.fix->fields.cend(); ++it) {
+            if (!it.value().isEmpty()) { sets << it.key() + '=' + it.value(); }
+        }
+        QCOMPARE(sets.join(' '), fixed);
         QVERIFY(!problem.fixWords.isEmpty());
         QVERIFY(edit(*m_store, uid, problem.fix->fields));
         QVERIFY(nextProblems(*m_store, 0, 100).isEmpty());

@@ -1901,6 +1901,7 @@ warren@wpratt.com
 #include "logbook/LogbookLayouts.h"
 #include "logbook/LogbookLinks.h"
 #include "logbook/LogbookPanel.h"
+#include "logbook/LogWorkBar.h"
 #include "logbook/LogbookWindow.h"
 #include "logbook/PanelArea.h"
 #include "logbook/SendSpotDialog.h"
@@ -10298,10 +10299,10 @@ void MainWindow::wireSpectrumSliceControls(SpectrumWidget* sw,
         }
     });
     // The station logbook: the station a spot tuned to is the next contact.
-    connect(sw, &SpectrumWidget::spotTuned, this, [this, panId](const QString& call, double, int, double hz) {
+    connect(sw, &SpectrumWidget::spotTuned, this, [this, panId](const QString& call, double, int index, double hz) {
         const SliceModel* const slice = sliceForPan(panId);
         if (slice && std::abs(slice->frequency() - hz) < 1.0) {
-            fillContact(call);
+            fillContactFromSpot(call, index);
         } else {
             const QString refusal = tuneRefusal(slice, hz);
             showToast(refusal.isEmpty() ? tr("Could not tune to this frequency.") : refusal, ToastSeverity::Warning, 4000);
@@ -12838,13 +12839,9 @@ void MainWindow::buildUI()
     // without it every spot resolved to no country.
     // Rotor control plan Task 4a: the resource is now NereusCore's
     // (resources/cty.qrc), and the window shares the one table the Core's
-    // rotor and spot bearings read; ensureCtyDatLoaded parses it only once.
-    if (DxccColorProvider* dxcc = m_radioModel->dxccColorProvider()) {
-        if (!dxcc->ensureCtyDatLoaded()) {
-            qCWarning(lcSpots) << "DXCC country table (:/cty.dat) did not load;"
-                               << "spots will not be colored by country";
-        }
-    }
+    // rotor and spot bearings read; it is parsed only once, and the window
+    // does not wait for it.
+    if (DxccColorProvider* dxcc = m_radioModel->dxccColorProvider()) { dxcc->loadCtyDatSoon(); }
 
     // Default splitter sizes on first run: ~80% spectrum, ~20% panel
     // (Workspace preview: the edge area sizes its strips itself.)
@@ -15316,10 +15313,17 @@ void MainWindow::populateDefaultMeter()
     m_qrzApplet = new QrzApplet(m_radioModel, nullptr);
     connect(m_qrzApplet, &QrzApplet::setupWanted, this, [this] { openSetupAtPage(QStringLiteral("QRZ")); });
     panel->addApplet(m_qrzApplet);
-    m_radioModel->contactInProgress()->setRadioReader([this] { return RadioNow::from(logRadioSnapshot()); });
+    m_radioModel->contactInProgress()->setRadioReader([this] { return RadioNow::from(logbookRadio()); });
     m_qsoLog = new QsoLogApplet(m_radioModel, m_radioModel->contactInProgress());
     panel->addApplet(m_qsoLog);
     m_qsoLog->startHistory(m_radioModel->dxccColorProvider());
+    // Nothing is asked for what nobody sees.
+    m_radioModel->contactInProgress()->setLookupShown([self = QPointer<MainWindow>(this)] {
+        if (!self) { return true; }
+        const auto* const window = self->findChild<LogbookWindow*>(QStringLiteral("logbookWindow"));
+        return (self->m_qsoLog && self->m_qsoLog->isVisible()) || (self->m_qrzApplet && self->m_qrzApplet->isVisible())
+            || (window && window->isVisible());
+    });
     if (m_wavelog && !m_station.isRemote()) { m_qsoLog->setUploads(m_wavelog->uploads()); }
     connect(m_qsoLog, &QsoLogApplet::openLogbook, this, &MainWindow::showLogbook);
     connect(m_qsoLog, &QsoLogApplet::openSpot, this, &MainWindow::openSendSpot);
@@ -21944,6 +21948,7 @@ void MainWindow::addLogbookPanel(const QString& id, std::function<LogbookPanel*(
             column->setContentsMargins(0, 0, 0, 0);
             column->setSpacing(0);
             column->addWidget(new PutBackBar(m_sentPanels, id, [this, id] { putLogbookPanelBack(id); }, box));
+            column->addWidget(new LogWorkBar(m_radioModel->logbook(), box));
             LogbookPanel* const panel = make(box);
             m_logbookLinks->join(panel);
             panel->setMinimumSize(panel->usableMinimum());
@@ -21953,15 +21958,20 @@ void MainWindow::addLogbookPanel(const QString& id, std::function<LogbookPanel*(
     m_appletVis->registerApplet(type, title, m_sentPanels->isAway(id));
 }
 
+void MainWindow::showSentPanel(const QString& id)
+{
+    m_appletVis->setVisible(visibilityIdOf(id), true);
+    raise();
+    activateWindow();
+}
+
 void MainWindow::setupLogbookPanels()
 {
     m_sentPanels = new SentPanels(this);
     m_logbookLinks = new LogbookLinks(this);
     const auto bringUp = [this](const QString& id) {
         if (m_sentPanels->isAway(id)) {
-            m_appletVis->setVisible(visibilityIdOf(id), true);
-            raise();
-            activateWindow();
+            showSentPanel(id);
             return;
         }
         showLogbook();
@@ -22139,7 +22149,14 @@ QString MainWindow::goToSpot(int spotIndex)
         spots->reportClick(slice->sliceIndex(), spotIndex, spot.callsign, hz);
         if (!slice->locked()) { applySpotModeToSlice(m_radioModel, slice, spotIndex); }
     }
-    fillContact(spot.callsign);
+    fillContactFromSpot(spot.callsign, spotIndex);
+    return {};
+}
+
+void MainWindow::fillContactFromSpot(const QString& call, int spotIndex)
+{
+    fillContact(call);
+    const SpotData spot = m_radioModel->spotModel()->spots().value(spotIndex);
     // Another spot of the station may be the one that says where it is.
     QString park = spot.park;
     QString summit = spot.summit;
@@ -22149,16 +22166,12 @@ QString MainWindow::goToSpot(int spotIndex)
         summit = ranked.summit;
     }
     m_radioModel->contactInProgress()->setSpotted(park, summit);
-    return {};
 }
 
 void MainWindow::fillContact(const QString& call)
 {
     ContactInProgress* const contact = m_radioModel->contactInProgress();
-    if (contact->call() != call.trimmed().toUpper()) {
-        contact->clear(); // What was typed is about another station.
-        contact->setCall(call);
-    }
+    contact->replaceWith(call); // What was typed is about another station.
     contact->readRadio();
 }
 
@@ -22181,7 +22194,9 @@ void MainWindow::openSendSpotOf(const QString& call, const QString& reference)
     ContactInProgress* const contact = m_radioModel->contactInProgress();
     contact->readRadio();
     const QString submode = contact->value(QStringLiteral("SUBMODE"));
-    const SendSpotDialog::Station station{call, contact->radio().hz,
+    // Where the station is heard, and not where it is answered in a split.
+    const RadioNow radio = contact->radio();
+    const SendSpotDialog::Station station{call, radio.rxHz > 0 ? radio.rxHz : radio.hz,
                                           submode.isEmpty() ? contact->value(QStringLiteral("MODE")) : submode, reference};
     SendSpotDialog::Ways ways;
     ways.logbook = m_radioModel->logbook();
@@ -22239,7 +22254,7 @@ void MainWindow::showLogbook()
 {
     auto* window = findChild<LogbookWindow*>(QStringLiteral("logbookWindow"));
     if (!window) {
-        window = new LogbookWindow(m_radioModel->logbook(), [this] { return logRadioSnapshot(); }, this, {}, m_logbookLinks);
+        window = new LogbookWindow(m_radioModel->logbook(), [this] { return logbookRadio(); }, this, {}, m_logbookLinks);
         window->setAttribute(Qt::WA_DeleteOnClose);
         for (auto it = m_logbookPanels.cbegin(); it != m_logbookPanels.cend(); ++it) {
             window->panels()->addKind(it.key(), LogbookLayouts::panelTitle(it.key()), it.value());
@@ -22247,7 +22262,9 @@ void MainWindow::showLogbook()
         window->setSentPanels(m_sentPanels);
         window->addStrip(new AlertStrip(m_liveSpots, [this](int index) { return goToSpot(index); }, window));
         window->setPlaces(m_stationPlaces);
+        window->setContact(m_radioModel->contactInProgress());
         connect(window, &LogbookWindow::fixRequested, this, &MainWindow::fixLogbook);
+        connect(window, &LogbookWindow::sentPanelWanted, this, &MainWindow::showSentPanel);
         connect(window, &LogbookWindow::setupWanted, this, [this] { openSetupAtPage(QStringLiteral("Overview")); });
         showWsjtxProblem();
     }
@@ -22269,6 +22286,16 @@ std::optional<WavelogRadio> MainWindow::logRadioSnapshot()
     WavelogRadio radio{snapshot(tx), std::nullopt};
     if (const SliceModel* rx = windowRxSlice(false); rx && rx->frequency() > 0) {
         radio.rx = snapshot(rx);
+    }
+    return radio;
+}
+
+std::optional<WavelogRadio> MainWindow::logbookRadio()
+{
+    std::optional<WavelogRadio> radio = logRadioSnapshot();
+    if (!radio) { return radio; }
+    if (const SliceModel* const tx = WavelogSync::logTxSlice(*m_radioModel, m_stationClient)) {
+        radio->tx.hz = static_cast<qint64>(m_radioModel->txFrequencyForSlice(tx));
     }
     return radio;
 }

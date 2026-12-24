@@ -28,10 +28,11 @@ class ContestInProgress;
 
 // What the transmit slice is on, with the mode as ADIF names it.
 struct NEREUS_CORE_EXPORT RadioNow {
-    qint64 hz{0};
+    qint64 hz{0}; // Transmitted on, with XIT.
     QString band, mode, submode, slice;
     double watts{0}; // 0 when not known.
     bool known{false};
+    qint64 rxHz{0}; // Where it listens, when that is somewhere else. 0 when not.
     bool operator==(const RadioNow&) const = default;
     static RadioNow from(const std::optional<WavelogRadio>& radio);
 };
@@ -60,6 +61,11 @@ public:
     // what was picked. They count without a radio, and MODE also where the
     // radio only says that it is data. Both stay after the contact is logged.
     void type(const QString& adifName, const QString& value);
+    // Another station, picked from a spot. What was typed about the one before
+    // it is kept for goBack(), until that is used or the form is cleared.
+    void replaceWith(const QString& call);
+    std::optional<QString> replaced() const; // Its callsign, which may be empty.
+    void goBack();
     QString value(const QString& adifName) const;
     Origin origin(const QString& adifName) const;
 
@@ -131,6 +137,9 @@ public:
     QJsonObject record() const { return m_record; }
     QByteArray photo() const { return m_photo; }
     void lookUpNow();
+    // Whether anything on screen shows what QRZ has. While nothing does, QRZ is
+    // not asked, and the question waits.
+    void setLookupShown(std::function<bool()> shown) { m_lookupShown = std::move(shown); }
     // For what the Core does not answer, which is every callsign without a Core
     // that is signed in. It answers with answerLookup(), or returns false when
     // it cannot ask either. `asked` is set when the operator asked by hand.
@@ -175,6 +184,7 @@ private:
     QPointer<LogbookAccess> m_logbook;
     QPointer<StationPlaces> m_stationPlaces;
     std::function<RadioNow()> m_reader;
+    std::function<bool()> m_lookupShown;
     Fallback m_fallback;
     PlaceNames* const m_places;
     ActivationInProgress* const m_activation;
@@ -184,6 +194,11 @@ private:
     QString m_call;
     QHash<QString, QString> m_typed;
     QHash<QString, QString> m_fromSpot;
+    struct Replaced {
+        QString call;
+        QHash<QString, QString> typed, fromSpot;
+    };
+    std::optional<Replaced> m_replaced;
     QString m_band, m_mode; // As picked.
     RadioNow m_radio;
     QString m_locationId, m_contest;

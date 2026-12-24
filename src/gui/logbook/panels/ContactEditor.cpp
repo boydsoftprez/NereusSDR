@@ -18,6 +18,8 @@
 #include <QJsonArray>
 #include <QLineEdit>
 #include <QPlainTextEdit>
+#include <QSet>
+#include <QSignalBlocker>
 #include <QTimeZone>
 #include <QVBoxLayout>
 
@@ -48,6 +50,16 @@ QDateTime timeIn(const QString& text)
     return {};
 }
 
+QString valueOf(const LogContact& contact, const QString& name)
+{
+    const LogEntry& entry = contact.entry;
+    if (name == kTime) { return entry.timeOn.toUTC().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")); }
+    if (name == u"MODE") { return ContactFields::modeName(entry.mode, entry.submode); }
+    if (name == u"BAND") { return entry.band.trimmed().toLower(); }
+    if (name == u"COUNTRY") { return ContactFields::derive(entry).country; }
+    return contact.field(name).trimmed();
+}
+
 QString megahertz(QString text) { return text.trimmed().replace(u',', u'.'); }
 
 QString inWords(const LogChange& change)
@@ -72,6 +84,63 @@ QString inWords(const LogChange& change)
 }
 
 } // namespace
+
+// What a log is asked when some of its contacts are opened.
+struct ContactEditor::Reading {
+    QVector<QUuid> asked;
+    QStringList names;
+    qsizetype next{0};
+    QString problem;
+    QVector<QJsonObject> places;
+    QVector<std::pair<QUuid, qint64>> found;
+    QString call;                  // Of the first.
+    QMap<QString, QString> common; // What the first has in each field.
+    QSet<QString> different;       // Where another one has something else.
+    QStringList placesUsed;
+};
+
+// What was typed, and what comes of it for each contact.
+struct ContactEditor::Checking {
+    QVector<std::pair<QUuid, qint64>> contacts;
+    QMap<QString, QString> fields;
+    QSet<QString> touched;
+    QDateTime now;
+    qsizetype next{0};
+    QString problem;                 // The log's own.
+    QMap<QString, QString> problems; // The first in each field.
+    QVector<ContactChange> changes;
+
+    void look(const LogContact& contact, qint64 rev);
+};
+
+void ContactEditor::Checking::look(const LogContact& contact, qint64 rev)
+{
+    ContactChange change{contact.uid, LogAction::Edit, rev, {}};
+    for (auto it = fields.cbegin(); it != fields.cend(); ++it) {
+        // A country that was worked out has to be saved to be the operator's.
+        const bool country = it.key() == u"COUNTRY" && ContactFields::derive(contact.entry).country != it.value();
+        if (country || !ContactFields::sameValue(it.key(), contact.field(it.key()), it.value())) {
+            change.fields.insert(it.key(), it.value());
+        }
+    }
+    if (change.fields.isEmpty()) { return; }
+    QMap<QString, QString> after = LogbookStore::fieldsIn(contact.adif.isEmpty() ? contact.entry.toAdifRecord().toUtf8() : contact.adif);
+    for (auto it = change.fields.cbegin(); it != change.fields.cend(); ++it) { after.insert(it.key(), it.value()); }
+    const bool noCall = after.value(QStringLiteral("CALL")).trimmed().isEmpty();
+    if (noCall) { after.insert(QStringLiteral("CALL"), QStringLiteral("K1A")); } // One is needed to read the rest.
+    const QVector<LogEntry> parsed = AdifLog::parse(LogbookStore::recordFrom(after));
+    QVector<ContactFields::Problem> wrong = ContactFields::findProblems(parsed.value(0), now);
+    if (noCall) { wrong.append({QStringLiteral("CALL"), tr("Enter a callsign.")}); }
+    for (const ContactFields::Problem& one : std::as_const(wrong)) {
+        // What was wrong before and is left alone does not stand in the way.
+        const QString name = one.field == u"TIME_ON" ? kTime : one.field;
+        const bool pair = name == u"FREQ" || name == u"BAND";
+        const bool mine = pair ? touched.contains(QStringLiteral("FREQ")) || touched.contains(QStringLiteral("BAND")) : touched.contains(name);
+        if (!mine || problems.contains(name)) { continue; }
+        problems.insert(name, contacts.size() == 1 ? one.words : tr("%1: %2").arg(contact.entry.call.trimmed().toUpper(), one.words));
+    }
+    changes.append(change);
+}
 
 ContactEditor::ContactEditor(LogbookAccess* logbook, QWidget* parent, std::function<QDateTime()> now)
     : QDialog(parent), m_logbook(logbook), m_now(std::move(now)), m_changer(new LogChanger(logbook, this))
@@ -146,14 +215,37 @@ ContactEditor::ContactEditor(LogbookAccess* logbook, QWidget* parent, std::funct
     connect(m_save, &QPushButton::clicked, this, &ContactEditor::save);
     QPushButton* const cancel = makeButton(QStringLiteral("editorCancel"), tr("Cancel"), this);
     cancel->setAutoDefault(false);
-    connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
+    connect(cancel, &QPushButton::clicked, this, &ContactEditor::reject);
     buttons->addWidget(m_save);
     buttons->addWidget(cancel);
     buttons->addStretch(1);
     column->addLayout(buttons);
+    connect(m_changer, &LogChanger::progressed, this, [this](int done, int asked) {
+        if (m_saving == m_opened) { setWords(m_words, tr("Changed %1…").arg(partInWords(done, asked))); }
+    });
 }
 
-ContactEditor::~ContactEditor() = default;
+ContactEditor::~ContactEditor() { drop(); }
+
+void ContactEditor::drop()
+{
+    if (m_dropped) { m_dropped->store(true); }
+    m_dropped = std::make_shared<std::atomic<bool>>(false);
+}
+
+void ContactEditor::reject()
+{
+    if (m_saving == m_opened) {
+        m_stopping = true;
+        m_changer->stop();
+        setWords(m_words, tr("Stopping…"));
+        return; // It says how many were changed, and closes then.
+    }
+    drop();
+    ++m_opened; // Nothing that is still on its way is for the operator.
+    m_loading = false;
+    QDialog::reject();
+}
 
 void ContactEditor::addField(QGridLayout* grid, int row, int column, const QString& name, const QString& title,
                              const QStringList& choices)
@@ -183,7 +275,28 @@ void ContactEditor::addField(QGridLayout* grid, int row, int column, const QStri
     field.problem->setWordWrap(true);
     field.problem->hide();
     grid->addWidget(label, row * 2, column);
-    grid->addWidget(field.widget, row * 2, column + 1);
+    if (field.edit && name != u"CALL" && name != kTime) {
+        // An empty field says that they differ, so this is what empties it.
+        field.clear = makeButton(QStringLiteral("editorClear_") + name, tr("Clear"), this);
+        field.clear->setCheckable(true);
+        field.clear->setAutoDefault(false);
+        field.clear->setAccessibleName(tr("Clear %1").arg(title));
+        field.clear->setToolTip(tr("Leaves this blank in all of them"));
+        field.clear->hide();
+        connect(field.clear, &QPushButton::toggled, this, [this, name](bool on) {
+            const Field& mine = m_fields[name];
+            if (on) { mine.edit->clear(); }
+            mine.edit->setPlaceholderText(on ? tr("(blank in all of them)") : tr("(different)"));
+            edited(name);
+        });
+        auto* both = new QHBoxLayout;
+        both->setSpacing(4);
+        both->addWidget(field.widget, 1);
+        both->addWidget(field.clear);
+        grid->addLayout(both, row * 2, column + 1);
+    } else {
+        grid->addWidget(field.widget, row * 2, column + 1);
+    }
     grid->addWidget(field.problem, row * 2 + 1, column + 1);
     m_fields.insert(name, field);
 }
@@ -213,21 +326,25 @@ void ContactEditor::fit()
 
 void ContactEditor::setBusy(bool busy)
 {
-    for (const Field& field : std::as_const(m_fields)) { field.widget->setEnabled(!busy); }
+    for (const Field& field : std::as_const(m_fields)) {
+        field.widget->setEnabled(!busy);
+        if (field.clear) { field.clear->setEnabled(!busy); }
+    }
     m_save->setEnabled(!busy && !m_contacts.isEmpty());
 }
 
 void ContactEditor::open(QVector<QUuid> contacts)
 {
+    drop();
     const int opened = ++m_opened;
     m_loading = true;
     m_contacts.clear();
     for (auto it = m_fields.cbegin(); it != m_fields.cend(); ++it) { setProblem(it.key(), {}); }
     m_message->hide();
     m_title->setText(contacts.size() == 1 ? tr("Edit contact") : tr("Edit %1").arg(contactsInWords(contacts.size())));
-    QString words = tr("Only the fields you change are saved.");
-    if (contacts.size() >= LogbookBackups::kLargeChange) { words += u' ' + tr("The log is backed up first."); }
-    m_words->setText(words);
+    m_explains = tr("Only the fields you change are saved.");
+    if (contacts.size() >= LogbookBackups::kLargeChange) { m_explains += u' ' + tr("The log is backed up first."); }
+    m_words->setText(m_explains);
     m_historyBox->setVisible(contacts.size() == 1);
     setBusy(true);
     fit();
@@ -235,82 +352,84 @@ void ContactEditor::open(QVector<QUuid> contacts)
     LogbookWorker* const log = m_logbook ? m_logbook->log() : nullptr;
     if (!log) {
         m_loading = false;
-        m_message->setText(tr("There is no logbook in this window."));
-        m_message->show();
+        say(tr("There is no logbook in this window."));
         return;
     }
-    struct Reading {
-        QVector<QUuid> contacts;
-        QVector<LogContact> found;
-        qsizetype next{0};
-        QString problem;
-        QVector<QJsonObject> places;
-    };
-    const auto reading = std::make_shared<Reading>(Reading{std::move(contacts), {}, 0, {}, {}});
-    log->inBatches(this, [reading](LogbookStore& store) {
+    const auto reading = std::make_shared<Reading>();
+    reading->asked = std::move(contacts);
+    reading->names = m_fields.keys();
+    log->inBatches(this, [reading, dropped = m_dropped](LogbookStore& store) {
+        if (dropped->load()) { return false; }
         if (reading->next == 0) { reading->places = store.locations(); }
-        const qsizetype to = std::min<qsizetype>(reading->contacts.size(), reading->next + LogbookStore::kBatch);
+        const qsizetype to = std::min<qsizetype>(reading->asked.size(), reading->next + LogbookStore::kBatch);
         for (; reading->next < to; ++reading->next) {
-            const std::optional<LogContact> contact = store.contact(reading->contacts.at(reading->next));
+            const std::optional<LogContact> contact = store.contact(reading->asked.at(reading->next));
             if (!store.error().isEmpty()) {
                 reading->problem = store.error();
                 return false;
             }
-            if (contact && !contact->deletedAt.isValid()) { reading->found.append(*contact); }
+            if (!contact || contact->deletedAt.isValid()) { continue; }
+            const bool first = reading->found.isEmpty();
+            if (first) { reading->call = contact->entry.call.trimmed().toUpper(); }
+            reading->found.append({contact->uid, contact->rev});
+            for (const QString& name : std::as_const(reading->names)) {
+                if (!first && name != kPlace && reading->different.contains(name)) { continue; }
+                const QString value = valueOf(*contact, name);
+                if (first) {
+                    reading->common.insert(name, value);
+                } else if (value != reading->common.value(name)) {
+                    reading->different.insert(name);
+                }
+                if (name == kPlace && !value.isEmpty() && !reading->placesUsed.contains(value)) { reading->placesUsed << value; }
+            }
         }
-        return reading->next < reading->contacts.size();
+        return reading->next < reading->asked.size();
     }, [this, reading, opened] {
         if (opened != m_opened) { return; }
         m_loading = false;
         if (!reading->problem.isEmpty() || reading->found.isEmpty()) {
-            m_message->setText(reading->problem.isEmpty() ? tr("This contact is not in the log any more.") : reading->problem);
-            m_message->show();
+            say(reading->problem.isEmpty() ? tr("This contact is not in the log any more.") : reading->problem);
             return;
         }
         m_contacts = reading->found;
         m_places = reading->places;
-        fillPlaces();
-        fill();
+        show(*reading);
         setBusy(false);
-        if (m_contacts.size() == 1) { askHistory(m_contacts.first().uid); }
+        if (m_contacts.size() == 1) { askHistory(m_contacts.first().first); }
         const Field& first = m_fields[m_contacts.size() == 1 ? QStringLiteral("CALL") : QStringLiteral("COMMENT")];
         first.widget->setFocus();
     });
 }
 
-QString ContactEditor::valueOf(const LogContact& contact, const QString& name)
+void ContactEditor::say(const QString& words)
 {
-    const LogEntry& entry = contact.entry;
-    if (name == kTime) { return entry.timeOn.toUTC().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")); }
-    if (name == u"MODE") { return ContactFields::modeName(entry.mode, entry.submode); }
-    if (name == u"BAND") { return entry.band.trimmed().toLower(); }
-    if (name == u"COUNTRY") { return ContactFields::derive(entry).country; }
-    return contact.field(name).trimmed();
+    setWords(m_message, words);
+    m_message->setVisible(!words.isEmpty());
 }
 
-void ContactEditor::fillPlaces()
+void ContactEditor::fillPlaces(const Reading& read)
 {
     QComboBox* const list = m_fields[kPlace].list;
     list->clear();
     for (const QJsonObject& place : std::as_const(m_places)) { list->addItem(StationPlaces::inWords(place), place.value("id").toString()); }
-    for (const LogContact& contact : std::as_const(m_contacts)) {
-        const QString id = valueOf(contact, kPlace);
-        if (!id.isEmpty() && list->findData(id) < 0) { list->addItem(tr("A location that is not in the list any more"), id); }
+    for (const QString& id : read.placesUsed) {
+        if (list->findData(id) < 0) { list->addItem(tr("A location that is not in the list any more"), id); }
     }
 }
 
-void ContactEditor::fill()
+void ContactEditor::show(const Reading& read)
 {
-    const LogContact& first = m_contacts.first();
-    m_title->setText(m_contacts.size() == 1 ? first.entry.call.trimmed().toUpper()
-                                            : tr("Edit %1").arg(contactsInWords(m_contacts.size())));
+    fillPlaces(read);
+    m_title->setText(m_contacts.size() == 1 ? read.call : tr("Edit %1").arg(contactsInWords(m_contacts.size())));
     for (auto it = m_fields.begin(); it != m_fields.end(); ++it) {
         Field& field = it.value();
-        field.common = valueOf(first, it.key());
-        field.different = std::any_of(m_contacts.cbegin(), m_contacts.cend(), [&](const LogContact& contact) {
-            return valueOf(contact, it.key()) != field.common;
-        });
-        if (field.different) { field.common.clear(); }
+        field.different = read.different.contains(it.key());
+        field.common = field.different ? QString() : read.common.value(it.key());
+        if (field.clear) {
+            const QSignalBlocker quiet(field.clear);
+            field.clear->setChecked(false);
+            field.clear->setVisible(field.different);
+        }
         if (field.edit) { field.edit->setPlaceholderText(field.different ? tr("(different)") : QString()); }
         put(field, field.common, false);
     }
@@ -324,10 +443,11 @@ void ContactEditor::put(Field& field, const QString& value, bool changed)
         field.edit->setCursorPosition(0);
         return;
     }
-    // The first line of a list is for no change, or for nothing at all.
-    if (field.list->itemData(0).isNull() || field.list->itemData(0).toString().isEmpty()) { field.list->removeItem(0); }
-    field.list->insertItem(0, field.different ? tr("(different)") : tr("Not set"), field.different ? QVariant() : QVariant(QString()));
-    int index = field.different && !changed ? 0 : field.list->findData(value);
+    // The first lines of a list are for no change and for nothing at all.
+    while (field.list->count() > 0 && field.list->itemData(0).toString().isEmpty()) { field.list->removeItem(0); }
+    field.list->insertItem(0, tr("Not set"), QString());
+    if (field.different) { field.list->insertItem(0, tr("(different)"), QVariant()); }
+    int index = field.different && !changed ? 0 : value.isEmpty() ? (field.different ? 1 : 0) : field.list->findData(value);
     if (index < 0) {
         field.list->addItem(value, value);
         index = field.list->count() - 1;
@@ -344,7 +464,13 @@ QString ContactEditor::valueIn(const QString& name) const
 void ContactEditor::edited(const QString& name)
 {
     Field& field = m_fields[name];
-    field.changed = valueIn(name) != field.common;
+    if (field.clear && field.clear->isChecked() && !field.edit->text().isEmpty()) {
+        const QSignalBlocker quiet(field.clear); // Something is to be in it after all.
+        field.clear->setChecked(false);
+        field.edit->setPlaceholderText(tr("(different)"));
+    }
+    field.changed = !field.different ? valueIn(name) != field.common
+        : field.list ? !field.list->currentData().isNull() : !valueIn(name).isEmpty() || (field.clear && field.clear->isChecked());
     setProblem(name, {});
     m_message->hide();
     if (name == u"FREQ") {
@@ -413,73 +539,99 @@ bool ContactEditor::readFields(QMap<QString, QString>& out)
 
 void ContactEditor::save()
 {
-    if (m_loading || m_contacts.isEmpty() || m_changer->isBusy()) { return; }
+    if (m_loading || m_contacts.isEmpty() || !m_save->isEnabled()) { return; }
     for (auto it = m_fields.cbegin(); it != m_fields.cend(); ++it) { setProblem(it.key(), {}); }
-    QMap<QString, QString> fields;
-    bool ok = readFields(fields);
-    LogChanger::Job job;
-    for (const LogContact& contact : std::as_const(m_contacts)) {
-        ContactChange change{contact.uid, LogAction::Edit, contact.rev, {}};
-        for (auto it = fields.cbegin(); it != fields.cend(); ++it) {
-            // A country that was worked out has to be saved to be the operator's.
-            const bool country = it.key() == u"COUNTRY" && ContactFields::derive(contact.entry).country != it.value();
-            if (country || !ContactFields::sameValue(it.key(), contact.field(it.key()), it.value())) {
-                change.fields.insert(it.key(), it.value());
-            }
-        }
-        if (change.fields.isEmpty()) { continue; }
-        QMap<QString, QString> after = LogbookStore::fieldsIn(
-            contact.adif.isEmpty() ? contact.entry.toAdifRecord().toUtf8() : contact.adif);
-        for (auto it = change.fields.cbegin(); it != change.fields.cend(); ++it) { after.insert(it.key(), it.value()); }
-        const bool noCall = after.value(QStringLiteral("CALL")).trimmed().isEmpty();
-        if (noCall) { after.insert(QStringLiteral("CALL"), QStringLiteral("K1A")); } // One is needed to read the rest.
-        const QVector<LogEntry> parsed = AdifLog::parse(LogbookStore::recordFrom(after));
-        QVector<ContactFields::Problem> problems = ContactFields::findProblems(parsed.value(0), m_now());
-        if (noCall) { problems.append({QStringLiteral("CALL"), tr("Enter a callsign.")}); }
-        for (const ContactFields::Problem& problem : std::as_const(problems)) {
-            // What was wrong before and is left alone does not stand in the way.
-            const QString name = problem.field == u"TIME_ON" ? kTime : problem.field;
-            const bool pair = name == u"FREQ" || name == u"BAND";
-            const bool touched = pair ? m_fields.value(QStringLiteral("FREQ")).changed || m_fields.value(QStringLiteral("BAND")).changed
-                                      : m_fields.value(name).changed;
-            if (!touched) { continue; }
-            ok = false;
-            if (problemAt(name).isEmpty()) {
-                setProblem(name, m_contacts.size() == 1
-                                     ? problem.words
-                                     : tr("%1: %2").arg(contact.entry.call.trimmed().toUpper(), problem.words));
-            }
-        }
-        job.changes.append(change);
-    }
-    fit();
-    if (!ok) {
-        for (const Field& field : std::as_const(m_fields)) {
-            if (!field.problem->isHidden()) {
-                field.widget->setFocus();
-                break;
-            }
-        }
+    say({});
+    const auto checking = std::make_shared<Checking>();
+    if (!readFields(checking->fields)) {
+        showProblems();
         return;
     }
-    if (job.changes.isEmpty()) {
+    if (checking->fields.isEmpty()) {
         accept();
         return;
     }
-    const qsizetype count = job.changes.size();
-    job.title = tr("Edited %1").arg(contactsInWords(count));
+    LogbookWorker* const log = m_logbook ? m_logbook->log() : nullptr;
+    if (!log) {
+        say(tr("There is no logbook in this window."));
+        return;
+    }
+    checking->contacts = m_contacts;
+    checking->now = m_now();
+    for (auto it = m_fields.cbegin(); it != m_fields.cend(); ++it) {
+        if (it->changed) { checking->touched.insert(it.key()); }
+    }
     setBusy(true);
-    m_changer->run(job, [this](const LogChanger::Outcome& outcome) {
+    if (m_contacts.size() > LogbookStore::kBatch) { setWords(m_words, tr("Checking %1…").arg(contactsInWords(m_contacts.size()))); }
+    log->inBatches(this, [checking, dropped = m_dropped](LogbookStore& store) {
+        const qsizetype to = std::min<qsizetype>(checking->contacts.size(), checking->next + LogbookStore::kBatch);
+        for (; checking->next < to && !dropped->load(); ++checking->next) {
+            const auto [uid, rev] = checking->contacts.at(checking->next);
+            const std::optional<LogContact> contact = store.contact(uid);
+            if (!store.error().isEmpty()) {
+                checking->problem = store.error();
+                return false;
+            }
+            if (contact && !contact->deletedAt.isValid()) { checking->look(*contact, rev); }
+        }
+        return checking->next < checking->contacts.size() && !dropped->load();
+    }, [this, checking, opened = m_opened] {
+        if (opened == m_opened) { change(*checking); }
+    });
+}
+
+void ContactEditor::showProblems()
+{
+    fit();
+    for (const Field& field : std::as_const(m_fields)) {
+        if (!field.problem->isHidden()) {
+            field.widget->setFocus();
+            break;
+        }
+    }
+}
+
+void ContactEditor::change(const Checking& checked)
+{
+    if (!checked.problem.isEmpty() || !checked.problems.isEmpty()) {
         setBusy(false);
-        if (outcome.done == 0) {
-            m_message->setText(outcome.problem);
-            m_message->show();
+        setWords(m_words, m_explains);
+        say(checked.problem);
+        for (auto it = checked.problems.cbegin(); it != checked.problems.cend(); ++it) { setProblem(it.key(), it.value()); }
+        showProblems();
+        return;
+    }
+    if (checked.changes.isEmpty()) {
+        accept();
+        return;
+    }
+    LogChanger::Job job;
+    job.changes = checked.changes;
+    job.title = tr("Edited %1").arg(contactsInWords(job.changes.size()));
+    job.said = [](const LogChanger::Outcome& outcome) {
+        QStringList words;
+        if (outcome.done > 0) { words << tr("Changed %1.").arg(partInWords(outcome.done, outcome.asked)); }
+        if (outcome.done == 0) { words << tr("Nothing was changed."); }
+        if (!outcome.problem.isEmpty()) { words << outcome.problem; }
+        return words.join(u' ');
+    };
+    m_stopping = false;
+    if (!m_changer->isBusy()) { m_saving = m_opened; }
+    m_changer->run(job, [this, opened = m_opened](const LogChanger::Outcome& outcome) {
+        if (m_saving == opened) { m_saving = 0; }
+        // Other contacts may have been opened meanwhile. Those are left alone.
+        const bool mine = opened == m_opened;
+        if (mine) {
+            setBusy(false);
+            setWords(m_words, m_explains);
+        }
+        if (mine && outcome.done == 0 && !m_stopping) {
+            say(outcome.problem);
+            fit();
             return;
         }
-        QStringList words{tr("Changed %1.").arg(contactsInWords(outcome.done))};
-        if (!outcome.problem.isEmpty()) { words << outcome.problem; }
-        accept();
-        emit saved(words.join(u' '), outcome.group);
+        if (mine) { accept(); }
+        emit saved(outcome.words, outcome.group);
     });
 }
 

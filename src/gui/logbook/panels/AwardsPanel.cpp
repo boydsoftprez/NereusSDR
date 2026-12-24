@@ -703,6 +703,8 @@ void AwardsPanel::readCards()
 {
     LogbookWorker* const log = m_logbook ? m_logbook->log() : nullptr;
     const int asked = ++m_cardsAsked;
+    if (m_cardsDropped) { *m_cardsDropped = true; }
+    m_cardsDropped = std::make_shared<std::atomic<bool>>(false);
     if (!log) {
         for (AwardResult& one : m_all) {
             const Award award = one.award;
@@ -714,7 +716,8 @@ void AwardsPanel::readCards()
     }
     // One award at a time, so that a save need not wait for all of them.
     const auto all = std::make_shared<QVector<AwardResult>>();
-    log->inBatches(this, [all](LogbookStore& store) {
+    log->inBatches(this, [all, dropped = m_cardsDropped](LogbookStore& store) {
+        if (*dropped) { return false; }
         all->append(awards(store, kAwards[all->size()]));
         return all->size() < static_cast<qsizetype>(std::size(kAwards));
     }, [this, all, asked] {

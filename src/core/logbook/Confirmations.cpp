@@ -146,21 +146,43 @@ bool Confirmations::match(LogbookStore& store, Matching& matching)
         }
         const qint64 utc = record.timeOn.toSecsSinceEpoch();
         QSqlQuery query(store.m_db);
-        if (!store.ask(query, "SELECT uid,rev," + QString::fromLatin1(service->column) + " FROM contacts WHERE callsign=? "
-                              "AND utc BETWEEN ? AND ? AND deleted_at IS NULL AND band=? AND mode_group=? LIMIT 2",
-                       {call, utc - kMinutesApart * 60, utc + kMinutesApart * 60, band, group})) { return false; }
-        if (!query.next()) {
-            if (query.lastError().isValid()) { return store.failDatabase(query.lastError(), false); }
+        if (!store.ask(query, "SELECT uid,rev," + QString::fromLatin1(service->column) + ",abs(utc-?) AS apart FROM contacts "
+                              "WHERE callsign=? AND utc BETWEEN ? AND ? AND deleted_at IS NULL AND band=? AND mode_group=? "
+                              "ORDER BY apart",
+                       {utc, call, utc - kMinutesApart * 60, utc + kMinutesApart * 60, band, group})) { return false; }
+        struct Candidate {
+            QUuid uid;
+            qint64 rev;
+            QString had;
+            qint64 apart;
+        };
+        QVector<Candidate> near;
+        while (query.next()) {
+            near.append({QUuid(query.value(0).toString()), query.value(1).toLongLong(), query.value(2).toString(),
+                         query.value(3).toLongLong()});
+        }
+        if (query.lastError().isValid()) { return store.failDatabase(query.lastError(), false); }
+        if (near.isEmpty()) {
             matching.report.noMatch.append(record);
             continue;
         }
-        const QUuid uid(query.value(0).toString());
-        const qint64 rev = query.value(1).toLongLong();
-        const QString had = query.value(2).toString();
-        if (query.next()) {
+        if (near.size() > 1) {
+            // Those in the very mode that was confirmed, when there are any. Of
+            // what is left the nearest in time is meant.
+            const QString mode = ContactFields::modeName(record.mode, record.submode);
+            QVector<Candidate> same;
+            for (const Candidate& one : std::as_const(near)) {
+                const std::optional<LogContact> contact = store.contact(one.uid);
+                if (!store.error().isEmpty()) { return false; }
+                if (contact && ContactFields::modeName(contact->entry.mode, contact->entry.submode) == mode) { same.append(one); }
+            }
+            if (!same.isEmpty()) { near = same; }
+        }
+        if (near.size() > 1 && near.at(0).apart == near.at(1).apart) {
             matching.report.twoMatches.append(record);
             continue;
         }
+        const auto& [uid, rev, had, apart] = near.first();
         if (had == u"Y" || had == u"V" || matching.matched.contains(uid)) {
             ++matching.report.already;
             continue;

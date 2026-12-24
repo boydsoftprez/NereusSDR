@@ -498,7 +498,7 @@ void EarlierContacts::refresh()
         cell(2, ContactFields::modeName(contact.entry.mode, contact.entry.submode), Style::kTextPrimary);
         QLabel* const name = makeLabel(QStringLiteral("earlierCell"), 12, Style::kTextSecondary, m_rows);
         name->setText(contact.entry.name);
-        name->setToolTip(contact.entry.name);
+        name->setToolTip(contact.entry.name.toHtmlEscaped());
         name->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         grid->addWidget(name, 2 * i + 1, 0, 1, 2);
         QStringList blanks = m_contact->blanksOf(contact);

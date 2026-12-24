@@ -10,6 +10,8 @@
 #include <QPointer>
 #include <QTimer>
 
+#include <atomic>
+#include <memory>
 #include <optional>
 
 class QLabel;
@@ -76,6 +78,7 @@ private:
     bool m_stale{true};
     bool m_known{false};
     quint64 m_asked{0}; // The latest reading.
+    std::shared_ptr<std::atomic<bool>> m_dropped; // Set when nobody waits for it any more.
     QString m_problem;
     QVector<CardToAsk> m_cards;
     int m_needed{0}; // More countries for DXCC.

@@ -14,7 +14,9 @@
 #include <QVector>
 #include <QWidget>
 
+#include <atomic>
 #include <functional>
+#include <memory>
 #include <optional>
 
 class QLabel;
@@ -75,6 +77,7 @@ private:
     std::optional<LogContact> m_contact; // When it is one.
     QString m_first;
     int m_turn{0};
+    std::shared_ptr<std::atomic<bool>> m_dropped; // Set when nobody waits for it any more.
     QTimer m_again{this};
 
     QLabel* m_call;

@@ -383,7 +383,12 @@ void CheckLogPanel::fix(const QVector<LogProblem>& problems)
     const qsizetype count = job.changes.size();
     job.title = count == 1 ? tr("Fixed %1").arg(call)
                            : tr("Fixed %1: %2").arg(contactsInWords(count), LogChecks::titleOf(problems.first().rule).toLower());
-    m_changer->run(job, [this, words = job.title](const LogChanger::Outcome& outcome) {
+    job.said = [words = job.title](const LogChanger::Outcome& outcome) {
+        return outcome.problem.isEmpty() ? words + u'.'
+            : outcome.done == 0          ? outcome.problem
+                                : tr("Fixed %1. %2").arg(partInWords(outcome.done, outcome.asked), outcome.problem);
+    };
+    m_changer->run(job, [this](const LogChanger::Outcome& outcome) {
         const auto undo = [this, group = outcome.group] {
             if (!m_logbook) { return; }
             m_logbook->undo(group, [self = QPointer<CheckLogPanel>(this)](const ApplyResult& result) {
@@ -392,10 +397,7 @@ void CheckLogPanel::fix(const QVector<LogProblem>& problems)
                 self->m_message->say(result.status == Status::Applied || result.status == Status::AlreadyApplied ? tr("Undone.") : result.reason);
             });
         };
-        const QString said = outcome.problem.isEmpty() ? words + u'.'
-            : outcome.done == 0                        ? outcome.problem
-                                : tr("Fixed %1. %2").arg(contactsInWords(outcome.done), outcome.problem);
-        m_message->say(said, outcome.group.isNull() ? std::function<void()>() : std::function<void()>(undo));
+        m_message->say(outcome.words, outcome.group.isNull() ? std::function<void()>() : std::function<void()>(undo));
         showFound();
     });
     showFound();

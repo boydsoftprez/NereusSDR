@@ -198,8 +198,12 @@ QMap<QString, QString> ActivationInProgress::fields() const
 
 void ActivationInProgress::addTo(QMap<QString, QString>& contact) const
 {
-    const QMap<QString, QString> portable = fields();
+    QMap<QString, QString> portable = fields();
     if (portable.isEmpty()) { return; }
+    // A finer grid within the same square says more.
+    const QString grid = QStringLiteral("MY_GRIDSQUARE");
+    const QString had = contact.value(grid).trimmed();
+    if (had.size() > portable.value(grid).size() && had.startsWith(portable.value(grid), Qt::CaseInsensitive)) { portable.remove(grid); }
     contact.insert(portable);
     const QString own = ownCall();
     if (!own.isEmpty() && !contact.contains(QStringLiteral("STATION_CALLSIGN"))) {

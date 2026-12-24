@@ -14,6 +14,7 @@
 #include <QUuid>
 #include <QVector>
 
+#include <atomic>
 #include <functional>
 #include <memory>
 
@@ -132,6 +133,7 @@ private:
 
     LogChoices m_choices;
     int m_choicesAsked{0};
+    std::shared_ptr<std::atomic<bool>> m_choicesDropped; // Set when nobody waits for it any more.
     bool m_choicesKnown{false};
 
     bool m_filtersWide{true};

@@ -79,7 +79,11 @@ constexpr BandEdges kBands[] = {
     {"2mm", 134000.0, 149000.0}, {"1mm", 241000.0, 250000.0}, {"submm", 300000.0, 7500000.0},
 };
 
-const CtyDatParser& countries()
+const CtyDatParser& countries() { return countryTable(); }
+
+} // namespace
+
+const CtyDatParser& countryTable()
 {
     static const CtyDatParser table = [] {
         initLogbookCtyResource();
@@ -89,6 +93,8 @@ const CtyDatParser& countries()
     }();
     return table;
 }
+
+namespace {
 
 // cty.dat lists six places that count for the Worked All Europe award and not
 // for DXCC, marked with a "*". It does not name their DXCC entity.

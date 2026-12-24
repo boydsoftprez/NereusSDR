@@ -2512,6 +2512,8 @@ set(GUI_SOURCES
     src/gui/logbook/CardPicture.cpp
     src/gui/logbook/ContactActions.cpp
     src/gui/logbook/LogChanger.cpp
+    src/gui/logbook/LogWorkBar.cpp
+    src/gui/logbook/RunningBar.cpp
     src/gui/logbook/PanelTable.cpp
     src/gui/logbook/LogDateBar.cpp
     src/gui/logbook/LogExporter.cpp

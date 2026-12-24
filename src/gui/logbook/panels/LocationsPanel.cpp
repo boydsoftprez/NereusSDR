@@ -112,11 +112,11 @@ LocationEditor::LocationEditor(StationPlaces* places, const QJsonObject& place, 
     m_save = makeButton(QStringLiteral("locationSave"), tr("Save"), this, true);
     m_save->setDefault(true);
     connect(m_save, &QPushButton::clicked, this, &LocationEditor::save);
-    QPushButton* const cancel = makeButton(QStringLiteral("locationCancel"), tr("Cancel"), this);
-    cancel->setAutoDefault(false);
-    connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
+    m_cancel = makeButton(QStringLiteral("locationCancel"), tr("Cancel"), this);
+    m_cancel->setAutoDefault(false);
+    connect(m_cancel, &QPushButton::clicked, this, &LocationEditor::reject);
     buttons->addWidget(m_save);
-    buttons->addWidget(cancel);
+    buttons->addWidget(m_cancel);
     buttons->addStretch(1);
     m_remove = makeButton(QStringLiteral("locationRemove"), tr("Remove"), this);
     m_remove->setAutoDefault(false);
@@ -178,6 +178,11 @@ void LocationEditor::say(const QString& field, const QString& words)
     if (layout()->hasHeightForWidth()) { resize(width(), std::max(height(), layout()->totalHeightForWidth(width()))); }
 }
 
+void LocationEditor::reject()
+{
+    if (!m_saving) { QDialog::reject(); }
+}
+
 void LocationEditor::save()
 {
     if (!m_places) { return; }
@@ -200,10 +205,16 @@ void LocationEditor::save()
     }
     place.insert("watts", watts.isEmpty() ? 0.0 : power);
     if (place.value("id").toString().isEmpty()) { place.insert("id", QUuid::createUuid().toString(QUuid::WithoutBraces)); }
-    m_save->setEnabled(false);
-    m_places->save(place, [self = QPointer<LocationEditor>(this), place](const QString& reason) {
+    const auto setSaving = [](LocationEditor* editor, bool on) {
+        editor->m_saving = on;
+        editor->m_save->setEnabled(!on);
+        editor->m_cancel->setEnabled(!on);
+        editor->m_cancel->setToolTip(on ? tr("The location is being saved") : QString());
+    };
+    setSaving(this, true);
+    m_places->save(place, [self = QPointer<LocationEditor>(this), place, setSaving](const QString& reason) {
         if (!self) { return; }
-        self->m_save->setEnabled(true);
+        setSaving(self, false);
         if (!reason.isEmpty()) {
             self->say({}, reason);
             return;
@@ -467,12 +478,15 @@ void LocationsPanel::moveHere(const QJsonObject& place)
     job.contacts = m_chosen;
     job.fields = StationPlaces::fieldsOf(place);
     job.title = tr("Moved %1 to %2").arg(contactsInWords(m_chosen.size()), place.value("name").toString());
-    m_changer->run(job, [this, name = place.value("name").toString()](const LogChanger::Outcome& outcome) {
+    job.said = [name = place.value("name").toString()](const LogChanger::Outcome& outcome) {
         QStringList words;
-        if (outcome.done > 0) { words << tr("Moved %1 to %2.").arg(contactsInWords(outcome.done), name); }
+        if (outcome.done > 0) { words << tr("Moved %1 to %2.").arg(partInWords(outcome.done, outcome.asked), name); }
         if (!outcome.problem.isEmpty()) { words << outcome.problem; }
+        return words.isEmpty() ? tr("They are already at %1.").arg(name) : words.join(u' ');
+    };
+    m_changer->run(job, [this](const LogChanger::Outcome& outcome) {
         const QUuid group = outcome.group;
-        m_said->say(words.isEmpty() ? tr("They are already at %1.").arg(name) : words.join(u' '),
+        m_said->say(outcome.words,
                     outcome.done == 0 ? std::function<void()>() : [this, group] {
             m_logbook->undo(group, [self = QPointer<LocationsPanel>(this)](const ApplyResult& result) {
                 if (!self) { return; }
