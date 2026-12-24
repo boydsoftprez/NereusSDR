@@ -3803,7 +3803,8 @@ nereus_add_test(tst_workspace_colour_sweep
     visual/ControlsSheet.cpp
     visual/PreviewData.cpp
     fakes/RemoteWindowHarness.cpp)
-target_compile_definitions(tst_workspace_colour_sweep PRIVATE NEREUS_BUILD_TESTS)
+target_compile_definitions(tst_workspace_colour_sweep PRIVATE NEREUS_BUILD_TESTS
+    NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data") # The invented log.
 # visual/PreviewScenes.cpp includes "fakes/..." headers, which resolve from
 # tests/ only, as on nereus_visual_preview (tests/visual/CMakeLists.txt).
 target_include_directories(tst_workspace_colour_sweep PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
