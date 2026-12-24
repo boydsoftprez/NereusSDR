@@ -17421,6 +17421,15 @@ void MainWindow::buildMenuBar()
         connect(whatsNewAction, &QAction::triggered, this, []() {
             QDesktopServices::openUrl(AboutDialog::releaseNotesUrl());
         });
+
+        // Chapter 22 of the manual. docs/manual/build_preview.py --website
+        // names the page after its file, 22-logbook.md.
+        QAction* logbookGuideAction = helpMenu->addAction(QStringLiteral("&Logbook Guide"));
+        logbookGuideAction->setObjectName(QStringLiteral("helpLogbookGuide"));
+        logbookGuideAction->setToolTip(QStringLiteral("Open the logbook chapter of the manual on the NereusSDR website"));
+        connect(logbookGuideAction, &QAction::triggered, this, []() {
+            QDesktopServices::openUrl(QUrl(QStringLiteral("https://nereussdr.com/manual/22-logbook.html")));
+        });
     }
 
     helpMenu->addSeparator();

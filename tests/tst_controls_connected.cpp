@@ -413,6 +413,30 @@ private slots:
         QVERIFY(sessions.replace({}, false));
     }
 
+    // Help > Logbook Guide opens the logbook chapter on the website, and is
+    // the entry after What's New.
+    void logbookGuideOpensItsChapter()
+    {
+        UrlCatcher catcher;
+        QDesktopServices::setUrlHandler(QStringLiteral("https"), &catcher, "open");
+        const auto restore = qScopeGuard([] {
+            QDesktopServices::unsetUrlHandler(QStringLiteral("https"));
+        });
+        GuiSessionCoordinator sessions;
+        QVERIFY(sessions.replace({}, false));
+        QAction* whatsNew = actionByText(sessions.window(), QStringLiteral("What's &New"));
+        QAction* guide = actionByText(sessions.window(), QStringLiteral("&Logbook Guide"));
+        QVERIFY(whatsNew != nullptr);
+        QVERIFY(guide != nullptr);
+        QVERIFY(guide->isEnabled());
+        auto* help = qobject_cast<QMenu*>(guide->parent());
+        QVERIFY(help != nullptr);
+        QCOMPARE(help->actions().indexOf(guide), help->actions().indexOf(whatsNew) + 1);
+        guide->trigger();
+        QCOMPARE(catcher.urls, QList<QUrl>{QUrl(QStringLiteral("https://nereussdr.com/manual/22-logbook.html"))});
+        QVERIFY(sessions.replace({}, false));
+    }
+
     // Phone/CW applet: compression gauge, mic profile, mic source and AM
     // carrier reach the transmit settings in a local window.
     void phoneCwControlsReachTheTransmitSettings()
@@ -1088,7 +1112,8 @@ private slots:
                                     QStringLiteral("&Antenna Setup…"),
                                     QStringLiteral("&Diversity..."), QStringLiteral("&GEN"),
                                     QStringLiteral("&VAX Audio..."),
-                                    QStringLiteral("What's &New")}) {
+                                    QStringLiteral("What's &New"),
+                                    QStringLiteral("&Logbook Guide")}) {
             for (QAction* action : actionsByText(window, text)) {
                 texts << action->toolTip();
             }
