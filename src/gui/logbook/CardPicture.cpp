@@ -2,6 +2,7 @@
 // no-port-check: NereusSDR-original picture of a QSL card.
 #include "CardPicture.h"
 
+#include "core/logbook/Activations.h"
 #include "core/logbook/ContactFields.h"
 #include "core/logbook/MapGeometry.h"
 #include "gui/logbook/panels/MapOutlines.h"
@@ -132,8 +133,10 @@ Facts factsOf(const LogContact& contact, const QString& myCall, const QString& m
     out.myCall = field("STATION_CALLSIGN").toUpper();
     if (out.myCall.isEmpty()) { out.myCall = oneLine(myCall).toUpper(); }
     out.myGrid = ContactFields::normalized(QStringLiteral("MY_GRIDSQUARE"), entry.myGridSquare);
-    if (out.myGrid.isEmpty()) { out.myGrid = ContactFields::normalized(QStringLiteral("MY_GRIDSQUARE"), myGrid); }
-
+    // The grid in the settings is that of home, and not of a park or a summit.
+    const bool portable = !Activations::ownPlaces(contact, Activation::Program::Pota).isEmpty()
+        || !Activations::ownPlaces(contact, Activation::Program::Sota).isEmpty();
+    if (out.myGrid.isEmpty() && !portable) { out.myGrid = ContactFields::normalized(QStringLiteral("MY_GRIDSQUARE"), myGrid); }
     out.myGrid = out.myGrid.toUpper(); // As the logbook shows it.
 
     LogEntry me;

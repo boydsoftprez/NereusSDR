@@ -28,7 +28,7 @@ struct Facts {
     std::optional<GeoPosition> home, station; // For the beam map.
 };
 // Of a logged contact. What it does not say about this station is taken from
-// `myCall` and `myGrid`.
+// `myCall` and `myGrid`, but no grid for one made from a park or a summit.
 NEREUS_GUI_EXPORT Facts factsOf(const LogContact& contact, const QString& myCall, const QString& myGrid);
 
 // For the main thread.

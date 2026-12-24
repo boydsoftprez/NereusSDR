@@ -12197,6 +12197,24 @@ void appendCheckScenes(const Add& add)
         press("confirmationsUnmatched");
         captureDialog(ctx, panel, image + QStringLiteral("-none-left"));
         log.answer = {{"ok", true}};
+        if (image.endsWith(QLatin1String("--small"))) {
+            // The latest contact is now one from a park, without a grid there.
+            AppSettings::instance().setValue(QStringLiteral("User/GridSquare"), QStringLiteral("EM85aa"));
+            ChangeSet set;
+            set.opId = QUuid::createUuid();
+            set.changes = {{QUuid::createUuid(), LogAction::Add, 0,
+                            {{"CALL", "K4QSH"}, {"QSO_DATE", "20261220"}, {"TIME_ON", "134600"}, {"BAND", "20m"}, {"MODE", "SSB"},
+                             {"RST_SENT", "59"}, {"NAME", "Alma"}, {"STATION_CALLSIGN", "W1QRA"}, {"MY_POTA_REF", "US-9004"}}}};
+            log.apply(set, [](const ApplyResult&) {});
+            pump(2 * kDialogSettleMs);
+            press("confirmationsCard");
+            for (const auto& [button, part] : {std::pair<const char*, const char*>{"cardNightSky", "-park-night-sky"},
+                                               {"cardBeamMap", "-park-beam-map"}, {"cardPlain", "-park-plain"}}) {
+                press(button);
+                captureDialog(ctx, panel, image + QString::fromLatin1(part));
+            }
+            AppSettings::instance().remove(QStringLiteral("User/GridSquare"));
+        }
         AppSettings::instance().remove(QStringLiteral("User/Callsign"));
     });
     add(QStringLiteral("look-logbook-qrz"), QStringLiteral("Sync"), true, true,

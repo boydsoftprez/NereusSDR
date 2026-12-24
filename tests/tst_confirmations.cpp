@@ -396,6 +396,29 @@ private slots:
         for (const QLabel* label : panel.findChildren<QLabel*>()) { QCOMPARE(label->textFormat(), Qt::PlainText); }
     }
 
+    // The grid in the settings is that of home.
+    void aCardFromAParkNeverSaysTheGridOfHome()
+    {
+        const auto facts = [](const char* more) {
+            LogContact logged;
+            const QByteArray adif = QByteArray("<CALL:6>K1ABCD<BAND:3>20m<MODE:3>SSB<QSO_DATE:8>20261220<TIME_ON:6>120000") + more + "<EOR>";
+            logged.entry = AdifLog::parse(adif).value(0);
+            return CardPicture::factsOf(logged, "W1QRA", "fn31pr");
+        };
+        const CardPicture::Facts home = facts("");
+        QCOMPARE(home.call, "K1ABCD");
+        QCOMPARE(home.myGrid, "FN31PR");
+        for (const char* place : {"<MY_POTA_REF:7>US-9004", "<MY_SOTA_REF:10>W4C/QR-901", "<MY_SIG:4>POTA<MY_SIG_INFO:7>US-9004"}) {
+            const CardPicture::Facts there = facts(place);
+            QCOMPARE(there.myGrid, "");
+            QCOMPARE(there.myCall, "W1QRA");
+            QCOMPARE(there.myPlace, "United States");
+            QVERIFY(there.home && home.home);
+            QVERIFY(there.home->longitudeDeg != home.home->longitudeDeg); // The map has the middle of the country.
+            QCOMPARE(facts((QByteArray(place) + "<MY_GRIDSQUARE:6>EM85aa").constData()).myGrid, "EM85AA");
+        }
+    }
+
     void theCardComesInThreeDesigns()
     {
         LogContact logged;
