@@ -519,8 +519,14 @@ struct IPadShotTests {
         ])))
         _ = stack.band(for: second).band.prepareToDraw(size: CGSize(width: 1206, height: 700), scale: 3)
         #expect(await settle(seconds: 30) { stack.displayRefusals[second] == words })
-        // On screen the pan asks again at its own width, and this Core still has none free.
-        station.refuseNext(FakeStation.subscribeRefusalKey(2), reason: words)
+        // On screen the pan asks again at its own width, as often as its size changes, and this Core still has none free.
+        let refusing = Task.detached {
+            while !Task.isCancelled {
+                station.refuseNext(FakeStation.subscribeRefusalKey(2), reason: words)
+                try? await Task.sleep(for: .milliseconds(5))
+            }
+        }
+        defer { refusing.cancel() }
 
         // SwiftUI builds its accessibility elements only with accessibility on (SetupTypedEntryTests).
         let accessibility = SetupTypedEntryTests.applicationAccessibility()
