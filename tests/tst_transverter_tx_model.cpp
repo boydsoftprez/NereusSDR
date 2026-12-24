@@ -497,7 +497,8 @@ struct Station {
         pump();
         QVERIFY(model.cwSerialKeyInput()->isReading());
     }
-    void press(const QString& source, bool down)
+    // Without `heard` the model has not yet run what the key line posted.
+    void press(const QString& source, bool down, bool heard = true)
     {
         CwxSender* const cwx = model.cwxSender();
         if (source.startsWith(QLatin1String("a serial"))) {
@@ -522,7 +523,7 @@ struct Station {
                                   : sender.holdRemoteKey(epoch, admit);
                 });
         }
-        pump();
+        if (heard) { pump(); }
     }
     static QStringList heldSources()
     {
@@ -1953,6 +1954,127 @@ private slots:
         QTRY_VERIFY2(s.at(sent) >= 0, qPrintable(s.logged()));
         s.press(source, false);
         QTRY_VERIFY2(s.lastAt(QStringLiteral("mox 0")) >= 0, qPrintable(s.logged()));
+        QCOMPARE(s.leftOff(), QString());
+    }
+
+    // MOX let go while the line runs late, with a key pressed that has not gone
+    // out: what was due goes out, and nothing but a press after that raises
+    // MOX and the pins again.
+    void aKeyWaitingAsMoxEndsDoesNotRaiseIt_data()
+    {
+        QTest::addColumn<QString>("source");
+        QTest::addColumn<QString>("then");
+        for (const QString& source : Station::heldSources()) {
+            for (const char* then : {"held", "held, not yet heard of", "let go", "pressed again"}) {
+                QTest::addRow("%s, %s", qPrintable(source), then) << source << QString::fromLatin1(then);
+            }
+        }
+    }
+    void aKeyWaitingAsMoxEndsDoesNotRaiseIt()
+    {
+        using Step = MoxController::CwKeyerStep;
+        constexpr int kPinWaitMs = 150;
+        QFETCH(QString, source);
+        QFETCH(QString, then);
+        const bool again = then == QLatin1String("pressed again");
+        KeyerIdentity phone;
+        phone.deviceId = "phone";
+        const bool remote = source.startsWith(QLatin1String("another device"));
+        const KeyerIdentity keyer = remote ? phone : KeyerIdentity{};
+        const QString sent = Station::sentAs(source);
+        Station s;
+        QVERIFY(s.slice);
+        s.goCw();
+        s.openSerialKey(source == QLatin1String("a serial paddle"));
+        MoxController* const mox = s.model.moxController();
+        mox->setTimerIntervals(kPinWaitMs, 0, 0, 0, 0, 0);
+        const auto count = [&s](const char* entry) {
+            return int(s.connection.log.count(QString::fromLatin1(entry)));
+        };
+
+        mox->setMox(true, keyer);
+        s.press(source, true);                       // in the pin wait
+        QElapsedTimer down;
+        down.start();
+        QVERIFY(s.reaches(Step::On));
+        QTRY_VERIFY2(s.at(sent) >= 0, qPrintable(s.logged()));
+        const qint64 outAt = s.connection.lastMs.value(sent);
+        s.press(source, false);
+        const qint64 heldMs = down.elapsed();
+        QTest::qWait(30);
+        s.press(source, true, then != QLatin1String("held, not yet heard of"));
+        mox->setMox(false, keyer);
+        QVERIFY(!mox->isMox());
+        QCOMPARE(int(mox->cwKeyerStep()), int(Step::Finishing));
+        QCOMPARE(int(s.line().flow()), int(CwKeyLine::Flow::Pass));
+        if (then == QLatin1String("let go") || again) {
+            s.press(source, false);
+        }
+        if (again) {
+            s.press(source, true);
+        }
+        QTRY_VERIFY2(s.at(QStringLiteral("key 0")) >= 0, qPrintable(s.logged()));
+        // The first press in its full length.
+        const qint64 sentMs = s.connection.lastMs.value(QStringLiteral("key 0")) - outAt;
+        QVERIFY2(sentMs >= heldMs - 15,
+                 qPrintable(QStringLiteral("%1 of %2 ms: %3").arg(sentMs).arg(heldMs).arg(s.logged())));
+
+        if (again) {
+            QTRY_COMPARE(count("mox 1"), 2);
+            const int raised = s.lastAt(QStringLiteral("mox 1"));
+            QTRY_VERIFY2(s.lastAt(sent) > raised, qPrintable(s.logged()));
+            QCOMPARE(count("step pins"), 2);
+            s.press(source, false);
+            QTRY_VERIFY2(s.lastAt(QStringLiteral("mox 0")) > raised, qPrintable(s.logged()));
+            QCOMPARE(s.leftOff(), QString());
+            QCOMPARE(count("mox 1"), 2);
+            return;
+        }
+        QCOMPARE(s.leftOff(), QString());
+        QVERIFY2(count("mox 1") == 1 && count("step pins") == 1, qPrintable(s.logged()));
+        s.connection.log.clear();
+        s.press(source, false);
+        QTest::qWait(60);
+        QVERIFY2(s.quiet(), qPrintable(s.logged()));
+        s.press(source, true);
+        QTRY_VERIFY2(s.at(sent) >= 0, qPrintable(s.logged()));
+        s.press(source, false);
+        QTRY_VERIFY2(s.lastAt(QStringLiteral("mox 0")) >= 0, qPrintable(s.logged()));
+        QCOMPARE(s.leftOff(), QString());
+    }
+
+    // Another device's key ended by MOX while its link is paused, and text from
+    // it before the link comes back: the text is sent from its first element.
+    void textAfterAStoppedRemoteKeyIsSentWhole()
+    {
+        KeyerIdentity phone;
+        phone.deviceId = "phone";
+        const QString source = QStringLiteral("another device's key");
+        Station s;
+        QVERIFY(s.slice);
+        s.goCw();
+        MoxController* const mox = s.model.moxController();
+        mox->setMox(true, phone);
+        QVERIFY(s.reaches(MoxController::CwKeyerStep::On));
+        s.press(source, true);
+        QTRY_VERIFY(s.at(QStringLiteral("key 1")) >= 0);
+        const quint32 epoch = s.model.remoteCwActivity().epoch;
+        QVERIFY(s.model.pauseRemoteCw(epoch));
+        QTRY_COMPARE(int(s.line().p1Bits(false)), 0);
+        mox->setMox(false, phone);
+        QVERIFY(s.reaches(MoxController::CwKeyerStep::Off));
+        QTRY_VERIFY(s.at(QStringLiteral("mox 0")) >= 0);
+        QVERIFY(s.model.requestRemoteCwxFor("phone", false,
+            [](CwxSender& sender, quint32 text, const std::function<bool()>& admit) {
+                return sender.sendRemoteText(text, QStringLiteral("I"), admit);
+            }).isEmpty());
+        QCOMPARE(s.model.remoteCwActivity().epoch, epoch);
+        s.connection.log.clear();
+        QVERIFY(s.model.resumeRemoteCw(epoch));
+        QTRY_VERIFY2(s.lastAt(QStringLiteral("mox 0")) >= 0, qPrintable(s.logged()));
+        const QStringList two{QStringLiteral("key 1"), QStringLiteral("key 0"),
+                              QStringLiteral("key 1"), QStringLiteral("key 0")};
+        QCOMPARE(s.connection.log.filter(QRegularExpression(QStringLiteral("^key "))), two);
         QCOMPARE(s.leftOff(), QString());
     }
 

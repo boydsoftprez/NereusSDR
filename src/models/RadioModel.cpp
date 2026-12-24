@@ -38035,11 +38035,13 @@ void RadioModel::wireCwPinSequence()
         if (m_connection && cut) {
             m_connection->cwKeyLine()->drop();
         }
-        // MOX let go, not the hang time's end: another device's key still held
-        // must not come back as a new press when its paused link resumes.
-        if (m_cwxSender && semi && (starting || before == Step::On)
+        // MOX let go, not the hang time's end: a key already down needs a new
+        // press. Another device's still held must not come back as one when
+        // its paused link resumes.
+        if (semi && (starting || before == Step::On)
             && !m_moxController->isMox() && !m_cwAppHangEnds) {
-            m_cwxSender->makeRemoteKeyWait();
+            if (m_connection && now == Step::Finishing) { m_connection->cwKeyLine()->finish(); }
+            if (m_cwxSender) { m_cwxSender->makeRemoteKeyWait(); }
         }
         if (m_cwKeyerController) { m_cwKeyerController->reevaluate(); }
         syncCwPinKeying();
@@ -38130,6 +38132,11 @@ void RadioModel::onCwKeyLineActivity()
         || !m_cwKeyerController->pinsFirst() || !m_cwKeyerController->keyerAllowed()
         || m_cwKeyerController->effectiveBreakInMode() != CwBreakInMode::Semi
         || !m_connection->cwKeyLine()->busy()) {
+        return;
+    }
+    if (m_moxController->cwKeyerStep() == MoxController::CwKeyerStep::Finishing) {
+        // MOX was let go, and the line is busy with what is still due. A key
+        // pressed since then posts again as the line turns to hold it.
         return;
     }
     if (m_moxController->isAppCwKeyHeld() && m_moxController->isMox()) {

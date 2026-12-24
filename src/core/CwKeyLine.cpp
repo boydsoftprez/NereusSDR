@@ -4,6 +4,8 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-24 - Transverters (VHF0-VHF13): MOX let go while the line runs late
+//                (finish). J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-24 - Transverters (VHF0-VHF13): a key pressed while transmit was
 //                refused sends nothing until it is pressed again; Idle, where
 //                MOX starts a key already down. J.J. Boyd (KG4VCF), AI-assisted
@@ -215,7 +217,8 @@ void CwKeyLine::holdFrom(bool startIdleKeys)
         // While passing, every key the line has seen is in one of these. One
         // that is in neither landed just now, its writer waiting for the
         // lock: it is new, and is held for its turn.
-        const quint8 seen = static_cast<quint8>(m_last | m_heldOff.load());
+        // After finish() what it held off is all that is not new.
+        const quint8 seen = static_cast<quint8>((m_finishing ? 0 : m_last) | m_heldOff.load());
         // After Block that is every key down: pressed while transmit was
         // refused, it waits for a new press and not for its turn.
         // After Idle it is too, unless MOX is what ended it.
@@ -250,10 +253,20 @@ void CwKeyLine::pass()
         } else if (before != Flow::Hold) {
             noteLocked(at);
         }
+        m_finishing = false;
         m_delay = m_waiting.empty() ? Clock::duration{0} : at - m_waiting.front().at;
     }
     if (m_onChange) {
         m_onChange();
+    }
+}
+
+void CwKeyLine::finish()
+{
+    const std::lock_guard<std::mutex> lock(m_mutex);
+    if (m_flow.load(std::memory_order_relaxed) == Flow::Pass) {
+        holdOffDownLocked();
+        m_finishing = true;
     }
 }
 

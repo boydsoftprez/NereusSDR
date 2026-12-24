@@ -15,6 +15,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-24 - Transverters (VHF0-VHF13): MOX let go while the line runs late
+//                (finish). J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-24 - Transverters (VHF0-VHF13): a key pressed while transmit was
 //                refused sends nothing until it is pressed again; Idle, where
 //                MOX starts a key already down. J.J. Boyd (KG4VCF), AI-assisted
@@ -96,6 +98,9 @@ public:
     // Hold with MOX on: from Idle, the keys already down wait for their turn.
     void holdForMox();
     void pass();
+    // MOX was let go while passing. What waits still goes out, and the hold
+    // that follows keeps only a key pressed after this.
+    void finish();
     // Forgets what waits and what is down. A key still held reads up until
     // it has been released and pressed again. Nothing in Direct.
     void drop();
@@ -170,6 +175,7 @@ private:
     mutable std::deque<Change> m_waiting;
     mutable quint8 m_out{0};
     quint8 m_last{0};        // the last bits noted
+    bool m_finishing{false}; // finish() came after the last pass()
     bool m_lastPaddle{false};
     Clock::duration m_delay{0};
     Clock::time_point m_lastAt{};

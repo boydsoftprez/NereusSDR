@@ -399,6 +399,40 @@ private slots:
         QCOMPARE(int(line.p1Bits(false)), 1);
     }
 
+    // MOX let go while the line runs late: what is due still goes out, and
+    // of the keys down in the end only one pressed since then is kept.
+    void afterFinishOnlyANewPressIsKept()
+    {
+        for (const bool again : {false, true}) {
+            CwKeyLine line;
+            CwKeyLine::Clock::time_point t{};
+            line.setClockForTest([&t] { return t; });
+            const auto to = [&t](int ms) { t = CwKeyLine::Clock::time_point{} + std::chrono::milliseconds(ms); };
+            line.hold();
+            line.setCwx(true);
+            to(50); line.pass();                 // 50 ms late
+            line.setCwx(false);
+            to(60); line.setDash(true);
+            line.finish();
+            to(70);
+            if (again) {
+                line.setDash(false);
+                line.setDash(true);
+            }
+            to(99); QCOMPARE(int(line.p1Bits(false)), 1);
+            to(100); QCOMPARE(int(line.p1Bits(false)), 0);
+            int posts = 0;
+            line.setOnActivity([&posts] { ++posts; });
+            line.hold();
+            QCOMPARE(line.busy(), again);
+            QCOMPARE(posts, int(again));
+            line.pass();
+            QCOMPARE(int(line.p1Bits(false)), again ? 2 : 0);
+            line.hold();                         // no finish() this time
+            QVERIFY(!line.busy());
+        }
+    }
+
     // A key that lands just as the line turns from passing keys on to
     // holding them is held for its turn, not lost.
     void aKeyLandingAsTheLineTurnsToHoldIsKept()
