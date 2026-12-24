@@ -129,6 +129,43 @@ private slots:
         for (const LogContact& one : rows) { QCOMPARE(one.field("FREQ_RX").isEmpty(), one.entry.call == "K2ABCD"); }
     }
 
+    // A second slice on another band is no crossband contact.
+    void aSliceOnAnotherBandIsNotWhereItListens()
+    {
+        const WavelogRadio radio{{14205000, "USB", 'A'}, WavelogSlice{7185000, "LSB", 'B'}};
+        Desk desk;
+        ContactInProgress& entry = desk.entry;
+        const auto logged = [&](const QString& call) {
+            entry.setCall(call);
+            entry.log();
+            [&] { QTRY_VERIFY(!entry.isSaving()); }();
+            for (const LogContact& one : desk.rows()) {
+                if (one.entry.call == call) { return one; }
+            }
+            return LogContact();
+        };
+        entry.setRadio(RadioNow::from(radio));
+        LogContact row = logged("K1ABCD");
+        QCOMPARE(row.entry.freqMHz, 14.205);
+        QCOMPARE(row.entry.band, "20m");
+        QCOMPARE(row.field("FREQ_RX"), "");
+        QCOMPARE(row.field("BAND_RX"), "");
+        // One who does work crossband says so.
+        entry.setCall("K2ABCD");
+        entry.type("FREQ_RX", "7.185");
+        entry.type("BAND_RX", "40m");
+        row = logged("K2ABCD");
+        QCOMPARE(row.field("FREQ_RX").toDouble(), 7.185);
+        QCOMPARE(row.field("BAND_RX"), "40m");
+        // XIT moves only what is transmitted.
+        entry.setRadio(RadioNow::from(WavelogRadio{{14206200, "USB", 'A'}, WavelogSlice{14205000, "USB", 'A'}}));
+        row = logged("K3ABCD");
+        QCOMPARE(row.entry.freqMHz, 14.2062);
+        QCOMPARE(row.field("FREQ_RX").toDouble(), 14.205);
+        // Where a station is heard, for a spot of it.
+        QCOMPARE(RadioNow::from(radio).rxHz, 7185000);
+    }
+
     // Without a saved location, the settings know who and where the station is.
     void saysWhoLoggedItWithoutALocation()
     {

@@ -452,10 +452,11 @@ void ContactInProgress::log()
         put("MODE", mode);
         put("SUBMODE", submode);
     }
+    // A slice on another band is one the operator also listens to, and not where
+    // this station is.
     if (m_radio.known && m_radio.rxHz > 0) {
         const double mhz = static_cast<double>(m_radio.rxHz) / 1e6;
-        put("FREQ_RX", QString::number(mhz, 'f', 6));
-        if (const QString on = ContactFields::bandOf(mhz); on != band()) { put("BAND_RX", on); }
+        if (const QString on = ContactFields::bandOf(mhz); !on.isEmpty() && on == m_radio.band) { put("FREQ_RX", QString::number(mhz, 'f', 6)); }
     }
     for (auto it = m_typed.cbegin(); it != m_typed.cend(); ++it) { put(it.key(), it.value()); }
     if (contact.fields.contains("GRIDSQUARE")) {
