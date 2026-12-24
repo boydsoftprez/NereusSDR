@@ -3728,6 +3728,7 @@ nereus_add_test(tst_workspace_colour_sweep
     visual/PreviewScenes.cpp
     visual/ControlsSheet.cpp
     visual/PreviewData.cpp
+    fakes/FakeBandStackAccess.h
     fakes/RemoteWindowHarness.cpp)
 target_compile_definitions(tst_workspace_colour_sweep PRIVATE NEREUS_BUILD_TESTS)
 # visual/PreviewScenes.cpp includes "fakes/..." headers, which resolve from
