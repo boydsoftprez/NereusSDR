@@ -2775,6 +2775,14 @@ elseif(UNIX)
     foreach(_nereus_shared_target NereusCore NereusSDRLib)
         set_target_properties(${_nereus_shared_target} PROPERTIES
             INSTALL_RPATH "$ORIGIN")
+        # RNNoise (NR3) stays private to the library. An ELF plugin that
+        # bundles its own RNNoise under the same names would otherwise have
+        # its calls bound to this copy, whose model layout differs, and crash
+        # in compute_rnn (the RNNoise plugin by werman did on a Rock 5C).
+        # macOS (two-level namespace) and Windows (per-DLL imports) do not
+        # look symbols up this way. tst_vst3_plugin checks it.
+        target_link_options(${_nereus_shared_target} PRIVATE
+            "LINKER:--exclude-libs,librnnoise_static.a")
     endforeach()
 endif()
 

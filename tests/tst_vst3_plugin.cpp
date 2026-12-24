@@ -27,6 +27,10 @@
 
 #include "core/plugins/Vst3Plugin.h"
 
+#ifdef Q_OS_LINUX
+#include <dlfcn.h>
+#endif
+
 using namespace NereusSDR;
 
 namespace {
@@ -77,6 +81,21 @@ class TestVst3Plugin : public QObject {
     Q_OBJECT
 
 private slots:
+#ifdef Q_OS_LINUX
+    // A plugin that bundles RNNoise looks its own functions up in the
+    // process's global scope first. The Core's copy (NR3) must not be there:
+    // its model layout differs, and the plugin crashed the Core in it.
+    void coreRnnoiseIsNotVisibleToPlugins()
+    {
+        // The lookup works at all: this one the Core does export.
+        QVERIFY(dlsym(RTLD_DEFAULT, "SetRXARNNRRun") != nullptr);
+        for (const char* name : {"compute_rnn", "init_rnnoise", "rnnoise_create",
+                                 "rnnoise_process_frame", "rnn_compute_generic_conv1d"}) {
+            QVERIFY2(dlsym(RTLD_DEFAULT, name) == nullptr, name);
+        }
+    }
+#endif
+
     void loadsAdelayAndDescribesIt()
     {
         QString error;
