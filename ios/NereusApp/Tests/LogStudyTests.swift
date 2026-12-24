@@ -262,7 +262,8 @@ struct LogStudyTests {
         model.typed = "US-9007"
         await model.start()
         await model.finish(.pota)
-        #expect(model.shared == nil && model.problem == LogActivations.nothingText)
+        // The page says it once, under the button to share again.
+        #expect(model.shared == nil && model.problem == nil && model.shown[.pota]?.contacts.isEmpty == true)
         await shack.app.disconnect()
     }
 

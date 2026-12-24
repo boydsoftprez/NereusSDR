@@ -481,6 +481,14 @@ final class LogbookModel {
         return count == 0 ? nil : "\(LogbookText.contacts(count)) \(count == 1 ? "is" : "are") only on this \(LogbookText.here)."
     }
 
+    /// What the Core did not do, and that it has another log. The offer says
+    /// the latter in its own words, so that waits until the offer is answered.
+    var notices: [String] {
+        onlyHereTitle == nil ? client.notices : client.notices.filter { $0 != LogbookCopy.anotherLogText }
+    }
+
+    func dismissNotices() { client.dismissNotices(notices) }
+
     /// "The Core's log is without them: K1QSH, K2QSH and 4 more."
     var onlyHereText: String {
         let only = client.onlyHere, more = only.count - only.calls.count

@@ -11,6 +11,7 @@ import NereusMedia
 import NereusModels
 @testable import NereusSDR
 import Testing
+import UIKit
 
 /// R-IOS-16, R-IOS-08, D19, D23, D36, D65, D69, D70, D71, D72: ``ConnectionFlow``
 /// driven against ``FakeStation``. Codes and keys are made at run time;
@@ -4208,7 +4209,9 @@ struct ConnectionFlowTests {
         let id = station.identity.publicKey, core = Base64URL.encode(id), logbook = harness.app.logbook
         harness.flow.requestRemove(identityKey: id)
         #expect(harness.flow.waitingToSend == 0)
-        #expect(ConnectionFlow.removeConfirmation(waiting: 0) == ConnectionFlow.removeConfirmationText)
+        let here = UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "phone"
+        #expect(ConnectionFlow.removeConfirmation(waiting: 0) == "This removes the saved Core and its addresses from this \(here). "
+            + "It does not remove this \(here) from the Core's Devices list.")
         harness.flow.cancelRemove()
         await logbook.use(core: core)
         for call in ["K4QSH", "K7QRC"] {

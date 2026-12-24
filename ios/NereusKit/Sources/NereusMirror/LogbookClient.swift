@@ -248,8 +248,9 @@ public final class LogbookClient {
         }
     }
 
-    public func dismissNotices() {
-        notices = []
+    /// Takes away the notices that were read. One that was not shown yet stays.
+    public func dismissNotices(_ read: [String]) {
+        notices.removeAll(where: read.contains)
     }
 
     // MARK: Inside state

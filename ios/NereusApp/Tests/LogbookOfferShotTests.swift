@@ -32,18 +32,21 @@ struct LogbookOfferShotTests {
             let edges = isPad ? UIEdgeInsets(top: 24, left: 0, bottom: 20, right: 0)
                 : way == "side" ? UIEdgeInsets(top: 0, left: 47, bottom: 21, right: 47) : UIEdgeInsets(top: 47, left: 0, bottom: 34, right: 0)
             @MainActor func shoot(_ name: String, _ segment: LogbookPage.Segment, route: [ToolsTab.Page] = [.logbook],
-                       type: DynamicTypeSize = .large) async throws {
+                       type: DynamicTypeSize = .large, notice: Bool? = nil) async throws {
                 study.segment = segment
                 try await LogbookWindow.open(shack, size, edges: edges, route: route, type: type) { page in
                     await page.settle()
+                    if let notice {
+                        #expect((page.element("logbook.notice") != nil) == notice, "\(way) \(name)")
+                    }
                     LogButtonShotTests.write(page.window, "\(device)-\(way)-\(name)")
                 }
             }
             logbook.dismissDone()
-            try await shoot("offer", .contacts)
+            try await shoot("offer", .contacts, notice: false)
             try await shoot("offer-settings", .contacts, route: [.logbook, .logbookSettings])
             await logbook.leaveOnlyHere()
-            try await shoot("offer-left-out", .contacts)
+            try await shoot("offer-left-out", .contacts, notice: true)
             await logbook.undo(try #require(logbook.done).group)
             #expect(logbook.onlyHereTitle != nil)
             study.activations.program = .pota
@@ -55,6 +58,8 @@ struct LogbookOfferShotTests {
             await study.activations.start()
             try await shoot("activate-running", .activate)
             await study.activations.finish(.pota)
+            #expect(study.activations.problem == nil && study.activations.shared == nil)
+            try await shoot("activate-finished-empty", .activate)
             study.desk.award = .states
             study.desk.entry = "TX"
             try await shoot("awards", .awards)

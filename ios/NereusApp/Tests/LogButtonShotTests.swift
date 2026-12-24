@@ -265,6 +265,24 @@ struct LogButtonShotTests {
     static let before = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .appendingPathComponent("Fixtures/radio-screen-fb217a34a.json")
 
+    /// The controls that are not where the record has them. It was made on a
+    /// 3x screen: a 2x one, such as an iPhone SE's, rounds a place by up to
+    /// half a point, which is allowed there and nowhere else.
+    private static func moved(_ now: [String: [CGFloat]], from was: [String: [CGFloat]]) -> [String] {
+        let screen = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.screen
+        let allowed: CGFloat = screen?.scale == 2 ? 0.5 : 0
+        return Set(now.keys).union(was.keys).sorted().compactMap { id in
+            guard let here = now[id], let there = was[id], here.count == there.count else {
+                return "\(id) is only in one"
+            }
+            return zip(here, there).allSatisfy { abs($0 - $1) <= allowed } ? nil : "\(id) \(there) -> \(here)"
+        }
+    }
+
+    private static func places(_ frames: [String: CGRect]) -> [String: [CGFloat]] {
+        frames.mapValues { [$0.minX, $0.minY, $0.width, $0.height] }
+    }
+
     @Test("with LOG off, every other control is exactly where it was before LOG", .timeLimit(.minutes(20)))
     func everythingElseStays() async throws {
         let screen = try await LogRadioScreen()
@@ -282,7 +300,7 @@ struct LogButtonShotTests {
                             screen.settings.voiceButtonShown = state.voice
                             try await screen.key(state.keyed)
                             let name = "\(phone) \(sideways ? "sideways" : "upright") \(slices) slices \(state.name)"
-                            now[name] = await screen.settled(window).mapValues { [$0.minX, $0.minY, $0.width, $0.height] }
+                            now[name] = Self.places(await screen.settled(window))
                         }
                         try await screen.key(false)
                     }
@@ -300,7 +318,8 @@ struct LogButtonShotTests {
         let before = try JSONDecoder().decode([String: [String: [CGFloat]]].self, from: Data(contentsOf: Self.before))
         #expect(Set(before.keys) == Set(now.keys))
         for (name, frames) in before {
-            #expect(now[name] == frames, "\(name)")
+            let moved = Self.moved(now[name] ?? [:], from: frames)
+            #expect(moved.isEmpty, "\(name): \(moved)")
         }
     }
 
@@ -346,7 +365,9 @@ struct LogButtonShotTests {
                             let was = try #require(before[name]).mapValues { CGRect(x: $0[0], y: $0[1], width: $0[2], height: $0[3]) }
                             states += 1
                             #expect(frames["ptt"] != nil && frames["ptt"] == was["ptt"], "\(name): PTT moved")
-                            #expect(frames.filter { !Self.mayMove($0.key) } == was.filter { !Self.mayMove($0.key) }, "\(name)")
+                            let moved = Self.moved(Self.places(frames.filter { !Self.mayMove($0.key) }),
+                                                   from: Self.places(was.filter { !Self.mayMove($0.key) }))
+                            #expect(moved.isEmpty, "\(name): \(moved)")
                             // The flag of a slice under the button block was under it before LOG too.
                             let new = Self.touching(frames).subtracting(Self.touching(was)).filter {
                                 !($0.contains("bandColumn") && $0.contains("lagD"))
@@ -374,7 +395,8 @@ struct LogButtonShotTests {
                             if !sideways {
                                 var rest = frames
                                 rest["logButton"] = nil
-                                #expect(rest.mapValues { [$0.minX, $0.minY, $0.width, $0.height] } == before[name], "\(name)")
+                                let moved = Self.moved(Self.places(rest), from: Self.places(was))
+                                #expect(moved.isEmpty, "\(name): \(moved)")
                             }
                         }
                         try await screen.key(false)

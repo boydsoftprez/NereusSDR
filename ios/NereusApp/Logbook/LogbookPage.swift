@@ -142,9 +142,9 @@ struct LogbookPage: View {
         if model.client.waiting > 0, let reason = model.reason {
             LogbookChrome.Notice(title: reason, text: waitingText, identifier: "logbook.waiting")
         }
-        ForEach(Array(model.client.notices.enumerated()), id: \.offset) { index, text in
-            LogbookChrome.Notice(title: nil, text: text, button: index == model.client.notices.count - 1 ? "OK" : nil,
-                                 identifier: "logbook.notice") { model.client.dismissNotices() }
+        ForEach(Array(model.notices.enumerated()), id: \.offset) { index, text in
+            LogbookChrome.Notice(title: nil, text: text, button: index == model.notices.count - 1 ? "OK" : nil,
+                                 identifier: "logbook.notice") { model.dismissNotices() }
         }
         if let done = model.done {
             LogbookChrome.Notice(title: done.text, text: model.undoRefusal?.reason, button: "Undo", second: "OK",

@@ -186,7 +186,8 @@ final class ActivationModel {
         do {
             let made = try await book(for: activation).files(activation)
             guard made.problem == nil else {
-                problem = made.problem
+                // Without a contact, the page has that under the button to share again.
+                problem = shown[program]?.contacts.isEmpty == true ? nil : made.problem
                 return
             }
             var notes = made.files.count > 1 && program == .pota ? ["Each park gets a file of its own."] : []

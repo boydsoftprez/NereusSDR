@@ -441,8 +441,8 @@ final class ConnectionFlow: ObservableObject {
     static let renameNoAnswerText = "The Core didn't answer. Try again."
     static let renameNeedsPairingText = "Pair with this Core again first."
     static let renameBusyText = "Wait until this connection is made."
-    static let removeConfirmationText =
-        "This removes the saved Core and its addresses from this phone. It does not remove this phone from the Core's Devices list."
+    static let removeConfirmationText = "This removes the saved Core and its addresses from this \(LogbookText.here). "
+        + "It does not remove this \(LogbookText.here) from the Core's Devices list."
     /// The question, with what this phone has for that Core's log and could not send.
     static func removeConfirmation(waiting: Int) -> String {
         guard waiting > 0 else { return removeConfirmationText }

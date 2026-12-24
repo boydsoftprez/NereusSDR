@@ -80,8 +80,8 @@ struct AboutAppTests {
         let notices = try LicenseNotice.load()
         #expect(notices.map(\.name) == ["Opus", "libdatachannel", "libjuice", "libsrtp", "usrsctp",
                                           "plog", "Mbed TLS", "libsodium", "spake2-ee"])
-        // The country file is shown with them, and the logbook reads the copy in the app.
-        #expect(try LicenseNotice.loadData().map(\.name) == ["Country file (cty.dat)"])
+        // The logbook's data is shown with them, and it reads the country file in the app.
+        #expect(try LicenseNotice.loadData().map(\.name) == ["Country file (cty.dat)", "Natural Earth (map outlines)"])
         #expect(!CallsignCountry.bundled.isEmpty)
         let url = try #require(Bundle.main.url(forResource: "PhoneLicense", withExtension: "txt"))
         let licence = try String(contentsOf: url, encoding: .utf8)

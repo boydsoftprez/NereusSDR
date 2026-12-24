@@ -503,7 +503,7 @@ func putInStep(_ copy: LogbookCopy, _ core: FakeCoreLog, _ device: FakeCoreLog.D
             after = page.next
         } while after != 0
         let notices = try await again.finishCopy()
-        #expect(notices == ["The Core has another log now. The copy of the old one was kept on this device. 20 contacts are only in that copy."])
+        #expect(notices == [LogbookCopy.anotherLogText])
         #expect(try await again.page(LogFilter(), offset: 0, limit: 0).total == 26)
         try await putInStep(again, core, phone)
         #expect(core.contact(uid) != nil)
@@ -562,7 +562,7 @@ func putInStep(_ copy: LogbookCopy, _ core: FakeCoreLog, _ device: FakeCoreLog.D
         }
         #expect(core.book != book)
         #expect(try await copyAll(copy)
-            == ["The Core has another log now. The copy of the old one was kept on this device. 2 contacts are only in that copy."])
+            == [LogbookCopy.anotherLogText])
         #expect(try kept().count == 1)
         #expect(try await copy.page(LogFilter(), offset: 0, limit: 9).rows.map(\.call) == ["K1QSH"], "nothing is added without a yes")
 
@@ -610,7 +610,7 @@ func putInStep(_ copy: LogbookCopy, _ core: FakeCoreLog, _ device: FakeCoreLog.D
         default: break
         }
         #expect(try await copyAll(copy)
-            == ["The Core has another log now. The copy of the old one was kept on this device. 1 contact is only in that copy."])
+            == [LogbookCopy.anotherLogText])
         #expect(try await copy.onlyHere().calls == ["K2QSH"])
         #expect(try kept().count == 1)
         // The same again: nothing is missing now, so no file and no words.

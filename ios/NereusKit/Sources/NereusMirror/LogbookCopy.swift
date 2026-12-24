@@ -883,8 +883,8 @@ public actor LogbookCopy {
         + "WHERE o.confirmed=0 AND json_extract(j.value,'$.action')='add')"
 
     /// Keeps the old copy in a file of its own when the new one is without
-    /// something of it. Returns the file, and how many contacts it has alone.
-    private func keepOld(_ incoming: Incoming, isAnother: Bool) throws -> (file: URL, alone: Int)? {
+    /// something of it. Returns the file.
+    private func keepOld(_ incoming: Incoming, isAnother: Bool) throws -> URL? {
         let alone = Int(try file.int("SELECT count(*) FROM contacts c WHERE \(Self.alone)") ?? 0)
         if alone == 0 {
             // Another log is another one also where only a detail is different.
@@ -905,7 +905,7 @@ public actor LogbookCopy {
             try? FileManager.default.removeItem(at: kept)
             throw error
         }
-        return (kept, alone)
+        return kept
     }
 
     /// In the copy in use, and neither in the new one nor on its way to the Core.
@@ -924,17 +924,16 @@ public actor LogbookCopy {
             try replace(with: incoming)
         } catch {
             if let kept {
-                try? FileManager.default.removeItem(at: kept.file)
+                try? FileManager.default.removeItem(at: kept)
             }
             throw error
         }
         self.incoming = nil
-        guard let kept else {
-            return []
-        }
-        let alone = kept.alone == 0 ? "" : kept.alone == 1 ? " 1 contact is only in that copy." : " \(kept.alone) contacts are only in that copy."
-        return ["The Core has another log now. The copy of the old one was kept on this device." + alone]
+        return kept == nil ? [] : [Self.anotherLogText]
     }
+
+    /// Said once the old copy was kept. How many contacts are only in it is the offer's to say (``onlyHere()``).
+    public static let anotherLogText = "The Core has another log now. The copy of the old one was kept on this device."
 
     private func replace(with incoming: Incoming) throws {
         try file.atOnce {
