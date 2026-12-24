@@ -11,17 +11,17 @@ or [HF-Auto](#try-the-hf-auto-meter-on-the-desktop).
 
 ## Log contacts and keep a logbook
 
-The [station logbook](logbook.md) logs your contacts, keeps backups and keeps
+The [station logbook](22-logbook.md) logs your contacts, keeps backups and keeps
 them in step with Wavelog, QRZ, eQSL and LoTW. It is not in a released
 version yet. On the desktop, open it with **Tools > Logbook...** or the
 **Logbook** button on the **QSO Log** applet
 (**Containers > Applets > QSO Log**).
 
-- [Log a contact](logbook.md#log-a-contact)
-- [Correct, delete and undo](logbook.md#correct-delete-and-undo)
-- [Import and export ADIF](logbook.md#import-and-export)
-- [Set up Wavelog and the other services](logbook.md#set-up-the-services)
-- [Back up and restore](logbook.md#backups-and-restoring)
+- [Log a contact](22-logbook.md#log-a-contact)
+- [Correct, delete and undo](22-logbook.md#correct-delete-and-undo)
+- [Import and export ADIF](22-logbook.md#import-and-export)
+- [Set up Wavelog and the other services](22-logbook.md#set-up-the-services)
+- [Back up and restore](22-logbook.md#backups-and-restoring)
 
 **Color spots by DXCC history**, on the **Display** tab of **Spot Hub**, marks
 spots by what you need: red for a new country, orange for a new band, gold for

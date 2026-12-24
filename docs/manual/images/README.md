@@ -245,17 +245,19 @@ the operator present.
 ## Station logbook captures
 
 `logbook-*.png` show an invented log and come from the desktop preview scenes
-and the iPhone simulator tests, on 23 December 2026. They are reduced copies,
-not preserved originals. Retake them once country flags are on the screens.
+and the iPhone and iPad simulator tests, on 23 December 2026. Most are reduced
+copies, not preserved originals.
 
 | File | Scene |
 | --- | --- |
 | `logbook-operate.png` | `look-logbook-operate` |
 | `logbook-import.png` | `look-logbook-log-import` |
-| `logbook-backups.png` | `look-logbook-backups-filled` |
+| `logbook-backups.png` | `look-logbook-backups-log-gone-filled` |
 | `logbook-services.png` | `look-dialog-setup-logbook-overview--tall` |
 | `logbook-wavelog.png` | `look-dialog-setup-logbook-wavelog--tall` |
 | `logbook-question.png` | `look-logbook-question-both-changed` |
 | `logbook-send-spot.png` | `look-logbook-send-spot--ready` |
 | `logbook-parks.png` | `look-logbook-parks` |
-| `logbook-iphone-entry.png` | iPhone `entry-filled` |
+| `logbook-iphone-entry.png` | iPhone `entry-worked` |
+| `logbook-iphone-offer.png` | iPhone `phone-up-offer` |
+| `logbook-ipad.png` | iPad `side-contacts` |

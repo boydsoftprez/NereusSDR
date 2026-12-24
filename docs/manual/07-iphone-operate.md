@@ -208,7 +208,7 @@ To end normally, unkey first and verify the PTT state is receive. Open **Radio >
 
 With a Core that has the station logbook, tap **LOG** on the radio screen, or
 open **Tools > Logbook**. The phone keeps its own copy of the log and works
-with no signal. See [the logbook on iPhone and iPad](logbook.md#iphone-and-ipad).
+with no signal. See [the logbook on iPhone and iPad](22-logbook.md#iphone-and-ipad).
 The logbook is not in a released version yet.
 
 ## Turn the antenna with the Rotor page

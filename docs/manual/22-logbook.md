@@ -5,14 +5,20 @@ them in step with Wavelog, QRZ, eQSL and LoTW. Your log works without any of
 those, so add only what you use.
 
 The logbook is new work that is not in a released version yet. It has been
-checked with invented contacts and stand-in services. It has not yet been
-tried on a real radio, or with a real Wavelog, QRZ, eQSL, LoTW or DX cluster
-sign-in.
+checked with invented contacts. The exchange with Wavelog was tried on a
+throwaway Wavelog 3.2.6. LoTW, QRZ, eQSL, POTA, SOTAwatch, a DX cluster,
+WSJT-X and a real radio have not been tried yet.
 
-The pictures use an invented log. Country flags are being added to the
-screens, and the pictures do not show them yet.
+The pictures use an invented log.
 
-Nothing in the logbook keys your radio.
+Country flags show beside country names on the desktop, iPhone and iPad. A few
+countries have none, and a flag is left out where it would crowd the name. The
+band map and the alert strip have none.
+
+One thing in the logbook keys your radio: the **PTT** button on the iPhone's
+logging sheet, on the iPad's logging card, and on the iPad's **Log** panel while
+the on-screen keyboard is up. Logging, tuning to a spot, sending a spot, WSJT-X
+and **Turn beam** do not. The desktop logbook has no transmit button.
 
 - [Before you upgrade](#before-you-upgrade)
 - [Open the logbook](#open-the-logbook)
@@ -60,7 +66,8 @@ To go back to the older version:
 ## Open the logbook
 
 On the desktop, choose **Tools > Logbook...**. The **Logbook** button on the
-**QSO Log** panel opens it too.
+**QSO Log** panel opens it too. **Help > Logbook Guide** opens this chapter in
+your browser.
 
 The logbook window is its own window. The buttons along the top are ready-made
 layouts: **Operate**, **Map**, **Digital**, **DX chase**, **Contest**,
@@ -94,10 +101,12 @@ not sent to either one.
 3. Press **Enter**, or click **Log contact** (**Log QSO** on the QSO Log
    panel).
 
-Frequency, band, mode and UTC time come from your transmit slice. In a split,
-the frequency you listen on is saved too, when it is on the same band. In DIGU and DIGL, choose the mode,
+Frequency, band, mode and UTC time come from your transmit slice, XIT included.
+In a split, the frequency you listen on is saved too, when it is on the same
+band. A slice on another band is not saved. In DIGU and DIGL, choose the mode,
 such as FT8: the radio does not know which one it is. **Esc** or **Clear**
-empties the form without saving.
+empties the form without saving. If a spot replaces what you had typed,
+**Go back to** that callsign brings it back.
 
 The lamps tell you about the station: **NEW COUNTRY**, **NEW BAND**,
 **NEW MODE**, **DUPE**, **NEED QSL**, **ALERT**, **LoTW** and **QRZ**. A small
@@ -108,6 +117,10 @@ older contact.
 
 A second contact with the same station is allowed. **DUPE** only warns you.
 
+While a park, summit or contest is running, a line says so in **New contact**,
+on the **QSO Log** panel and beside the layout buttons, with **Finish** or
+**End**.
+
 ## Correct, delete and undo
 
 In the **Log** panel:
@@ -116,11 +129,15 @@ In the **Log** panel:
   fields and click **Save**. Only the fields you change are saved. **History**
   shows what changed, when and where.
 - Select several contacts to change one field on all of them. Where they
-  differ, **Clear** beside the field makes it blank in all of them. **Cancel**
-  stops a large change and says how many were changed.
+  differ, **Clear** beside the field, or **Not set** in a list, makes it blank
+  in all of them. **Cancel** stops a save that is running and says how many
+  were changed.
 - To delete, open **More** and choose **Delete**, or press the **Delete** key.
   The contact moves to **Deleted**. Click **Undo**, or find it under the
   **Deleted** filter and **Restore** it.
+
+A change to many contacts shows its progress with **Stop**, then offers
+**Undo**. It carries on if you close the window.
 
 **Sync** shows **Changes to your log**, each with **Undo**. An undo is refused
 if the contact was changed again later.
@@ -132,13 +149,13 @@ their own websites if it matters.
 
 Click **Import...** and choose an ADIF file. You see a count of what is new,
 what you already have, what is close to one you have, and what cannot be read.
-Nothing is added until you press **Add**.
+Nothing is added until you press the **Add** button.
 
 [![The import preview, listing new, already logged, close and unreadable contacts](images/logbook-import.png)](images/logbook-import.png)
 
-Imported contacts go into your log only. To send them to your services, click
-**Send these to my services** afterwards. The line above the button names the
-services. They are the ones you have turned on. **Undo** takes the import back.
+Imported contacts go into your log only. To send them on, click **Send these to
+my services** afterwards. They go to every service you have turned on, and the
+line above the button names them. **Undo** takes the import back.
 
 **Export** saves ADIF (all, shown or selected), a CSV table, or Cabrillo for
 a contest.
@@ -157,8 +174,6 @@ It keeps the last 14 nightly, 8 weekly, 10 made before a change, and 10 you
 asked for with **Back up now**.
 
 To see them, open **Panels** and choose **Backups**, or use the **Sync** layout.
-
-[![The Backups panel, showing what restoring one backup would do](images/logbook-backups.png)](images/logbook-backups.png)
 
 1. Click **Look...** beside a backup. You see what it would bring back, move to
    **Deleted**, or change. Nothing has happened yet.
@@ -179,10 +194,18 @@ If the log file is missing, empty or damaged, the logbook says so and does not
 make a new one by itself. Choose a backup and press **Look...**, then
 **Use this backup**, or choose **Start a new, empty log**.
 
-A backup can be older than your last contacts. If this computer still has
-contacts that the log now lacks, the logbook says how many. Click **Fix...** to
-open **Backups**, then **Add to the log** or **Leave out**. **Undo** takes either
-back. Contacts that are in **Deleted** are not offered.
+[![The Backups panel after the log file was lost, with one backup opened and Use this backup](images/logbook-backups.png)](images/logbook-backups.png)
+
+### Contacts only one device has
+
+A backup can be older than your last contacts. A computer, iPhone or iPad that
+keeps its own copy may then have contacts that the Core's log lacks. It says how
+many. On the desktop, click **Fix...** to open **Backups**. Then click **Add to
+the log** or **Leave out**. On an iPhone or iPad the same buttons are at the
+top of the Logbook. **Undo** takes either back. Contacts that are in
+**Deleted** are not offered.
+
+[![An iPhone offering to add 9 contacts that are only on the phone, with Add to the log and Leave out](images/logbook-iphone-offer.png)](images/logbook-iphone-offer.png)
 
 ## Set up the services
 
@@ -198,13 +221,17 @@ or support bundles.
 
 On a Linux Core, the Core needs a storage key before it can keep any sign-in.
 See **Shared logbook and Wavelog on a paired Core** in the
-[README](../../README.md). Without it the page says
+[README](https://github.com/boydsoftprez/NereusSDR/blob/main/README.md#shared-logbook-and-wavelog-on-a-paired-core). Without it the page says
 **This Core has no safe place to keep a sign-in.**
 
 When you turn on **Send new contacts** and you already have older ones, you are
 asked. Choose **Only new ones from now on** or **Send them too**. On the
 **Your QRZ logbook** panel the buttons are **Start from today** and **Send the
-older ones too**.
+older ones too**. If a page later says that contacts from before a day were not
+sent, **Send them too** beside it sends them.
+
+If you sign in to a different QRZ logbook or eQSL account, sending turns off.
+Turn it on again, and you are asked about older contacts again.
 
 ### Wavelog
 
@@ -212,13 +239,14 @@ Wavelog is kept in step both ways.
 
 1. In Wavelog, open your account menu and choose **API Keys**. Under **API
    Tokens (API v2)**, make a token and tick these five: **Read QSOs**,
-   **Create and update QSOs**, **Delete QSOs**, **Read your station
-   locations**, and **Create and update radios**. Wavelog itself calls the
-   fourth one **Read station locations**. Wavelog shows the key only once.
+   **Create and update QSOs**, **Delete QSOs**, **Read station locations** and
+   **Create and update radios**. Wavelog shows the key only once. This kind of
+   key needs Wavelog 3.1.0 or later.
 2. On the **Wavelog** page, enter your **Address** and the **Key**, and click
    **Test and save**. A missing permission is marked. The key is still saved,
-   and new contacts still go if it allows that. If a better key is already
-   saved, that one stays in use until you click **Use the new key anyway**.
+   and new contacts still go if it allows that. If the saved key can do more
+   than the new one, the saved one stays in use until you click **Use the new
+   key anyway**.
 3. Choose the **Wavelog location** for contacts that name none.
 4. Under **Locations**, say where each of your places goes, or choose
    **Do not send**.
@@ -241,10 +269,10 @@ nothing changes until you answer a question about it.
 page. It runs on the computer you are using. If it says the key stays on the
 Core, press **Replace...** and enter the address and key again.
 
-This needs Wavelog 3.1.0 or later. An older-style key can only add contacts.
-Corrections and deletions then stay here, and nothing comes back. **Locations**
-and **Do not send** still hold. If Wavelog does not list its locations for that
-key, only the ones known from before are there. A newer key lists them all.
+Wavelog's older kind of key can only add contacts. Corrections and deletions
+stay here, and nothing comes back. **Locations** and **Do not send** still
+hold. If Wavelog does not list its locations for that key, only the ones known
+from before are there. A newer key lists them all.
 
 Wavelog cannot hold everything. A value too long for Wavelog is shortened
 there, and your log keeps the whole value. A correction to the times of some
@@ -268,10 +296,6 @@ subscription.
    **Yes, use this logbook**.
 2. Turn on **Send new contacts** and, if you like,
    **Bring back confirmations every night**.
-
-If the QRZ, eQSL or LoTW page says that contacts from before a day were not
-sent, click **Send them too** beside it. After you sign in to another account,
-turn sending on again.
 
 Only new contacts are sent. Corrections and deletions are not sent to QRZ. QRZ
 confirmations do not count for DXCC.
@@ -298,8 +322,9 @@ then they wait. Corrections and deletions are not sent to LoTW. A contact you
 correct after it was sent is not sent again.
 
 TQSL can leave contacts out, because LoTW has them already or because they are
-outside the dates of your certificate. The page says how many. Once the cause is
-fixed, click **Send them again**.
+outside the dates of your certificate. The page says how many and why. They are
+not tried again by themselves. Once the cause is fixed, click **Send them
+again**.
 
 ### eQSL
 
@@ -312,8 +337,7 @@ fixed, click **Send them again**.
 Cards are collected every night. **Check for cards** collects them now.
 
 Corrections and deletions are not sent to eQSL. A contact you correct after it
-was sent is not sent again. Your comments are not sent. The log does not mark a
-contact as sent to eQSL.
+was sent is not sent again. Your comments are not sent.
 
 ### WSJT-X
 
@@ -358,9 +382,11 @@ questions wait. Nothing is changed or removed until you answer.
 - **Wavelog may have been replaced or filled again.** Many contacts no longer
   match. Check the address. If it is the right Wavelog, click
   **Compare both logs again**.
-- **20 contacts are different in Wavelog now**, or more. If you corrected them
+- **Contacts are different in Wavelog now**, 20 or more. If you corrected them
   there on purpose, click **Use Wavelog's details here**. If an old backup of
   Wavelog was restored, click **Compare both logs again**.
+
+The iPhone and iPad show these questions too. Tap **Look**.
 
 ## Look at your log
 
@@ -418,8 +444,9 @@ Open **Parks and summits**.
 [![The Parks and summits layout during a park activation, 7 of 10 contacts](images/logbook-parks.png)](images/logbook-parks.png)
 
 1. Choose **Parks (POTA)** or **Summits (SOTA)**.
-2. Enter your park or summit, and your grid square if you like. Click
-   **Activate**. Contacts you log now are marked with it.
+2. Enter your park or summit and your grid square there. Click **Activate**.
+   Contacts you log now are marked with it. On the desktop, if you leave the
+   grid empty, contacts carry the grid of the place under **Logging from**.
 3. **Spot myself...** tells others where you are.
 4. Click **Finish** when you are done, here or beside **Activating** where you
    log contacts. Until then every contact is marked, also after a restart. Then
@@ -434,52 +461,63 @@ hunting, enter **Their park** or **Their summit**.
 
 The app needs a Core that has the logbook. It keeps its own copy of the log, so
 it works with no signal. What you log or change is sent when the connection
-returns.
+returns. With no signal when you open the app, tap **Open its logbook** under
+**Your Cores**.
 
-[![The iPhone new contact sheet with callsign, reports, name, grid and Log contact](images/logbook-iphone-entry.png)](images/logbook-iphone-entry.png)
+[![The iPhone new contact sheet with a callsign, reports, what is known about the station, PTT and Log contact](images/logbook-iphone-entry.png)](images/logbook-iphone-entry.png)
 
-### Log a contact
+### Log a contact on iPhone and iPad
 
 1. On the radio screen, tap **LOG**. Or open **Tools > Logbook** and tap
-   **Log a contact**.
+   **Log a contact**, or **+ Log** on the iPad.
 2. Type the callsign and reports. QRZ and your log fill in the rest.
-3. Tap **Log contact**.
+3. Tap **Log contact**. A message then offers **Undo** for a few seconds.
 
-Frequency and mode follow the radio. Choose **Another radio** to type them.
-**PTT** on the sheet works like the PTT **Hold** button elsewhere. Some digital
-modes ask you to choose FT8, FT4, RTTY or PSK31.
+Frequency and mode follow the radio. Choose **Another radio** to type them. In a
+split, the frequency you hear the station on is saved too, RIT included, also
+on another band. In DIGU and DIGL, choose FT8, FT4, RTTY or PSK31.
 
-On some smaller iPhones held sideways, **LOG** moves **PTT** and **VOICE** one
-column to the right. Turn **Show the LOG button** off to get them back. On an
-iPhone SE with the thumbwheel, **LOG** is hidden while you transmit.
+**PTT** beside **Log contact** works like the PTT **Hold** button elsewhere: it
+transmits.
 
 On an iPad, **LOG** is under **ATT**, and a **Log** panel can sit under the
 S-Meter. On a small iPad held upright, the logging card can cover the transmit
-meters. The TX panel still shows power and SWR.
+meters. The TX panel still shows power and SWR. Where there is no room for
+**LOG**, for example under an open menu, it waits until there is.
 
 ### The Logbook
 
 **Tools > Logbook** has **Contacts**, **Activate**, **Awards** and **Map**.
-Search or filter by band, open a contact to **Edit** or **Delete contact**, and
-use **Changes** to **Undo**. **Activate** works like the desktop parks and
-summits. **Spot myself** shows the exact line before anything is sent.
+Search or filter by band. Open a contact to **Edit** or **Delete contact**.
+**Changes** lists what changed, with **Undo**.
 
-With no signal when you open the app, tap **Open its logbook** under **Your
-Cores**.
+On **Activate**, enter the park or summit and the **Grid** there, then tap
+**Start**. If you leave **Grid** empty, contacts carry no grid square of yours,
+unless **Log from where this phone is** (on an iPad, **iPad**) is on. **Spot myself** shows the exact
+line before anything is sent.
+
+On the iPad, the list stands beside the chosen contact, which has **Edit**,
+**Log again** and **Spot**. **Select** ticks several contacts to **Share** them
+as an ADIF file or **Delete** them. During an activation, the logging form
+stays open beside it.
+
+[![The iPad logbook with the contact list on the left and the chosen contact with Edit, Log again and Spot on the right](images/logbook-ipad.png)](images/logbook-ipad.png)
 
 ### Settings
 
-Open the gear in the Logbook, or **Setup > Logbook**. You can show or hide
-**LOG**, keep the sheet open after logging, log from where this phone is, and
-suggest parks and summits nearby. Only your grid square is saved. You can sign
-in to QRZ lookups here and turn Wavelog, QRZ logbook and eQSL on or off. Set up
-their sign-ins on a computer.
+Tap the gear in the Logbook, or open **Setup > Logbook**. You can show or hide
+**LOG** and the iPad's **Log** panel, keep the form open after logging, log from
+where this device is, and suggest parks and summits nearby. Only your grid
+square is saved. You can sign in to QRZ lookups and turn Wavelog, QRZ logbook
+and eQSL on or off. Set up the Wavelog, QRZ logbook, eQSL and LoTW sign-ins on a
+computer.
 
 Contests, the log check, QSL cards and ADIF import are done on the desktop.
 
 ## Limits
 
-- Nothing here has been tried on a real radio or with real service sign-ins.
+- LoTW, QRZ, eQSL, POTA, SOTAwatch, a DX cluster, WSJT-X and a real radio have
+  not been tried yet.
 - QRZ, eQSL and LoTW never get your corrections or deletions.
 - POTA and SOTAwatch spots are finished on their own pages.
 - SOTAwatch spots do not come in.

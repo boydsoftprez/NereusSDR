@@ -166,7 +166,7 @@ Paths are on the branch after Task 1 unless marked main.
 | `ios/NereusKit/Sources/NereusModels/Logbook*.swift`, `CallsignCountry.swift` | Contacts, changes, country |
 | `ios/NereusKit/Sources/NereusMirror/{LogbookCopy,LogbookClient}.swift` | The phone's copy, outbox and requests |
 | `ios/NereusApp/Logbook/*.swift` | Every iPhone and iPad logbook screen |
-| `docs/manual/logbook.md` | The operator's guide |
+| `docs/manual/22-logbook.md` | The operator's guide |
 
 ### Modify
 
@@ -1582,7 +1582,7 @@ and the existing `IPadLayoutTests` and `IPadShotTests`. Pictures read beside the
 **Requirements:** Spec 4.3 (going back), 11, 17; the repository's documentation rules.
 
 **Files:**
-- Create: `docs/manual/logbook.md`
+- Create: `docs/manual/22-logbook.md`
 - Modify: `docs/manual/09-tools.md`, `CHANGELOG.md`, `docs/development/project-status.md`, `README.md`, the iPhone guide,
   `docs/architecture/overview.md`, `packaging/third-party-licenses/README.md`, support bundle documentation
 

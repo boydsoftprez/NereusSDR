@@ -69,7 +69,7 @@ class RendererTest(unittest.TestCase):
             } | {'guides/'+name+'.html' for name in (
                 'install-core-sbc', 'tx-eq-cfc', 'recordings-and-spectrum-recorder', 'upgrading-to-2026.10.0', 'upgrading-to-2026.10.1', 'upgrading-to-2026.10.2', 'upgrading-to-2026.11.0', 'upgrading-to-2026.12.0', 'upgrading-to-2026.12.1', 'upgrading-to-2026.12.2', 'contributing-with-ai', 'remote-access')} | {'roundtable/api.html'}
             self.assertEqual(set(pages), expected)
-            self.assertEqual(len(pages), 35)
+            self.assertEqual(len(pages), 36)
             site = ROOT / 'website/public'
             sitemap = ET.parse(site / 'sitemap.xml')
             listed = [el.text for el in sitemap.iter('{http://www.sitemaps.org/schemas/sitemap/0.9}loc')]
@@ -138,7 +138,7 @@ class RendererTest(unittest.TestCase):
             self.assertFalse((output / 'manual/site.css').exists())
             manifest_path = output / 'manual/source-map.json'
             manifest = json.loads(manifest_path.read_text())
-            self.assertEqual(len(manifest['pages']), 35)
+            self.assertEqual(len(manifest['pages']), 36)
             for kind in ('pages', 'images', 'downloads'):
                 for entry in manifest[kind]:
                     original = ROOT / entry['source']

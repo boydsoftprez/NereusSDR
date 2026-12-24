@@ -74,7 +74,7 @@ step. Desktops and phones keep their own copy, work from it without the Core,
 and send their changes when it returns. LoTW signing and WSJT-X listening run
 on the operator's computer. Log and network work stays off the audio, DSP and
 connection threads. Nothing in the logbook keys the radio. Operator
-instructions are in the [logbook guide](../manual/logbook.md); the design is in
+instructions are in the [logbook guide](../manual/22-logbook.md); the design is in
 [the station logbook design](2026-12-22-station-logbook-design.md).
 
 ## Core/GUI split and the headless daemon (remote-daemon R1)

@@ -304,7 +304,7 @@ A rotor or serial CAT on the Core also needs the `dialout` group, through a
 
 #### Shared logbook and Wavelog on a paired Core
 
-The [station logbook](docs/manual/logbook.md) is not in a released version
+The [station logbook](docs/manual/22-logbook.md) is not in a released version
 yet. The Core keeps one log for all your devices. Open **Tools > Logbook...**
 and set up Wavelog, QRZ, LoTW and eQSL under **Settings > Logbook**.
 

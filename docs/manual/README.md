@@ -70,7 +70,7 @@ when you need a specific answer.
 | [19. Amplifiers and tuners](19-amplifiers-tuners.md) | Configure and operate supported PGXL, TGXL and RF-Kit accessories with their interlocks and readbacks, and set up and turn a rotor. |
 | [20. Phone preferences and session care](20-phone-preferences.md) | Choose touch/audio routes, manage background listening, screen/sleep/data use and time-outs, choose whether tuning to a spot turns the beam, and recover interruptions. |
 | [21. Recordings, the voice keyer and the Digital Spectrum Recorder](21-recordings.md) | Record contacts and play them back, send a recording on the air, send voice messages, and go back in time on the band. |
-| [Station logbook](logbook.md) (not in a released version yet) | Log, correct and back up contacts, set up Wavelog, QRZ, LoTW and eQSL, and use contests, parks and summits. |
+| [22. Station logbook](22-logbook.md) (not in a released version yet) | Log, correct and back up contacts, set up Wavelog, QRZ, LoTW and eQSL, and use contests, parks and summits. |
 
 ## Follow a complete operating workflow
 

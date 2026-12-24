@@ -16,9 +16,10 @@ and [release notes](../../CHANGELOG.md). iPhone and iPad builds ship separately.
 A logbook window on the desktop and pages in the iPhone and iPad app: logging,
 corrections with undo, backups, Wavelog both ways, QRZ, eQSL, LoTW, WSJT-X,
 spots, awards, maps, contests, parks and summits. See the
-[logbook guide](../manual/logbook.md). Tested with invented contacts and
-stand-in services only. Not tried on a real radio or with a real QRZ, eQSL,
-LoTW or cluster sign-in.
+[logbook guide](../manual/22-logbook.md). Tested with invented contacts and
+stand-in services, and the exchange with Wavelog on a throwaway Wavelog 3.2.6.
+LoTW, QRZ, eQSL, POTA, SOTAwatch, a DX cluster, WSJT-X and a real radio have
+not been tried yet.
 
 ## Historical status before 2026.12.0
 

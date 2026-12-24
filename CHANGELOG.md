@@ -16,13 +16,19 @@
 - Maps, awards, statistics, spots by what you need, spot sending, CQ World Wide
   and ARRL Field Day, and parks and summits. POTA and SOTAwatch spots are
   finished on their own pages.
-- Country flags are being added to the screens.
+- Country flags show beside country names on the desktop, iPhone and iPad.
+- If the Core comes back with an older log, a computer or phone that has
+  contacts the log now lacks offers to add them.
+- The iPhone's logging sheet and the iPad's logging card have a PTT button.
+- **Help > Logbook Guide** opens the guide.
 - **Color spots by DXCC history** now starts on once your log has contacts.
 - A WSJT-X address of 127.0.0.1 now listens on this computer only.
 - If you used an earlier test build of the logbook: an older version cannot
   open the upgraded log. A dated copy is saved beside it first. See the
-  [logbook guide](docs/manual/logbook.md#before-you-upgrade).
-- Not yet tried on a real radio or with real service sign-ins.
+  [logbook guide](docs/manual/22-logbook.md#before-you-upgrade).
+- The exchange with Wavelog was tried on a throwaway Wavelog 3.2.6 with
+  invented contacts. LoTW, QRZ, eQSL, POTA, SOTAwatch, a DX cluster, WSJT-X and
+  a real radio have not been tried yet.
 
 ### WDSP 2.2.0
 
