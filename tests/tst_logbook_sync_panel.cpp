@@ -274,6 +274,17 @@ private slots:
         QCOMPARE(compare.size(), 1); // Setup's first look shows the counts.
         elsewhere(id, QuestionKind::GoneFromWavelog, all);
 
+        // Many corrections at once are one yes.
+        only(QuestionKind::GoneFromWavelog, all, {{"account", "x"}, {"count", 30}, {"checkFirst", true}, {"refilled", true}, {"corrected", true}});
+        QCOMPARE(texts(*panel, "questionTitle"), QStringList("30 contacts are different in Wavelog now"));
+        QVERIFY(button(*panel, "firstLook"));
+        QVERIFY(!button(*panel, "deleteHere"));
+        bench.log.asked.clear();
+        button(*panel, "useWavelog")->click();
+        QCOMPARE(bench.log.asked.first().value("choice").toString(), "useWavelog");
+        QCOMPARE(compare.size(), 1);
+        elsewhere(id, QuestionKind::GoneFromWavelog, all);
+
         only(QuestionKind::SameContact, {all.at(0), all.at(1)}, {{"call", "K0ABC"}});
         QCOMPARE(texts(*panel, "questionTitle"), QStringList("Is this the same contact?"));
         QVERIFY(texts(*panel, "questionContact1").first().contains("2026-12-14 18:00"));

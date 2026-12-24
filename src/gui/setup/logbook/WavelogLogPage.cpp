@@ -20,6 +20,7 @@
 #include <QTimer>
 
 #include <algorithm>
+#include <utility>
 
 namespace NereusSDR {
 
@@ -99,6 +100,22 @@ void WavelogLogPage::buildConnection()
         });
     });
 
+    m_weakerLine = new QWidget(column->parentWidget());
+    auto* const weaker = new QHBoxLayout(m_weakerLine);
+    weaker->setContentsMargins(0, 0, 0, 0);
+    QPushButton* const useIt = button(weaker, QStringLiteral("wavelogUseWeaker"), tr("Use the new key anyway"));
+    weaker->addStretch(1);
+    m_weakerLine->hide();
+    column->addWidget(m_weakerLine);
+    connect(useIt, &QPushButton::clicked, this, [this] {
+        const QJsonObject key = std::exchange(m_weaker, {});
+        if (!key.isEmpty()) { keep(key); }
+    });
+    connect(m_form, &SignInForm::edited, this, [this] {
+        m_weaker = {};
+        m_weakerLine->hide();
+    });
+
     m_stationLine = new QWidget(column->parentWidget());
     auto* const line = new QHBoxLayout(m_stationLine);
     line->setContentsMargins(0, 0, 0, 0);
@@ -122,8 +139,9 @@ void WavelogLogPage::buildConnection()
     connect(m_station, &QComboBox::activated, this, [this] {
         const int station = m_station->currentData().toInt();
         if (station <= 0) { return; }
+        // What is typed now, which may be another key than the one that was tested.
         if (!m_entered.isEmpty() && m_form->isEntering()) {
-            trySignIn(m_entered);
+            trySignIn(m_form->typed());
             return;
         }
         m_seen = false;
@@ -191,58 +209,82 @@ void WavelogLogPage::test(bool byOperator)
     });
 }
 
+void WavelogLogPage::failed(const QJsonObject& answer)
+{
+    m_form->setBusy(false);
+    m_form->clearSecret();
+    const bool before = stateOf(kWavelog).value("signedIn").toBool();
+    m_form->say(reasonIn(answer) + (before ? u' ' + tr("The one from before is still in use.") : QString()), true);
+    askAgain();
+}
+
+// `whole` has the station too. A key that can do less than the one in use is
+// kept only after the operator has read what it lacks.
+void WavelogLogPage::keep(const QJsonObject& whole)
+{
+    m_weakerLine->hide();
+    m_form->setBusy(true);
+    ask(kWavelog, QStringLiteral("signIn"), whole, [this, whole, station = whole.value("station").toInt()](const QJsonObject& answer) {
+        if (answer.value("weaker").toBool()) {
+            m_form->setBusy(false);
+            m_form->say(reasonIn(answer), true); // Says that the one from before stays in use.
+            m_weaker = whole;
+            m_weaker.insert("weaker", true);
+            m_weakerLine->show();
+            return;
+        }
+        if (!answer.value("ok").toBool()) {
+            failed(answer);
+            return;
+        }
+        m_form->setBusy(false);
+        const QString note = answer.value("note").toString();
+        // A key that lacks something is of use too, so it is kept, and named.
+        QStringList lacks;
+        const QJsonArray has = answer.value("permissions").toArray();
+        for (const auto& [scope, label] : std::as_const(m_permissions)) {
+            if (answer.contains("permissions") && !has.contains(scope)) { lacks << WavelogV2Client::permissionName(scope); }
+        }
+        const bool isOff = !answer.value("enabled").toBool(true);
+        const QString said = lacks.isEmpty() ? tr("It works, and is saved.")
+                                             : tr("It is saved, but the key lacks: %1.").arg(lacks.join(QStringLiteral(", ")));
+        m_form->say(said + (isOff ? u' ' + tr("Sending and receiving is still off.") : QString())
+                         + (note.isEmpty() ? QString() : u' ' + note), !lacks.isEmpty());
+        // Only a window of another computer's Core still needs it, for the
+        // radio's frequency and mode.
+        m_forHere = isRemote() ? m_entered : QJsonObject();
+        m_entered = {};
+        m_form->done();
+        m_seen = false;
+        m_locationsAsked = false;
+        m_station->setCurrentIndex(m_station->findData(station));
+        m_tested = false;
+        askAgain();
+    });
+}
+
 // Tries the key, and keeps it once a station location is chosen. When there is
 // only one, or the one in use is there too, it is not asked about.
 void WavelogLogPage::trySignIn(const QJsonObject& entered)
 {
-    const bool before = stateOf(kWavelog).value("signedIn").toBool();
-    const auto failed = [this, before](const QJsonObject& answer) {
-        m_form->setBusy(false);
-        m_form->say(reasonIn(answer) + (before ? u' ' + tr("The one from before is still in use.") : QString()), true);
-        askAgain();
-    };
     const bool same = entered == m_entered;
     const int chosen = same ? m_station->currentData().toInt() : 0;
     m_entered = entered;
     m_form->setBusy(true);
     m_form->say(tr("Asking Wavelog…"), false);
-    const auto keep = [this, entered, failed](int station) {
+    m_weaker = {};
+    m_weakerLine->hide();
+    const auto keepAt = [this, entered](int station) {
         QJsonObject whole = entered;
         whole.insert("station", station);
-        whole.insert("enabled", true);
-        ask(kWavelog, QStringLiteral("signIn"), whole, [this, failed, station](const QJsonObject& answer) {
-            if (!answer.value("ok").toBool()) {
-                failed(answer);
-                return;
-            }
-            m_form->setBusy(false);
-            const QString note = answer.value("note").toString();
-            // A key that lacks something is of use too, so it is kept, and named.
-            QStringList lacks;
-            const QJsonArray has = answer.value("permissions").toArray();
-            for (const auto& [scope, label] : std::as_const(m_permissions)) {
-                if (answer.contains("permissions") && !has.contains(scope)) { lacks << WavelogV2Client::permissionName(scope); }
-            }
-            const QString said = lacks.isEmpty() ? tr("It works, and is saved.")
-                                                 : tr("It is saved, but the key lacks: %1.").arg(lacks.join(QStringLiteral(", ")));
-            m_form->say(said + (note.isEmpty() ? QString() : u' ' + note), !lacks.isEmpty());
-            // Only a window of another computer's Core still needs it, for the
-            // radio's frequency and mode.
-            m_forHere = isRemote() ? m_entered : QJsonObject();
-            m_entered = {};
-            m_form->done();
-            m_seen = false;
-            m_locationsAsked = false;
-            m_station->setCurrentIndex(m_station->findData(station));
-            m_tested = false;
-            askAgain();
-        });
+        whole.insert("enabled", true); // For the first one. After that the Core keeps what the operator chose.
+        keep(whole);
     };
     if (chosen > 0) {
-        keep(chosen);
+        keepAt(chosen);
         return;
     }
-    ask(kWavelog, QStringLiteral("test"), entered, [this, failed, keep](const QJsonObject& answer) {
+    ask(kWavelog, QStringLiteral("test"), entered, [this, keepAt](const QJsonObject& answer) {
         if (!answer.value("ok").toBool()) {
             if (answer.contains("permissions")) { takeStations(answer); }
             failed(answer);
@@ -253,7 +295,7 @@ void WavelogLogPage::trySignIn(const QJsonObject& entered)
         const int station = m_station->count() == 1 ? m_station->itemData(0).toInt() : m_station->findData(now) >= 0 ? now : 0;
         if (station > 0) {
             m_station->setCurrentIndex(m_station->findData(station));
-            keep(station);
+            keepAt(station);
             return;
         }
         m_form->setBusy(false);
@@ -587,6 +629,8 @@ void WavelogLogPage::hideEvent(QHideEvent* event)
 {
     m_forHere = {};
     m_entered = {};
+    m_weaker = {};
+    m_weakerLine->hide();
     ServicePage::hideEvent(event);
 }
 

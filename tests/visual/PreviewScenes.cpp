@@ -12047,6 +12047,7 @@ void appendLogPanelScenes(const std::function<void(const QString&, const QString
                        + " <QSO_DATE:8>20260627 <TIME_ON:6>1812" + QByteArray::number(10 + i) + " <BAND:3>40m <MODE:2>CW <EOR>\n");
         }
         file.close();
+        log.answer = {{"ok", true}, {"services", QJsonArray{"wavelog", "eqsl", "lotw"}}};
         ImportPreview preview(&log, &window);
         preview.start(path);
         pump(kDialogSettleMs);
@@ -12464,6 +12465,13 @@ void appendSyncScenes(const Add& add)
             });
         });
     }
+    question(QStringLiteral("corrected"), [ask](SceneContext&, LogbookWindow&, Test::FakeLogbookAccess& log, const QString&) {
+        ask(log, QuestionKind::GoneFromWavelog, 63, [](const QVector<LogContact>& rows) {
+            QJsonArray calls;
+            for (const LogContact& one : rows.mid(0, 20)) { calls.append(one.entry.call); }
+            return QJsonObject{{"account", "x"}, {"count", rows.size()}, {"checkFirst", true}, {"calls", calls}, {"refilled", true}, {"corrected", true}};
+        });
+    });
     question(QStringLiteral("same"), [ask](SceneContext&, LogbookWindow&, Test::FakeLogbookAccess& log, const QString&) {
         log.worker->ask<bool>(&log, [](LogbookStore& store) {
             const LogContact one = store.page({}, {}, 0, 1).rows.first();
@@ -13167,6 +13175,7 @@ QJsonObject inventedSetupAnswer(const QMap<QString, QJsonObject>& services, cons
             : QJsonObject{{"ok", true}, {"stations", stations},
                           {"permissions", QJsonArray{"qso:read", "qso:write", "qso:delete", "station:read", "radio:write"}}};
     }
+    if (what == u"signIn" && services.value(service).contains("signIn")) { return services.value(service).value("signIn").toObject(); }
     if (what == u"locations") {
         return {{"ok", true}, {"stations", stations},
                 {"locations", QJsonArray{QJsonObject{{"id", "home"}, {"name", "Home"}, {"callsign", "W1QRA"}, {"grid", "EM85AA"}, {"wavelog", 1}},
@@ -13206,7 +13215,24 @@ void appendLogbookSetupScenes(QVector<Scene>& scenes)
         if (auto* const wavelog = qobject_cast<WavelogLogPage*>(&page)) { wavelog->startFirstLook(); }
     };
     const auto replace = [](QWidget& page) { page.findChild<QPushButton*>(QStringLiteral("wavelogReplace"))->click(); };
+    const QJsonObject weaker{{"signIn", QJsonObject{{"ok", false}, {"weaker", true}, {"missing", QJsonArray{"Read QSOs", "Delete QSOs"}},
+        {"reason", "This key can do less than the one in use. It lacks: Read QSOs, Delete QSOs. The one from before is still in use."}}}};
+    const auto enterWeaker = [replace](QWidget& page) {
+        replace(page);
+        page.findChild<QLineEdit*>(QStringLiteral("wavelogServer"))->setText(QStringLiteral("https://log.example.org"));
+        page.findChild<QLineEdit*>(QStringLiteral("wavelogKey"))->setText(QStringLiteral("invented"));
+        page.findChild<QPushButton*>(QStringLiteral("wavelogTest"))->click();
+    };
+    const QJsonObject before{{"before", 31}, {"beforeDay", "2026-12-20"}};
+    QJsonObject leftOut = before;
+    leftOut.insert("leftOut", 12);
+    leftOut.insert("leftOutWords", "TQSL left out 12 contacts. LoTW had them already, or they are outside the dates of your certificate.");
+    leftOut.insert("leftOutContacts", QJsonArray{QJsonObject{{"call", "K9QXA"}}, QJsonObject{{"call", "K9QXB"}}, QJsonObject{{"call", "VE3QRU"}}});
     const QVector<LogbookSetupPose> poses{
+        {"wavelog-weaker-key", "Wavelog", {{"wavelog", weaker}}, enterWeaker},
+        {"lotw-left-out", "LoTW", {{"lotw", leftOut}}, {}},
+        {"eqsl-before", "eQSL", {{"eqsl", before}}, {}},
+        {"qrz-before", "QRZ", {{"qrzLogbook", before}}, {}},
         {"overview", "Overview", {}, {}},
         {"overview-new", "Overview", nothing, {}},
         {"overview-problems", "Overview", {{"wavelog", problem("wavelog", ServiceProblem::NoAnswer, 12)}, {"qrz", problem("qrz", ServiceProblem::PasswordRefused, 0)},

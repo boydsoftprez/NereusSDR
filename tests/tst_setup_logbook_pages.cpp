@@ -294,14 +294,21 @@ private slots:
         enter(kOtherKey);
         QTRY_VERIFY_WITH_TIMEOUT(words(page, "wavelogSaid").contains("Wavelog refused the key"), 30000);
         QVERIFY(words(page, "wavelogSaid").contains("The one from before is still in use."));
+        QVERIFY(find<QLineEdit>(page, "wavelogKey")->text().isEmpty()); // The refused one does not stay in sight.
         QCOMPARE(desk.kept->value("wavelog").secret, kWavelogKey);
         QVERIFY(desk.does("wavelog", "test").value("ok").toBool());
         // A key without one of the five can still send new contacts (spec 11),
-        // so it is kept, and the page says what it lacks.
+        // so it is kept when the operator says so, and the page says what it lacks.
         button(page, "wavelogCancel")->click();
         desk.wavelogServer.keys.insert(kOtherKey, {1, {"qso:read", "qso:write", "station:read"}});
         enter(kOtherKey);
+        QTRY_VERIFY_WITH_TIMEOUT(button(page, "wavelogUseWeaker")->isVisible(), 30000);
+        QVERIFY2(words(page, "wavelogSaid").contains("Delete QSOs"), qPrintable(words(page, "wavelogSaid")));
+        QCOMPARE(words(page, "wavelogSaid").count("still in use"), 1);
+        QCOMPARE(desk.kept->value("wavelog").secret, kWavelogKey);
+        button(page, "wavelogUseWeaker")->click();
         QTRY_VERIFY_WITH_TIMEOUT(words(page, "wavelogSaid").contains("the key lacks: Delete QSOs"), 30000);
+        QVERIFY(!button(page, "wavelogUseWeaker")->isVisible());
         QTRY_VERIFY_WITH_TIMEOUT(words(page, "wavelogPermission").contains("Delete QSOs (missing)"), 30000);
         QVERIFY(words(page, "wavelogPermission").contains("✓  Read QSOs"));
         // Each name as Wavelog's own tick box has it.
@@ -385,6 +392,86 @@ private slots:
         QVERIFY(!button(page, "wavelogMatch")->isEnabled());
         QVERIFY(desk.does("wavelog", "state").value("check").toObject().value("compared").toBool());
         QVERIFY(writes().isEmpty());
+    }
+
+    // What is saved is the key in the field, not one that was tested before it.
+    void anotherKeyIsTestedBeforeItIsSaved()
+    {
+        Desk desk;
+        desk.wavelogServer.keys.insert(kOtherKey, {});
+        WavelogLogPage page(desk.radio.get(), desk.wavelog);
+        show(page);
+        QTRY_VERIFY_WITH_TIMEOUT(button(page, "wavelogTest")->isEnabled(), 30000);
+        find<QLineEdit>(page, "wavelogServer")->setText(desk.wavelogServer.address());
+        find<QLineEdit>(page, "wavelogKey")->setText(kOtherKey);
+        button(page, "wavelogTest")->click();
+        auto* const stations = find<QComboBox>(page, "wavelogStation");
+        QTRY_VERIFY_WITH_TIMEOUT(words(page, "wavelogSaid").contains("Choose the Wavelog location"), 30000);
+        find<QLineEdit>(page, "wavelogKey")->setText(kWavelogKey);
+        for (int i = 0; i < 2 && desk.kept->isEmpty(); ++i) {
+            QTRY_VERIFY_WITH_TIMEOUT(button(page, "wavelogTest")->isEnabled(), 30000);
+            stations->setCurrentIndex(1);
+            emit stations->activated(1);
+            QTRY_VERIFY_WITH_TIMEOUT(!desk.kept->isEmpty() || (i == 0 && button(page, "wavelogTest")->isEnabled()), 30000);
+        }
+        QCOMPARE(desk.kept->value("wavelog").secret, kWavelogKey);
+    }
+
+    // The waiting count beside a name changes with each contact that is logged.
+    void aNicknameThatIsBeingTypedStays()
+    {
+        LocationTable table("places", "Nickname", nullptr);
+        QSignalSpy chosen(&table, &LocationTable::chosen);
+        table.fill({{"Home", "Home", {}, "Home", {}}, {"Cabin", "Cabin", {}, "", {}}}, {});
+        table.show();
+        table.activateWindow();
+        auto* const field = table.findChild<QLineEdit*>("placesRow2");
+        field->setFocus();
+        QTest::keyClicks(field, "Lak");
+        table.fill({{"Home", "Home", {}, "Home", {}}, {"Cabin", "Cabin", "3 contacts waiting", "", {}}}, {});
+        QCOMPARE(table.findChild<QLineEdit*>("placesRow2"), field);
+        QVERIFY(field->isVisible());
+        QCOMPARE(field->text(), "Lak");
+        QVERIFY(chosen.isEmpty());
+        QCOMPARE(table.findChildren<QLabel*>("rowName").last()->text(), QStringLiteral("Cabin  ·  3 contacts waiting"));
+        // Not even when something else is new, until it is typed.
+        table.fill({{"Home", "Home", {}, "Den", {}}, {"Cabin", "Cabin", {}, "", {}}}, {});
+        QCOMPARE(field->text(), "Lak");
+        QVERIFY(chosen.isEmpty());
+        QTest::keyClick(field, Qt::Key_E);
+        QTest::keyClick(field, Qt::Key_Return);
+        QCOMPARE(chosen.size(), 1);
+        QCOMPARE(chosen.first().at(1).toString(), "Lake");
+    }
+
+    // What did not go is said, and can be sent.
+    void whatDidNotGoIsSaid()
+    {
+        Test::FakeLogbookAccess log;
+        QJsonObject state{{"ok", true}, {"state", "ok"}, {"problem", ""}, {"waiting", 0}, {"enabled", true}, {"signedIn", true},
+                          {"canSignIn", true}, {"before", 3}, {"beforeDay", "2026-12-22"}, {"leftOut", 2}, {"leftOutWords", "TQSL left out 2 contacts."},
+                          {"leftOutContacts", QJsonArray{QJsonObject{{"call", "K9QXA"}}, QJsonObject{{"call", "K9QXB"}}}}};
+        log.answers = [&state](const QJsonObject& asked) { return asked.value("do") == "state" ? state : QJsonObject{{"ok", true}}; };
+        RadioModel radio(RadioModel::Role::Remote);
+        radio.setLogbook(&log);
+        LotwPage page(&radio);
+        show(page);
+        QTRY_VERIFY(button(page, "lotwSendBefore")->isVisible());
+        QCOMPARE(words(page, "lotwBeforeWords"), "3 contacts from before 2026-12-22 were not sent.");
+        QCOMPARE(words(page, "lotwLeftOut"), "TQSL left out 2 contacts. The latest: K9QXA, K9QXB.");
+        log.asked.clear();
+        button(page, "lotwSendBefore")->click();
+        QCOMPARE(log.asked.first().value("do").toString(), "set");
+        QVERIFY(log.asked.first().value("older").toBool() && log.asked.first().value("enabled").toBool());
+        log.asked.clear();
+        button(page, "lotwLeftOutAgain")->click();
+        QCOMPARE(log.asked.first().value("do").toString(), "retry");
+        QVERIFY(log.asked.first().value("leftOut").toBool());
+        state.insert("before", 0);
+        state.insert("leftOut", 0);
+        page.hide();
+        show(page);
+        QTRY_VERIFY(!button(page, "lotwSendBefore")->isVisible() && !button(page, "lotwLeftOutAgain")->isVisible());
     }
 
     // The offered station locations wait for a choice before a key is saved.

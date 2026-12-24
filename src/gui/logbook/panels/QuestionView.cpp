@@ -204,7 +204,14 @@ private:
                                              : tr("They are: %1.").arg(calls.join(QStringLiteral(", ")));
         auto* line = new QWidget(this);
         auto* buttons = new FlowLayout(line, 6);
-        if (isRefilled(m_item.question)) {
+        if (details.value("corrected").toBool()) {
+            m_title->setText(tr("%1 are different in Wavelog now").arg(contactsInWords(count)));
+            m_words->setText(tr("That is a lot at once. You may have corrected them in Wavelog, or an older backup of Wavelog was "
+                                "restored. Nothing was changed in either log, and nothing is sent to Wavelog until you answer. "
+                                "A backup is made before anything is changed here.") + (some.isEmpty() ? QString() : u' ' + some));
+            answer(buttons, "useWavelog", tr("Use Wavelog's details here"), {{"choice", "useWavelog"}});
+            answer(buttons, "firstLook", tr("Compare both logs again"), {{"choice", "firstLook"}}, true);
+        } else if (isRefilled(m_item.question)) {
             m_title->setText(tr("Wavelog may have been replaced or filled again"));
             m_words->setText(tr("%1 have another callsign or start time in Wavelog than here. Nothing was changed in either log, and "
                                 "nothing is sent to Wavelog until you answer. If this is the right Wavelog, both logs are compared "

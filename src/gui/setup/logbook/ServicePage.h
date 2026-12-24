@@ -4,6 +4,7 @@
 #include "gui/NereusGuiExport.h"
 #include "gui/SetupPage.h"
 
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QPointer>
@@ -58,11 +59,15 @@ public:
     QJsonObject typed() const;
     // Forgets what was typed, and shows what is kept again.
     void done();
+    // Forgets the key or password that was typed, and nothing else.
+    void clearSecret();
 
 signals:
     // `entered` is empty for the sign-in in use.
     void testWanted(const QJsonObject& entered);
     void signOutWanted();
+    // The operator typed something, or gave up.
+    void edited();
 
 private:
     struct Row {
@@ -130,10 +135,13 @@ signals:
     void chosen(const QString& id, const QVariant& value);
 
 private:
+    static QString wordsFor(const Row& row);
+
     QGridLayout* m_grid;
     QString m_goesTo;
     QVector<Row> m_rows;
     QVector<Choice> m_choices;
+    QVector<QLabel*> m_names; // Of m_rows.
     bool m_shown{false};
 };
 
@@ -204,6 +212,12 @@ protected:
 private:
     ServiceStates* m_states;
     QLabel* m_notice;
+    void showBefore();
+    struct Before {
+        QWidget* line;
+        QLabel* words;
+    };
+    QHash<QString, Before> m_before; // Contacts that stay here, by service.
     QHash<QString, QString> m_testing; // What a form that is busy does.
 };
 

@@ -7,10 +7,12 @@
 
 #include <QObject>
 #include <QPointer>
+#include <QStringList>
 #include <QUuid>
 #include <QVector>
 
 #include <functional>
+#include <optional>
 
 namespace NereusSDR {
 
@@ -18,6 +20,8 @@ class LogbookAccess;
 
 // "1 contact" or "1,234 contacts".
 QString contactsInWords(qint64 count);
+// "Wavelog, QRZ and eQSL"
+QString servicesInWords(const QStringList& names);
 // The name an operator knows a detail by, from its ADIF name.
 QString fieldInWords(const QString& adifName);
 // "Under 500 mi", "500 to 1,000 mi", "10,000 mi and more".
@@ -50,6 +54,10 @@ public:
     void run(Job job, std::function<void(Outcome)> done);
     // After the 64 that are being saved.
     void stop() { m_stop = true; }
+
+    // Which services that would be, as the operator calls them. Nothing from a
+    // Core that cannot say.
+    static void askServices(LogbookAccess* logbook, QObject* context, std::function<void(std::optional<QStringList>)> done);
 
     // Asks the Core to send these to the logging services, and answers with
     // what became of them, in words.

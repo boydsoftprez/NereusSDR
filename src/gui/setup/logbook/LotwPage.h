@@ -33,6 +33,9 @@ private:
     QPushButton* m_check;
     QLabel* m_checked;
     QLabel* m_said;
+    QWidget* m_leftLine;
+    QLabel* m_left;
+    QPushButton* m_leftAgain;
     LocationTable* m_places;
 };
 

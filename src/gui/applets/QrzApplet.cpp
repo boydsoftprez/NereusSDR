@@ -510,7 +510,16 @@ void QrzApplet::offerToCore()
             m_offerText->setText(reason.isEmpty() ? tr("The Core did not answer.") : reason);
             return;
         }
-        AppSettings::instance().setValue(QString::fromLatin1(kOfferAnsweredKey), QStringLiteral("True"));
+        AppSettings& settings = AppSettings::instance();
+        settings.setValue(QString::fromLatin1(kOfferAnsweredKey), QStringLiteral("True"));
+        // The Core keeps it encrypted now, so the readable one here goes, and
+        // nothing is left that would write it again.
+        settings.remove(QString::fromLatin1(kPasswordKey));
+        clearSavedSession();
+        m_signInWhenShown = false;
+        m_awaitingSignIn = false;
+        m_password->clear();
+        m_client->setCredentials(m_username->text().trimmed(), QString{});
         m_coreSignedIn = true;
         showCore();
     });

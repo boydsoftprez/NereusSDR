@@ -36,6 +36,8 @@ private:
     void buildRadio();
 
     void trySignIn(const QJsonObject& entered);
+    void keep(const QJsonObject& whole);
+    void failed(const QJsonObject& answer);
     void test(bool byOperator);
     void takeStations(const QJsonObject& answer);
     void askLocations();
@@ -79,6 +81,8 @@ private:
     QPushButton* m_radioForget;
     QLabel* m_radioStatus;
 
+    QWidget* m_weakerLine;
+    QJsonObject m_weaker;  // A key that can do less, until the operator has said whether to use it.
     QJsonObject m_entered; // With a station still to be chosen.
     QJsonObject m_forHere; // What the Core took, in case this computer is to use it too. Gone when the page is.
     QJsonObject m_locations;

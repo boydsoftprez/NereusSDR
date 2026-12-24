@@ -496,13 +496,25 @@ private slots:
             QCOMPARE(set.source, LogSource::Import);
             QCOMPARE(set.groupId, log.applied.first().groupId);
         }
-        QVERIFY(log.asked.isEmpty()); // Nothing goes to a service by itself.
-        log.answer = {{"ok", true}, {"waiting", 50}, {"there", 0}, {"missing", 0}};
+        // Nothing goes to a service by itself. It is only asked which are on.
+        QCOMPARE(log.asked.size(), 1);
+        QCOMPARE(log.asked.takeFirst(), (QJsonObject{{"type", "send"}, {"names", true}}));
+        // The Core goes and comes back with another service on.
+        log.answer = {{"ok", true}, {"services", QJsonArray{}}};
+        emit log.stateChanged();
+        QVERIFY(!child<QAbstractButton>(preview, "importSend")->isEnabled());
+        log.answer = {{"ok", true}, {"services", QJsonArray{"wavelog", "eqsl"}}};
+        emit log.stateChanged();
+        QVERIFY(child<QAbstractButton>(preview, "importSend")->isEnabled());
+        QVERIFY(child<QLabel>(preview, "importServices")->text().contains("The button sends them to Wavelog and eQSL."));
+        log.asked.clear();
+        log.answer = {{"ok", true}, {"services", QJsonArray{"wavelog", "eqsl"}}, {"to", QJsonArray{"wavelog", "eqsl"}},
+                      {"waiting", 50}, {"there", 0}, {"missing", 0}};
         child<QAbstractButton>(preview, "importSend")->click();
         QCOMPARE(log.asked.size(), 4);
         QCOMPARE(log.asked.first().value("type").toString(), "send");
         QCOMPARE(log.asked.first().value("uids").toArray().size(), 64);
-        QCOMPARE(child<QLabel>(preview, "importServices")->text(), "200 contacts will go to Wavelog.");
+        QCOMPARE(child<QLabel>(preview, "importServices")->text(), "200 contacts will go to Wavelog and eQSL.");
         QVERIFY(!child<QAbstractButton>(preview, "importSend")->isEnabled());
 
         ImportPreview again(&log, nullptr);

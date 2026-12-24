@@ -297,7 +297,7 @@ QrzLogbookPanel::QrzLogbookPanel(LogbookAccess* logbook, QWidget* parent) : Logb
 
     m_message = new UndoBar(QStringLiteral("qrzMessage"), this);
     m_sendOn = makeButton(QStringLiteral("qrzSendOn"), tr("Send these to my services"), this);
-    m_sendOn->setToolTip(tr("Sends the contacts that came from QRZ to Wavelog"));
+    m_sendOn->setToolTip(tr("Sends the contacts that came from QRZ to your other services that are turned on"));
     connect(m_sendOn, &QPushButton::clicked, this, [this] {
         m_sendOn->setEnabled(false);
         m_added.clear();
@@ -649,7 +649,7 @@ QWidget* QrzLogbookPanel::choice(const Row& row, QWidget* parent)
         out->setCheckable(true);
         out->setChecked(use == theirs);
         out->setAccessibleName(QStringLiteral("%1, %2, %3").arg(row.call, row.details, words));
-        out->setToolTip(words);
+        out->setToolTip(words.toHtmlEscaped());
         out->setMinimumWidth(0);
         out->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
         out->setText(QString(use ? sides.use : sides.keep).replace(u'&', QStringLiteral("&&")));

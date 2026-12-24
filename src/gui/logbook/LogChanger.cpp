@@ -4,6 +4,7 @@
 
 #include "core/LogbookStore.h"
 #include "core/logbook/LogbookWorker.h"
+#include "core/logbook/ServiceQueue.h"
 #include "models/logbook/LogbookAccess.h"
 
 #include <QCoreApplication>
@@ -149,6 +150,35 @@ void LogChanger::finish(const QString& problem)
     if (done) { done(m_outcome); }
 }
 
+namespace {
+
+QStringList namesIn(const QJsonArray& services)
+{
+    QStringList out;
+    for (const QJsonValue& one : services) {
+        const QString name = serviceName(one.toString());
+        if (!name.isEmpty() && !out.contains(name)) { out << name; }
+    }
+    return out;
+}
+
+} // namespace
+
+QString servicesInWords(const QStringList& names)
+{
+    if (names.size() < 2) { return names.join(QString()); }
+    return LogChanger::tr("%1 and %2").arg(names.first(names.size() - 1).join(QStringLiteral(", ")), names.last());
+}
+
+void LogChanger::askServices(LogbookAccess* logbook, QObject* context, std::function<void(std::optional<QStringList>)> done)
+{
+    logbook->ask({{"type", "send"}, {"names", true}}, [context = QPointer<QObject>(context), done = std::move(done)](const QJsonObject& answer) {
+        if (!context) { return; }
+        done(answer.value("ok").toBool() && answer.value("services").isArray() ? std::optional(namesIn(answer.value("services").toArray()))
+                                                                               : std::nullopt);
+    });
+}
+
 void LogChanger::sendToServices(LogbookAccess* logbook, QObject* context, const QVector<QUuid>& contacts,
                                 std::function<void(bool, QString)> done)
 {
@@ -159,6 +189,7 @@ void LogChanger::sendToServices(LogbookAccess* logbook, QObject* context, const 
         std::function<void(bool, QString)> done;
         qsizetype next{0};
         int waiting{0}, there{0}, missing{0};
+        QStringList on{}, to{}; // The services that are on, and those that get some.
     };
     const auto sending = std::make_shared<Sending>(Sending{logbook, context, contacts, std::move(done)});
     // It holds itself only through the answer it waits for.
@@ -175,8 +206,11 @@ void LogChanger::sendToServices(LogbookAccess* logbook, QObject* context, const 
         }
         if (sending->next >= sending->contacts.size()) {
             QStringList words;
-            if (sending->waiting > 0) { words << tr("%1 will go to Wavelog.").arg(contactsInWords(sending->waiting)); }
-            if (sending->there > 0) { words << tr("Wavelog has %1 already.").arg(contactsInWords(sending->there)); }
+            if (sending->waiting > 0) { words << tr("%1 will go to %2.").arg(contactsInWords(sending->waiting), servicesInWords(sending->to)); }
+            if (sending->there > 0) {
+                words << (sending->on.size() > 1 ? tr("%1 have %2 already.") : tr("%1 has %2 already."))
+                             .arg(servicesInWords(sending->on), contactsInWords(sending->there));
+            }
             if (sending->missing > 0) {
                 words << tr("%1 did not go: the Core does not have them. Try again once it does.")
                              .arg(contactsInWords(sending->missing));
@@ -191,11 +225,19 @@ void LogChanger::sendToServices(LogbookAccess* logbook, QObject* context, const 
         sending->logbook->ask({{"type", "send"}, {"uids", uids}}, [sending, again](const QJsonObject& answer) {
             if (!answer.value("ok").toBool()) {
                 QString words = answer.value("reason").toString();
-                if (sending->waiting > 0) { words += tr(" %1 will go to Wavelog.").arg(contactsInWords(sending->waiting)); }
+                if (sending->waiting > 0) { words += u' ' + tr("%1 will go to %2.").arg(contactsInWords(sending->waiting), servicesInWords(sending->to)); }
                 if (sending->context && sending->done) { sending->done(false, words.trimmed()); }
                 return;
             }
             sending->waiting += answer.value("waiting").toInt();
+            // An older Core only knows the services, and that is Wavelog.
+            const QStringList on = namesIn(answer.value("services").toArray());
+            for (const QString& name : on) {
+                if (!sending->on.contains(name)) { sending->on << name; }
+            }
+            for (const QString& name : answer.contains("to") ? namesIn(answer.value("to").toArray()) : on) {
+                if (!sending->to.contains(name)) { sending->to << name; }
+            }
             sending->there += answer.value("there").toInt();
             sending->missing += answer.value("missing").toInt();
             if (again) { (*again)(); }

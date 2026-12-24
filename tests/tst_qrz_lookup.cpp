@@ -1356,8 +1356,12 @@ void TstQrzLookup::a_saved_sign_in_is_offered_to_the_core_once()
         QCOMPARE(core.asked.last(), (QJsonObject{{"type", "service"}, {"service", "qrz"}, {"do", "signIn"},
                                                  {"user", "W4KZO"}, {"password", "secret"}}));
         QVERIFY(!offer(applet)->isVisible());
-        QVERIFY(applet.findChild<QPushButton*>(QStringLiteral("qrzSignOut"))->isEnabled());
+        // The Core keeps it now, so nothing readable is left here.
+        QVERIFY(!applet.findChild<QPushButton*>(QStringLiteral("qrzSignOut"))->isEnabled());
+        QVERIFY(!AppSettings::instance().contains(QStringLiteral("Qrz/Password")));
+        QVERIFY(!AppSettings::instance().contains(QStringLiteral("Qrz/SessionKey")));
     }
+    saveSignIn();
     AppSettings::instance().remove(QStringLiteral("Qrz/CoreOfferAnswered"));
     core.answer = kCoreWithout;
     {

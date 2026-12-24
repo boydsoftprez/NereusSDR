@@ -121,6 +121,7 @@ SignInForm::SignInForm(const QString& service, const QVector<Field>& fields, QWi
         column->addLayout(line);
         m_rows.append({field, edit, saved});
         connect(edit, &QLineEdit::returnPressed, this, &SignInForm::press);
+        connect(edit, &QLineEdit::textEdited, this, &SignInForm::edited);
     }
     auto* const line = new QHBoxLayout;
     line->setSpacing(6);
@@ -145,6 +146,7 @@ SignInForm::SignInForm(const QString& service, const QVector<Field>& fields, QWi
     connect(m_cancel, &QPushButton::clicked, this, [this] {
         say({}, false);
         done();
+        emit edited();
     });
     connect(m_test, &QPushButton::clicked, this, &SignInForm::press);
     connect(m_signOut, &QPushButton::clicked, this, &SignInForm::signOutWanted);
@@ -220,6 +222,13 @@ void SignInForm::done()
     refresh();
 }
 
+void SignInForm::clearSecret()
+{
+    for (const Row& row : std::as_const(m_rows)) {
+        if (row.field.secret) { row.edit->clear(); }
+    }
+}
+
 void SignInForm::refresh()
 {
     const bool entering = isEntering();
@@ -292,11 +301,28 @@ LocationTable::LocationTable(const QString& name, const QString& goesTo, QWidget
     m_grid->setColumnStretch(1, 1);
 }
 
+QString LocationTable::wordsFor(const Row& row) { return row.detail.isEmpty() ? row.name : tr("%1  ·  %2").arg(row.name, row.detail); }
+
 void LocationTable::fill(const QVector<Row>& rows, const QVector<Choice>& choices)
 {
     // A list that is open, or a field being typed in, is not taken away for the
     // same again.
     if (m_shown && rows == m_rows && choices == m_choices) { return; }
+    // Nor is it when only the words beside it are others, as each time a
+    // contact is logged.
+    const auto isSame = [](const Row& a, const Row& b) { return a.id == b.id && a.name == b.name && a.value == b.value && a.note == b.note; };
+    if (m_shown && choices == m_choices && std::equal(rows.cbegin(), rows.cend(), m_rows.cbegin(), m_rows.cend(), isSame)) {
+        for (qsizetype i = 0; i < rows.size(); ++i) { m_names.at(i)->setText(wordsFor(rows.at(i))); }
+        m_rows = rows;
+        return;
+    }
+    // One that is being typed in would save the half of it as it goes.
+    const QList<QLineEdit*> edits = findChildren<QLineEdit*>();
+    if (std::any_of(edits.cbegin(), edits.cend(), [](const QLineEdit* edit) { return !edit->signalsBlocked() && edit->isModified(); })) {
+        return; // The next time.
+    }
+    for (QLineEdit* const edit : edits) { edit->blockSignals(true); }
+    m_names.clear();
     m_shown = true;
     m_rows = rows;
     m_choices = choices;
@@ -323,7 +349,8 @@ void LocationTable::fill(const QVector<Row>& rows, const QVector<Choice>& choice
     int line = 1;
     for (const Row& row : rows) {
         QLabel* const name = makeLabel(QStringLiteral("rowName"), 12, Style::kTextPrimary, this);
-        name->setText(row.detail.isEmpty() ? row.name : tr("%1  ·  %2").arg(row.name, row.detail));
+        name->setText(wordsFor(row));
+        m_names.append(name);
         name->setWordWrap(true);
         m_grid->addWidget(name, line, 0);
         QWidget* field = nullptr;
@@ -332,6 +359,7 @@ void LocationTable::fill(const QVector<Row>& rows, const QVector<Choice>& choice
             edit->setObjectName(objectName() + QStringLiteral("Row%1").arg(line));
             dressField(edit);
             connect(edit, &QLineEdit::editingFinished, this, [this, edit, id = row.id, before = row.value.toString()] {
+                edit->setModified(false);
                 if (edit->text().trimmed() != before) { emit chosen(id, edit->text().trimmed()); }
             });
             field = edit;
@@ -387,6 +415,7 @@ ServicePage::ServicePage(const QString& title, RadioModel* model, const QStringL
     connect(m_states, &ServiceStates::changed, this, [this] {
         setWords(m_notice, coreBlocked());
         m_notice->setVisible(!m_notice->text().isEmpty());
+        showBefore();
         refresh();
     }, Qt::QueuedConnection);
 }
@@ -574,9 +603,12 @@ SignInForm* ServicePage::signInForm(QVBoxLayout* column, const QString& service,
         ask(service, keep ? QStringLiteral("signIn") : QStringLiteral("test"), entered, [this, form, keep, before](const QJsonObject& answer) {
             form->setBusy(false);
             if (!answer.value("ok").toBool()) {
+                form->clearSecret();
                 form->say(reasonIn(answer) + (keep && before ? u' ' + tr("The one from before is still in use.") : QString()), true);
             } else {
-                form->say(keep ? tr("It works, and is saved.") : tr("It works."), false);
+                form->say(!keep ? tr("It works.") : answer.value("newAccount").toBool()
+                    ? tr("It works, and is saved. This is another account than before, so nothing is sent until you turn that on below.")
+                    : tr("It works, and is saved."), false);
                 if (keep) { form->done(); }
             }
             askAgain();
@@ -638,10 +670,35 @@ ServiceSwitch* ServicePage::sendSwitch(QVBoxLayout* column, const QString& servi
             askAgain();
         });
     };
+    // Contacts from before sending was turned on stay here, and that is said.
+    auto* const before = new QWidget(parent);
+    auto* const beside = new QHBoxLayout(before);
+    beside->setContentsMargins(22, 0, 0, 0);
+    beside->setSpacing(8);
+    QLabel* const left = makeLabel(service + QStringLiteral("BeforeWords"), 12, Style::kTextPrimary, before);
+    left->setWordWrap(true);
+    beside->addWidget(left, 1);
+    QPushButton* const those = button(beside, service + QStringLiteral("SendBefore"), tr("Send them too"));
+    before->hide();
+    column->addWidget(before);
+    m_before.insert(service, {before, left});
+    connect(those, &QPushButton::clicked, this, [send] { send({{"enabled", true}, {"older", true}}); });
     connect(out, &ServiceSwitch::pressed, this, [send](bool on) { send({{"enabled", on}}); });
     connect(onlyNew, &QPushButton::clicked, this, [send] { send({{"enabled", true}, {"older", false}}); });
     connect(all, &QPushButton::clicked, this, [send] { send({{"enabled", true}, {"older", true}}); });
     return out;
+}
+
+void ServicePage::showBefore()
+{
+    for (auto it = m_before.cbegin(); it != m_before.cend(); ++it) {
+        const QJsonObject json = stateOf(it.key());
+        const int count = json.value("before").toInt();
+        const QString day = json.value("beforeDay").toString();
+        setWords(it->words, count == 1 ? tr("1 contact from before %1 was not sent.").arg(day)
+                                       : tr("%1 from before %2 were not sent.").arg(contacts(count), day));
+        it->line->setVisible(count > 0 && blocked(it.key()).isEmpty());
+    }
 }
 
 QString ServicePage::contacts(qint64 count)

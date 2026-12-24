@@ -27,6 +27,7 @@ constexpr auto kDownload = "https://www.arrl.org/tqsl-download";
 const QString kNotSent = QStringLiteral("-");
 const QString kNotChosen = QStringLiteral("?");
 const QString kNamed = QStringLiteral("=");
+constexpr qsizetype kCallsNamed = 5;
 
 } // namespace
 
@@ -57,6 +58,16 @@ LotwPage::LotwPage(RadioModel* model, QWidget* parent)
     column->addLayout(line);
     m_said = words(column, QStringLiteral("lotwSaid"), {}, false);
     m_said->hide();
+    m_leftLine = new QWidget(column->parentWidget());
+    line = new QHBoxLayout(m_leftLine);
+    line->setContentsMargins(0, 0, 0, 0);
+    line->setSpacing(8);
+    m_left = makeLabel(QStringLiteral("lotwLeftOut"), 12, Style::kAmberText, m_leftLine);
+    m_left->setWordWrap(true);
+    line->addWidget(m_left, 1);
+    m_leftAgain = button(line, QStringLiteral("lotwLeftOutAgain"), tr("Send them again"));
+    m_leftLine->hide();
+    column->addWidget(m_leftLine);
 
     column = section(tr("TQSL locations"));
     m_places = new LocationTable(QStringLiteral("lotwPlaces"), tr("Signed as"), column->parentWidget());
@@ -85,16 +96,24 @@ LotwPage::LotwPage(RadioModel* model, QWidget* parent)
         });
     };
     connect(m_retry, &QPushButton::clicked, this, [change] { change(QStringLiteral("retry"), {}); });
+    connect(m_leftAgain, &QPushButton::clicked, this, [change] { change(QStringLiteral("retry"), {{"leftOut", true}}); });
     connect(m_check, &QPushButton::clicked, this, [this, change] {
         change(QStringLiteral("since"), {{"date", stateOf(kLotw).value("since").toString().left(10)}});
     });
-    connect(m_places, &LocationTable::chosen, this, [change](const QString& location, const QVariant& value) {
+    connect(m_places, &LocationTable::chosen, this, [this, change](const QString& location, const QVariant& value) {
         const QString chosen = value.toString();
         QJsonObject more{{"location", location}};
         if (chosen == kNotSent) {
             more.insert("send", false);
         } else if (chosen != kNotChosen) {
-            more.insert("tqsl", chosen.mid(kNamed.size()));
+            const QString name = chosen.mid(kNamed.size());
+            more.insert("tqsl", name);
+            // Another computer can have one of the same name for another station.
+            for (const TqslRunner::Location& one : m_signer ? m_signer->locations() : QVector<TqslRunner::Location>()) {
+                if (one.name != name) { continue; }
+                more.insert("callsign", one.callsign);
+                more.insert("grid", one.grid);
+            }
         }
         change(QStringLiteral("set"), more);
     });
@@ -133,6 +152,7 @@ void LotwPage::refresh()
     const bool on = json.value("enabled").toBool();
     const QString problem = json.value("problem").toString();
     const int waiting = json.value("waiting").toInt();
+    const int left = json.value("leftOut").toInt();
     if (!m_signer) {
         m_strip->tell(Look::Off, tr("Not available now"), tr("There is no log in this window."));
     } else if (program.isEmpty()) {
@@ -151,10 +171,11 @@ void LotwPage::refresh()
         for (const QJsonValue& value : json.value("locations").toArray()) {
             if (!value.toObject().value("chosen").toBool()) { unchosen += value.toObject().value("waiting").toInt(); }
         }
-        m_strip->tell(waiting + unchosen > 0 ? Look::Waiting : Look::Working, tr("TQSL is ready"),
+        m_strip->tell(waiting + unchosen + left > 0 ? Look::Waiting : Look::Working, tr("TQSL is ready"),
                       unchosen > 0 ? (unchosen == 1 ? tr("1 contact waits until you choose its TQSL location below.")
                                                     : tr("%1 wait until you choose their TQSL location below.").arg(contacts(unchosen)))
-                      : waiting > 0 ? tr("%1 to go. They are sent once a day.").arg(contacts(waiting)) : tr("Everything is sent."));
+                      : waiting > 0 ? tr("%1 to go. They are sent once a day.").arg(contacts(waiting)) : left > 0 ? tr("Nothing waits, but TQSL left some contacts out. See below.")
+                                    : tr("Everything is sent."));
     }
     setWords(m_program, program.isEmpty() ? QString() : QDir::toNativeSeparators(program));
     m_program->setVisible(!program.isEmpty());
@@ -165,6 +186,15 @@ void LotwPage::refresh()
     m_send->set(on);
     m_send->setBlocked(why);
     disable(m_retry, !why.isEmpty() ? why : on ? QString() : tr("Turn on sending first."));
+
+    QStringList calls;
+    for (const QJsonValue& one : json.value("leftOutContacts").toArray()) {
+        if (const QString call = one["call"].toString(); calls.size() < kCallsNamed && !calls.contains(call)) { calls << call; }
+    }
+    setWords(m_left, json.value("leftOutWords").toString()
+                         + (calls.isEmpty() ? QString() : u' ' + tr("The latest: %1.").arg(calls.join(QStringLiteral(", ")))));
+    m_leftLine->setVisible(left > 0);
+    disable(m_leftAgain, !why.isEmpty() ? why : on ? QString() : tr("Turn on sending first."));
 
     QVector<LocationTable::Choice> choices{{tr("Choose…"), kNotChosen}};
     if (m_signer && !program.isEmpty()) {

@@ -114,6 +114,13 @@ ImportPreview::ImportPreview(LogbookAccess* logbook, QWidget* parent)
         }
     });
     column->addLayout(buttons);
+    if (m_logbook) {
+        connect(m_logbook, &LogbookAccess::stateChanged, this, [this] {
+            if (m_sending) { return; } // It is answered when that is over.
+            showSend();
+            nameServices();
+        });
+    }
     resize(560, 440);
 }
 
@@ -251,6 +258,7 @@ void ImportPreview::add()
             : tr("Added %1 of %2 from %3. %4").arg(QLocale().toString(outcome.done), contactsInWords(outcome.asked), m_file, outcome.problem);
         show(Step::Done, m_told);
         showSend();
+        nameServices();
     });
 }
 
@@ -259,21 +267,38 @@ void ImportPreview::showSend()
     if (m_step != Step::Done) { return; }
     const bool ready = m_logbook && m_logbook->state() == LogbookAccess::State::Ready;
     m_undo->setEnabled(!m_group.isNull());
-    m_send->setEnabled(ready && !m_sent && !m_added.isEmpty());
+    const bool none = ready && m_on && m_on->isEmpty();
+    m_send->setEnabled(ready && !none && !m_sent && !m_added.isEmpty());
     if (!m_added.isEmpty() && !m_sent) {
-        m_services->setText(ready ? tr("They are in your log only. Nothing was sent to a logging service.")
+        m_services->setText(none ? tr("They are in your log only. No logging service is turned on in Setup, so they cannot be sent to one.")
+            : ready && m_on ? tr("They are in your log only. The button sends them to %1.").arg(servicesInWords(*m_on))
+            : ready ? tr("They are in your log only. Nothing was sent to a logging service.")
                                   : tr("They cannot be sent to your services now. %1").arg(m_logbook ? m_logbook->unavailableReason() : QString()));
     }
+}
+
+// Again when the Core is back, because another device may have changed it.
+void ImportPreview::nameServices()
+{
+    if (m_step != Step::Done || m_added.isEmpty() || m_sent || m_naming || !m_logbook || m_logbook->state() != LogbookAccess::State::Ready) { return; }
+    m_naming = true;
+    LogChanger::askServices(m_logbook, this, [this](const std::optional<QStringList>& names) {
+        m_naming = false;
+        m_on = names;
+        if (!m_sending) { showSend(); }
+    });
 }
 
 void ImportPreview::sendToServices()
 {
     if (m_step != Step::Done || m_added.isEmpty() || m_sent) { return; }
     m_sent = true;
+    m_sending = true;
     m_send->setEnabled(false);
     m_services->setText(tr("Asking the Core…"));
     LogChanger::sendToServices(m_logbook, this, m_added, [this](bool ok, const QString& words) {
         m_sent = ok;
+        m_sending = false;
         showSend();
         m_services->setText(words);
     });

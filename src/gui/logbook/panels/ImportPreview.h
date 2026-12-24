@@ -49,6 +49,7 @@ private:
     void show(Step step, const QString& words);
     void showPlan();
     void showSend();
+    void nameServices();
     qsizetype wanted() const;
 
     const QPointer<LogbookAccess> m_logbook;
@@ -61,6 +62,9 @@ private:
     QUuid m_group;
     QString m_told;
     bool m_sent{false};
+    bool m_sending{false};
+    bool m_naming{false};
+    std::optional<QStringList> m_on; // The services that are turned on, once the Core has said.
 
     QLabel* m_title;
     QLabel* m_words;
