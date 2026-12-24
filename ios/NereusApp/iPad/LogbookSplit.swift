@@ -191,13 +191,15 @@ enum LogbookColumn: CaseIterable {
     var width: CGFloat {
         switch self {
         case .date: 86
-        case .time: 134
+        case .time: 130
         case .call: 98
-        case .frequency: 74
+        case .frequency: 66
         case .band: 48
         case .mode: 54
         case .sent, .received: 42
-        case .name, .country: 88
+        case .name: 76
+        // "United States" after its flag.
+        case .country: 112
         case .confirmed: 28
         }
     }
