@@ -1,5 +1,11 @@
 // no-port-check: NereusSDR-original remote audio receiver integration tests.
 // Modification history (NereusSDR):
+//   2026-12-23: The Wi-Fi stall rows play into the speaker's own clock
+//               matcher, as every speaker output of the app does.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-23: The Wi-Fi stall rows judge each skip by the delay it took
+//               away, not by when it came. J.J. Boyd (KG4VCF), AI-assisted
+//               via Anthropic Claude Code.
 //   2026-12-14: Check a second stall while the native device is playing
 //               on demand. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-14: Check playback when only one delayed packet has arrived.
@@ -3276,11 +3282,15 @@ private slots:
     // stall's late packets. A jittered steady stretch after it lets the
     // hold ease back at 20 ms a second, and (review I2) the delay the
     // operator hears comes back down with it, to near where it was before
-    // the first stall, after which nothing more is skipped. A
+    // the first stall. Audio is skipped only to take a standing delay
+    // away, never once the delay is back. A
     // restart here is answered as the window would, with a fresh context
     // on the next packet, so the count is the count.
+    // The speaker holds a real DeviceRateMatcher, as every speaker output
+    // of the app does, so the rows run the playback the operator hears
+    // (R-AUD-15) and not the receiver's own rate matcher.
     // Each row also runs on virtual time: the receiver in its test-only
-    // step mode, and its clock and the speaker's play clock on one counter
+    // step mode, and its clock and the speaker's callbacks on one counter
     // the test advances 1 ms at a time. Packets go in when due, and the
     // worker runs a pass when a packet arrived or its 2 ms wait ran out, as
     // its wait_for does. The same checks then hold with no scheduler in the
@@ -3290,16 +3300,29 @@ private slots:
         QTest::addColumn<qint64>("heldMs");
         QTest::addColumn<int>("burst");
         QTest::addColumn<bool>("virtualTime");
-        QTest::newRow("390 ms gaps") << qint64(350) << 9 << false;
-        QTest::newRow("460 ms gaps") << qint64(420) << 11 << false;
-        QTest::newRow("390 ms gaps, virtual time") << qint64(350) << 9 << true;
-        QTest::newRow("460 ms gaps, virtual time") << qint64(420) << 11 << true;
+        QTest::addColumn<quint32>("seed");
+        constexpr quint32 kSeed = 20260926;
+        QTest::newRow("390 ms gaps") << qint64(350) << 9 << false << kSeed;
+        QTest::newRow("460 ms gaps") << qint64(420) << 11 << false << kSeed;
+        QTest::newRow("390 ms gaps, virtual time") << qint64(350) << 9 << true << kSeed;
+        QTest::newRow("460 ms gaps, virtual time") << qint64(420) << 11 << true << kSeed;
+        // The receiver's own rate matcher ended this pattern 86 ms above its
+        // starting delay, which crept up between skips: that matcher took
+        // its own slow playing for the source's clock (2026-12-23).
+        QTest::newRow("460 ms gaps, delay once crept up, virtual time")
+            << qint64(420) << 11 << true << quint32(1005);
+        // The pattern whose last standing delay is shed latest, about 10.6 s
+        // before the run ends, of the 133 tried (1000 to 1132). None comes
+        // near the end: the speaker's matcher plays the rest down itself.
+        QTest::newRow("460 ms gaps, latest skip, virtual time")
+            << qint64(420) << 11 << true << quint32(1066);
     }
     void wifiStallBurstConcealsWithoutRestart()
     {
         QFETCH(qint64, heldMs);
         QFETCH(int, burst);
         QFETCH(bool, virtualTime);
+        QFETCH(quint32, seed);
         constexpr quint32 kSsrc = 761;
         constexpr int kStallPackets = 200;
         constexpr int kSteadyPackets = 650; // 26 s of steady link after
@@ -3317,7 +3340,7 @@ private slots:
             packets.append(encoded.packet);
         }
         // When each packet arrives (ms from the start), or -1 if never.
-        QRandomGenerator random(20260926);
+        QRandomGenerator random(seed);
         QVector<qint64> arrivalMs(kTotal);
         int dropped = 0;
         int largestBurst = 0;
@@ -3348,10 +3371,18 @@ private slots:
               });
         AudioEngine engine;
         engine.setVolume(1.0f);
-        auto sink = std::make_unique<PacedAudioBus>();
+        AudioStreamRequest request;
+        request.sampleRate = 48000;
+        auto sink = std::make_unique<FakeMatcherAudioBus>(request, true, kCallbackFrames);
+        AudioFormat format;
+        format.sampleRate = 48000;
+        format.channels = 2;
+        format.sample = AudioFormat::Sample::Float32;
+        QVERIFY(sink->open(format));
+        sink->writeClockForTest = elapsedNs;
         auto* bus = sink.get();
-        bus->callbackFrames = kCallbackFrames;
         engine.setSpeakersBusForTest(std::move(sink));
+        QVERIFY(engine.remotePlaybackIntoMatcher());
         // The receiver's clock counts from the test's start, so a playout
         // point says how long after its capture a sample is heard (up to a
         // constant: the lead and the packet's own length).
@@ -3368,12 +3399,10 @@ private slots:
         QVERIFY(receiver.start(kSsrc, 0));
 
         // On virtual time the speaker plays on the same counter, a callback
-        // at a time (PacedAudioBus's play clock), rendered each step.
+        // as each one's time has passed, read each step (virtualStep).
         std::optional<Test::HighResolutionWait> sourceWait;
         std::optional<DeviceThread> device;
-        if (virtualTime) {
-            bus->setPlayClockForTesting(elapsedNs);
-        } else {
+        if (!virtualTime) {
             sourceWait.emplace();
             device.emplace([bus](const DeviceThread::StopFlag& stop) {
                 Test::HighResolutionWait deviceWait;
@@ -3383,7 +3412,7 @@ private slots:
                     deviceWait.until(begun + std::chrono::nanoseconds(
                         callback * quint64(kCallbackFrames) * 1'000'000'000ull / 48'000ull));
                     if (stop.stopRequested()) { break; }
-                    bus->render(kCallbackFrames);
+                    bus->pumpForTest(kCallbackFrames);
                     ++callback;
                 }
             });
@@ -3391,9 +3420,11 @@ private slots:
 
         double peakHoldMs = 0.0;
         const qint64 endMs = kLeadMs + qint64(kTotal) * 40;
-        // Skipped intervals as of 3 s before the end, to show nothing more
-        // is skipped once the delay is back.
-        quint64 skippedBeforeLast3s = 0;
+        // When audio was skipped in the steady stretch (ms from the start),
+        // to show each skip took a standing delay away.
+        constexpr qint64 kSteadyFromMs = kLeadMs + qint64(kStallPackets) * 40;
+        quint64 skippedSoFar = 0;
+        QList<qint64> steadySkipsMs;
         // The heard delay (ms, up to a constant) sampled over the run, by
         // when it was sampled (ms from the start).
         QList<std::pair<qint64, double>> heardDelay;
@@ -3405,8 +3436,10 @@ private slots:
             if (telemetry.jitterHoldMs) {
                 peakHoldMs = std::max(peakHoldMs, *telemetry.jitterHoldMs);
             }
-            if (elapsedNs() / 1'000'000 < endMs - 3000) {
-                skippedBeforeLast3s = telemetry.skippedIntervals;
+            if (telemetry.skippedIntervals != skippedSoFar) {
+                skippedSoFar = telemetry.skippedIntervals;
+                const qint64 atMs = elapsedNs() / 1'000'000;
+                if (atMs >= kSteadyFromMs) { steadySkipsMs.append(atMs); }
             }
             if (telemetry.playout) {
                 const RemoteAudioPlayoutPoint& point = *telemetry.playout;
@@ -3425,13 +3458,17 @@ private slots:
         // callbacks due so far, the Qt loop, then the clock moves on.
         qint64 lastPassNs = 0;
         bool arrived = false;
+        qint64 callbacksPlayed = 0;
         const auto virtualStep = [&](bool sampling) {
             if (arrived || virtualNs - lastPassNs >= 2'000'000) {
                 receiver.runWorkerPassForTest();
                 lastPassNs = virtualNs;
                 arrived = false;
             }
-            bus->renderDue();
+            while ((callbacksPlayed + 1) * kCallbackFrames * 1'000'000'000 / 48'000 <= virtualNs) {
+                bus->pumpForTest(kCallbackFrames);
+                ++callbacksPlayed;
+            }
             QCoreApplication::processEvents();
             if (sampling) { sample(); }
             virtualNs += 1'000'000;
@@ -3528,6 +3565,12 @@ private slots:
             }
             qInfo().noquote() << QStringLiteral("heard delay/reorder/matcher ms by second: %1")
                                      .arg(series.join(QLatin1Char(' ')));
+            QStringList skips;
+            for (const qint64 atMs : steadySkipsMs) {
+                skips << QStringLiteral("%1/%2").arg(atMs).arg(meanDelay(atMs - 1000, atMs), 0, 'f', 0);
+            }
+            qInfo().noquote() << QStringLiteral("skips in the steady stretch, at ms/delay before: %1")
+                                     .arg(skips.join(QLatin1Char(' ')));
         }
         QVERIFY2(restartReasons.isEmpty(), qPrintable(evidence));
         QVERIFY2(errors.isEmpty(), qPrintable(evidence));
@@ -3546,13 +3589,25 @@ private slots:
                      >= quint64(kTotal - dropped - largestBurst),
                  qPrintable(evidence));
         // Once the delay is back, on-time audio is not skipped: the jitter
-        // of the steady stretch is no standing excess. Load findings 2: a
+        // of the steady stretch is no standing excess. A skip is right only
+        // when the delay stood above the reserve shedding leaves alone for
+        // the whole second before it. When the last one comes is not fixed:
+        // a dip in the queue restarts that second, so a few ms of thread
+        // timing can move it by seconds, into the end of the run. Load
+        // findings 2: a
         // receive-worker stall (a wake gap over AudioJitterBuffer::kStallNs)
         // now arms shedding, and the backlog it leaves is shed, rightly,
         // whenever it comes; so this holds for a run without one (a 49 ms
         // gap in the last 3 s at load 149 shed one interval there).
         if (telemetry.maxWorkerWakeGapMs * 1e6 <= double(AudioJitterBuffer::kStallNs)) {
-            QVERIFY2(telemetry.skippedIntervals == skippedBeforeLast3s, qPrintable(evidence));
+            for (const qint64 atMs : steadySkipsMs) {
+                const double beforeMs =
+                    meanDelay(atMs - AudioJitterBuffer::kShrinkIntervalNs / 1'000'000, atMs);
+                QVERIFY2(beforeMs > baselineDelayMs
+                                        + double(AudioJitterBuffer::kShedReserveNs) / 1e6,
+                         qPrintable(QStringLiteral("audio skipped at %1 ms with the delay at %2 ms; %3")
+                                        .arg(atMs).arg(beforeMs, 0, 'f', 1).arg(evidence)));
+            }
         }
         // The first stall's packets came in late and deepened the hold.
         QVERIFY2(telemetry.latePackets > 0 && telemetry.linkInterruptions > 0, qPrintable(evidence));
