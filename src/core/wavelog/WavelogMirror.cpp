@@ -4,6 +4,8 @@
 #include "WavelogSync.h"
 #include "WavelogUploads.h"
 
+#include "core/logbook/LogbookService.h"
+
 #include <algorithm>
 #include <memory>
 #include <utility>
