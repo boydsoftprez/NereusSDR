@@ -1,0 +1,15 @@
+Country file, cty.dat
+
+By Jim Reisert, AD1C
+Website: https://www.country-files.com
+Version: VER20260325
+SHA-256: 8e8577e41b34e97b31b6bc74f05ff2f97dc5620f17cc93672438f1d88c7b0ce4
+
+It lists the callsign prefixes of each country with its continent and zones.
+NereusSDR uses it to show where a station is and what a contact counts for.
+
+Shipped as: cty.dat at the top of the source tree, built unchanged into the
+desktop app and the Core, and bundled unchanged with the iPhone and iPad app.
+It was copied from AetherSDR, which has it from country-files.com.
+
+The file states no license terms.
