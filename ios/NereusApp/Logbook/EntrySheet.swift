@@ -19,6 +19,8 @@ final class EntryModel {
         var hertz: Int64
         /// The Core's name for the mode, `LSB`.
         var mode: String
+        /// Where the slice it listens to is, RIT left out, when that is another frequency.
+        var receives: Int64?
         /// What it listens on, RIT included, when that is another frequency.
         var heard: Int64?
         /// The mode it listens in, when that is another one.
@@ -31,13 +33,15 @@ final class EntryModel {
         init(sending: BandSlicesModel.Entry, listening: BandSlicesModel.Entry) {
             hertz = Int64((sending.slice.frequencyHz + sending.xitHz).rounded())
             mode = sending.modeLabel
+            let receives = Int64(listening.slice.frequencyHz.rounded())
+            self.receives = receives == hertz ? nil : receives
             let heard = Int64((listening.slice.frequencyHz + listening.ritHz).rounded())
             self.heard = heard == hertz ? nil : heard
             heardMode = listening.modeLabel == mode ? nil : listening.modeLabel
         }
 
-        init(hertz: Int64, mode: String, heard: Int64? = nil, heardMode: String? = nil) {
-            (self.hertz, self.mode, self.heard, self.heardMode) = (hertz, mode, heard, heardMode)
+        init(hertz: Int64, mode: String) {
+            (self.hertz, self.mode) = (hertz, mode)
         }
     }
 
@@ -390,14 +394,14 @@ final class EntryModel {
         if fromPhone, here.isEmpty, there ?? "" == "" {
             throw Problem(text: "This \(self.here)'s grid is not known. Choose Home, or try again.")
         }
-        let heard = usesOther ? nil : radio()?.heard, heardBand = heard.map { LogText.band(hertz: $0) } ?? ""
+        // A slice on another band is one the operator also listens to, and not where this station is; RIT alone is no split.
+        let receives = usesOther ? nil : radio()?.receives.flatMap { LogText.band(hertz: $0) == tuned.band ? $0 : nil }
         let stamp = LogTime.text(now()), clock = stamp.dropFirst(11).prefix(8)
         let (mode, submode) = ContactDraft.adif(mode: tuned.mode)
         var out = ["CALL": call, "QSO_DATE": stamp.prefix(10).replacingOccurrences(of: "-", with: ""),
                    "TIME_ON": clock.replacingOccurrences(of: ":", with: ""), "BAND": tuned.band, "MODE": mode,
                    "SUBMODE": submode, "FREQ": tuned.hertz.map(LogbookText.megahertz) ?? "",
-                   "FREQ_RX": heard.map(LogbookText.megahertz) ?? "",
-                   "BAND_RX": heardBand == tuned.band ? "" : heardBand, "STATION_CALLSIGN": activations?.call ?? "", "RST_SENT": sent,
+                   "FREQ_RX": receives.map(LogbookText.megahertz) ?? "", "STATION_CALLSIGN": activations?.call ?? "", "RST_SENT": sent,
                    "RST_RCVD": received, "NAME": name, "GRIDSQUARE": grid, "QTH": known(record?.city),
                    "STATE": known(record?.state), "COMMENT": note, "MY_GRIDSQUARE": here]
         out.merge(try Self.reference(reference)) { _, new in new }

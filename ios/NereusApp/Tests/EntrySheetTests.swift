@@ -58,7 +58,7 @@ struct EntrySheetTests {
         #expect(throws: EntryModel.Problem(text: "Enter a callsign.")) { try entry.fields() }
     }
 
-    @Test("the frequency saved is the one transmitted on, XIT included, and the receive frequency is saved when it is another one")
+    @Test("the frequency saved is the one transmitted on, XIT included, and the receive frequency is saved for a split on one band")
     func split() async throws {
         let shack = try await LogbookShack(), dial = Dial(), entry = entry(shack, dial)
         func slice(_ hertz: Double, rit: Double = 0, xit: Double = 0) -> BandSlicesModel.Entry {
@@ -71,15 +71,22 @@ struct EntrySheetTests {
         let up = slice(14_205_000, xit: 1_500), dx = slice(14_195_000, rit: -200)
         dial.radio = EntryModel.Radio(sending: up, listening: dx)
         var fields = try entry.fields()
-        #expect(fields["FREQ"] == "14.2065" && fields["FREQ_RX"] == "14.1948" && fields["BAND"] == "20m" && fields["BAND_RX"] == nil)
+        #expect(fields["FREQ"] == "14.2065" && fields["FREQ_RX"] == "14.195" && fields["BAND"] == "20m" && fields["BAND_RX"] == nil)
+        #expect(dial.radio?.heardOn.hertz == 14_194_800, "a spot is on what is heard, RIT included")
         dial.radio = EntryModel.Radio(sending: dx, listening: dx)
         fields = try entry.fields()
-        #expect(fields["FREQ"] == "14.195" && fields["FREQ_RX"] == "14.1948", "RIT alone is another receive frequency")
+        #expect(fields["FREQ"] == "14.195" && fields["FREQ_RX"] == nil, "RIT alone is no split")
+        dial.radio = EntryModel.Radio(sending: up, listening: up)
+        fields = try entry.fields()
+        #expect(fields["FREQ"] == "14.2065" && fields["FREQ_RX"] == "14.205", "XIT moves only what is transmitted")
         dial.radio = EntryModel.Radio(sending: slice(14_195_000), listening: slice(14_195_000))
         #expect(try entry.fields()["FREQ_RX"] == nil)
         dial.radio = EntryModel.Radio(sending: slice(14_195_000), listening: slice(7_100_000))
         fields = try entry.fields()
-        #expect(fields["FREQ_RX"] == "7.100" && fields["BAND_RX"] == "40m" && fields["FREQ"] == "14.195" && fields["BAND"] == "20m")
+        #expect(fields["FREQ_RX"] == nil && fields["BAND_RX"] == nil && fields["FREQ"] == "14.195" && fields["BAND"] == "20m",
+                "a slice on another band is only listened to")
+        #expect(dial.radio?.heardOn.hertz == 7_100_000)
+        dial.radio = EntryModel.Radio(sending: up, listening: dx)
         entry.choose(other: true)
         entry.otherMegahertz = "7.030"
         #expect(try entry.fields()["FREQ_RX"] == nil)

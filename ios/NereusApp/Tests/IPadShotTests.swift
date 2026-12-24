@@ -520,9 +520,12 @@ struct IPadShotTests {
         _ = stack.band(for: second).band.prepareToDraw(size: CGSize(width: 1206, height: 700), scale: 3)
         #expect(await settle(seconds: 30) { stack.displayRefusals[second] == words })
         // On screen the pan asks again at its own width, as often as its size changes, and this Core still has none free.
+        // A refused endpoint is given back, so each time it asks with the next number.
         let refusing = Task.detached {
             while !Task.isCancelled {
-                station.refuseNext(FakeStation.subscribeRefusalKey(2), reason: words)
+                for endpoint in UInt32(2)...30 {
+                    station.refuseNext(FakeStation.subscribeRefusalKey(endpoint), reason: words)
+                }
                 try? await Task.sleep(for: .milliseconds(5))
             }
         }
