@@ -16,8 +16,9 @@
 // =================================================================
 // Modification history (NereusSDR):
 //   2026-12-24 - Transverters (VHF0-VHF13): a key pressed while transmit was
-//                refused sends nothing until it is pressed again. J.J. Boyd
-//                (KG4VCF), AI-assisted via Claude Code.
+//                refused sends nothing until it is pressed again; Idle, where
+//                MOX starts a key already down. J.J. Boyd (KG4VCF), AI-assisted
+//                via Claude Code.
 //   2026-10-26: CW transmit, the host key line (R-CW-12, R-CW-15,
 //               R-CW-16). J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-11-05: Hot keys plan Task 5 (R-HK-13): the soft dot and dash, a
@@ -75,24 +76,31 @@ public:
     // it. The line then keeps each change with its time and lets them all out
     // later by the same amount, so the lengths and spacing are the sender's.
     //   Direct: the readers see the bits as they are. Every other band.
-    //   Block:  the readers see no key, and a change is forgotten. A key still
-    //           down when the block ends, whatever follows it, reads up until
-    //           it has been released and pressed again.
+    //   Block:  transmit is refused. The readers see no key, and a change is
+    //           forgotten. A key still down when the block ends, whatever
+    //           follows it, reads up until it has been released and pressed
+    //           again.
+    //   Idle:   break-in is off and MOX is not on, which is no refusal. As
+    //           Block, but a key still down when MOX comes on (holdForMox)
+    //           starts there, unless it was already held off.
     //   Hold:   the readers see no key, and the changes wait.
     //   Pass:   the changes go out, all late by as much as the first waited.
     // The flow is set on the main thread; the writers and readers are the
     // same as before.
-    enum class Flow : quint8 { Direct, Block, Hold, Pass };
+    enum class Flow : quint8 { Direct, Block, Idle, Hold, Pass };
     Flow flow() const { return m_flow.load(std::memory_order_acquire); }
     void direct();
     void block();
+    void idle();
     void hold();
+    // Hold with MOX on: from Idle, the keys already down wait for their turn.
+    void holdForMox();
     void pass();
     // Forgets what waits and what is down. A key still held reads up until
     // it has been released and pressed again. Nothing in Direct.
     void drop();
-    // A key is down, or a change has not gone out yet. False in Direct and
-    // Block.
+    // A key is down, or a change has not gone out yet. False in Direct, Block
+    // and Idle.
     bool busy() const;
     using Clock = std::chrono::steady_clock;
     // When the last change went out, or will.
@@ -142,7 +150,8 @@ private:
     quint8 outNow() const;
     Clock::time_point now() const;
     quint8 outLocked(Clock::time_point now) const;
-    void noteLocked(quint8 raw, Clock::time_point now);
+    void holdFrom(bool startIdleKeys);
+    void noteLocked(Clock::time_point now);
     void dropLocked();
     void holdOffDownLocked();
 

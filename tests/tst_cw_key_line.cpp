@@ -299,6 +299,106 @@ private slots:
         QCOMPARE(changes, 3);
     }
 
+    // With break-in off a key down as MOX comes on starts there. One refused
+    // before that, or carried in from another band, does not, and neither
+    // does any key when something else ends the wait.
+    void aKeyDownAsMoxComesOnStartsThere()
+    {
+        const auto sent = [](CwKeyLine& line) {
+            line.pass();
+            return int(line.p1Bits(false));
+        };
+        {
+            CwKeyLine line;
+            int posts = 0;
+            line.setOnActivity([&posts] { ++posts; });
+            line.idle();
+            line.setDash(true);
+            QVERIFY(!line.busy());
+            QCOMPARE(posts, 0);
+            line.holdForMox();
+            QVERIFY(line.busy());
+            QCOMPARE(int(line.p1Bits(false)), 0);
+            QCOMPARE(sent(line), 2);
+            line.idle();                        // MOX off, the key still down
+            QCOMPARE(int(line.p1Bits(false)), 0);
+            line.holdForMox();
+            QCOMPARE(sent(line), 2);
+            line.drop();                        // a stop
+            line.idle();
+            line.holdForMox();
+            QCOMPARE(sent(line), 0);
+        }
+        {
+            CwKeyLine line;                     // refused, then break-in off
+            line.block();
+            line.setDash(true);
+            line.idle();
+            line.holdForMox();
+            QCOMPARE(sent(line), 0);
+            line.setDash(false);
+            line.setDash(true);
+            QCOMPARE(int(line.p1Bits(false)), 2);
+        }
+        {
+            CwKeyLine line;                     // a refusal in between
+            line.idle();
+            line.setDash(true);
+            line.block();
+            line.idle();
+            line.holdForMox();
+            QCOMPARE(sent(line), 0);
+        }
+        {
+            CwKeyLine line;                     // from another band
+            line.setDash(true);
+            line.idle();
+            line.holdForMox();
+            QCOMPARE(sent(line), 0);
+        }
+        for (const bool direct : {false, true}) {
+            CwKeyLine line;                     // break-in on, or a band change
+            line.idle();
+            line.setDash(true);
+            direct ? line.direct() : line.hold();
+            QVERIFY(!line.busy());
+            if (!direct) {
+                line.pass();
+            }
+            QCOMPARE(int(line.p1Bits(false)), 0);
+        }
+    }
+
+    // A refused key let go just as another key goes down is not a new press:
+    // the other one alone goes out.
+    void aRefusedKeyLetGoDuringAnotherPressIsNotSent()
+    {
+        CwKeyLine line;
+        line.block();
+        line.setDot(true);
+        line.hold();
+        CwKeyLine::Clock::time_point t{};
+        std::thread releaser;
+        bool first = true;
+        line.setClockForTest([&]() {
+            const CwKeyLine::Clock::time_point at = t;
+            if (std::exchange(first, false)) {
+                // The dot is up before the line has noted the press; its own
+                // note waits for the lock.
+                releaser = std::thread([&line]() { line.setDot(false); });
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                t += std::chrono::milliseconds(10);
+            }
+            return at;
+        });
+        line.setCwx(true);
+        releaser.join();
+        line.pass();
+        QCOMPARE(int(line.p1Bits(false)), 1);
+        t += std::chrono::milliseconds(20);
+        QCOMPARE(int(line.p1Bits(false)), 1);
+    }
+
     // A key that lands just as the line turns from passing keys on to
     // holding them is held for its turn, not lost.
     void aKeyLandingAsTheLineTurnsToHoldIsKept()

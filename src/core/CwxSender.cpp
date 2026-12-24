@@ -17,6 +17,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-24 - Transverters (VHF0-VHF13): a held key can wait for a new
+//                press when break-in comes on. J.J. Boyd (KG4VCF), AI-assisted
+//                via Claude Code.
 //   2026-11-05: Hot keys (R-HK-13), remote dot and dash: holdRemotePaddle, setPaddleHeld.
 //               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-10-30: Use Qt's durable Linux semaphore wait to avoid timed
@@ -1461,7 +1464,13 @@ void CwxSender::applyLineLocked()
     // message CWX PTT, Off without MOX sends neither the key nor HL2 PTT.
     // The computer sidetone above follows the logical key independently.
     const bool allowed = m_breakIn || m_mox;
-    const bool key = ((m_key && safe) || m_handKey) && allowed;
+    // A key let go no longer waits. The Key's is over only once m_key is up
+    // too, which a release writes last.
+    m_handWaits = m_handWaits && m_handKey;
+    m_keyWaits = m_keyWaits && (m_keyHeld || m_key);
+    m_dotWaits = m_dotWaits && m_paddleDot;
+    m_dashWaits = m_dashWaits && m_paddleDash;
+    const bool key = ((m_key && safe && !m_keyWaits) || (m_handKey && !m_handWaits)) && allowed;
     const bool ptt = m_hl2 && m_ptt && allowed && safe;
     if (!m_line) {
         m_lineKey = false;
@@ -1473,8 +1482,8 @@ void CwxSender::applyLineLocked()
     // R-HK-13: the paddle answers to the remote hold, not to break-in or MOX:
     // the radio's keyer applies those, as it does for serial paddles.
     const bool paddleSafe = m_heldEpoch != 0 && !m_remotePaused && remoteMayKeyLocked(m_heldEpoch);
-    const bool lineDot = m_paddleDot && paddleSafe;
-    const bool lineDash = m_paddleDash && paddleSafe;
+    const bool lineDot = m_paddleDot && paddleSafe && !m_dotWaits;
+    const bool lineDash = m_paddleDash && paddleSafe && !m_dashWaits;
     if (lineDot != m_lineDot) {
         m_line->setSoftDot(lineDot);
         m_lineDot = lineDot;
@@ -1949,6 +1958,8 @@ bool CwxSender::holdRemotePaddle(quint32 epoch, PaddleKeys keys, PaddleKeys rose
         m_keyDeadline = m_clock() + std::chrono::milliseconds(kKeyWatchdogMs);
     }
     m_heldEpoch = epoch;
+    m_dotWaits = m_dotWaits && !rose.dot;
+    m_dashWaits = m_dashWaits && !rose.dash;
     m_paddleDot = rose.dot || (continues && m_paddleDot && keys.dot);
     m_paddleDash = rose.dash || (continues && m_paddleDash && keys.dash);
     applyLineLocked();
@@ -2134,9 +2145,15 @@ void CwxSender::setRepeat(bool on, int delaySeconds)
     m_repeatDelaySeconds = std::clamp(delaySeconds, kMinRepeatDelaySeconds, kMaxRepeatDelaySeconds);
 }
 
-void CwxSender::setBreakInActive(bool on)
+void CwxSender::setBreakInActive(bool on, bool heldKeysWait)
 {
     const std::lock_guard<std::mutex> lock(m_mutex);
+    if (on && !m_breakIn && heldKeysWait) {
+        m_handWaits = m_handKey;
+        m_keyWaits = m_keyHeld;
+        m_dotWaits = m_paddleDot;
+        m_dashWaits = m_paddleDash;
+    }
     m_breakIn = on;
     applyLineLocked();
 }

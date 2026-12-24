@@ -17,6 +17,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-24 - Transverters (VHF0-VHF13): a held key can wait for a new
+//                press when break-in comes on. J.J. Boyd (KG4VCF), AI-assisted
+//                via Claude Code.
 //   2026-11-05: Hot keys (R-HK-13), remote dot and dash: holdRemotePaddle, setPaddleHeld.
 //               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-10-30: Use Qt's durable Linux semaphore wait to avoid timed
@@ -367,7 +370,10 @@ public:
     void setHl2(bool hl2);                         // drive cwxPtt (R-CW-15)
     void setSpeedWpm(int wpm);                     // 5..60
     void setRepeat(bool on, int delaySeconds);     // 1..60
-    void setBreakInActive(bool on);                // false in Off
+    // False in Off. With `heldKeysWait`, a key held as break-in comes on (the
+    // Key, the straight key, a remote window's Key or paddle) stays off the
+    // line until it is let go and pressed again. Text goes on either way.
+    void setBreakInActive(bool on, bool heldKeysWait = false);
     void setMoxActive(bool on);
     // R-CW-33: asked before every send and Key press. Unset: allowed.
     void setRequestGate(RequestGate gate);
@@ -580,6 +586,11 @@ private:
     bool m_paddleDash{false};
     // The serial straight key (setHandKey).
     bool m_handKey{false};
+    // Down since before break-in came on: off the line until pressed again.
+    bool m_handWaits{false};
+    bool m_keyWaits{false};
+    bool m_dotWaits{false};
+    bool m_dashWaits{false};
     // The key last told to m_keyListener (setKeyListener).
     KeyListener m_keyListener;
     bool m_listenedKey{false};

@@ -44,11 +44,17 @@
 
 #include <algorithm>
 #include <cmath>
+#include <condition_variable>
+#include <memory>
+#include <mutex>
 
 #include "OperatorWording.h"
 #include "core/AppSettings.h"
 #include "core/BoardCapabilities.h"
 #include "core/CwKeyLine.h"
+#include "core/CwSerialKeyInput.h"
+#include "core/CwSoftPaddle.h"
+#include "core/CwTypes.h"
 #include "core/CwxSender.h"
 #include "core/MoxController.h"
 #include "core/OcMatrix.h"
@@ -218,6 +224,48 @@ private:
     int m_keyBits{0};
 };
 
+// The serial key's port, pressed by the test.
+struct SerialPins {
+    std::mutex mutex;
+    std::condition_variable cv;
+    bool dsr{false};
+    bool cts{false};
+    bool changed{false};
+    bool waiting{false};
+    bool stopped{false};
+};
+class SerialPinSource : public CwSerialKeyInput::LineSource {
+public:
+    explicit SerialPinSource(std::shared_ptr<SerialPins> pins) : m_pins(std::move(pins)) {}
+    bool open(const QString&, QString*) override
+    {
+        const std::lock_guard<std::mutex> lock(m_pins->mutex);
+        m_pins->stopped = false;
+        return true;
+    }
+    bool waitForChange(bool* dsr, bool* cts) override
+    {
+        std::unique_lock<std::mutex> lock(m_pins->mutex);
+        m_pins->waiting = true;
+        m_pins->cv.notify_all();
+        m_pins->cv.wait(lock, [this] { return m_pins->stopped || m_pins->changed; });
+        m_pins->waiting = false;
+        m_pins->changed = false;
+        *dsr = m_pins->dsr;
+        *cts = m_pins->cts;
+        return !m_pins->stopped;
+    }
+    void stop() override
+    {
+        const std::lock_guard<std::mutex> lock(m_pins->mutex);
+        m_pins->stopped = true;
+        m_pins->cv.notify_all();
+    }
+
+private:
+    std::shared_ptr<SerialPins> m_pins;
+};
+
 // Two-tone needs a channel to start; this one touches no DSP.
 class SilentTxChannel : public TxChannel {
 public:
@@ -262,6 +310,7 @@ struct Station {
     RadioModel model;
     LogConnection connection;
     SliceModel* slice{nullptr};
+    std::shared_ptr<SerialPins> serial = std::make_shared<SerialPins>();
 
     Station()
     {
@@ -434,6 +483,66 @@ struct Station {
         connection.watchKey();
         connection.log.clear();
     }
+    // A key held or let go through the app's own way in for `source`, and what
+    // the radio is then sent.
+    void openSerialKey(bool paddles)
+    {
+        model.replaceCwSerialKeyInputForTest(
+            std::make_unique<CwSerialKeyInput>(std::make_unique<SerialPinSource>(serial)));
+        TransmitModel& tm = model.transmitModel();
+        tm.setCwSerialPaddles(paddles);
+        tm.setCwSerialKeyLine(int(paddles ? CwSerialLine::None : CwSerialLine::Dsr));
+        tm.setCwSerialPttLine(int(CwSerialLine::None));
+        tm.setCwSerialPort(QStringLiteral("fake0"));
+        pump();
+        QVERIFY(model.cwSerialKeyInput()->isReading());
+    }
+    void press(const QString& source, bool down)
+    {
+        CwxSender* const cwx = model.cwxSender();
+        if (source.startsWith(QLatin1String("a serial"))) {
+            std::unique_lock<std::mutex> lock(serial->mutex);
+            serial->dsr = down;
+            serial->changed = true;
+            serial->cv.notify_all();
+            QVERIFY(serial->cv.wait_for(lock, std::chrono::seconds(2),
+                                        [this] { return serial->waiting && !serial->changed; }));
+        } else if (source == QLatin1String("the Key button")) {
+            cwx->setKeyHeld(down);
+        } else if (source == QLatin1String("a hot key's paddle")) {
+            model.cwSoftPaddle()->setDash(down);
+        } else if (!down) {
+            source == QLatin1String("another device's key") ? cwx->setKeyHeld(false)
+                                                            : cwx->setPaddleHeld(false, false);
+        } else {
+            const bool paddle = source == QLatin1String("another device's paddle");
+            model.requestRemoteCwxFor("phone", true,
+                [paddle](CwxSender& sender, quint32 epoch, const std::function<bool()>& admit) {
+                    return paddle ? sender.holdRemotePaddle(epoch, {false, true}, {false, true}, admit)
+                                  : sender.holdRemoteKey(epoch, admit);
+                });
+        }
+        pump();
+    }
+    static QStringList heldSources()
+    {
+        return {QStringLiteral("a serial straight key"), QStringLiteral("a serial paddle"),
+                QStringLiteral("the Key button"), QStringLiteral("a hot key's paddle"),
+                QStringLiteral("another device's key"), QStringLiteral("another device's paddle")};
+    }
+    static QString sentAs(const QString& source)
+    {
+        return source == QLatin1String("a serial paddle") ? QStringLiteral("key 4")
+            : source.endsWith(QLatin1String("paddle")) ? QStringLiteral("key 2")
+                                                       : QStringLiteral("key 1");
+    }
+    // Neither MOX, the pins nor a key.
+    bool quiet() const
+    {
+        return !model.moxController()->isMox() && at(QStringLiteral("mox 1")) < 0
+            && at(QStringLiteral("step pins")) < 0
+            && connection.log.filter(QStringLiteral("key ")).isEmpty();
+    }
     // Nothing is on the air, nothing is on its way there, and the last thing
     // the radio heard of each is off, the keyer first.
     QString leftOff()
@@ -468,11 +577,13 @@ private slots:
     void init()
     {
         AppSettings::instance().clear();
+        setCwSerialPortNamesForTest(QStringList{QStringLiteral("fake0")});
         UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true);
     }
     void cleanup()
     {
         UnbuiltFeatures::resetForTest();
+        setCwSerialPortNamesForTest(std::nullopt);
         AppSettings::instance().clear();
     }
 
@@ -1294,8 +1405,9 @@ private slots:
         QCOMPARE(s.leftOff(), QString());
     }
 
-    // A key held while transmit is refused sends nothing when the refusal
-    // ends, on the transverter or on the band moved to, until pressed again.
+    // A paddle still down on the key line, past the gates its own input has,
+    // sends nothing when the refusal ends or break-in comes on, on the
+    // transverter or on the band moved to, until pressed again.
     void aKeyHeldThroughARefusalWaitsForANewPress_data()
     {
         QTest::addColumn<QString>("refusal");
@@ -1307,12 +1419,10 @@ private slots:
             QStringLiteral("receive only, then no pins to switch"),
             QStringLiteral("break-in off, then 20 m"),
             QStringLiteral("break-in off, then on"),
-            QStringLiteral("break-in off, then MOX"),
         };
         for (const QString& refusal : refusals) {
             QTest::addRow("%s: a serial dot", qPrintable(refusal)) << refusal << 4;
             QTest::addRow("%s: a hot key's dash", qPrintable(refusal)) << refusal << 2;
-            QTest::addRow("%s: the CWX key", qPrintable(refusal)) << refusal << 1;
         }
     }
     void aKeyHeldThroughARefusalWaitsForANewPress()
@@ -1325,7 +1435,7 @@ private slots:
         s.goCw(breakInOff ? CwBreakInMode::Off : CwBreakInMode::Semi);
         const auto press = [&s, key](bool down) {
             key == 4 ? s.line().setDot(down)
-                : key == 2 ? s.line().setSoftDash(down) : s.line().setCwx(down);
+                : s.line().setSoftDash(down);
         };
         const auto arrive = [&s] {
             pump();
@@ -1343,12 +1453,11 @@ private slots:
         }
         arrive();
         QCOMPARE(s.model.cwKeyerController()->keyerAllowed(), breakInOff);
-        QVERIFY(s.line().flow() == CwKeyLine::Flow::Block);
         s.connection.log.clear();
         press(true);
+        QCOMPARE(int(s.line().p1Bits(true)), 0);
         pump();
 
-        const bool mox = refusal.endsWith(QLatin1String("MOX"));
         const bool direct = refusal.endsWith(QLatin1String("20 m"))
             || refusal.endsWith(QLatin1String("no pins to switch"));
         if (refusal.endsWith(QLatin1String("then transmits"))) {
@@ -1363,9 +1472,6 @@ private slots:
         } else if (refusal.endsWith(QLatin1String("no pins to switch"))) {
             s.go(Band::VHF2, 1296100000.0);
             s.slice->setDspMode(DSPMode::CWU);
-        } else if (mox) {
-            QVERIFY(s.key());
-            QVERIFY(s.reaches(MoxController::CwKeyerStep::On));
         } else {
             s.model.transmitModel().setCwBreakInMode(int(CwBreakInMode::Semi));
         }
@@ -1377,11 +1483,7 @@ private slots:
         const QString log = s.logged();
         QVERIFY2(s.connection.log.filter(QStringLiteral("key ")).isEmpty(), qPrintable(log));
         QCOMPARE(int(s.line().p1Bits(true)), 0);
-        if (!mox) {
-            QVERIFY2(!s.model.moxController()->isMox(), qPrintable(log));
-            QVERIFY2(s.at(QStringLiteral("mox 1")) < 0, qPrintable(log));
-            QVERIFY2(s.at(QStringLiteral("step pins")) < 0, qPrintable(log));
-        }
+        QVERIFY2(s.quiet(), qPrintable(log));
 
         // Pressed again, it sends.
         press(false);
@@ -1389,13 +1491,120 @@ private slots:
         const QString sent = QStringLiteral("key %1").arg(key);
         QTRY_VERIFY2(s.at(sent) >= 0, qPrintable(s.logged()));
         press(false);
-        if (mox) {
-            QVERIFY(s.unkey());
-        }
         QTRY_COMPARE(int(s.line().p1Bits(true)), 0);
         if (!direct) {
             QCOMPARE(s.leftOff(), QString());
         }
+    }
+
+    // Break-in coming on does not start a key already held, whatever holds it:
+    // no MOX, no pins and no key until it is pressed again.
+    void breakInComingOnDoesNotStartAHeldKey_data()
+    {
+        QTest::addColumn<QString>("source");
+        QTest::addColumn<int>("mode");
+        for (const QString& source : Station::heldSources()) {
+            QTest::addRow("%s, Semi", qPrintable(source)) << source << int(CwBreakInMode::Semi);
+        }
+        QTest::newRow("the Key button, Full") << QStringLiteral("the Key button")
+                                              << int(CwBreakInMode::Qsk);
+    }
+    void breakInComingOnDoesNotStartAHeldKey()
+    {
+        QFETCH(QString, source);
+        QFETCH(int, mode);
+        Station s;
+        QVERIFY(s.slice);
+        s.goCw(CwBreakInMode::Off);
+        s.openSerialKey(source == QLatin1String("a serial paddle"));
+        s.press(source, true);
+        s.model.transmitModel().setCwBreakInMode(mode);
+        QTest::qWait(60);
+        QVERIFY2(s.quiet(), qPrintable(s.logged()));
+        // Nor does letting it go.
+        s.press(source, false);
+        QTest::qWait(60);
+        QVERIFY2(s.quiet(), qPrintable(s.logged()));
+
+        s.press(source, true);
+        QTRY_VERIFY2(s.at(Station::sentAs(source)) >= 0, qPrintable(s.logged()));
+        s.press(source, false);
+        QTRY_VERIFY2(s.lastAt(QStringLiteral("mox 0")) >= 0, qPrintable(s.logged()));
+        QCOMPARE(s.leftOff(), QString());
+    }
+
+    // Text is no held key: typed with break-in off it is on its way unheard,
+    // and what is left of it goes out as break-in comes on.
+    void breakInComingOnSendsTheRestOfTheText()
+    {
+        Station s;
+        QVERIFY(s.slice);
+        s.goCw(CwBreakInMode::Off);
+        QVERIFY(s.model.cwxSender()->sendText(QStringLiteral("55555")));
+        QTest::qWait(30);
+        QVERIFY2(s.quiet(), qPrintable(s.logged()));
+        s.model.transmitModel().setCwBreakInMode(int(CwBreakInMode::Semi));
+        QTRY_VERIFY2(s.at(QStringLiteral("key 1")) >= 0, qPrintable(s.logged()));
+        QTRY_VERIFY2(s.lastAt(QStringLiteral("mox 0")) >= 0, qPrintable(s.logged()));
+        QCOMPARE(s.leftOff(), QString());
+    }
+
+    // With break-in off, MOX starts a key already held once the pins have
+    // settled, but not one that was refused before.
+    void moxStartsAHeldKeyWithBreakInOff_data()
+    {
+        QTest::addColumn<QString>("source");
+        QTest::addColumn<bool>("refused");
+        for (const QString& source : Station::heldSources()) {
+            QTest::addRow("%s", qPrintable(source)) << source << false;
+            QTest::addRow("%s, refused first", qPrintable(source)) << source << true;
+        }
+    }
+    void moxStartsAHeldKeyWithBreakInOff()
+    {
+        QFETCH(QString, source);
+        QFETCH(bool, refused);
+        Station s;
+        QVERIFY(s.slice);
+        s.goCw(CwBreakInMode::Off);
+        s.openSerialKey(source == QLatin1String("a serial paddle"));
+        const QString sent = Station::sentAs(source);
+        if (refused) {
+            s.slice->setFrequency(145999000.0);
+            s.slice->setXitHz(2000);
+            s.slice->setXitEnabled(true);
+            pump();
+            QVERIFY(!s.model.cwKeyerController()->keyerAllowed());
+        }
+        s.press(source, true);
+        if (refused) {
+            s.slice->setFrequency(k144HHz);
+            pump();
+            s.connection.answer();
+            pump();
+            QVERIFY(s.model.cwKeyerController()->keyerAllowed());
+        }
+        QTest::qWait(30);
+        QVERIFY2(s.quiet(), qPrintable(s.logged()));
+        s.connection.log.clear();
+
+        QVERIFY(s.key());
+        QVERIFY(s.reaches(MoxController::CwKeyerStep::On));
+        if (refused) {
+            QTest::qWait(60);
+            QVERIFY2(s.at(sent) < 0, qPrintable(s.logged()));
+            s.press(source, false);
+            s.press(source, true);
+        }
+        QTRY_VERIFY2(s.at(sent) >= 0, qPrintable(s.logged()));
+        const QString log = s.logged();
+        QVERIFY2(s.at(QStringLiteral("mox 1")) < s.at(QStringLiteral("step pins")), qPrintable(log));
+        QVERIFY2(s.at(QStringLiteral("step pins")) < s.at(QStringLiteral("keyer 1")), qPrintable(log));
+        QVERIFY2(s.at(QStringLiteral("step keyer")) < s.at(sent), qPrintable(log));
+        s.press(source, false);
+        QVERIFY(s.unkey());
+        QCOMPARE(s.leftOff(), QString());
+        QCOMPARE(s.connection.log.filter(QStringLiteral("mox 1")).size(), 1);
     }
 
     // Typed text and another device's key are refused with the keyer and are

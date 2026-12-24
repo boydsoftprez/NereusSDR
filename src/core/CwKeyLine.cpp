@@ -5,8 +5,9 @@
 //
 // Modification history (NereusSDR):
 //   2026-12-24 - Transverters (VHF0-VHF13): a key pressed while transmit was
-//                refused sends nothing until it is pressed again. J.J. Boyd
-//                (KG4VCF), AI-assisted via Claude Code.
+//                refused sends nothing until it is pressed again; Idle, where
+//                MOX starts a key already down. J.J. Boyd (KG4VCF), AI-assisted
+//                via Claude Code.
 //   2026-12-23 - Transverters (VHF0-VHF13): a key that lands as the line
 //                starts to hold is not lost. J.J. Boyd (KG4VCF), AI-assisted
 //                via Claude Code.
@@ -71,10 +72,10 @@ void CwKeyLine::setBit(quint8 bit, bool on)
         }
         {
             const std::lock_guard<std::mutex> lock(m_mutex);
-            // The newest bits: another writer may have been here first.
-            noteLocked(m_bits.load(std::memory_order_acquire), now());
+            noteLocked(now());
         }
-        if (flow() != Flow::Block && m_onActivity) {
+        const Flow seen = flow();
+        if ((seen == Flow::Hold || seen == Flow::Pass) && m_onActivity) {
             m_onActivity();
         }
     }
@@ -98,14 +99,18 @@ void CwKeyLine::setOnActivity(std::function<void()> fn)
     m_onActivity = std::move(fn);
 }
 
-void CwKeyLine::noteLocked(quint8 raw, Clock::time_point now)
+void CwKeyLine::noteLocked(Clock::time_point now)
 {
-    m_heldOff.fetch_and(raw);
     const Flow flow = m_flow.load(std::memory_order_relaxed);
     if (flow != Flow::Hold && flow != Flow::Pass) {
         return;
     }
-    const quint8 bits = static_cast<quint8>(raw & ~m_heldOff.load());
+    // Held off first, as in outNow: a release clears its key bit and then its
+    // mark, without the lock. The other way round, a refused key let go in
+    // between would look like a new one.
+    const quint8 heldOff = m_heldOff.load();
+    // The newest bits: another writer may have been here first.
+    const quint8 bits = static_cast<quint8>(m_bits.load() & ~heldOff);
     if (bits == m_last) {
         return;
     }
@@ -142,7 +147,8 @@ void CwKeyLine::direct()
         const std::lock_guard<std::mutex> lock(m_mutex);
         // What was refused or stopped, and is still down, does not send here
         // either.
-        if (m_flow.load(std::memory_order_relaxed) == Flow::Block) {
+        const Flow before = m_flow.load(std::memory_order_relaxed);
+        if (before == Flow::Block || before == Flow::Idle) {
             holdOffDownLocked();
         }
         m_waiting.clear();
@@ -170,7 +176,33 @@ void CwKeyLine::block()
     }
 }
 
-void CwKeyLine::hold()
+void CwKeyLine::idle()
+{
+    if (flow() == Flow::Idle) {
+        return;
+    }
+    {
+        const std::lock_guard<std::mutex> lock(m_mutex);
+        const Flow before = m_flow.exchange(Flow::Idle, std::memory_order_acq_rel);
+        if (before == Flow::Direct || before == Flow::Block) {
+            // Down on another band, or while transmit was refused.
+            holdOffDownLocked();
+        }
+        // After Hold or Pass MOX has ended: a key still down that was not held
+        // off starts again with the next MOX, as on every other band.
+        m_waiting.clear();
+        m_last = 0;
+        m_out = 0;
+    }
+    if (m_onChange) {
+        m_onChange();
+    }
+}
+
+void CwKeyLine::hold()       { holdFrom(false); }
+void CwKeyLine::holdForMox() { holdFrom(true); }
+
+void CwKeyLine::holdFrom(bool startIdleKeys)
 {
     if (flow() == Flow::Hold) {
         return;
@@ -186,11 +218,14 @@ void CwKeyLine::hold()
         const quint8 seen = static_cast<quint8>(m_last | m_heldOff.load());
         // After Block that is every key down: pressed while transmit was
         // refused, it waits for a new press and not for its turn.
-        dropLocked();
+        // After Idle it is too, unless MOX is what ended it.
+        if (before != Flow::Idle || !startIdleKeys) {
+            dropLocked();
+        }
         if (before == Flow::Pass) {
             m_heldOff.fetch_and(seen);
         }
-        noteLocked(m_bits.load(std::memory_order_acquire), at);
+        noteLocked(at);
         pressed = !m_waiting.empty();
     }
     if (m_onChange) {
@@ -210,10 +245,10 @@ void CwKeyLine::pass()
         const std::lock_guard<std::mutex> lock(m_mutex);
         const Clock::time_point at = now();
         const Flow before = m_flow.exchange(Flow::Pass, std::memory_order_acq_rel);
-        if (before == Flow::Block) {
+        if (before == Flow::Block || before == Flow::Idle) {
             dropLocked();
         } else if (before != Flow::Hold) {
-            noteLocked(m_bits.load(std::memory_order_acquire), at);
+            noteLocked(at);
         }
         m_delay = m_waiting.empty() ? Clock::duration{0} : at - m_waiting.front().at;
     }

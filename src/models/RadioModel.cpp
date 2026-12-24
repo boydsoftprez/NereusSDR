@@ -38077,13 +38077,14 @@ void RadioModel::syncCwPinKeying()
         line.block();
         return;
     }
-    // In Off only MOX sends, so a key before it waits for nothing.
+    // In Off only MOX sends, so a key before it waits for nothing, and one
+    // still down as MOX comes on starts there.
     const bool semi = m_cwKeyerController->effectiveBreakInMode() == CwBreakInMode::Semi;
     switch (step) {
     case MoxController::CwKeyerStep::Pins:
     case MoxController::CwKeyerStep::Settling:
     case MoxController::CwKeyerStep::Enabling:
-        line.hold();
+        line.holdForMox();
         break;
     case MoxController::CwKeyerStep::On:
         line.pass();
@@ -38093,7 +38094,7 @@ void RadioModel::syncCwPinKeying()
     case MoxController::CwKeyerStep::Off:
     case MoxController::CwKeyerStep::Stopping:
     case MoxController::CwKeyerStep::Tail:
-        semi ? line.hold() : line.block();
+        semi ? line.hold() : line.idle();
         break;
     }
 }
@@ -38290,7 +38291,11 @@ void RadioModel::wireCwxSender()
         if (!m_cwKeyerController) {
             return;
         }
-        cwx->setBreakInActive(m_cwKeyerController->effectiveBreakInMode() != CwBreakInMode::Off);
+        // Where the app raises MOX for its own CW, a key already held must not
+        // raise it because break-in came on.
+        cwx->setBreakInActive(m_cwKeyerController->effectiveBreakInMode() != CwBreakInMode::Off,
+                              m_cwKeyerController->pinsFirst() && m_moxController
+                                  && !m_moxController->isMox());
         if (!m_cwKeyerController->keyerAllowed()) {
             cwx->stop();
         }
