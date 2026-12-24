@@ -675,7 +675,7 @@ QString hasRecordField(const QByteArray& name)
 QVector<QPair<QString, QVariant>> searchColumns(const LogEntry& entry)
 {
     const ContactFields::Derived derived = ContactFields::derive(entry);
-    const LogContact contact{0, {}, 0, {}, entry};
+    const LogContact contact{0, {}, 0, {}, entry, {}};
     const auto text = [](const QString& value) { return value.isEmpty() ? QVariant() : QVariant(value); };
     const auto zone = [](int value) { return value > 0 ? QVariant(value) : QVariant(); };
     const auto coded = [&](const char* name) {

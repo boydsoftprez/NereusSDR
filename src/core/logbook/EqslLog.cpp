@@ -76,7 +76,7 @@ std::optional<EqslLog::Batch> EqslLog::nextBatch(const QSet<QString>& notThese, 
                      {m_service, m_destination, out.nickname, most})) { return std::nullopt; }
     while (query.next()) {
         out.contacts.append({query.value(0).toLongLong(), query.value(1).toLongLong(), QUuid(query.value(2).toString()),
-                             query.value(3).toString(), query.value(4).toInt(), query.value(5).toByteArray()});
+                             query.value(3).toString(), query.value(4).toInt(), query.value(5).toByteArray(), 0, false, {}});
     }
     if (query.lastError().isValid()) {
         m_store.failDatabase(query.lastError(), false);
