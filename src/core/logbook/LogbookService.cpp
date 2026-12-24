@@ -215,12 +215,14 @@ void LogbookService::request(const QJsonObject& request, const LogDevice& device
     const QString id = request.value("id").toString();
     const bool backup = request.value("request").toString() == "backup";
     if (backup && action == "list") {
-        m_backups->list(context, [answer = std::move(answer), log = m_newLog,
-                                  damaged = m_ready && m_readable && !m_usable](const QVector<BackupEntry>& entries) {
+        // Filled in on the log's thread, before the list is.
+        const auto damaged = std::make_shared<bool>(false);
+        m_worker->ask<bool>(context, [damaged](LogbookStore& store) { return *damaged = store.damaged(); }, {});
+        m_backups->list(context, [answer = std::move(answer), log = m_newLog, damaged](const QVector<BackupEntry>& entries) {
             QJsonArray rows;
             for (const BackupEntry& entry : entries) { rows.append(jsonOf(entry)); }
             QJsonObject out{{"ok", true}, {"backups", rows}};
-            if (log->missing || damaged) { out.insert("replace", true); }
+            if (log->missing || *damaged) { out.insert("replace", true); }
             if (log->missing) { out.insert("missing", true); }
             answer(out);
         });

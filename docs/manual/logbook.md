@@ -164,11 +164,19 @@ To see them, open **Panels** and choose **Backups**, or use the **Sync** layout.
 
 To keep a second copy on the computer you are using, click **Folder...** under
 **Keep a second copy on this computer**. Do this. A backup on the same disk as
-the log does not survive a dead disk.
+the log does not survive a dead disk. If the Core's disk dies, copy that file
+into the new Core's `logbook-backups` folder. Click **Look...** beside it there,
+then **Use this backup**, or **Restore** if that Core has a log already. When the log suddenly has far fewer contacts, the copy from before stays
+in the folder too.
 
 If the log file is missing, empty or damaged, the logbook says so and does not
-make a new one by itself. Choose a backup and press **Look...**, or choose
-**Start a new, empty log**.
+make a new one by itself. Choose a backup and press **Look...**, then
+**Use this backup**, or choose **Start a new, empty log**.
+
+A backup can be older than your last contacts. If this computer still has
+contacts that the log now lacks, the logbook says how many. Click **Fix...** to
+open **Backups**, then **Add to the log** or **Leave out**. **Undo** takes either
+back. Contacts that are in **Deleted** are not offered.
 
 ## Set up the services
 

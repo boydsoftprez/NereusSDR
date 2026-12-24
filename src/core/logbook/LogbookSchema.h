@@ -77,6 +77,17 @@ NEREUS_CORE_EXPORT std::optional<qint64> makeCopy(const QString& path, const QSt
 // The same count for an existing copy, or nothing when it is not whole. Never
 // writes to it.
 NEREUS_CORE_EXPORT std::optional<qint64> soundCopy(const QString& copyPath);
+// Makes the log this connection has open a Core's own, inside the caller's
+// transaction: it gets another book identity, so every device copies it again. A
+// device's copy also loses what only a device keeps, with what it had still to
+// send noted as done, and its changes are numbered as a Core numbers them.
+NEREUS_CORE_EXPORT bool makeCoresOwn(QSqlDatabase& db);
+// The same for a file that nothing has open, and waits for the disk to have it.
+NEREUS_CORE_EXPORT bool makeCoresOwn(const QString& path);
+// Whether a copy still has all that an older one has: every contact, in Deleted
+// or not, and fewer than `mostGone` of them gone to Deleted. False too when that
+// cannot be told. Never writes to either.
+NEREUS_CORE_EXPORT bool standsInFor(const QString& copyPath, const QString& olderPath, int mostGone);
 // Gives each contact of a whole copy that is not in Deleted to `contact`, which
 // returns false to stop. Never writes to the copy. False with the reason when
 // it could not be read to the end.

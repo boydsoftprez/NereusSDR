@@ -117,6 +117,14 @@ private slots:
         log.setDocument({{"problem", "The log is damaged. Nothing is saved."}, {"logProblem", "The log is damaged. Nothing is saved."}});
         QCOMPARE(words(*strip), "The log is damaged. Nothing is saved.");
         QVERIFY(!text(*strip, "logbookTroubleMore").contains("more"));
+
+        // Backups asks what is to be done with them.
+        log.setDocument({{"onlyHere", 3}});
+        QCOMPARE(words(*strip), "3 contacts are only on this computer. The Core has another log now.");
+        press(*strip, "logbookFix");
+        QCOMPARE(fix.last().first().toString(), "backup");
+        log.setDocument({});
+        QVERIFY(!strip->isVisible());
     }
 
     void theMoreSeriousComesFirst()

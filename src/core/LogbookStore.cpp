@@ -908,6 +908,7 @@ bool LogbookStore::upgradeIfDue(const QString& path)
     if (result.ok) {
         failures.byPath.remove(m_key);
         m_schema = LogbookSchema::kVersion;
+        m_upgraded = true;
         return true;
     }
     if (!result.readOnly && !result.damaged) { return fail(result.reason); }
@@ -967,7 +968,7 @@ bool LogbookStore::begin()
 {
     if (!m_db.isOpen()) { return fail(m_notice.isEmpty() ? QStringLiteral("The logbook is not open.") : m_notice); }
     if (isBeingOpenedElsewhere(m_place)) { return fail(QString::fromLatin1(kBeingOpened)); }
-    if (refusedAsDamaged()) { return false; }
+    if (refusedAsDamaged() || (m_newBookDue && !startNewBook())) { return false; }
     QSqlQuery query(m_db);
     if (!query.exec("BEGIN IMMEDIATE")) { return failDatabase(query.lastError(), false); }
     m_schema = LogbookSchema::version(m_db);
@@ -1403,20 +1404,25 @@ ApplyResult LogbookStore::write(const ChangeSet& asked, const QString& destinati
         }
         // An undo is one set, and a group that is undone is closed. Otherwise
         // what Undo reverses would not be the whole group. Nor may anyone else
-        // add to it, whose changes would then be undone with it.
-        query.prepare("SELECT count(*),count(undoes),coalesce(sum(coalesce(device_id,'')<>? OR source<>?),0) "
-                      "FROM changes WHERE group_id=?");
+        // add to it, whose changes would then be undone with it. As this looks
+        // before each set, its newest change says it for all of them.
+        query.prepare("SELECT undoes IS NOT NULL,coalesce(device_id,'')<>? OR source<>? "
+                      "FROM changes WHERE group_id=? ORDER BY seq DESC LIMIT 1");
         query.addBindValue(set.deviceId.isEmpty() ? QStringLiteral("") : set.deviceId);
         query.addBindValue(NereusSDR::nameOf(set.source));
         query.addBindValue(text(set.groupId));
         bool undone = false;
-        if (!query.exec() || !query.next()) {
+        if (!query.exec()) {
             failDatabase(query.lastError(), writing.adding);
             return stop(Status::Failed, m_error);
         }
-        const bool used = query.value(0).toInt() > 0;
-        const bool isUndo = query.value(1).toInt() > 0;
-        const bool isOthers = query.value(2).toInt() > 0;
+        const bool used = query.next();
+        if (query.lastError().isValid()) {
+            failDatabase(query.lastError(), writing.adding);
+            return stop(Status::Failed, m_error);
+        }
+        const bool isUndo = used && query.value(0).toBool();
+        const bool isOthers = used && query.value(1).toBool();
         query.finish();
         if (!isUndone(text(set.groupId), undone)) { return stop(Status::Failed, m_error); }
         if (isUndo || undone || (used && !set.undoes.isNull())) {
@@ -2033,20 +2039,25 @@ QByteArray LogbookStore::recordFrom(const QMap<QString, QString>& fields) { retu
 QString LogbookStore::book()
 {
     m_error.clear();
+    if (!hasHistory() || (m_newBookDue && !startNewBook())) { return {}; }
     QSqlQuery query(m_db);
-    if (!hasHistory()) { return {}; }
     if (!ask(query, "SELECT value FROM meta WHERE key='book'") || !query.next()) { return {}; }
     return query.value(0).toString();
 }
 
 bool LogbookStore::startNewBook()
 {
-    if (!beginRows()) { return false; }
-    if (!setMeta("book", QUuid::createUuid().toString(QUuid::Id128))) {
-        m_db.rollback();
-        return false;
+    m_newBookDue = false; // begin() would come back here.
+    if (beginRows()) {
+        if (LogbookSchema::makeCoresOwn(m_db)) {
+            if (commit(false)) { return true; }
+        } else {
+            m_db.rollback();
+            fail("The logbook could not be given its own identity. Check that its disk has room and can be written.");
+        }
     }
-    return commit(false);
+    m_newBookDue = true;
+    return false;
 }
 
 LogbookStore::Counts LogbookStore::counts(const QString& destination)
@@ -2483,6 +2494,10 @@ bool LogbookStore::exchangeRequest(QJsonObject& request, int mostChanges)
     if (query.lastError().isValid()) { return failDatabase(query.lastError(), false); }
     request = {{"v", LogbookWire::kVersion}, {"type", "exchange"}, {"book", book()}, {"after", after->toLongLong()},
                {"changes", changes}};
+    // The name of the last change that came from the Core, where this copy has
+    // it. A Core with another one under that number has an older log now.
+    if (!ask(query, "SELECT op_id FROM changes WHERE seq=? AND op_id IS NOT NULL", {after->toLongLong()})) { return false; }
+    if (query.next()) { request.insert("last", query.value(0).toString()); }
     return m_error.isEmpty();
 }
 
@@ -2917,20 +2932,36 @@ bool LogbookStore::useCopy(QStringList& notices)
     const std::unique_ptr<Incoming> incoming = std::move(m_incoming);
     incoming->db.close();
     const QString before = book();
-    if (!before.isEmpty() && before != incoming->book) {
-        // Another log on that Core. What was here is kept beside this one.
-        const QString kept = m_db.databaseName() + QDateTime::currentDateTime().toString(QStringLiteral("'.replaced-'yyyyMMdd-HHmmss"));
-        if (!copyTo(kept)) {
-            return m_error.isEmpty() ? fail("The old copy of the logbook could not be kept, so it was not replaced.") : false;
-        }
-        notices << QStringLiteral("This Core has another logbook now. The copy of the old one was kept on this computer.");
-    }
+    const bool another = !before.isEmpty() && before != incoming->book;
     QSqlQuery query(m_db);
     if (!ask(query, "ATTACH DATABASE ? AS fresh", {incoming->path})) { return false; }
     const auto detach = qScopeGuard([this] {
         QSqlQuery last(m_db);
         last.exec("DETACH DATABASE fresh");
     });
+    // What waits to be added goes to the Core by itself.
+    const QString lost = QStringLiteral("c.deleted_at IS NULL AND c.uid NOT IN (SELECT uid FROM fresh.incoming) AND c.uid NOT IN "
+                                        "(SELECT p.uid FROM outbox_contacts p JOIN outbox o ON o.id=p.outbox_id "
+                                        "WHERE o.confirmed=0 AND p.adif IS NOT NULL)");
+    const QString differs = QStringLiteral("SELECT 1 FROM contacts c LEFT JOIN fresh.incoming i ON i.uid=c.uid "
+                                           "WHERE i.uid IS NULL OR i.adif<>c.adif OR i.deleted_at IS NOT c.deleted_at LIMIT 1");
+    if (!before.isEmpty() && !ask(query, another ? differs : QString("SELECT 1 FROM contacts c WHERE " + lost + " LIMIT 1"))) { return false; }
+    // The Core's log was replaced, and has not all of this one. What was here
+    // is kept beside it.
+    QString kept;
+    auto dropKept = qScopeGuard([&kept] {
+        if (!kept.isEmpty()) { QFile::remove(kept); }
+    });
+    if (!before.isEmpty() && query.next()) {
+        query.finish();
+        const QString name = m_db.databaseName() + QDateTime::currentDateTime().toString(QStringLiteral("'.replaced-'yyyyMMdd-HHmmss"));
+        kept = name;
+        for (int i = 2; QFileInfo::exists(kept); ++i) { kept = name + QStringLiteral("_%1").arg(i); }
+        if (!copyTo(kept)) {
+            return m_error.isEmpty() ? fail("The old copy of the logbook could not be kept, so it was not replaced.") : false;
+        }
+    }
+    query.finish();
     if (!begin()) { return false; }
     auto rollback = qScopeGuard([this, &query] {
         query.finish();
@@ -2952,6 +2983,13 @@ bool LogbookStore::useCopy(QStringList& notices)
         waiting.insert(uid);
         if (query.value(1).toLongLong() > 0) { writing.ids.insert(uid, query.value(1).toLongLong()); }
     }
+    if (!kept.isEmpty()
+        && (!ask(query, "CREATE TABLE IF NOT EXISTS only_here(uid TEXT PRIMARY KEY,callsign TEXT NOT NULL,utc INTEGER NOT NULL,"
+                        "band TEXT,mode TEXT,adif BLOB NOT NULL,left_out INTEGER NOT NULL DEFAULT 0)")
+            || !ask(query, "INSERT INTO only_here(uid,callsign,utc,band,mode,adif) "
+                           "SELECT c.uid,c.callsign,c.utc,c.band,c.mode,c.adif FROM contacts c WHERE " + lost
+                               + " ON CONFLICT(uid) DO UPDATE SET callsign=excluded.callsign,utc=excluded.utc,band=excluded.band,"
+                                 "mode=excluded.mode,adif=excluded.adif,left_out=0"))) { return false; }
     if (!ask(query, "DELETE FROM contacts WHERE uid NOT IN (SELECT uid FROM fresh.incoming)")
         || !ask(query, "DELETE FROM changes") || !ask(query, "DELETE FROM outbox_base") || !ask(query, "DELETE FROM questions")
         || !ask(query, "SELECT i.n FROM fresh.incoming i LEFT JOIN contacts c ON c.uid=i.uid WHERE c.id IS NULL OR c.rev<>i.rev "
@@ -2971,7 +3009,73 @@ bool LogbookStore::useCopy(QStringList& notices)
     writing.history.finish();
     query.finish();
     rollback.dismiss();
-    return commit(true);
+    if (!commit(true)) { return false; }
+    dropKept.dismiss();
+    if (kept.isEmpty()) { return true; }
+    const int only = onlyHereCount();
+    QString words = QStringLiteral("The Core has another log now. The copy of the old one was kept on this computer.");
+    if (only > 0) {
+        words += QStringLiteral(" %1 only in that copy. Open Backups to add %2 to the log.")
+                     .arg(only == 1 ? QStringLiteral("1 contact is") : QStringLiteral("%1 contacts are").arg(QLocale::c().toString(only)),
+                          only == 1 ? QStringLiteral("it") : QStringLiteral("them"));
+    }
+    notices << words;
+    m_error.clear();
+    return true;
+}
+
+namespace {
+
+// Of only_here. One that is in the log by now, or that the operator has moved
+// to Deleted there, does not come back, nor does one that was imported or
+// logged there again, which AdifLog::isSameQso finds by the same things.
+QString stillOnlyHere()
+{
+    return QStringLiteral("FROM only_here o WHERE o.left_out=0 AND NOT EXISTS(SELECT 1 FROM contacts c WHERE c.uid=o.uid) "
+                          "AND NOT EXISTS(SELECT 1 FROM contacts c WHERE c.callsign=o.callsign AND c.utc BETWEEN o.utc-%1 AND o.utc+%1 "
+                          "AND (coalesce(c.band,'')='' OR coalesce(o.band,'')='' OR c.band=o.band COLLATE NOCASE) "
+                          "AND (coalesce(c.mode,'')='' OR coalesce(o.mode,'')='' OR c.mode=o.mode COLLATE NOCASE))")
+        .arg(AdifLog::kDuplicateToleranceMinutes * 60);
+}
+
+} // namespace
+
+QVector<ContactChange> LogbookStore::onlyHere()
+{
+    QVector<ContactChange> out;
+    if (onlyHereCount() == 0) { return out; }
+    QSqlQuery query(m_db);
+    if (!ask(query, "SELECT o.uid,o.adif " + stillOnlyHere() + " ORDER BY o.utc,o.uid")) { return out; }
+    while (query.next()) {
+        out.append({QUuid(query.value(0).toString()), LogAction::Add, 0, fieldsOf(query.value(1).toByteArray())});
+    }
+    if (query.lastError().isValid()) { failDatabase(query.lastError(), false); }
+    return out;
+}
+
+int LogbookStore::onlyHereCount()
+{
+    m_error.clear();
+    if (!m_replica || !hasHistory()) { return 0; }
+    QSqlQuery query(m_db);
+    if (!ask(query, "SELECT 1 FROM sqlite_master WHERE type='table' AND name='only_here'") || !query.next()) { return 0; }
+    query.finish();
+    return ask(query, "SELECT count(*) " + stillOnlyHere()) && query.next() ? query.value(0).toInt() : 0;
+}
+
+bool LogbookStore::leaveOut(const QVector<QUuid>& contacts, bool out)
+{
+    if (!m_replica) { return fail("A Core logbook cannot be used as a client copy."); }
+    if (!beginRows()) { return false; }
+    QSqlQuery query(m_db);
+    for (const QUuid& uid : contacts) {
+        if (!ask(query, "UPDATE only_here SET left_out=? WHERE uid=?", {out ? 1 : 0, text(uid)})) {
+            m_db.rollback();
+            return false;
+        }
+    }
+    query.finish();
+    return commit(false);
 }
 
 bool LogbookStore::readBatch(bool outbox, qint64 after, QJsonArray& rows)

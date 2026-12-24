@@ -287,24 +287,35 @@ void LogbookBackups::useInstead(const QString& id, const LogDevice& device, QObj
         if (from.isEmpty()) { return QString::fromLatin1(kNotThere); }
         if (!LogbookSchema::soundCopy(from)) { return QStringLiteral("This backup is damaged, so it cannot be used."); }
         const QString fresh = log + QStringLiteral(".fresh");
-        QFile::remove(fresh);
-        if (!QFile::copy(from, fresh)) { return notDone; }
-        QFile::setPermissions(fresh, QFile::ReadOwner | QFile::WriteOwner);
+        const auto faulted = [this](int step) { return m_useFaultForTest && m_useFaultForTest(step); };
+        const auto dropFresh = [&fresh] {
+            for (const char* const end : {"", "-journal"}) { QFile::remove(fresh + QLatin1StringView(end)); }
+        };
+        dropFresh();
+        if (!QFile::copy(from, fresh) || faulted(Copied)
+            || !QFile::setPermissions(fresh, QFile::ReadOwner | QFile::WriteOwner)
+            // Devices may have contacts that it lacks, so it is never the log
+            // they knew. Nothing was moved yet, should that fail.
+            || !LogbookSchema::makeCoresOwn(fresh) || faulted(MadeOwn)) {
+            dropFresh();
+            return notDone;
+        }
         // The log and what SQLite keeps beside it belong together.
         const QString aside = log + QStringLiteral(".damaged-") + stamp;
         QStringList moved;
-        for (const char* const end : {"", "-wal", "-shm"}) {
+        for (const char* const end : {"", "-journal", "-wal", "-shm"}) {
             const QString part = QLatin1StringView(end);
             if (!QFileInfo::exists(log + part)) { continue; }
             if (!QFile::rename(log + part, aside + part)) {
                 for (const QString& one : std::as_const(moved)) { QFile::rename(aside + one, log + one); }
-                QFile::remove(fresh);
+                dropFresh();
                 return notDone;
             }
             moved.append(part);
         }
-        if (!QFile::rename(fresh, log)) {
+        if (faulted(MovedAside) || !QFile::rename(fresh, log)) {
             for (const QString& one : std::as_const(moved)) { QFile::rename(aside + one, log + one); }
+            dropFresh();
             return notDone;
         }
         return QString();
@@ -353,6 +364,14 @@ void LogbookBackups::setFreeBytesForTest(qint64 bytes)
 {
     m_worker.ask<bool>(this, [this, bytes](LogbookStore&) {
         m_freeBytesForTest = bytes;
+        return true;
+    }, {});
+}
+
+void LogbookBackups::setUseFaultForTest(std::function<bool(int step)> fault)
+{
+    m_worker.ask<bool>(this, [this, fault = std::move(fault)](LogbookStore&) {
+        m_useFaultForTest = fault;
         return true;
     }, {});
 }

@@ -80,6 +80,7 @@ private:
     void sendQuestions();
     void finish(const Question& question, const QJsonObject& answer);
     void look();
+    void countOnlyHere();
     void setWaiting(int waiting);
     void setStatus(const QString& status);
     void tell(const QStringList& notices);
@@ -97,6 +98,10 @@ private:
     QString m_problem; // Of the copy.
     QStringList m_notices;
     int m_waiting{0};
+    int m_onlyHere{0};
+    // One count at a time, however often the log changes.
+    bool m_counting{false};
+    bool m_countAgain{false};
 
     // One exchange at a time: prepared from the copy, sent, taken in.
     bool m_busy{false};

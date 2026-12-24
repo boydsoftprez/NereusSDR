@@ -138,11 +138,16 @@ public:
     QSet<QUuid> contactsIn(const QUuid& groupId);
 
     // For sharing this log with a device. The book identity stays with the log
-    // for its life. Empty, with error(), when it cannot be read.
+    // for its life. Empty, with error(), when it cannot be read, and while the
+    // log needs another one and cannot get it.
     QString book();
     // For a log that is not what the devices copied from, as an older file put in
-    // its place: they see another log and copy it again.
+    // its place: they see another log and copy it again. While that cannot be
+    // saved nothing else is either, and each write tries it first.
     bool startNewBook();
+    bool needsNewBook() const { return m_newBookDue; }
+    // This open made it out of a log of the first version.
+    bool wasUpgraded() const { return m_upgraded; }
     // Contacts outside Deleted, and those waiting to be sent to `destination`.
     struct Counts {
         qint64 contacts = 0;
@@ -189,6 +194,13 @@ public:
     bool addToCopy(const QJsonObject& page);
     bool useCopy(QStringList& notices);
     void dropCopy();
+    // Contacts that were in this copy and are not in the log it was replaced
+    // with, neither there nor in Deleted, for the operator to say whether they
+    // are to be added. As new contacts, each with the identity it had.
+    QVector<ContactChange> onlyHere();
+    int onlyHereCount();
+    // They are not asked about any more or, to undo that, are again.
+    bool leaveOut(const QVector<QUuid>& contacts, bool out);
 
     // Names as the history and the exchange with devices spell them.
     static QString nameOf(LogAction action);
@@ -428,6 +440,8 @@ private:
     QString m_key; // The file, as failed upgrades and damage are remembered.
     QString m_place; // The file, as the thread it is kept on is remembered.
     bool m_damaged = false;
+    bool m_newBookDue = false;
+    bool m_upgraded = false;
     struct Incoming;
     std::unique_ptr<Incoming> m_incoming;
 };

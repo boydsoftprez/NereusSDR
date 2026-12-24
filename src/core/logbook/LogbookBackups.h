@@ -88,8 +88,9 @@ public:
     // The newest in a folder, without looking into it. On any thread.
     static std::optional<BackupEntry> newestIn(const QString& folder);
     // For a log that is missing or damaged: puts a copy of this backup in its
-    // place. A damaged file stays beside it under another name. The reason when
-    // that was not done.
+    // place, as another log to the devices, which may have more than it. A
+    // damaged file stays beside it under another name. The reason when that was
+    // not done, and then everything is as it was.
     void useInstead(const QString& id, const LogDevice& device, QObject* context, std::function<void(QString reason)> done);
     // For a log that is damaged: the newest backup that is whole.
     void findNewestGood(QObject* context, std::function<void(std::optional<BackupEntry>)> done);
@@ -105,6 +106,9 @@ public:
 
     // The free space the next backups find.
     void setFreeBytesForTest(qint64 bytes);
+    // Where a test can make useInstead() fail, in order. True fails after it.
+    enum UseStep { Copied = 1, MadeOwn, MovedAside };
+    void setUseFaultForTest(std::function<bool(int step)> fault);
 
 signals:
     void changed();
@@ -138,6 +142,7 @@ private:
     QString m_problem;
     // On the log's thread only.
     std::optional<qint64> m_freeBytesForTest;
+    std::function<bool(int)> m_useFaultForTest;
     QSet<QUuid> m_backedUp; // Groups that have had their backup.
 };
 

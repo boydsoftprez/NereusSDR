@@ -59,6 +59,7 @@ RemoteLogbookAccess::RemoteLogbookAccess(const QString& path, const QByteArray& 
     m_timer.setSingleShot(true);
     connect(&m_timer, &QTimer::timeout, this, &RemoteLogbookAccess::checkTime);
     connect(m_log.get(), &LogbookWorker::changed, this, &LogbookAccess::changed);
+    connect(m_log.get(), &LogbookWorker::changed, this, &RemoteLogbookAccess::countOnlyHere);
     connect(m_log.get(), &LogbookWorker::questionsChanged, this, &LogbookAccess::documentChanged);
     connect(m_log.get(), &LogbookWorker::opened, this, [this](bool ok, bool, const QString& reason) {
         if (m_problem != reason) {
@@ -129,6 +130,7 @@ QJsonObject RemoteLogbookAccess::document() const
     json.insert("waiting", m_waiting);
     json.insert("problem", m_problem);
     json.insert("notices", QJsonArray::fromStringList(m_notices));
+    if (m_onlyHere > 0) { json.insert("onlyHere", m_onlyHere); }
     return json;
 }
 
@@ -197,6 +199,7 @@ void RemoteLogbookAccess::want()
 
 void RemoteLogbookAccess::wake()
 {
+    countOnlyHere();
     m_log->ask<int>(this, [](LogbookStore& store) { return store.waitingForCore(); }, [this](int waiting) {
         setWaiting(waiting);
         // With nothing waiting there is nothing to say to a Core.
@@ -207,6 +210,20 @@ void RemoteLogbookAccess::wake()
 void RemoteLogbookAccess::look()
 {
     m_log->ask<int>(this, [](LogbookStore& store) { return store.waitingForCore(); }, [this](int waiting) { setWaiting(waiting); });
+}
+
+void RemoteLogbookAccess::countOnlyHere()
+{
+    if (m_counting) {
+        m_countAgain = true;
+        return;
+    }
+    m_counting = true;
+    m_log->ask<int>(this, [](LogbookStore& store) { return store.onlyHereCount(); }, [this](int count) {
+        m_counting = false;
+        if (count != std::exchange(m_onlyHere, count)) { emit documentChanged(); }
+        if (std::exchange(m_countAgain, false)) { countOnlyHere(); }
+    });
 }
 
 void RemoteLogbookAccess::setWaiting(int waiting)

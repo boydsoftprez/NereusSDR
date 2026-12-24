@@ -35,6 +35,12 @@ QString contactsInWords(qint64 count)
                       : QCoreApplication::translate("Logbook", "%1 contacts").arg(QLocale().toString(count));
 }
 
+QString contactsAreInWords(qint64 count)
+{
+    return count == 1 ? QCoreApplication::translate("Logbook", "1 contact is")
+                      : QCoreApplication::translate("Logbook", "%1 contacts are").arg(QLocale().toString(count));
+}
+
 QString fieldInWords(const QString& field)
 {
     static const QHash<QString, const char*> names{

@@ -119,6 +119,15 @@ private slots:
         QCOMPARE(request["rows"].toArray().size(), 1);
     }
 
+    // As programs in many countries write it.
+    void readsADecimalComma()
+    {
+        const auto entries = AdifLog::parse(QByteArray("<EOH><CALL:5>W1ABC<QSO_DATE:8>20261201<TIME_ON:4>1301<FREQ:6>14,250<TX_PWR:3>2,5<EOR>"));
+        QCOMPARE(entries.size(), 1);
+        QCOMPARE(entries.first().freqMHz, 14.25);
+        QCOMPARE(entries.first().txPowerW, 2.5);
+    }
+
     void persistentRoundTrip()
     {
         QTemporaryDir dir;

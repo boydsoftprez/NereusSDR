@@ -113,6 +113,13 @@ void rotateBackups(const QString& path)
 
 } // namespace
 
+// Some programs write a decimal comma, as "14,250".
+static double numberOf(QString value)
+{
+    if (value.count(u',') == 1 && !value.contains(u'.')) { value.replace(u',', u'.'); }
+    return value.toDouble();
+}
+
 QVector<LogEntry> parse(const QByteArray& bytes)
 {
     QVector<LogEntry> out;
@@ -249,8 +256,8 @@ QVector<LogEntry> parse(const QByteArray& bytes)
         else if (key == QLatin1String("QTH"))           { cur.qth = value; }
         else if (key == QLatin1String("COUNTRY"))       { cur.country = value; }
         else if (key == QLatin1String("COMMENT"))       { cur.comment = value; }
-        else if (key == QLatin1String("FREQ"))          { cur.freqMHz = value.toDouble(); }
-        else if (key == QLatin1String("TX_PWR"))        { cur.txPowerW = value.toDouble(); }
+        else if (key == QLatin1String("FREQ"))          { cur.freqMHz = numberOf(value); }
+        else if (key == QLatin1String("TX_PWR"))        { cur.txPowerW = numberOf(value); }
         else if (key == QLatin1String("APP_LONGPATH_QRZUP")
                  || key == QLatin1String("APP_NEREUS_QRZUP")) {   // geschrieben vor 2026-09-17
             cur.uploadedToQrz = value.trimmed().compare(QLatin1String("Y"),

@@ -3,6 +3,7 @@
 #include "BackupsPanel.h"
 
 #include "core/logbook/LogTypes.h"
+#include "core/logbook/LogbookWorker.h"
 #include "gui/logbook/FlowLayout.h"
 #include "gui/logbook/LogChanger.h"
 #include "gui/logbook/LogExporter.h"
@@ -15,6 +16,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QHBoxLayout>
 #include <QLocale>
 #include <QScrollArea>
@@ -39,6 +41,26 @@ QString whenOf(const QJsonObject& backup)
 
 constexpr int kWhenWide = 124;
 constexpr int kCountWide = 74;
+constexpr int kQuietMs = 1500;
+constexpr int kMostCalls = 6;
+
+QString onlyHereTitle(const LogbookAccess* logbook)
+{
+    const int count = logbook && logbook->log() ? logbook->document().value("onlyHere").toInt() : 0;
+    return count > 0 ? BackupsPanel::tr("%1 only on this computer. The Core has another log now, without %2.")
+                           .arg(contactsAreInWords(count), count == 1 ? BackupsPanel::tr("it") : BackupsPanel::tr("them"))
+                     : QString();
+}
+
+QWidget* noticeBox(const char* name, const QColor& line, QWidget* parent)
+{
+    auto* box = new QWidget(parent);
+    box->setObjectName(QLatin1String(name));
+    box->setAttribute(Qt::WA_StyledBackground);
+    box->setStyleSheet(QStringLiteral("QWidget#%5 { background: rgba(%1,%2,%3,0.14); border: 1px solid %4; border-radius: 4px; }")
+                           .arg(line.red()).arg(line.green()).arg(line.blue()).arg(line.name(), QLatin1String(name)));
+    return box;
+}
 
 } // namespace
 
@@ -71,12 +93,7 @@ BackupsPanel::BackupsPanel(LogbookAccess* logbook, SecondCopy* second, QWidget* 
     column->setContentsMargins(8, 8, 8, 8);
     column->setSpacing(8);
 
-    m_replaceBox = new QWidget(page);
-    m_replaceBox->setObjectName(QStringLiteral("replaceLog"));
-    m_replaceBox->setAttribute(Qt::WA_StyledBackground);
-    const QColor red = WorkspacePreview::statusColour(QColor(QLatin1String(Style::kRedBorder)), "danger");
-    m_replaceBox->setStyleSheet(QStringLiteral("QWidget#replaceLog { background: rgba(%1,%2,%3,0.14); border: 1px solid %4; border-radius: 4px; }")
-                                    .arg(red.red()).arg(red.green()).arg(red.blue()).arg(red.name()));
+    m_replaceBox = noticeBox("replaceLog", WorkspacePreview::statusColour(QColor(QLatin1String(Style::kRedBorder)), "danger"), page);
     auto* replace = new QVBoxLayout(m_replaceBox);
     replace->setContentsMargins(11, 9, 11, 9);
     m_replaceWords = makeLabel(QStringLiteral("replaceWords"), 12, Style::kTextPrimary, m_replaceBox);
@@ -90,6 +107,26 @@ BackupsPanel::BackupsPanel(LogbookAccess* logbook, SecondCopy* second, QWidget* 
     });
     replace->addWidget(m_startNew, 0, Qt::AlignLeft);
     column->addWidget(m_replaceBox);
+
+    m_onlyBox = noticeBox("onlyHere", WorkspacePreview::statusColour(QColor(QLatin1String(Style::kAmberText)), "measured"), page);
+    auto* only = new QVBoxLayout(m_onlyBox);
+    only->setContentsMargins(11, 9, 11, 9);
+    m_onlyWords = makeLabel(QStringLiteral("onlyHereWords"), 12, Style::kTextPrimary, m_onlyBox);
+    m_onlySome = makeLabel(QStringLiteral("onlyHereSome"), 12, Style::kTextSecondary, m_onlyBox);
+    for (QLabel* const label : {m_onlyWords, m_onlySome}) {
+        label->setWordWrap(true);
+        only->addWidget(label);
+    }
+    auto* choices = new FlowLayout(nullptr, 8);
+    m_onlyAdd = makeButton(QStringLiteral("onlyHereAdd"), tr("Add to the log"), m_onlyBox, true);
+    connect(m_onlyAdd, &QPushButton::clicked, this, &BackupsPanel::addOnlyHere);
+    choices->addWidget(m_onlyAdd);
+    m_onlyLeave = makeButton(QStringLiteral("onlyHereLeave"), tr("Leave out"), m_onlyBox);
+    connect(m_onlyLeave, &QPushButton::clicked, this, &BackupsPanel::leaveOnlyHereOut);
+    choices->addWidget(m_onlyLeave);
+    only->addLayout(choices);
+    column->addWidget(m_onlyBox);
+    m_changer = new LogChanger(logbook, this);
 
     auto* top = new QHBoxLayout;
     QLabel* const words = makeLabel(QStringLiteral("backupsWords"), 12, Style::kTextSecondary, page);
@@ -178,14 +215,20 @@ BackupsPanel::BackupsPanel(LogbookAccess* logbook, SecondCopy* second, QWidget* 
             const QString last = json.value("backup").toObject().value("last").toString();
             const QString trouble = json.value("problem").toString() + json.value("logProblem").toString();
             if (isVisible() && (last != m_last || trouble != m_logTrouble)) { read(); }
+            showOnlyHere();
         });
         connect(logbook, &LogbookAccess::stateChanged, this, [this] {
             m_cannotSave.clear(); // It may be another Core.
             if (isVisible()) { read(); }
         });
         // What a restore would do is another thing after the log has changed.
+        // An import changes it many times, and each comparison reads all of it.
+        m_compareAgain.setSingleShot(true);
+        connect(&m_compareAgain, &QTimer::timeout, this, &BackupsPanel::compare);
         connect(logbook, &LogbookAccess::changed, this, [this] {
-            if (isVisible() && !m_open.isEmpty() && !m_busy && !m_replace) { look(m_open); }
+            if (!isVisible() || m_open.isEmpty() || m_busy || m_replace) { return; }
+            if (!std::exchange(m_preview, {}).isEmpty()) { refresh(); }
+            m_compareAgain.start(kQuietMs);
         });
     }
     showSecond();
@@ -196,6 +239,7 @@ void BackupsPanel::showEvent(QShowEvent* event)
 {
     LogbookPanel::showEvent(event);
     read();
+    showOnlyHere();
 }
 
 void BackupsPanel::resizeEvent(QResizeEvent* event)
@@ -270,12 +314,106 @@ void BackupsPanel::look(const QString& id)
 {
     m_open = id;
     m_preview = {};
+    ++m_comparison;
+    m_comparing = false;
     refresh();
-    if (id.isEmpty() || m_replace || !cannot().isEmpty()) { return; }
-    m_logbook->ask({{"type", "backup"}, {"action", "preview"}, {"id", id}}, [self = QPointer<BackupsPanel>(this), id](const QJsonObject& answer) {
-        if (!self || self->m_open != id) { return; }
+    compare();
+}
+
+void BackupsPanel::compare()
+{
+    m_compareAgain.stop();
+    if (m_open.isEmpty() || m_busy || m_replace || !cannot().isEmpty()) { return; }
+    if (m_comparing) {
+        m_compareAgain.start(kQuietMs);
+        return;
+    }
+    m_comparing = true;
+    m_logbook->ask({{"type", "backup"}, {"action", "preview"}, {"id", m_open}},
+                   [self = QPointer<BackupsPanel>(this), asked = ++m_comparison](const QJsonObject& answer) {
+        if (!self || self->m_comparison != asked) { return; }
+        self->m_comparing = false;
+        if (self->m_compareAgain.isActive()) { return; } // The log has changed since.
         self->m_preview = answer;
         self->refresh();
+    });
+}
+
+void BackupsPanel::showOnlyHere()
+{
+    const QString title = onlyHereTitle(m_logbook);
+    m_onlyBox->setVisible(!title.isEmpty());
+    m_onlyAdd->setEnabled(!m_busy);
+    m_onlyLeave->setEnabled(!m_busy);
+    if (title.isEmpty() || !isVisible() || title == m_onlyWords->text()) { return; }
+    setWords(m_onlyWords, title);
+    m_logbook->log()->ask<QStringList>(this, [](LogbookStore& store) {
+        QStringList calls;
+        for (const ContactChange& one : store.onlyHere()) { calls << one.fields.value(QStringLiteral("CALL")); }
+        return calls;
+    }, [this](const QStringList& calls) {
+        const qsizetype more = calls.size() - kMostCalls;
+        setWords(m_onlySome, calls.mid(0, kMostCalls).join(QStringLiteral(", "))
+                                 + (more > 0 ? tr(" and %1 more").arg(QLocale().toString(more)) : QString()));
+        m_onlySome->setVisible(!m_onlySome->text().isEmpty());
+    });
+}
+
+std::function<void()> BackupsPanel::undoOf(const QUuid& group)
+{
+    if (group.isNull()) { return {}; }
+    return [this, group] {
+        m_logbook->undo(group, [self = QPointer<BackupsPanel>(this)](const ApplyResult& result) {
+            if (!self) { return; }
+            const bool done = result.status == ApplyResult::Status::Applied || result.status == ApplyResult::Status::AlreadyApplied;
+            self->m_said->say(done ? tr("Undone.") : result.reason);
+        });
+    };
+}
+
+void BackupsPanel::addOnlyHere()
+{
+    if (m_busy) { return; }
+    m_busy = true;
+    m_said->say(tr("Adding them to the log…"));
+    refresh();
+    m_logbook->log()->ask<QVector<ContactChange>>(this, [](LogbookStore& store) { return store.onlyHere(); },
+                                                  [this](const QVector<ContactChange>& contacts) {
+        LogChanger::Job job;
+        job.title = tr("Added %1 from this computer's older copy").arg(contactsInWords(contacts.size()));
+        job.source = LogSource::Import;
+        job.changes = contacts;
+        m_changer->run(job, [this](const LogChanger::Outcome& outcome) {
+            m_busy = false;
+            const QString added = tr("Added %1 to the log.").arg(contactsInWords(outcome.done));
+            m_said->say(outcome.problem.isEmpty() ? added : outcome.done > 0 ? added + u' ' + outcome.problem : outcome.problem,
+                        undoOf(outcome.group));
+            refresh();
+        });
+    });
+}
+
+void BackupsPanel::leaveOnlyHereOut()
+{
+    if (m_busy) { return; }
+    using Left = std::pair<QVector<QUuid>, QString>;
+    m_logbook->log()->ask<Left>(this, [](LogbookStore& store) {
+        Left out;
+        for (const ContactChange& one : store.onlyHere()) { out.first.append(one.uid); }
+        if (!store.leaveOut(out.first, true)) { out.second = store.error(); }
+        return out;
+    }, [this](const Left& left) {
+        m_logbook->wake();
+        if (!left.second.isEmpty()) {
+            m_said->say(left.second);
+            return;
+        }
+        m_said->say(tr("Left out. The older copy is still kept on this computer."), [this, contacts = left.first] {
+            m_logbook->log()->ask<bool>(this, [contacts](LogbookStore& store) { return store.leaveOut(contacts, false); }, [this](bool) {
+                m_logbook->wake();
+                m_said->say(tr("Undone."));
+            });
+        });
     });
 }
 
@@ -284,6 +422,7 @@ void BackupsPanel::refresh()
     const QString cannot = this->cannot();
     const bool can = cannot.isEmpty() && !m_busy;
     m_replaceBox->setVisible(m_replace && cannot.isEmpty());
+    showOnlyHere();
     setWords(m_replaceWords, m_missing
         ? tr("The log file is missing or empty. Nothing was made in its place. Choose a backup below and press Look, or start a new, empty log.")
         : tr("The log file is damaged. It was left as it is. Choose a backup below and press Look. The damaged file is kept beside the log."));
@@ -442,13 +581,7 @@ QWidget* BackupsPanel::makeLook(const QJsonObject& backup)
     connect(restore, &QPushButton::clicked, this, [this, id, when = whenOf(backup)] {
         ask(QStringLiteral("restore"), id, tr("Restoring…"), [this, when](const QJsonObject& answer) {
             const QUuid group(answer.value("groupId").toString());
-            m_said->say(tr("The log is as it was on %1 UTC.").arg(when), group.isNull() ? std::function<void()>() : [this, group] {
-                m_logbook->undo(group, [self = QPointer<BackupsPanel>(this)](const ApplyResult& result) {
-                    if (!self) { return; }
-                    const bool done = result.status == ApplyResult::Status::Applied || result.status == ApplyResult::Status::AlreadyApplied;
-                    self->m_said->say(done ? tr("Undone.") : result.reason);
-                });
-            });
+            m_said->say(tr("The log is as it was on %1 UTC.").arg(when), undoOf(group));
         });
     }, Qt::QueuedConnection);
     return finish(restore);
@@ -469,6 +602,9 @@ void BackupsPanel::showSecond()
         words = !m_second->problem().isEmpty() ? m_second->problem()
             : m_second->isWriting()            ? tr("Saving it in %1…").arg(QDir::toNativeSeparators(m_second->folder()))
                                                : tr("The newest one is in %1").arg(QDir::toNativeSeparators(m_second->folder()));
+        if (const QString older = m_second->olderFile(); m_second->problem().isEmpty() && !older.isEmpty()) {
+            words += tr(". An older one is kept too, as the log has lost many contacts since: %1").arg(QFileInfo(older).fileName());
+        }
     }
     setWords(m_secondWords, words);
 }

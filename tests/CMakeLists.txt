@@ -855,6 +855,8 @@ target_compile_definitions(tst_logbook_queries PRIVATE NEREUS_TEST_DATA_DIR="${C
 # Station logbook: its own thread, the service around it, and the backups.
 nereus_add_test(tst_logbook_worker)
 nereus_add_test(tst_logbook_backups)
+# Station logbook: a Core that lost its log, and devices that still have it.
+nereus_add_test(tst_logbook_lost_log fakes/LoopbackTransport.cpp EXTRA_LABELS session)
 # Station logbook: service sign-ins, their requests, and what waits to be sent.
 nereus_add_test(tst_logbook_sign_ins fakes/FakeHttpService.cpp)
 target_link_libraries(tst_logbook_sign_ins PRIVATE nereus_sodium) # Reads the first version's file on its own.

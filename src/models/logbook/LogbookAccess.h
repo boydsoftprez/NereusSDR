@@ -35,7 +35,8 @@ public:
     virtual int waiting() const = 0;
     // The state of the station's log as LogbookFacade describes it, with
     // "waiting" as above, "problem" when the copy here has one, and "notices",
-    // the latest things the Core did not do, newest last.
+    // the latest things the Core did not do, newest last. "onlyHere" counts the
+    // contacts of LogbookStore::onlyHere(), when there are any.
     virtual QJsonObject document() const = 0;
     // Saves here at once, also without a Core. A set without an identity gets one.
     virtual void apply(ChangeSet set, std::function<void(ApplyResult)> done) = 0;

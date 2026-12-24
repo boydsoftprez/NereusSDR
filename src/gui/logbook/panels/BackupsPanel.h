@@ -6,6 +6,8 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QPointer>
+#include <QTimer>
+#include <QUuid>
 
 #include <functional>
 
@@ -17,11 +19,13 @@ namespace NereusSDR {
 
 class LogbookAccess;
 class SecondCopy;
+class LogChanger;
 class UndoBar;
 
 // The backups of the log. Look says what one would change before it can be
 // restored. When the log itself is missing or damaged, one of them can take its
-// place.
+// place. After that a computer can have contacts that the log lacks, and here
+// they are added to it or left out.
 class NEREUS_GUI_EXPORT BackupsPanel final : public LogbookPanel {
     Q_OBJECT
 public:
@@ -43,6 +47,11 @@ private:
     void read();
     void refresh();
     void look(const QString& id);
+    void compare();
+    void showOnlyHere();
+    void addOnlyHere();
+    void leaveOnlyHereOut();
+    std::function<void()> undoOf(const QUuid& group);
     void ask(const QString& action, const QString& id, const QString& busy, std::function<void(const QJsonObject&)> done);
     QWidget* makeRow(const QJsonObject& backup);
     QWidget* makeLook(const QJsonObject& backup);
@@ -57,6 +66,12 @@ private:
     QWidget* m_replaceBox;
     QLabel* m_replaceWords;
     QPushButton* m_startNew;
+    QWidget* m_onlyBox;
+    QLabel* m_onlyWords;
+    QLabel* m_onlySome;
+    QPushButton* m_onlyAdd;
+    QPushButton* m_onlyLeave;
+    LogChanger* m_changer;
     QPushButton* m_now;
     QLabel* m_secondWords;
     QPushButton* m_secondOn;
@@ -70,6 +85,9 @@ private:
     QString m_problem;  // Why there is no list.
     QString m_open;     // The backup that is looked at.
     QJsonObject m_preview;
+    QTimer m_compareAgain; // Once the log has been quiet for a moment.
+    int m_comparison{0};   // The answer to an earlier one is not shown.
+    bool m_comparing{false};
     QString m_cannotSave; // Why this Core gives no backup as ADIF, once it has said so.
     QString m_last;     // The Core's newest, when the list was asked for.
     QString m_logTrouble;
