@@ -160,9 +160,13 @@ void MapCanvas::setNow(const QDateTime& utc)
 void MapCanvas::setReplay(const std::optional<qint64>& untilUtc, const QString& words)
 {
     if (untilUtc == m_until && words == m_untilWords) { return; }
+    const int before = dots();
     m_until = untilUtc;
     m_untilWords = words;
-    redraw();
+    // Later never shows fewer, so as many are the same ones.
+    if (dots() != before) { m_drawn = {}; }
+    if (!m_until) { m_ground = {}; }
+    update();
 }
 
 int MapCanvas::dots() const
@@ -176,6 +180,7 @@ QDateTime MapCanvas::sunTime() const { return m_chosen.size() == 1 ? m_chosen.fi
 void MapCanvas::redraw()
 {
     m_drawn = {};
+    m_ground = {};
     update();
 }
 
@@ -312,16 +317,43 @@ void MapCanvas::zoomAt(const QPointF& at, double factor)
 
 void MapCanvas::moveBy(const QPointF& pixels)
 {
+    const QPointF before = m_middle;
     m_middle -= pixels / scale();
     m_moved = true;
     keepInView();
-    redraw();
+    if (!m_dragging || m_drawn.isNull()) {
+        redraw();
+        return;
+    }
+    // The picture goes along with the pointer, and only what comes in at its edges is drawn.
+    QPointF by = before - m_middle;
+    if (!isBeam()) { by.setX(std::remainder(by.x(), 360.0)); }
+    by *= scale() * m_drawn.devicePixelRatio();
+    const QPoint whole = by.toPoint();
+    if (QPointF off = by - whole; std::hypot(off.x(), off.y()) > 0.01) { // It would lie between two pixels.
+        redraw();
+        return;
+    }
+    m_ground = {};
+    QRegion bare;
+    m_drawn.scroll(whole.x(), whole.y(), m_drawn.rect(), &bare);
+    const double k = m_drawn.devicePixelRatio();
+    for (const QRect& part : bare) {
+        QPainter p(&m_drawn);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setClipRect(QRectF(part.x() / k, part.y() / k, part.width() / k, part.height() / k));
+        p.fillRect(rect(), kAround);
+        drawGround(p);
+        drawContacts(p);
+    }
+    update();
 }
 
 void MapCanvas::resizeEvent(QResizeEvent*)
 {
     keepInView();
     m_drawn = {};
+    m_ground = {};
     m_larger->move(width() - m_larger->width() - 8, 8);
     // Side by side over the Arctic when the map is low.
     m_smaller->move(m_larger->geometry().bottomLeft() + QPoint(0, 3));
@@ -336,12 +368,19 @@ void MapCanvas::resizeEvent(QResizeEvent*)
 void MapCanvas::paintEvent(QPaintEvent*)
 {
     if (m_drawn.isNull()) {
-        m_drawn = QPixmap(size() * devicePixelRatioF());
-        m_drawn.setDevicePixelRatio(devicePixelRatioF());
-        m_drawn.fill(kAround);
+        if (m_ground.isNull()) {
+            m_ground = QPixmap(size() * devicePixelRatioF());
+            m_ground.setDevicePixelRatio(devicePixelRatioF());
+            m_ground.fill(kAround);
+            QPainter ground(&m_ground);
+            ground.setRenderHint(QPainter::Antialiasing);
+            drawGround(ground);
+        }
+        m_drawn = m_ground;
+        if (!m_until) { m_ground = {}; } // Only the replay draws on the same one again.
         QPainter map(&m_drawn);
         map.setRenderHint(QPainter::Antialiasing);
-        drawMap(map);
+        drawContacts(map);
     }
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
@@ -355,10 +394,19 @@ void MapCanvas::paintEvent(QPaintEvent*)
     }
 }
 
-void MapCanvas::drawMap(QPainter& p) const
+QPointF MapCanvas::zero() const { return area().center() - m_middle * scale(); }
+
+void MapCanvas::clipToBeam(QPainter& p) const
+{
+    QPainterPath edge;
+    edge.addEllipse(zero(), scale(), scale());
+    p.setClipPath(edge, p.hasClipping() ? Qt::IntersectClip : Qt::ReplaceClip);
+}
+
+void MapCanvas::drawGround(QPainter& p) const
 {
     const double k = scale();
-    const QPointF zero = area().center() - m_middle * k; // Where the map's own 0, 0 is.
+    const QPointF zero = this->zero();
     const MapOutlines& outlines = MapOutlines::shared();
     const QVector<double> worlds = copies(0);
     p.save();
@@ -366,7 +414,7 @@ void MapCanvas::drawMap(QPainter& p) const
         QPainterPath edge;
         edge.addEllipse(zero, k, k);
         p.fillPath(edge, MapColours::kSea);
-        p.setClipPath(edge);
+        clipToBeam(p);
     } else {
         p.fillRect(rect(), MapColours::kSea);
     }
@@ -377,13 +425,21 @@ void MapCanvas::drawMap(QPainter& p) const
         p.drawPath(there.map(isBeam() ? m_beamStates : outlines.flatStates()));
     }
     if (m_options.night) { drawNight(p); }
-    if (m_options.grids) { drawGrids(p); }
     p.restore();
+}
 
+void MapCanvas::drawContacts(QPainter& p) const
+{
+    if (m_options.grids) {
+        p.save();
+        if (isBeam()) { clipToBeam(p); }
+        drawGrids(p);
+        p.restore();
+    }
     p.setBrush(Qt::NoBrush);
     if (isBeam()) {
         p.setPen(QPen(MapColours::kLine, 1));
-        for (const double part : {0.25, 0.5, 0.75, 1.0}) { p.drawEllipse(zero, k * part, k * part); }
+        for (const double part : {0.25, 0.5, 0.75, 1.0}) { p.drawEllipse(zero(), scale() * part, scale() * part); }
     }
 
     QVector<const LogPlace*> shown;
@@ -405,7 +461,7 @@ void MapCanvas::drawMap(QPainter& p) const
             drawPath(p, (*it)->position, 24);
         }
     }
-    const QRectF seen = rect().toRectF().adjusted(-8, -8, 8, 8);
+    const QRectF seen = drawnPart(p).adjusted(-8, -8, 8, 8);
     const QVector<double> around = copies(8);
     for (const LogPlace* const row : std::as_const(shown)) {
         const QPointF first = place(row->position);
@@ -512,6 +568,11 @@ void MapCanvas::drawGrids(QPainter& p) const
     }
 }
 
+QRectF MapCanvas::drawnPart(const QPainter& p) const
+{
+    return p.hasClipping() ? p.clipBoundingRect() : rect().toRectF();
+}
+
 void MapCanvas::drawPath(QPainter& p, const GeoPosition& to, int steps) const
 {
     if (isBeam()) {
@@ -519,10 +580,14 @@ void MapCanvas::drawPath(QPainter& p, const GeoPosition& to, int steps) const
         return;
     }
     const QVector<double> worlds = copies(0);
+    const QRectF part = drawnPart(p);
     for (const QVector<GeoPosition>& piece : MapGeometry::path(*m_home, to, steps)) {
         QPolygonF line;
         for (const GeoPosition& at : piece) { line << place(at); }
-        for (const double right : worlds) { p.drawPolyline(line.translated(right, 0)); }
+        const QRectF around = line.boundingRect().adjusted(-3, -3, 3, 3); // With the line's own width.
+        for (const double right : worlds) {
+            if (around.translated(right, 0).intersects(part)) { p.drawPolyline(line.translated(right, 0)); }
+        }
     }
 }
 
@@ -565,7 +630,7 @@ void MapCanvas::drawOver(QPainter& p) const
         p.setPen(MapColours::kWords);
         p.setFont(sized(font(), 12));
         const double k = scale() + (isSmall() ? 10 : 13);
-        const QPointF zero = area().center() - m_middle * scale();
+        const QPointF zero = this->zero();
         for (int heading = 0; heading < 360; heading += isSmall() ? 90 : 30) {
             const double angle = qDegreesToRadians(static_cast<double>(heading));
             const QPointF at = zero + QPointF(std::sin(angle), -std::cos(angle)) * k;
@@ -796,6 +861,7 @@ void MapCanvas::mouseReleaseEvent(QMouseEvent* event)
     if (m_dragging) {
         m_dragging = false;
         setCursor(Qt::ArrowCursor);
+        redraw(); // The shade of the night is drawn coarsely, and moved with the rest.
         return;
     }
     if (const std::optional<int> spot = spotAt(event->position())) {

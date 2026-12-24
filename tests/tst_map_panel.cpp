@@ -385,6 +385,57 @@ private slots:
         for (const QTimer* const timer : panel->findChildren<QTimer*>()) { QVERIFY(!timer->isActive()); }
     }
 
+    // While the map is dragged and while the log is replayed only a part of it
+    // is drawn again. It must be the picture that drawing all of it gives.
+    void aPartDrawnAgainIsTheSamePicture()
+    {
+        const auto log = newLog();
+        QVERIFY(!fill(*log, kFew).isEmpty());
+        const auto panel = open(*log);
+        QVERIFY(shows(*panel, 4));
+        MapCanvas* const canvas = panel->canvas();
+        const auto picture = [canvas] { return canvas->grab().toImage().convertToFormat(QImage::Format_RGB32); };
+        const auto differs = [](const QImage& a, const QImage& b) {
+            int out = 0;
+            for (int y = 0; y < a.height(); ++y) {
+                for (int x = 0; x < a.width(); ++x) {
+                    const QRgb p = a.pixel(x, y), q = b.pixel(x, y);
+                    // Rounding can move the edge of a line by a shade.
+                    out += std::max({std::abs(qRed(p) - qRed(q)), std::abs(qGreen(p) - qGreen(q)), std::abs(qBlue(p) - qBlue(q))}) > 6 ? 1 : 0;
+                }
+            }
+            return out;
+        };
+        button(*panel, "mapGrids")->click();
+        for (const char* const view : {"mapWorld", "mapBeam"}) {
+            button(*panel, view)->click();
+            for (const double larger : {1.0, 4.0}) {
+                canvas->zoomBy(larger);
+                const QImage still = picture();
+                QPoint at = canvas->rect().center();
+                QTest::mousePress(canvas, Qt::LeftButton, {}, at);
+                for (const QPoint by : {QPoint(40, 0), QPoint(33, 21), QPoint(-150, 35), QPoint(7, -90)}) {
+                    at += by;
+                    QTest::mouseMove(canvas, at);
+                    canvas->repaint();
+                }
+                const QImage dragged = picture();
+                QTest::mouseRelease(canvas, Qt::LeftButton, {}, at); // Draws all of it.
+                QVERIFY(differs(dragged, still) > 0);
+                QCOMPARE(differs(dragged, picture()), 0);
+            }
+            canvas->resetView();
+            const auto until = [](int year, int month) { return QDateTime(QDate(year, month, 1), QTime(0, 0), QTimeZone::utc()).toSecsSinceEpoch(); };
+            for (const qint64 to : {until(2024, 2), until(2024, 7), until(2024, 9), until(2025, 2)}) {
+                canvas->setReplay(to, QStringLiteral("Then"));
+                const QImage step = picture();
+                canvas->setNow(QDateTime(QDate(2026, 3, 20), QTime(12, 0), QTimeZone::utc())); // Draws all of it.
+                QCOMPARE(picture(), step);
+            }
+            canvas->setReplay({});
+        }
+    }
+
     // JJ, of an earlier picture: the map was too narrow and could not be made wider.
     void keepsItsPlaceAtEverySize()
     {

@@ -119,7 +119,11 @@ private:
     QColor colourOf(const LogPlace& place) const;
     QDateTime sunTime() const;
 
-    void drawMap(QPainter& p) const;
+    QPointF zero() const; // Where the map's own 0, 0 is.
+    void clipToBeam(QPainter& p) const;
+    QRectF drawnPart(const QPainter& p) const; // All of it, or what the painter is clipped to.
+    void drawGround(QPainter& p) const;   // Sea, land and night.
+    void drawContacts(QPainter& p) const; // And the grid squares.
     void drawNight(QPainter& p) const;
     void drawGrids(QPainter& p) const;
     void drawPath(QPainter& p, const GeoPosition& to, int steps) const;
@@ -144,6 +148,7 @@ private:
     bool m_moved{false};
 
     QPixmap m_drawn; // Everything but what drawOver() adds. Null when it has to be drawn again.
+    QPixmap m_ground; // The same without contacts, kept while the log is replayed.
     QPointF m_pressedAt, m_draggedAt;
     bool m_pressed{false}, m_dragging{false};
     QPushButton* m_larger;

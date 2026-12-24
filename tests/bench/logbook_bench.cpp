@@ -8,8 +8,10 @@
 //   logbook_bench --log large.adi [--only upgrade,window,...]
 //   logbook_bench --log large.adi --only wavelog --keep log.sqlite
 //   logbook_bench --log large.adi --only wavelog --have log.sqlite
+//   logbook_bench --log large.adi --only map
 //   logbook_bench --log large.adi --audio
 #include "LogbookDevices.h"
+#include "core/AppSettings.h"
 #include "core/P1RadioConnection.h"
 #include "core/WsjtxClient.h"
 #include "core/logbook/Awards.h"
@@ -457,6 +459,63 @@ void measureStatistics(LogbookAccess& log)
     tell("Statistics: of other contacts", times, "under 1 s");
 }
 
+// One picture of the map, with a path to every callsign as an operator with a
+// grid square has it, and with two pixels a point as on a Retina screen.
+void measureMap(LogbookAccess& log, int contacts)
+{
+    AppSettings::instance().setValue(QStringLiteral("User/GridSquare"), QStringLiteral("FN31"));
+    Station station(log);
+    const auto window = station.open(QStringLiteral("Map"));
+    settle(*log.log());
+    MapCanvas* const canvas = dynamic_cast<MapPanel*>(window->panels()->panel(QStringLiteral("map")))->canvas();
+    const LogPlaces places = inLog<LogPlaces>(*log.log(), [](LogbookStore& store) { return store.places({}); });
+    if (places.total != contacts || canvas->dots() != places.rows.size() || canvas->devicePixelRatioF() != 2) {
+        stop("the map does not show the whole log at two pixels a point");
+    }
+    say(QStringLiteral("The map is %1 x %2 points, with %3 dots").arg(canvas->width()).arg(canvas->height()).arg(canvas->dots()));
+
+    // From the pointer's move until the picture is drawn, a few points at a time as a hand does it.
+    std::vector<double> dragged, replayed;
+    for (const bool larger : {false, true}) {
+        if (larger) { canvas->zoomBy(3); }
+        canvas->repaint();
+        QPoint at = canvas->rect().center();
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at);
+        at += QPoint(20, 0); // It begins to move only after a few points.
+        QTest::mouseMove(canvas, at);
+        canvas->repaint();
+        for (int i = 0; i < 40; ++i) {
+            at += QPoint(i < 20 ? 7 : -7, i % 20 < 10 ? 3 : -3);
+            QElapsedTimer timer;
+            timer.start();
+            QTest::mouseMove(canvas, at);
+            canvas->repaint();
+            dragged.push_back(msOf(timer));
+        }
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at);
+        tell(larger ? "Map: one picture while it is dragged, made three times larger" : "Map: one picture while it is dragged",
+             std::exchange(dragged, {}), "33 ms");
+    }
+    canvas->resetView();
+    // Month by month as "Play my log" goes. Most of the last steps add no dot, so those that do are told apart.
+    std::vector<double> adding;
+    const QDate first = places.months.first().first;
+    const int months = 12 * (places.months.last().first.year() - first.year()) + places.months.last().first.month() - first.month();
+    for (int month = 0; month <= months; month += 2) {
+        const QDate next = first.addMonths(month + 1);
+        const int before = canvas->dots();
+        QElapsedTimer timer;
+        timer.start();
+        canvas->setReplay(QDateTime(next, QTime(0, 0), QTimeZone::utc()).toSecsSinceEpoch() - 1, next.toString(QStringLiteral("yyyy-MM")));
+        canvas->repaint();
+        const double took = msOf(timer);
+        if (month > months - 24) { replayed.push_back(took); }
+        if (month > 0 && canvas->dots() != before && canvas->dots() > places.rows.size() * 9 / 10) { adding.push_back(took); }
+    }
+    tell("Map: one step of the replay, near its end", replayed, "33 ms");
+    if (!adding.empty()) { tell("Map: a step of the replay that adds dots, with 9 of 10 shown", adding, "33 ms"); }
+}
+
 // ---- devices ---------------------------------------------------------------
 
 qint64 contactsHeld(LogbookWorker& log)
@@ -725,11 +784,14 @@ void measureBesideAudio(const QString& file, int count)
 
 int main(int argc, char** argv)
 {
+    // Only this part draws at two pixels a point, and Qt asks for it before anything else.
+    const bool map = std::any_of(argv + 1, argv + argc, [](const char* word) { return qstrcmp(word, "map") == 0 || qstrcmp(word, "--only=map") == 0; });
+    if (map) { qputenv("QT_SCALE_FACTOR", "2"); }
     QApplication app(argc, argv);
     QCommandLineParser arguments;
     arguments.addHelpOption();
     arguments.addOptions({{"log", "The invented log, from make_invented_log.py --contacts.", "file"},
-                          {"only", "Of upgrade, window, form, search, awards, statistics, devices, wavelog.", "parts"},
+                          {"only", "Of upgrade, window, form, search, awards, statistics, devices, wavelog. Or map, by itself.", "parts"},
                           {"layout", "Of the windows only this one.", "name"},
                           {"keep", "Leaves the imported log in this file.", "file"},
                           {"have", "Such a file, for the wavelog part alone, without the import.", "file"},
@@ -767,6 +829,10 @@ int main(int argc, char** argv)
     const QString copy = dir.filePath("wavelog.sqlite");
     if (wanted("wavelog") && !RawLog(core.logPath).run("VACUUM INTO '" + copy + "'")) { stop("the log could not be copied"); }
     if (arguments.isSet("keep") && !RawLog(core.logPath).run("VACUUM INTO '" + arguments.value("keep") + "'")) { stop("not kept"); }
+    if (map) {
+        measureMap(log, count);
+        return 0;
+    }
     if (wanted("window")) { measureWindow(log, arguments.value("layout")); }
     if (wanted("form")) { measureForm(log); }
     if (wanted("search")) { measureSearch(log); }
