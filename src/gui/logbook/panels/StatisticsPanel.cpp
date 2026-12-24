@@ -7,6 +7,7 @@
 #include "core/SpotSourceHost.h"
 #include "core/logbook/LogbookWorker.h"
 #include "gui/logbook/BandColours.h"
+#include "gui/logbook/CountryFlags.h"
 #include "gui/logbook/FlowLayout.h"
 #include "gui/logbook/LogChanger.h"
 #include "gui/logbook/LogbookLayouts.h"
@@ -438,6 +439,7 @@ public:
         QVector<QPair<QColor, double>> bar; // One part after the other.
         double confirmed{0}; // A light strip at the foot of the bar.
         QString middle; // In place of a bar.
+        QString country; // The name, or the end of the middle, that a flag goes before.
         QString value;
         qint64 contacts{0};
         QString words, more; // As Chart::Part has them.
@@ -474,6 +476,9 @@ protected:
             most = std::max(most, all);
         }
         names = std::min(names + 2, width() / 2);
+        if (std::any_of(m_rows.cbegin(), m_rows.cend(), [](const Row& row) { return !row.country.isEmpty() && row.middle.isEmpty(); })) {
+            names += CountryFlags::kRoom;
+        }
         const double left = names + 10;
         const double room = std::max(0.0, width() - left - values - 12);
         for (qsizetype i = 0; i < m_rows.size(); ++i) {
@@ -482,13 +487,21 @@ protected:
             const QColor words = row.contacts == 0 ? colour(Style::kTextSecondary, "text-secondary") : colour(Style::kTextPrimary, "text");
             if (over() == i && row.contacts > 0) { p.fillRect(line, trackTone()); }
             p.setPen(row.nameTone.isValid() ? row.nameTone : words);
-            p.drawText(QRectF(2, line.top(), names, kRow), Qt::AlignVCenter | Qt::AlignLeft,
-                       p.fontMetrics().elidedText(row.name, Qt::ElideRight, names));
+            QRect named(2, static_cast<int>(line.top()), names, kRow);
+            if (row.middle.isEmpty()) { named = CountryFlags::drawBeside(&p, named, row.country, p.fontMetrics()); }
+            p.drawText(named, Qt::AlignVCenter | Qt::AlignLeft, p.fontMetrics().elidedText(row.name, Qt::ElideRight, named.width()));
             p.setPen(words);
             p.drawText(line.adjusted(0, 0, -2, 0), Qt::AlignVCenter | Qt::AlignRight, row.value);
             if (!row.middle.isEmpty()) {
-                p.drawText(QRectF(left, line.top(), room, kRow), Qt::AlignVCenter | Qt::AlignLeft,
-                           p.fontMetrics().elidedText(row.middle, Qt::ElideRight, static_cast<int>(room)));
+                QRect rest(static_cast<int>(left), static_cast<int>(line.top()), static_cast<int>(room), kRow);
+                QString shown = row.middle;
+                const QString before = shown.chopped(shown.endsWith(row.country) ? row.country.size() : 0);
+                if (const int wide = p.fontMetrics().horizontalAdvance(before); !row.country.isEmpty() && wide < rest.width()) {
+                    p.drawText(rest, Qt::AlignVCenter | Qt::AlignLeft, before);
+                    rest = CountryFlags::drawBeside(&p, rest.adjusted(wide, 0, 0, 0), row.country, p.fontMetrics());
+                    shown = row.country;
+                }
+                p.drawText(rest, Qt::AlignVCenter | Qt::AlignLeft, p.fontMetrics().elidedText(shown, Qt::ElideRight, rest.width()));
                 continue;
             }
             const QRectF track(left, line.top() + (kRow - kBar) / 2.0, room, kBar);
@@ -933,6 +946,7 @@ void StatisticsPanel::take(const StatisticsResult& result)
         row.name = contact.band;
         row.nameTone = bandColour(contact.band);
         row.middle = contact.country.isEmpty() ? contact.callsign : tr("%1, %2").arg(contact.callsign, contact.country);
+        row.country = contact.country;
         row.value = howFar(contact.distance, result.home.miles);
         row.contacts = 1;
         row.words = tr("%1 on %2").arg(row.middle, contact.band) + QStringLiteral("\n")
@@ -972,6 +986,7 @@ void StatisticsPanel::showCountries()
         ++shown;
         Bars::Row row;
         row.name = nameOr(country.name);
+        row.country = country.name;
         row.bar = {{barTone(), double(country.contacts)}};
         row.value = number(country.contacts);
         row.contacts = country.contacts;

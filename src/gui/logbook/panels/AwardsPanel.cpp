@@ -6,6 +6,7 @@
 #include "core/logbook/ContactFields.h"
 #include "core/logbook/LogbookWorker.h"
 #include "gui/logbook/BandColours.h"
+#include "gui/logbook/CountryFlags.h"
 #include "gui/logbook/FlowLayout.h"
 #include "gui/logbook/LogChanger.h"
 #include "gui/logbook/LogbookLayouts.h"
@@ -135,6 +136,7 @@ struct Shown {
     QString name;
     QString detail; // Under a name, or beside a heading.
     int worked{0}, confirmed{0};
+    bool country{false}; // Has a flag on the wall.
     QStringList bands;
     QStringList opens; // The entries of a heading that were worked.
     bool operator==(const Shown&) const = default;
@@ -426,7 +428,8 @@ private:
             p->drawRoundedRect(box, 3, 3);
             p->setFont(font);
             p->setPen(worked ? colour(Style::kTextPrimary, "text") : colour(Style::kTextSecondary, "text-secondary"));
-            const QRectF words = box.adjusted(6, 2, -4, -9);
+            QRectF words = box.adjusted(6, 2, -4, -9);
+            if (row->country) { words = CountryFlags::drawBeside(p, words.toRect(), row->name, p->fontMetrics(), row->words); }
             p->drawText(words, Qt::AlignLeft | Qt::AlignVCenter,
                         p->fontMetrics().elidedText(row->words, Qt::ElideRight, static_cast<int>(words.width())));
             // A dot for each band.
@@ -811,6 +814,7 @@ void AwardsPanel::showResult()
         out.key = row.key;
         out.name = row.name;
         out.words = award == Award::Dxcc || award == Award::States ? row.key : row.name;
+        out.country = award == Award::Dxcc;
         out.worked = row.worked;
         out.confirmed = row.confirmed;
         out.bands = row.byBand.keys();

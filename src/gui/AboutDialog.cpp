@@ -404,6 +404,7 @@ void AboutDialog::buildUI()
         QStringLiteral("Also built with RADE, Opus, PortAudio, RtMidi, hidapi, r8brain, rnnoise, "
                        "DeepFilterNet, libspecbleach, libdatachannel, libjuice, "
                        "usrsctp, libsrtp, plog, nlohmann json, OpenSSL and zlib. "
+                       "The logbook's flags are from flag-icons. "
                        "Their licenses ship with NereusSDR in its licenses folder."),
         this);
     alsoBuiltWith->setAlignment(Qt::AlignCenter);

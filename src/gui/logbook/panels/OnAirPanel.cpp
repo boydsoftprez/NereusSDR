@@ -4,6 +4,7 @@
 
 #include "core/AppSettings.h"
 #include "gui/logbook/BandColours.h"
+#include "gui/logbook/CountryFlags.h"
 #include "gui/logbook/LogbookLayouts.h"
 #include "gui/logbook/LogbookLook.h"
 #include "models/logbook/ContactInProgress.h"
@@ -140,7 +141,8 @@ public:
         QRect middle = lineAt(1);
         middle.setRight(middle.right() - 8
             - put(middle, spotMhz(spot.hz) + u' ' + spot.mode, Workspace::monoFont(option.font, 11), quiet, Qt::AlignRight));
-        put(middle, spot.country, font(13, false), plain, Qt::AlignLeft);
+        put(CountryFlags::drawBeside(p, middle, spot.country, QFontMetrics(font(13, false))), spot.country, font(13, false), plain,
+            Qt::AlignLeft);
         QRect last = lineAt(2);
         QString where = m_contact->places()->words(spot.park, spot.summit);
         last.setLeft(last.left() + put(last, SpotRanking::words(spot), font(12, false), quiet, Qt::AlignLeft) + 8);

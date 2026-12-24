@@ -11,6 +11,7 @@
 #include "core/logbook/LogbookWorker.h"
 #include "gui/logbook/BandColours.h"
 #include "gui/logbook/ContactActions.h"
+#include "gui/logbook/CountryFlags.h"
 #include "gui/logbook/FlowLayout.h"
 #include "gui/logbook/LogChanger.h"
 #include "gui/logbook/LogDateBar.h"
@@ -210,6 +211,7 @@ public:
             if (!(cell.state & QStyle::State_Selected)) { cell.palette.setColor(QPalette::HighlightedText, tone); }
             cell.font.setWeight(QFont::DemiBold);
         }
+        if (column == u"country") { CountryFlags::putInCell(&cell); }
         const QString band = index.data(LogTableModel::BandRole).toString();
         if (column != u"band" || band.isEmpty()) {
             (cell.widget ? cell.widget->style() : QApplication::style())->drawControl(QStyle::CE_ItemViewItem, &cell, p, cell.widget);
@@ -1040,13 +1042,16 @@ void LogTablePanel::fitColumns()
     for (const QString& column : std::as_const(shown)) {
         if (kStretches.contains(column)) { wide << column; }
     }
-    const int spare = std::max(0, room - sum(shown));
+    int spare = std::max(0, room - sum(shown));
+    const int flag = shown.contains(u"country") ? std::min(spare, CountryFlags::kRoom) : 0;
+    spare -= flag;
     if (wide.isEmpty()) { wide << shown.last(); }
     for (int i = 0; i < m_model->columnCount(); ++i) {
         const QString& column = LogFiles::columns().at(i).id;
         m_table->setColumnHidden(i, !shown.contains(column));
         if (shown.contains(column)) {
-            m_table->setColumnWidth(i, widths.value(column) + (wide.contains(column) ? spare / static_cast<int>(wide.size()) : 0));
+            m_table->setColumnWidth(i, widths.value(column) + (wide.contains(column) ? spare / static_cast<int>(wide.size()) : 0)
+                                           + (column == u"country" ? flag : 0));
         }
     }
 }

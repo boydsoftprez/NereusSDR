@@ -910,6 +910,8 @@ nereus_add_test(tst_awards_panel)
 target_compile_definitions(tst_awards_panel PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
 # Station logbook: what is chosen or filtered in one panel shows in the others.
 nereus_add_test(tst_logbook_links)
+# Station logbook: the flags beside its countries, and that their pictures are safe.
+nereus_add_test(tst_country_flags)
 # Station logbook: spots by what the log lacks, and where they are shown.
 nereus_add_test(tst_spot_ranking)
 nereus_add_test(tst_logbook_on_air fakes/RemoteWindowHarness.cpp)
@@ -3805,7 +3807,8 @@ nereus_add_test(tst_workspace_colour_sweep
     visual/ControlsSheet.cpp
     visual/PreviewData.cpp
     fakes/RemoteWindowHarness.cpp)
-target_compile_definitions(tst_workspace_colour_sweep PRIVATE NEREUS_BUILD_TESTS)
+target_compile_definitions(tst_workspace_colour_sweep PRIVATE NEREUS_BUILD_TESTS
+    NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
 # visual/PreviewScenes.cpp includes "fakes/..." headers, which resolve from
 # tests/ only, as on nereus_visual_preview (tests/visual/CMakeLists.txt).
 target_include_directories(tst_workspace_colour_sweep PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

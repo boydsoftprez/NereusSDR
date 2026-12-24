@@ -4,6 +4,7 @@
 
 #include "core/logbook/WsjtxLogging.h"
 #include "gui/logbook/BandColours.h"
+#include "gui/logbook/CountryFlags.h"
 #include "gui/logbook/LogbookLayouts.h"
 #include "gui/logbook/LogbookLook.h"
 #include "models/logbook/LiveSpots.h"
@@ -112,7 +113,8 @@ protected:
         p.drawRoundedRect(QRectF(tag).adjusted(0.5, 0.5, -0.5, -0.5), 3, 3);
         write(tag, why, tone, 12, false, Qt::AlignHCenter);
         const int from = narrow ? left : pill.right() + 10;
-        write({from, y, tag.left() - 8 - from, kLine}, m_spot.country, colour(Style::kTextPrimary, "text-primary"), 12, false, Qt::AlignLeft);
+        const QRect named = CountryFlags::drawBeside(&p, {from, y, tag.left() - 8 - from, kLine}, m_spot.country, QFontMetrics(small));
+        write(named, m_spot.country, colour(Style::kTextPrimary, "text-primary"), 12, false, Qt::AlignLeft);
     }
 
 private:
@@ -358,6 +360,7 @@ void WsjtxPanel::drawLogged()
         country->setText(contact.country);
         country->setToolTip(contact.country);
         country->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        CountryFlags::putBeside(country, contact.country);
         more->addWidget(country, 1);
         if (!tag.isEmpty()) {
             QLabel* const label = makeLabel(QStringLiteral("loggedTag"), 12, Style::kAmberText, m_logged, true);

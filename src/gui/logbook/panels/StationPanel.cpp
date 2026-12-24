@@ -7,6 +7,7 @@
 #include "StationViews.h"
 #include "gui/applets/QrzApplet.h"
 #include "gui/logbook/ContactActions.h"
+#include "gui/logbook/CountryFlags.h"
 #include "gui/logbook/LogbookLayouts.h"
 #include "gui/logbook/LogbookLook.h"
 #include "models/RotorModel.h"
@@ -235,6 +236,7 @@ void StationPanel::refresh()
     put(m_call, contact.call());
     put(m_name, contact.value("NAME").trimmed());
     put(m_country, contact.worked().country.isEmpty() ? text("country") : contact.worked().country);
+    CountryFlags::putBeside(m_country, m_country->text());
     QStringList place;
     for (const QString& part : {contact.value("QTH").trimmed(), contact.value("STATE").trimmed()}) {
         if (!part.isEmpty()) { place << part; }

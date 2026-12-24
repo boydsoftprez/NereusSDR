@@ -6,6 +6,7 @@
 #include "core/StationRotorController.h"
 #include "core/logbook/ContactFields.h"
 #include "gui/applets/QrzApplet.h"
+#include "gui/logbook/CountryFlags.h"
 #include "gui/logbook/LogbookLook.h"
 #include "models/RotorCommandSink.h"
 #include "models/logbook/ContactInProgress.h"
@@ -375,6 +376,7 @@ void WorkedTable::refresh()
     setWords(m_title, country.isEmpty() ? QString()
         : cells.isEmpty() ? tr("%1 is not in your log.").arg(country)
                           : tr("%1: C confirmed, W worked, boxed with this callsign").arg(country));
+    CountryFlags::putBeside(m_title, country);
     m_title->setVisible(!country.isEmpty());
     if (cells.isEmpty()) { return; }
     m_grid = new QWidget(this);
