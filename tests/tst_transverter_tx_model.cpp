@@ -10,6 +10,8 @@
 // here keys a radio.
 //
 // Modification history (NereusSDR):
+//   2026-12-24 - Transverters (VHF0-VHF13): a CW key held through a refusal.
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-23 - Transverters (VHF0-VHF13): a wait the radio never answers,
 //                and a CW key during TUNE. J.J. Boyd (KG4VCF), AI-assisted via
 //                Claude Code.
@@ -1289,6 +1291,155 @@ private slots:
         QVERIFY(s.reaches(MoxController::CwKeyerStep::On));
         s.line().setDot(false);
         QVERIFY(s.reaches(MoxController::CwKeyerStep::Off));
+        QCOMPARE(s.leftOff(), QString());
+    }
+
+    // A key held while transmit is refused sends nothing when the refusal
+    // ends, on the transverter or on the band moved to, until pressed again.
+    void aKeyHeldThroughARefusalWaitsForANewPress_data()
+    {
+        QTest::addColumn<QString>("refusal");
+        QTest::addColumn<int>("key");
+        const QStringList refusals{
+            QStringLiteral("receive only, then transmits"),
+            QStringLiteral("outside the range, then inside"),
+            QStringLiteral("receive only, then 20 m"),
+            QStringLiteral("receive only, then no pins to switch"),
+            QStringLiteral("break-in off, then 20 m"),
+            QStringLiteral("break-in off, then on"),
+            QStringLiteral("break-in off, then MOX"),
+        };
+        for (const QString& refusal : refusals) {
+            QTest::addRow("%s: a serial dot", qPrintable(refusal)) << refusal << 4;
+            QTest::addRow("%s: a hot key's dash", qPrintable(refusal)) << refusal << 2;
+            QTest::addRow("%s: the CWX key", qPrintable(refusal)) << refusal << 1;
+        }
+    }
+    void aKeyHeldThroughARefusalWaitsForANewPress()
+    {
+        QFETCH(QString, refusal);
+        QFETCH(int, key);
+        Station s;
+        QVERIFY(s.slice);
+        const bool breakInOff = refusal.startsWith(QLatin1String("break-in off"));
+        s.goCw(breakInOff ? CwBreakInMode::Off : CwBreakInMode::Semi);
+        const auto press = [&s, key](bool down) {
+            key == 4 ? s.line().setDot(down)
+                : key == 2 ? s.line().setSoftDash(down) : s.line().setCwx(down);
+        };
+        const auto arrive = [&s] {
+            pump();
+            s.connection.answer();
+            pump();
+        };
+        if (refusal.startsWith(QLatin1String("receive only"))) {
+            s.go(Band::VHF1, 144300000.0);
+            s.slice->setDspMode(DSPMode::CWU);
+        } else if (!breakInOff) {
+            // XIT takes the carrier past the end, the slice still on 144H.
+            s.slice->setFrequency(145999000.0);
+            s.slice->setXitHz(2000);
+            s.slice->setXitEnabled(true);
+        }
+        arrive();
+        QCOMPARE(s.model.cwKeyerController()->keyerAllowed(), breakInOff);
+        QVERIFY(s.line().flow() == CwKeyLine::Flow::Block);
+        s.connection.log.clear();
+        press(true);
+        pump();
+
+        const bool mox = refusal.endsWith(QLatin1String("MOX"));
+        const bool direct = refusal.endsWith(QLatin1String("20 m"))
+            || refusal.endsWith(QLatin1String("no pins to switch"));
+        if (refusal.endsWith(QLatin1String("then transmits"))) {
+            Transverter t = s.model.transverterTable().slot(k144V);
+            t.txThrough = TransmitThrough::XvtrOutput;
+            QVERIFY(s.model.transverterTable().setSlot(k144V, t));
+        } else if (refusal.endsWith(QLatin1String("inside"))) {
+            s.slice->setFrequency(k144HHz);
+        } else if (refusal.endsWith(QLatin1String("20 m"))) {
+            s.go(Band::Band20m, k20mHz);
+            s.slice->setDspMode(DSPMode::CWU);
+        } else if (refusal.endsWith(QLatin1String("no pins to switch"))) {
+            s.go(Band::VHF2, 1296100000.0);
+            s.slice->setDspMode(DSPMode::CWU);
+        } else if (mox) {
+            QVERIFY(s.key());
+            QVERIFY(s.reaches(MoxController::CwKeyerStep::On));
+        } else {
+            s.model.transmitModel().setCwBreakInMode(int(CwBreakInMode::Semi));
+        }
+        arrive();
+        QTest::qWait(60);
+        QVERIFY2(s.model.cwKeyerController()->keyerAllowed(),
+                 qPrintable(s.model.cwKeyerController()->refusal().text));
+        QCOMPARE(s.line().flow() == CwKeyLine::Flow::Direct, direct);
+        const QString log = s.logged();
+        QVERIFY2(s.connection.log.filter(QStringLiteral("key ")).isEmpty(), qPrintable(log));
+        QCOMPARE(int(s.line().p1Bits(true)), 0);
+        if (!mox) {
+            QVERIFY2(!s.model.moxController()->isMox(), qPrintable(log));
+            QVERIFY2(s.at(QStringLiteral("mox 1")) < 0, qPrintable(log));
+            QVERIFY2(s.at(QStringLiteral("step pins")) < 0, qPrintable(log));
+        }
+
+        // Pressed again, it sends.
+        press(false);
+        press(true);
+        const QString sent = QStringLiteral("key %1").arg(key);
+        QTRY_VERIFY2(s.at(sent) >= 0, qPrintable(s.logged()));
+        press(false);
+        if (mox) {
+            QVERIFY(s.unkey());
+        }
+        QTRY_COMPARE(int(s.line().p1Bits(true)), 0);
+        if (!direct) {
+            QCOMPARE(s.leftOff(), QString());
+        }
+    }
+
+    // Typed text and another device's key are refused with the keyer and are
+    // not stuck after it.
+    void textAndARemoteKeySendOnceTheRefusalEnds_data()
+    {
+        QTest::addColumn<bool>("remote");
+        QTest::newRow("typed text") << false;
+        QTest::newRow("another device's key") << true;
+    }
+    void textAndARemoteKeySendOnceTheRefusalEnds()
+    {
+        QFETCH(bool, remote);
+        Station s;
+        QVERIFY(s.slice);
+        s.goCw();
+        CwxSender* const cwx = s.model.cwxSender();
+        const auto send = [&] {
+            if (!remote) {
+                return cwx->sendText(QStringLiteral("E"));
+            }
+            return s.model.requestRemoteCwxFor("phone", true,
+                [](CwxSender& sender, quint32 epoch, const std::function<bool()>& admit) {
+                    return sender.holdRemoteKey(epoch, admit);
+                }).isEmpty();
+        };
+        s.slice->setFrequency(145999000.0);
+        s.slice->setXitHz(2000);
+        s.slice->setXitEnabled(true);
+        pump();
+        QVERIFY(s.line().flow() == CwKeyLine::Flow::Block);
+        s.connection.log.clear();
+        QVERIFY(!send());
+        s.slice->setFrequency(k144HHz);
+        pump();
+        s.connection.answer();
+        QTest::qWait(60);
+        QVERIFY2(s.at(QStringLiteral("mox 1")) < 0, qPrintable(s.logged()));
+        QVERIFY(send());
+        QTRY_VERIFY2(s.at(QStringLiteral("key 1")) >= 0, qPrintable(s.logged()));
+        if (remote) {
+            s.model.stopCwxFor("phone");
+        }
+        QTRY_VERIFY2(s.lastAt(QStringLiteral("mox 0")) >= 0, qPrintable(s.logged()));
         QCOMPARE(s.leftOff(), QString());
     }
 

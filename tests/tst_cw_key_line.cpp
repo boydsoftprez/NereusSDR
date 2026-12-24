@@ -11,6 +11,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-24 - Transverters (VHF0-VHF13): a key pressed while transmit was
+//                refused. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-23 - Transverters (VHF0-VHF13): a key that lands as the line
 //                starts to hold. J.J. Boyd (KG4VCF), AI-assisted via Claude
 //                Code.
@@ -30,6 +32,10 @@
 #include "core/CwKeyLine.h"
 
 using namespace NereusSDR;
+
+using Setter = void (CwKeyLine::*)(bool);
+Q_DECLARE_METATYPE(Setter)
+Q_DECLARE_METATYPE(NereusSDR::CwKeyLine::Flow)
 
 class TestCwKeyLine : public QObject {
     Q_OBJECT
@@ -201,6 +207,9 @@ private slots:
         line.setDash(true);                     // pressed while blocked
         QVERIFY(!line.busy());
         line.hold();
+        QVERIFY(!line.busy());                  // nor when the block ends
+        line.setDash(false);
+        line.setDash(true);
         QVERIFY(line.busy());
         QVERIFY(line.lastWasPaddle());
         QCOMPARE(int(line.p1Bits(false)), 0);
@@ -210,6 +219,84 @@ private slots:
         QCOMPARE(int(line.p1Bits(false)), 2);
         line.setDash(false);
         QCOMPARE(int(line.p1Bits(false)), 0);
+    }
+
+    // Pressed while transmit was refused, a key sends nothing when the refusal
+    // ends, whatever the line does then, until it is pressed again.
+    void aKeyPressedInABlockWaitsForANewPress_data()
+    {
+        QTest::addColumn<Setter>("set");
+        QTest::addColumn<int>("bits");
+        QTest::addColumn<CwKeyLine::Flow>("after");
+        const struct { const char* name; Setter set; int bits; } keys[] = {
+            {"the CWX key", &CwKeyLine::setCwx, 1},
+            {"the CWX PTT", &CwKeyLine::setCwxPtt, 8},
+            {"a serial dot", &CwKeyLine::setDot, 4},
+            {"a serial dash", &CwKeyLine::setDash, 2},
+            {"a soft dot", &CwKeyLine::setSoftDot, 4},
+            {"a soft dash", &CwKeyLine::setSoftDash, 2},
+        };
+        for (const auto& key : keys) {
+            QTest::addRow("%s, then hold", key.name) << key.set << key.bits << CwKeyLine::Flow::Hold;
+            QTest::addRow("%s, then pass", key.name) << key.set << key.bits << CwKeyLine::Flow::Pass;
+            QTest::addRow("%s, then direct", key.name) << key.set << key.bits << CwKeyLine::Flow::Direct;
+        }
+    }
+    void aKeyPressedInABlockWaitsForANewPress()
+    {
+        QFETCH(Setter, set);
+        QFETCH(int, bits);
+        QFETCH(CwKeyLine::Flow, after);
+        CwKeyLine line;
+        int posts = 0;
+        line.setOnActivity([&posts] { ++posts; });
+        line.block();
+        (line.*set)(true);
+        if (after == CwKeyLine::Flow::Direct) {
+            line.direct();
+        } else {
+            if (after == CwKeyLine::Flow::Hold) {
+                line.hold();
+                QVERIFY(!line.busy());
+            }
+            line.pass();
+        }
+        QCOMPARE(posts, 0);
+        QVERIFY(!line.busy());
+        QCOMPARE(int(line.p1Bits(true)), 0);
+        (line.*set)(false);
+        QCOMPARE(int(line.p1Bits(true)), 0);
+        (line.*set)(true);
+        QCOMPARE(int(line.p1Bits(true)), bits);
+        (line.*set)(false);
+        QCOMPARE(int(line.p1Bits(true)), 0);
+        QVERIFY(!line.busy());
+    }
+
+    // Straight to another band or by way of a wait, a refused key stays up
+    // there too. The others on the line are not held up by it, and are told of.
+    void aRefusedKeyStaysUpOnAnOrdinaryBand()
+    {
+        CwKeyLine line;
+        int changes = 0;
+        line.setOnChange([&changes] { ++changes; });
+        line.block();
+        line.setDot(true);
+        line.hold();
+        line.direct();
+        QCOMPARE(int(line.p1Bits(false)), 0);
+        changes = 0;
+        line.setSoftDot(true);                  // the same dot, another key
+        QCOMPARE(int(line.p1Bits(false)), 4);
+        QCOMPARE(changes, 1);
+        line.setSoftDot(false);
+        QCOMPARE(int(line.p1Bits(false)), 0);
+        QCOMPARE(changes, 2);
+        line.setDot(false);
+        QCOMPARE(changes, 2);
+        line.setDot(true);
+        QCOMPARE(int(line.p1Bits(false)), 4);
+        QCOMPARE(changes, 3);
     }
 
     // A key that lands just as the line turns from passing keys on to

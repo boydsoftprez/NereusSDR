@@ -15,6 +15,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-24 - Transverters (VHF0-VHF13): a key pressed while transmit was
+//                refused sends nothing until it is pressed again. J.J. Boyd
+//                (KG4VCF), AI-assisted via Claude Code.
 //   2026-10-26: CW transmit, the host key line (R-CW-12, R-CW-15,
 //               R-CW-16). J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-11-05: Hot keys plan Task 5 (R-HK-13): the soft dot and dash, a
@@ -72,7 +75,9 @@ public:
     // it. The line then keeps each change with its time and lets them all out
     // later by the same amount, so the lengths and spacing are the sender's.
     //   Direct: the readers see the bits as they are. Every other band.
-    //   Block:  the readers see no key, and a change is forgotten.
+    //   Block:  the readers see no key, and a change is forgotten. A key still
+    //           down when the block ends, whatever follows it, reads up until
+    //           it has been released and pressed again.
     //   Hold:   the readers see no key, and the changes wait.
     //   Pass:   the changes go out, all late by as much as the first waited.
     // The flow is set on the main thread; the writers and readers are the
@@ -139,6 +144,7 @@ private:
     quint8 outLocked(Clock::time_point now) const;
     void noteLocked(quint8 raw, Clock::time_point now);
     void dropLocked();
+    void holdOffDownLocked();
 
     std::atomic<quint8> m_bits{0};
     std::function<void()> m_onChange;   // set once before any writer starts
@@ -146,13 +152,16 @@ private:
     std::function<Clock::time_point()> m_clock;
 
     std::atomic<Flow> m_flow{Flow::Direct};
+    // Stored bits that read up until released, in Direct too. Set under the
+    // lock; a release clears its own bit without it. Always 0 on a line that
+    // never left Direct.
+    std::atomic<quint8> m_heldOff{0};
     // Guards what is below. Never taken in Direct.
     mutable std::mutex m_mutex;
     mutable std::deque<Change> m_waiting;
     mutable quint8 m_out{0};
     quint8 m_last{0};        // the last bits noted
     bool m_lastPaddle{false};
-    quint8 m_heldOff{0};     // stored bits that read up until released
     Clock::duration m_delay{0};
     Clock::time_point m_lastAt{};
 };
