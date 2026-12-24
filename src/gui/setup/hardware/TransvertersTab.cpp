@@ -8,7 +8,8 @@
 // Modification history (NereusSDR):
 //   2026-12-24 - The list and the Input box change rows only after a model
 //                reset (resetItemsBeforeRowChange), so accessibility cannot
-//                read a deleted cell. J.J. Boyd (KG4VCF), AI-assisted via
+//                read a deleted cell; the wheel scrolls the page instead of
+//                changing a value. J.J. Boyd (KG4VCF), AI-assisted via
 //                Claude Code.
 //   2026-12-23 - Transverters (VHF0-VHF13): the On box is a transmit setting.
 //                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
@@ -50,6 +51,7 @@
 #include "gui/setup/hardware/Hl2KeyJackWarning.h"
 #include "gui/setup/hardware/IndicatorColumn.h"
 #include "gui/styles/WorkspacePreview.h"
+#include "gui/widgets/GuardedComboBox.h"
 #include "models/RadioModel.h"
 #include "models/TransmitModel.h"
 
@@ -57,6 +59,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QEvent>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -220,8 +223,27 @@ TransvertersTab::TransvertersTab(RadioModel* model, QWidget* parent)
     page->addWidget(m_editor);
     page->addStretch(1);
 
+    // Qt would give these the focus from the wheel alone.
+    for (QAbstractSpinBox* const spin : findChildren<QAbstractSpinBox*>()) {
+        spin->setFocusPolicy(Qt::StrongFocus);
+        spin->installEventFilter(this);
+    }
+    m_input->setFocusPolicy(Qt::StrongFocus);
+
     followModel();
     refresh();
+}
+
+bool TransvertersTab::eventFilter(QObject* watched, QEvent* event)
+{
+    if (event->type() == QEvent::Wheel) {
+        const auto* const spin = qobject_cast<QAbstractSpinBox*>(watched);
+        if (spin != nullptr && !spin->hasFocus()) {
+            event->ignore();  // Qt offers it to the page next
+            return true;
+        }
+    }
+    return QWidget::eventFilter(watched, event);
 }
 
 // ── The list ─────────────────────────────────────────────────────────────
@@ -356,7 +378,7 @@ QGroupBox* TransvertersTab::buildReceive()
     auto* const group = new QGroupBox(tr("Receive"), m_editor);
     QGridLayout* const grid = fieldGrid(group);
 
-    m_input = new QComboBox(group);
+    m_input = new GuardedComboBox(group);
     m_input->setObjectName(QStringLiteral("transverterInput"));
     m_input->setToolTip(tr("The jack the transverter's receive output is on."));
     m_input->setMinimumWidth(190);

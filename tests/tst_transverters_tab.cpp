@@ -22,7 +22,7 @@
 //                Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): original test. J.J. Boyd
 //                (KG4VCF), AI-assisted via Claude Code.
-//   2026-12-24 - Accessibility over the list.
+//   2026-12-24 - Accessibility over the list and the wheel over the page.
 //                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
@@ -37,9 +37,12 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QScopeGuard>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QSignalSpy>
 #include <QSpinBox>
 #include <QTableWidget>
+#include <QWindow>
 
 #include "ExpiredAccessibleCells.h"
 #include "core/AppSettings.h"
@@ -136,6 +139,14 @@ QStringList shownRows(const QTableWidget* list)
         rows << cells.join(QLatin1Char('|'));
     }
     return rows;
+}
+
+// One notch of the wheel over the widget, as the window system sends it.
+void wheelOver(QWidget* widget, int notch)
+{
+    QTest::wheelEvent(widget->window()->windowHandle(),
+                      widget->mapTo(widget->window(), QPointF(widget->rect().center())),
+                      QPoint(0, notch));
 }
 
 } // namespace
@@ -550,6 +561,50 @@ private slots:
         b.model.setBoardRowForTest(BoardCapsTable::forModel(HPSDRModel::HERMESLITE));
         b.table().setTunePowerFromTransverter(!b.table().tunePowerFromTransverter());
         QVERIFY(input->count() != before);
+    }
+
+    void the_wheel_scrolls_the_page()
+    {
+        Bench b;
+        QVERIFY(b.table().setSlot(0, transverter(QStringLiteral("144H"), 144, 146, 116)));
+        const Transverter before = b.table().slot(0);
+        QScrollArea page;
+        page.setWidgetResizable(true);
+        page.setWidget(b.tab.get());
+        const auto release = qScopeGuard([&]() { page.takeWidget(); });
+        page.resize(900, 200);
+        page.show();
+        QVERIFY(QTest::qWaitForWindowActive(&page));
+        QScrollBar* const bar = page.verticalScrollBar();
+        QVERIFY(bar->maximum() > 0);
+
+        QList<QWidget*> controls{b.find<QComboBox>("transverterInput")};
+        for (QAbstractSpinBox* const spin : b.tab->findChildren<QAbstractSpinBox*>()) {
+            controls << spin;
+        }
+        QCOMPARE(controls.size(), 1 + 7 + 9);
+        b.find<QLineEdit>("transverterName")->setFocus();
+        for (QWidget* const control : std::as_const(controls)) {
+            QVERIFY2(!(control->focusPolicy() & Qt::WheelFocus & ~Qt::StrongFocus),
+                     qPrintable(control->objectName()));
+            page.ensureWidgetVisible(control);
+            const int at = bar->value();
+            const int notch = at > 0 ? 120 : -120;
+            wheelOver(control, notch);
+            QVERIFY2(bar->value() != at, qPrintable(control->objectName()));
+            QVERIFY(!control->hasFocus());
+        }
+        QVERIFY(b.table().slot(0) == before);
+
+        // With the focus the box takes it.
+        auto* const lo = b.find<QDoubleSpinBox>("transverterLo");
+        lo->setFocus();
+        QVERIFY(lo->hasFocus());
+        page.ensureWidgetVisible(lo);
+        const int at = bar->value();
+        wheelOver(lo, 120);
+        QCOMPARE(b.table().slot(0).loMhz, before.loMhz + 1.0);
+        QCOMPARE(bar->value(), at);
     }
 
     void on_the_air_drive_pins_and_remove_are_locked()

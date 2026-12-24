@@ -73,6 +73,11 @@ signals:
     /// "Open OC Outputs" was clicked.
     void ocOutputsRequested();
 
+protected:
+    /// The wheel over a number box scrolls the page unless the box has the
+    /// keyboard focus.
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
 private:
     static constexpr int kPinCount = 7;
     static constexpr int kDriveSteps = 9;
