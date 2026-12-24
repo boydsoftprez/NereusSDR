@@ -1054,7 +1054,9 @@ private struct LogbookTable: View {
 
         func body(content: Content) -> some View {
             if column.isWide {
-                content.frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                // The country takes what it needs first, and the name the rest.
+                content.frame(minWidth: column.width * scale, maxWidth: column == .country ? 160 * scale : .infinity, alignment: .leading)
+                    .layoutPriority(column == .country ? 1 : 0)
             } else {
                 content.frame(width: column.width * scale, alignment: .leading)
             }
