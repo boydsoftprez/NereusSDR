@@ -200,10 +200,14 @@ void ActivationInProgress::addTo(QMap<QString, QString>& contact) const
 {
     QMap<QString, QString> portable = fields();
     if (portable.isEmpty()) { return; }
-    // A finer grid within the same square says more.
     const QString grid = QStringLiteral("MY_GRIDSQUARE");
     const QString had = contact.value(grid).trimmed();
-    if (had.size() > portable.value(grid).size() && had.startsWith(portable.value(grid), Qt::CaseInsensitive)) { portable.remove(grid); }
+    if (!portable.contains(grid)) {
+        // Where the operator is was not said. The grid here is that of home.
+        Activations::leaveOutOwnGrid(contact);
+    } else if (had.size() > portable.value(grid).size() && had.startsWith(portable.value(grid), Qt::CaseInsensitive)) {
+        portable.remove(grid); // A finer grid within the same square says more.
+    }
     contact.insert(portable);
     const QString own = ownCall();
     if (!own.isEmpty() && !contact.contains(QStringLiteral("STATION_CALLSIGN"))) {

@@ -478,6 +478,50 @@ private slots:
         QCOMPARE(row.entry.txPowerW, 50.0);
     }
 
+    // At a park the grid is the one entered for it, and never that of home.
+    void neverSavesTheGridOfHomeAtAPark()
+    {
+        struct Case { const char* reference; const char* grid; const char* saved; };
+        for (const Case& one : {Case{"US-9004", "", ""}, {"W4C/QR-901", "", ""}, {"US-9004", "EM85aa", "EM85aa"},
+                                {"US-9004", "FN54", "FN54ab"}, {nullptr, "", "FN54ab"}}) {
+            for (const bool saved : {true, false}) { // Home as a location, or only in the settings.
+                AppSettings::instance().setValue("User/Callsign", "W1QRA");
+                AppSettings::instance().setValue("User/GridSquare", "FN54ab");
+                const auto tidy = qScopeGuard([] {
+                    AppSettings::instance().remove("User/Callsign");
+                    AppSettings::instance().remove("User/GridSquare");
+                });
+                Desk desk;
+                ContactInProgress& entry = desk.entry;
+                entry.setRadio(on(14250000, "USB"));
+                if (saved) {
+                    desk.log.worker->ask<bool>(&desk.log, [](LogbookStore& store) {
+                        return store.saveLocation({{"id", "home"}, {"name", "Home"}, {"callsign", "W1QRB"}, {"grid", "FN54ab"},
+                                                   {"watts", 50}});
+                    }, [](bool ok) { QVERIFY(ok); });
+                    entry.setLocation("home");
+                    desk.rows(); // By then it was read.
+                }
+                if (one.reference) {
+                    const auto program = one.reference[0] == 'U' ? Activation::Program::Pota : Activation::Program::Sota;
+                    QString problem = "not answered";
+                    entry.activation()->start(program, one.reference, one.grid, [&problem](const QString& why) { problem = why; });
+                    QTRY_COMPARE(problem, "");
+                }
+                entry.setCall("K1ABCD");
+                entry.log();
+                QTRY_VERIFY(!entry.isSaving());
+                const QMap<QString, QString> fields = desk.log.applied.last().changes.first().fields;
+                QCOMPARE(fields.value("MY_GRIDSQUARE"), one.saved);
+                QCOMPARE(fields.contains("MY_GRIDSQUARE"), one.saved[0] != 0);
+                QCOMPARE(fields.value("STATION_CALLSIGN"), saved ? "W1QRB" : "W1QRA");
+                QCOMPARE(fields.value("TX_PWR"), saved ? "50" : "");
+                QCOMPARE(fields.value("APP_NEREUS_LOCATION"), saved ? "home" : "");
+                QCOMPARE(fields.contains("MY_POTA_REF") || fields.contains("MY_SOTA_REF"), one.reference != nullptr);
+            }
+        }
+    }
+
     void fillsBlanksAsOneChange()
     {
         Desk desk({contact("K1ABCD", "20260101", "20m", "SSB", {{"NAME", "Sam"}})});

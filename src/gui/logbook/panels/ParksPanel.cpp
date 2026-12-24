@@ -563,6 +563,7 @@ void ParksPanel::showActivation()
     QStringList since{activation.grid.isEmpty()
         ? tr("Since %1. Contacts you log here are marked with it.").arg(timeWords(activation.startUtc))
         : tr("Since %1, in grid %2. Contacts you log here are marked with both.").arg(timeWords(activation.startUtc), activation.grid)};
+    if (!m_activation->fields().contains(QStringLiteral("MY_GRIDSQUARE"))) { since << tr("No grid is saved."); }
     if (places.size() > 1) { since << tr("Each park gets a file of its own."); }
     if (progress.bothPlaces > 0) {
         since << (parks ? tr("Park to park: %1.") : tr("Summit to summit: %1.")).arg(number(progress.bothPlaces));

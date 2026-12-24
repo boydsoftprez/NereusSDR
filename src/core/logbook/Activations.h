@@ -74,6 +74,9 @@ NEREUS_CORE_EXPORT QStringList placesIn(const QString& references);
 // Where a contact was made from, and where the other station was.
 NEREUS_CORE_EXPORT QStringList ownPlaces(const LogContact& contact, Activation::Program program);
 NEREUS_CORE_EXPORT QStringList theirPlaces(const LogContact& contact, Activation::Program program);
+// Takes the station's own grid out of a contact, and what else says where it
+// is, but not the park, the summit or the callsign.
+NEREUS_CORE_EXPORT void leaveOutOwnGrid(QMap<QString, QString>& fields);
 
 // What the operator typed as it is kept. Empty when it is no such reference.
 NEREUS_CORE_EXPORT QString reference(Activation::Program program, const QString& typed);

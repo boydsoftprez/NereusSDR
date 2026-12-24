@@ -6,6 +6,7 @@
 #include "core/AppSettings.h"
 #include "core/LogCategories.h"
 #include "core/WsjtxClient.h"
+#include "core/logbook/Activations.h"
 #include "core/logbook/ContactFields.h"
 #include "core/logbook/LogbookSchema.h"
 #include "core/logbook/LogbookWorker.h"
@@ -61,7 +62,12 @@ void setFields(LogEntry& entry, const QMap<QString, QString>& fields)
 void fillFrom(LogEntry& entry, const LogEntry& other)
 {
     QMap<QString, QString> fields = fieldsOf(other);
-    fields.insert(fieldsOf(entry));
+    const QMap<QString, QString> first = fieldsOf(entry);
+    // At a park or a summit, the first one was told already where this is.
+    if (first.contains(QStringLiteral("MY_POTA_REF")) || first.contains(QStringLiteral("MY_SOTA_REF"))) {
+        Activations::leaveOutOwnGrid(fields);
+    }
+    fields.insert(first);
     setFields(entry, fields);
 }
 
@@ -276,17 +282,17 @@ void WsjtxLogging::take(const WsjtxLogged& contact)
     LogEntry entry = contact.entry;
     // Both now, as it may wait until the activation is over or the operator is
     // somewhere else.
-    if (m_portable) {
-        QMap<QString, QString> fields = fieldsOf(entry);
-        m_portable(fields);
-        setFields(entry, fields);
-    }
     if (m_place) {
         QMap<QString, QString> fields = fieldsOf(entry);
         const QMap<QString, QString> place = m_place();
         for (auto it = place.cbegin(); it != place.cend(); ++it) {
             if (fields.value(it.key()).trimmed().isEmpty()) { fields.insert(it.key(), it.value()); }
         }
+        setFields(entry, fields);
+    }
+    if (m_portable) { // After it, as the park has the last word on where this is.
+        QMap<QString, QString> fields = fieldsOf(entry);
+        m_portable(fields);
         setFields(entry, fields);
     }
     m_coming.append({uid, entry});

@@ -445,8 +445,9 @@ Open **Parks and summits**.
 
 1. Choose **Parks (POTA)** or **Summits (SOTA)**.
 2. Enter your park or summit and your grid square there. Click **Activate**.
-   Contacts you log now are marked with it. On the desktop, if you leave the
-   grid empty, contacts carry the grid of the place under **Logging from**.
+   Contacts you log now are marked with it. If you leave the grid empty,
+   they carry no grid square of yours, also when **Logging from** or WSJT-X has
+   one.
 3. **Spot myself...** tells others where you are.
 4. Click **Finish** when you are done, here or beside **Activating** where you
    log contacts. Until then every contact is marked, also after a restart. Then
@@ -474,8 +475,8 @@ returns. With no signal when you open the app, tap **Open its logbook** under
 3. Tap **Log contact**. A message then offers **Undo** for a few seconds.
 
 Frequency and mode follow the radio. Choose **Another radio** to type them. In a
-split, the frequency you hear the station on is saved too, RIT included, also
-on another band. In DIGU and DIGL, choose FT8, FT4, RTTY or PSK31.
+split, the frequency you listen on is saved too, when it is on the same band.
+RIT is not counted. In DIGU and DIGL, choose FT8, FT4, RTTY or PSK31.
 
 **PTT** beside **Log contact** works like the PTT **Hold** button elsewhere: it
 transmits.

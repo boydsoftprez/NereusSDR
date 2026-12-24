@@ -204,6 +204,48 @@ private slots:
         }
     }
 
+    // Without a grid for the park, neither WSJT-X nor the location says that
+    // this is home, in either order of the two messages, logged at once or later.
+    void saysNoGridAtAParkWithoutOne()
+    {
+        struct Case { const char* grid; const char* place; const char* saved; const char* mine; };
+        for (const Case& one : {Case{"", "EM85rv", "", "EM85"}, {"", "EM85rv", "", ""}, {"EM85", "EM85rv", "EM85rv", ""},
+                                {"FN42", "EM85rv", "FN42", "EM85"}}) {
+            for (const bool now : {true, false}) {
+                for (const bool fiveFirst : {true, false}) {
+                    automatic(now);
+                    Desk desk;
+                    ContactInProgress contact;
+                    contact.setLogbook(&desk.log);
+                    ActivationInProgress* const activation = contact.activation();
+                    Window window(&desk.log, desk.list());
+                    window.logging.setPortable([activation](QMap<QString, QString>& fields) { activation->addTo(fields); });
+                    window.logging.setPlace([&one] {
+                        return QMap<QString, QString>{{"APP_NEREUS_LOCATION", "home"}, {"MY_GRIDSQUARE", one.place}};
+                    });
+                    QString problem = QStringLiteral("not answered");
+                    activation->start(Activation::Program::Pota, "US-9004", one.grid, [&problem](const QString& why) { problem = why; });
+                    QTRY_COMPARE(problem, QString());
+                    WsjtxContact sent;
+                    sent.myGrid = one.mine;
+                    window.hear(fiveFirst ? wsjtxLogged(sent) : wsjtxAdif(sent));
+                    window.hear(fiveFirst ? wsjtxAdif(sent) : wsjtxLogged(sent));
+                    if (!now) {
+                        QTRY_COMPARE(window.logging.held().size(), 1);
+                        window.logging.readHeld(); // From the file.
+                        window.logging.logHeld(window.logging.held().first().uid);
+                    }
+                    QTRY_COMPARE(window.logging.logged().size(), 1);
+                    const LogContact saved = desk.contacts().first();
+                    QCOMPARE(saved.field("MY_GRIDSQUARE").toUpper(), QString(one.saved).toUpper());
+                    QCOMPARE(Activations::ownPlaces(saved, Activation::Program::Pota), QStringList{"US-9004"});
+                    QCOMPARE(saved.field("APP_NEREUS_LOCATION"), "home");
+                    QCOMPARE(saved.field("STATION_CALLSIGN"), "N0TEST");
+                }
+            }
+        }
+    }
+
     void holdsEachOneWhenItIsOff()
     {
         AppSettings::instance().clear(); // Off until it is turned on.

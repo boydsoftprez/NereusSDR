@@ -239,6 +239,7 @@ private slots:
         QCOMPARE(fields.value("STATION_CALLSIGN"), "W1QRA");
         QVERIFY(!fields.contains("MY_SOTA_REF"));
         QVERIFY(desk.words("activationSince").contains("Park to park: 1."));
+        QVERIFY(!desk.words("activationSince").contains("No grid"));
 
         // One file for each park, and none over another without asking.
         QTemporaryDir out;
@@ -275,6 +276,7 @@ private slots:
         desk.now = utc("2026-12-20T22:58:00Z");
         desk.activate("US-9004");
         QTRY_COMPARE(desk.words("activationPlace"), "US-9004");
+        QVERIFY(desk.words("activationSince").contains("No grid is saved."));
         desk.work("K4QSH");
         QTRY_COMPARE(desk.words("activationCount"), "1 / 10");
         QCOMPARE(desk.words("activationWarning"), "");

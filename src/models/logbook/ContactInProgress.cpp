@@ -475,7 +475,7 @@ void ContactInProgress::log()
     }
     const double watts = m_radio.watts > 0 ? m_radio.watts : m_location.value("watts").toDouble();
     if (watts > 0) { put("TX_PWR", QString::number(watts)); }
-    // From a park or a summit. Its grid is nearer than the location's.
+    // From a park or a summit: with its grid, and never with the location's.
     m_activation->addTo(contact.fields);
 
     ChangeSet set;

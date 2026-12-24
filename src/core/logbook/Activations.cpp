@@ -110,6 +110,14 @@ QStringList theirPlaces(const LogContact& contact, Program program)
     return placesIn(park.isEmpty() ? contact.field(QStringLiteral("POTA_REF")) : park);
 }
 
+void leaveOutOwnGrid(QMap<QString, QString>& fields)
+{
+    for (const char* const name : {"MY_GRIDSQUARE", "MY_GRIDSQUARE_EXT", "MY_VUCC_GRIDS", "MY_LAT", "MY_LON", "MY_ALTITUDE",
+                                   "MY_STATE", "MY_CNTY", "MY_CITY", "MY_STREET", "MY_POSTAL_CODE", "MY_ARRL_SECT"}) {
+        fields.remove(QString::fromLatin1(name));
+    }
+}
+
 QString reference(Program program, const QString& typed)
 {
     static const QRegularExpression between(QStringLiteral("[,;\\s]+"));

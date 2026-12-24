@@ -22,7 +22,7 @@ class LogbookWorker;
 
 // The park and the summit this computer is operating from, one of each at a
 // time. While one runs, every contact logged here has its reference and its
-// grid. It never touches the radio.
+// grid, or no grid of this station when none was entered. It never touches the radio.
 class NEREUS_CORE_EXPORT ActivationInProgress : public QObject {
     Q_OBJECT
 public:
@@ -52,7 +52,7 @@ public:
 
     // What contacts made now are logged with, by ADIF name.
     QMap<QString, QString> fields() const;
-    // Puts them in a contact, and the operator's callsign where it has none.
+    // Puts them in a contact that has the station's place already, and the operator's callsign where it has none.
     void addTo(QMap<QString, QString>& contact) const;
     // The operator's own callsign as it is in the settings.
     static QString ownCall();
