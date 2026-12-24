@@ -33,6 +33,9 @@ constexpr int kLine = 17;
 constexpr int kNames = 88; // Where the callsigns begin.
 constexpr int kDetails = 170;
 
+// A station that is on in two modes has a line for each.
+QString lineOf(const RankedSpot& spot) { return spot.call + u' ' + spot.band + u' ' + spot.modeGroup; }
+
 } // namespace
 
 class BandMapPanel::Scale final : public QWidget {
@@ -105,7 +108,7 @@ protected:
         details.setPixelSize(11);
         for (int i = 0; i < m_rows.size(); ++i) {
             const Row& row = m_rows.at(i);
-            if (i == m_over || (hasFocus() && row.spot.call == m_chosen)) {
+            if (i == m_over || (hasFocus() && lineOf(row.spot) == m_chosen)) {
                 QColor under = colour(Style::kAccent, "accent");
                 under.setAlpha(60);
                 p.fillRect(QRectF(kNames - 4, row.line - kLine / 2.0, width() - kNames + 4, kLine), under);
@@ -146,7 +149,7 @@ protected:
     {
         if (event->button() != Qt::LeftButton) { return; }
         const int row = rowAt(event->position());
-        m_pressed = row >= 0 ? m_rows.at(row).spot.call : QString();
+        m_pressed = row >= 0 ? lineOf(m_rows.at(row).spot) : QString();
         m_pressedAt = event->position();
     }
     void mouseReleaseEvent(QMouseEvent* event) override
@@ -154,7 +157,7 @@ protected:
         if (event->button() != Qt::LeftButton || m_hz <= 0 || !rect().contains(event->position().toPoint())) { return; }
         const int row = rowAt(event->position());
         // The spots may have moved in the meantime.
-        if ((row >= 0 ? m_rows.at(row).spot.call : QString()) != m_pressed) { return; }
+        if ((row >= 0 ? lineOf(m_rows.at(row).spot) : QString()) != m_pressed) { return; }
         if (row >= 0) {
             choose(row);
         } else if ((event->position() - m_pressedAt).manhattanLength() < 4 && m_tune) {
@@ -173,13 +176,13 @@ protected:
     void keyPressEvent(QKeyEvent* event) override
     {
         const bool up = event->key() == Qt::Key_Up;
-        const auto at = std::find_if(m_rows.cbegin(), m_rows.cend(), [this](const Row& row) { return row.spot.call == m_chosen; });
+        const auto at = std::find_if(m_rows.cbegin(), m_rows.cend(), [this](const Row& row) { return lineOf(row.spot) == m_chosen; });
         if (up || event->key() == Qt::Key_Down) {
             if (m_rows.isEmpty()) { return; }
             const qsizetype last = m_rows.size() - 1;
             const qsizetype now = at == m_rows.cend() ? (up ? last : 0)
                                                       : std::clamp<qsizetype>(at - m_rows.cbegin() + (up ? -1 : 1), 0, last);
-            m_chosen = m_rows.at(now).spot.call;
+            m_chosen = lineOf(m_rows.at(now).spot);
             update();
         } else if ((event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) && at != m_rows.cend()) {
             if (!event->isAutoRepeat()) { choose(static_cast<int>(at - m_rows.cbegin())); }
@@ -194,8 +197,10 @@ protected:
             const int row = rowAt(help->pos());
             if (row >= 0) {
                 const RankedSpot& spot = m_rows.at(row).spot;
-                QToolTip::showText(help->globalPos(), BandMapPanel::tr("%1  %2 %3\n%4. %5")
-                                                          .arg(spot.call, spotMhz(spot.hz), spot.mode, spot.country, SpotRanking::words(spot)), this);
+                const QString words = BandMapPanel::tr("%1  %2 %3\n%4. %5")
+                                          .arg(spot.call, spotMhz(spot.hz), spot.mode, spot.country, SpotRanking::words(spot));
+                // What a cluster sends is not to be read as a page.
+                QToolTip::showText(help->globalPos(), words.toHtmlEscaped().replace(u'\n', QStringLiteral("<br>")), this);
             } else {
                 QToolTip::hideText();
             }
@@ -243,7 +248,7 @@ private:
     }
     void choose(int row)
     {
-        m_chosen = m_rows.at(row).spot.call;
+        m_chosen = lineOf(m_rows.at(row).spot);
         if (m_go) { say(m_go(m_rows.at(row).spot.index)); }
     }
     void say(const QString& words)

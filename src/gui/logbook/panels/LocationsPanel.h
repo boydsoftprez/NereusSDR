@@ -32,6 +32,8 @@ public:
     // Wavelog's own locations to choose from, and which one this is now. While
     // `problem` has words nothing can be chosen, and they say why.
     void setWavelog(const QJsonArray& stations, const QJsonValue& now, const QString& problem);
+    // Not while it is being saved: what was chosen for Wavelog follows then.
+    void reject() override;
 
 signals:
     // Saved, with what was chosen for Wavelog when that was changed: a number,
@@ -51,7 +53,9 @@ private:
     QLabel* m_wavelogWords;
     QLabel* m_message;
     QPushButton* m_save;
+    QPushButton* m_cancel;
     QPushButton* m_remove;
+    bool m_saving{false};
 };
 
 // The places the station logs from: the one in use, how many contacts were made

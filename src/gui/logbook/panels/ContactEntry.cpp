@@ -5,6 +5,7 @@
 #include "StationViews.h"
 #include "core/logbook/ContactFields.h"
 #include "gui/logbook/LogbookLook.h"
+#include "gui/logbook/RunningBar.h"
 #include "models/logbook/ContactInProgress.h"
 #include "models/logbook/ContestInProgress.h"
 #include "models/logbook/LogbookAccess.h"
@@ -49,6 +50,7 @@ ContactEntry::ContactEntry(ContactInProgress* contact, const QString& logWords, 
     m_notice = makeLabel(QStringLiteral("logNotice"), 12, Style::kAmberText, this);
     m_notice->setWordWrap(true);
     column->addWidget(m_notice);
+    column->addWidget(new RunningBar(contact, false, this));
 
     auto* top = new QHBoxLayout;
     top->setSpacing(8);
@@ -145,6 +147,14 @@ ContactEntry::ContactEntry(ContactInProgress* contact, const QString& logWords, 
     m_status = makeLabel(QStringLiteral("status"), 12, Style::kTextSecondary, this);
     m_status->setWordWrap(true);
     column->addWidget(m_status);
+    m_back = makeButton(QStringLiteral("goBack"), {}, this);
+    m_back->setToolTip(tr("A spot took its place. This brings back what you had typed."));
+    column->addWidget(m_back, 0, Qt::AlignLeft);
+    connect(m_back, &QPushButton::clicked, this, [this] {
+        m_said.clear();
+        m_contact->goBack();
+        focusCall();
+    });
 
     connect(m_log, &QPushButton::clicked, m_contact, &ContactInProgress::log);
     connect(clear, &QPushButton::clicked, this, [this] {
@@ -339,6 +349,9 @@ void ContactEntry::refresh()
     const QString problem = contact.problem();
     m_log->setEnabled(problem.isEmpty() && !contact.isSaving());
     m_log->setToolTip(problem);
+    const std::optional<QString> before = contact.replaced();
+    m_back->setVisible(before.has_value());
+    if (before) { m_back->setText(before->isEmpty() ? tr("Bring back what you typed") : tr("Go back to %1").arg(*before)); }
     const QString notice = contact.notice();
     setWords(m_notice, notice);
     m_notice->setVisible(!notice.isEmpty());

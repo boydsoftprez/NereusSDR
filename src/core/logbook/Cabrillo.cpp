@@ -126,6 +126,10 @@ QString CabrilloNotes::inWords() const
                                                  "or mode is not in this contest.").arg(notCounted));
     }
     if (madeUpFrequency) { out << QStringLiteral("Where the log has no frequency, the file has the start of the band."); }
+    if (oneTransmitter) {
+        out << QStringLiteral("The log does not say which of your two transmitters made a contact, so the file has them all as "
+                              "transmitter 0. Change the last column of the others to 1 before you send it.");
+    }
     return out.join(u' ');
 }
 
@@ -227,6 +231,7 @@ QByteArray Cabrillo::line(const CabrilloHeader& header, const LogContact& contac
     // Only the entries that may use two transmitters say which one it was.
     if (!fieldDay && header.categoryOperator == u"MULTI-OP"
         && (header.categoryTransmitter == u"ONE" || header.categoryTransmitter == u"TWO")) {
+        if (header.categoryTransmitter == u"TWO") { notes.oneTransmitter = true; }
         out += QStringLiteral(" 0");
     }
     while (out.endsWith(u' ')) { out.chop(1); }

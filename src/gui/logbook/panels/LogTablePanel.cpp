@@ -723,6 +723,8 @@ void LogTablePanel::readChoices()
 {
     LogbookWorker* const log = m_logbook ? m_logbook->log() : nullptr;
     const int asked = ++m_choicesAsked;
+    if (m_choicesDropped) { *m_choicesDropped = true; }
+    m_choicesDropped = std::make_shared<std::atomic<bool>>(false);
     if (!log) {
         m_choicesKnown = false;
         showChoices();
@@ -733,8 +735,8 @@ void LogTablePanel::readChoices()
         int part{0};
     };
     const auto counting = std::make_shared<Counting>();
-    log->inBatches(this, [counting, filter = m_filter](LogbookStore& store) {
-        if (!store.choices(filter, counting->part, counting->choices)) { return false; }
+    log->inBatches(this, [counting, filter = m_filter, dropped = m_choicesDropped](LogbookStore& store) {
+        if (*dropped || !store.choices(filter, counting->part, counting->choices)) { return false; }
         ++counting->part;
         return true;
     }, [this, counting, asked] {

@@ -7,6 +7,8 @@
 #include "gui/logbook/LogbookLayouts.h"
 #include "gui/logbook/LogbookWindow.h"
 #include "gui/logbook/PanelArea.h"
+#include "gui/logbook/ProblemStrip.h"
+#include "gui/logbook/SentPanels.h"
 
 #include <QAbstractButton>
 #include <QElapsedTimer>
@@ -247,6 +249,28 @@ private slots:
         frame(*window, "log")->findChild<QAbstractButton*>("panelToMainWindow")->click();
         QCOMPARE(sent.size(), 2);
         QCOMPARE(sent.first().first().toString(), "log");
+    }
+
+    void bringsUpAPanelThatIsInTheMainWindow()
+    {
+        FakeLogbookAccess log;
+        SentPanels sent;
+        const auto window = open(log);
+        window->setSentPanels(&sent);
+        sent.send("backups", window->layoutName());
+        sent.send("locations", window->layoutName());
+        QSignalSpy wanted(window.get(), SIGNAL(sentPanelWanted(QString)));
+        QVERIFY(wanted.isValid());
+        // Its Fix… button.
+        emit window->findChild<ProblemStrip*>()->fixRequested(QStringLiteral("backup"));
+        QCOMPARE(wanted.size(), 1);
+        QCOMPARE(wanted.takeFirst().first().toString(), "backups");
+        auto* const menu = window->findChild<QMenu*>("logbookLocationMenu");
+        emit menu->aboutToShow();
+        menu->findChild<QAction*>("openLocations")->trigger();
+        QCOMPARE(wanted.size(), 1);
+        QCOMPARE(wanted.takeFirst().first().toString(), "locations");
+        QVERIFY(sent.isAway("backups") && sent.isAway("locations"));
     }
 
     void fillsClosesAndReopens()

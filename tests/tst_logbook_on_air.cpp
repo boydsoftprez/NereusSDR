@@ -8,6 +8,7 @@
 #include "fakes/RemoteWindowHarness.h"
 #include "gui/MainWindow.h"
 #include "gui/SpectrumWidget.h"
+#include "gui/applets/QsoLogApplet.h"
 #include "gui/logbook/LogbookWindow.h"
 #include "gui/logbook/panels/AlertsPanel.h"
 #include "gui/logbook/panels/BandMapPanel.h"
@@ -22,6 +23,7 @@
 
 #include <QAction>
 #include <QComboBox>
+#include <QDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListView>
@@ -203,6 +205,20 @@ private slots:
         QCOMPARE(text(panel, "bandMapWords"), desk.refusal);
         panel.findChild<QPushButton*>("bandMapWider")->click();
         QCOMPARE(text(panel, "bandMapWords"), "3 callsigns");
+        // One station in two modes is two lines, and the keys tell them apart.
+        desk.refusal.clear();
+        desk.gone.clear();
+        desk.hear(4, "ZL1QRA", 14.255, "CW");
+        QTRY_VERIFY(desk.live->spots().size() >= 4);
+        QTest::keyClick(scale, Qt::Key_Up);
+        for (int i = 0; i < 5; ++i) { QTest::keyClick(scale, Qt::Key_Up); }
+        QSet<int> tunedTo;
+        for (int i = 0; i < 5; ++i) {
+            QTest::keyClick(scale, Qt::Key_Return);
+            QTest::keyClick(scale, Qt::Key_Down);
+        }
+        for (const int index : std::as_const(desk.gone)) { tunedTo.insert(index); }
+        QVERIFY2(tunedTo.contains(1) && tunedTo.contains(4), qPrintable(QString::number(tunedTo.size())));
         desk.contact.setRadio({});
         QCOMPARE(text(panel, "bandMapWords"), "Connect a radio to see the band around it.");
     }
@@ -396,6 +412,8 @@ private slots:
         };
         hear(1, "ZL1QRA", "14.250", "USB");
         hear(2, "JA1QRB", "14.260", "USB");
+        // It says where it is, as an activator's spot does.
+        model->spotModel()->applySpotStatus(2, {{"comment", "POTA US-9010"}});
         window->findChild<QAction*>("actLogbook")->trigger();
         auto* const book = window->findChild<LogbookWindow*>("logbookWindow");
         QVERIFY(book);
@@ -453,6 +471,28 @@ private slots:
         pan->clickSpotForTest(0);
         QCOMPARE(slice->frequency(), 14.260e6);
         QCOMPARE(contact->call(), "JA1QRB");
+        QCOMPARE(contact->value("POTA_REF"), "US-9010");
+    }
+
+    // The station is heard on the receive slice, and that is where others find
+    // it. In a split the transmitter is somewhere else.
+    void aSpotIsWhereTheStationIsHeard()
+    {
+        const auto window = makeWindow();
+        RadioModel* const model = window->radioModel();
+        QTRY_VERIFY(model->activeSlice());
+        SliceModel* const rx = model->activeSlice();
+        rx->setFrequency(14.200e6);
+        rx->setXitHz(500);
+        rx->setXitEnabled(true);
+        ContactInProgress* const contact = model->contactInProgress();
+        contact->setCall("ZL1QRA");
+        contact->readRadio();
+        QCOMPARE(contact->radio().hz, 14200500); // What it is logged on.
+        QVERIFY(QMetaObject::invokeMethod(window->findChild<QsoLogApplet*>(), "openSpot"));
+        auto* const dialog = window->findChild<QDialog*>("sendSpot");
+        QVERIFY(dialog);
+        QCOMPARE(dialog->findChild<QLineEdit*>("spotMhz")->text(), "14.2000");
     }
 };
 

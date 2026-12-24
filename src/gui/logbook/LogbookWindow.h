@@ -25,6 +25,8 @@ class QPushButton;
 
 namespace NereusSDR {
 
+class ContactInProgress;
+class FlowLayout;
 class LogMenus;
 class LogbookAccess;
 class LogbookLinks;
@@ -64,6 +66,8 @@ public:
     LogMenus* logMenus() const { return m_logMenus; }
     // The station locations to choose from.
     void setPlaces(StationPlaces* places);
+    // Says what goes on every contact now, with a way to finish it.
+    void setContact(ContactInProgress* contact);
     // Where the station logs from. Empty shows a dash.
     void setLocation(const QString& words);
     // Something on this computer that the Core does not know of. Without words
@@ -83,6 +87,8 @@ signals:
     // or "core".
     void fixRequested(const QString& service);
     void setupWanted();
+    // This one is in the main window, which is to bring it to the front.
+    void sentPanelWanted(const QString& id);
 
 protected:
     void showEvent(QShowEvent* event) override;
@@ -116,6 +122,7 @@ private:
     void readTotals();
     void showTotals(const std::optional<LogTotals>& totals);
     void fix(const QString& service);
+    void showPanel(const QString& id); // Wherever it is.
     void showPlace();
     void fitPlace();
     void fillPlaces();
@@ -147,6 +154,7 @@ private:
     QLabel* m_slice;
     QLabel* m_clock;
     QPushButton* m_location;
+    FlowLayout* m_buttons;
     QString m_place; // What it says, in full.
     QMenu* m_placesMenu;
     QLabel* m_contacts;

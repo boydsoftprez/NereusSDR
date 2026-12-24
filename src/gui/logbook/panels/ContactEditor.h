@@ -11,7 +11,9 @@
 #include <QUuid>
 #include <QVector>
 
+#include <atomic>
 #include <functional>
+#include <memory>
 
 class QComboBox;
 class QGridLayout;
@@ -41,7 +43,11 @@ public:
     QWidget* field(const QString& name) const { return m_fields.value(name).widget; }
     QString problemAt(const QString& name) const; // Beside the field. Empty when there is none.
     bool isLoading() const { return m_loading; }
+    // Checks what was typed against every contact, on the log's own thread, and
+    // then saves it.
     void save();
+    // While contacts are being saved this stops it, and says how many were.
+    void reject() override;
 
 signals:
     // What was saved, in words, and the group for Undo.
@@ -52,23 +58,29 @@ private:
         QWidget* widget{nullptr};
         QLineEdit* edit{nullptr}; // One of these two.
         QComboBox* list{nullptr};
+        QPushButton* clear{nullptr}; // For contacts that differ.
         QLabel* problem{nullptr};
         QString common; // What all of them have.
         bool different{false};
         bool changed{false};
     };
     void addField(QGridLayout* grid, int row, int column, const QString& name, const QString& title, const QStringList& choices = {});
-    void fill();
-    void fillPlaces();
+    struct Reading;
+    struct Checking;
+    void show(const Reading& read);
+    void fillPlaces(const Reading& read);
+    void change(const Checking& checked);
+    void drop(); // What the log is still reading for this.
     void put(Field& field, const QString& value, bool changed);
     void edited(const QString& name);
     QString valueIn(const QString& name) const; // As the operator has it now.
-    static QString valueOf(const LogContact& contact, const QString& name);
     // What the changed fields say, by ADIF name. False, with the problem
     // shown, when one of them cannot be read.
     bool readFields(QMap<QString, QString>& out);
     void setProblem(const QString& name, const QString& words);
     void askHistory(const QUuid& contact);
+    void say(const QString& words); // What stands in the way.
+    void showProblems();
     void setBusy(bool busy);
     void fit();
 
@@ -77,10 +89,16 @@ private:
     LogChanger* m_changer;
     QMap<QString, Field> m_fields;
     QVector<QJsonObject> m_places;
-    QVector<LogContact> m_contacts;
+    // With the revision each had when it was opened, so that what someone else
+    // changes meanwhile is noticed.
+    QVector<std::pair<QUuid, qint64>> m_contacts;
     int m_opened{0}; // Which opening an answer is for.
+    bool m_stopping{false};
+    int m_saving{0}; // The opening whose contacts are being saved. 0 for none.
     bool m_loading{false};
+    std::shared_ptr<std::atomic<bool>> m_dropped;
 
+    QString m_explains; // What stands under the title.
     QLabel* m_title;
     QLabel* m_words;
     QLabel* m_message;

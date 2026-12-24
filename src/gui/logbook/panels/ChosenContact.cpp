@@ -171,6 +171,8 @@ void ChosenContact::aim(BeamMap* map, const ContactInProgress& contact, const Ro
 void ChosenContact::read()
 {
     const int turn = ++m_turn;
+    if (m_dropped) { *m_dropped = true; }
+    m_dropped = std::make_shared<std::atomic<bool>>(false);
     LogbookWorker* const log = m_logbook ? m_logbook->log() : nullptr;
     if (!log || m_contacts.isEmpty()) { return; }
     if (m_contacts.size() == 1) {
@@ -186,7 +188,8 @@ void ChosenContact::read()
         return;
     }
     const auto many = std::make_shared<Many>();
-    log->inBatches(this, [many, contacts = m_contacts](LogbookStore& store) {
+    log->inBatches(this, [many, contacts = m_contacts, dropped = m_dropped](LogbookStore& store) {
+        if (*dropped) { return false; }
         for (int i = 0; i < LogbookStore::kBatch && many->at < contacts.size(); ++i, ++many->at) {
             const std::optional<LogContact> contact = store.contact(contacts.at(many->at));
             if (!contact) { continue; }

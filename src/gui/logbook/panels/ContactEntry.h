@@ -61,6 +61,7 @@ private:
     QPushButton* m_log;
     QHBoxLayout* m_buttons;
     QLabel* m_status;
+    QPushButton* m_back;
     QString m_said;
     QString m_savedCall, m_savedBand;
     bool m_saving{false};

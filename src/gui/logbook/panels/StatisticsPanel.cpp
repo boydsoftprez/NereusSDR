@@ -194,7 +194,7 @@ protected:
         if (which < 0) {
             QToolTip::hideText();
         } else {
-            QToolTip::showText(help->globalPos(), wordsOf(m_parts.at(which)), this, m_parts.at(which).box.toAlignedRect());
+            QToolTip::showText(help->globalPos(), wordsOf(m_parts.at(which)).toHtmlEscaped().replace(u'\n', QStringLiteral("<br>")), this, m_parts.at(which).box.toAlignedRect());
         }
         return true;
     }

@@ -20,6 +20,7 @@
 #include "gui/logbook/panels/StationPanel.h"
 #include "models/RadioModel.h"
 #include "models/RotorCommandSink.h"
+#include "models/logbook/ActivationInProgress.h"
 #include "models/logbook/ContactInProgress.h"
 
 #include <QAction>
@@ -241,6 +242,27 @@ private slots:
         QVERIFY(lit("lampNeedQsl"));
         QVERIFY(entry.findChild<QWidget*>("lampNeedQsl")->toolTip().contains("CT"));
         QVERIFY(entry.findChild<QPushButton*>("save")->isEnabled());
+    }
+
+    // One that was never finished puts its park on every contact.
+    void showsTheParkAndTheContestThatRun()
+    {
+        Desk desk;
+        NewContactPanel panel(&desk.contact, nullptr, nullptr);
+        panel.resize(320, 480);
+        panel.show();
+        auto* const runs = panel.findChild<QWidget*>("running");
+        QVERIFY(runs && !runs->isVisible());
+        QString problem = QStringLiteral("not answered");
+        desk.contact.activation()->start(Activation::Program::Pota, "US-9004", {}, [&problem](const QString& why) { problem = why; });
+        QTRY_COMPARE(problem, QString());
+        QTRY_VERIFY(runs->isVisible());
+        QCOMPARE(text(panel, "runningWords"), "Activating US-9004");
+        const int height = runs->height();
+        QVERIFY2(height <= 30, qPrintable(QString::number(height)));
+        panel.findChild<QPushButton*>("runningFinish")->click();
+        QTRY_VERIFY(!runs->isVisible());
+        QVERIFY(!desk.contact.activation()->isRunning(Activation::Program::Pota));
     }
 
     void turnsTheBeamOrSaysWhyNot()

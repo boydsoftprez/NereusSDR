@@ -46,12 +46,13 @@ void ContactActions::change(const QVector<QUuid>& contacts, LogAction action, co
     job.title = title.arg(contactsInWords(contacts.size()));
     job.contacts = contacts;
     job.action = action;
-    m_changer->run(job, [this, did](const LogChanger::Outcome& outcome) {
+    job.said = [did](const LogChanger::Outcome& outcome) {
         QStringList words;
-        if (outcome.done > 0) { words << did.arg(contactsInWords(outcome.done)); }
+        if (outcome.done > 0) { words << did.arg(partInWords(outcome.done, outcome.asked)); }
         if (!outcome.problem.isEmpty()) { words << outcome.problem; }
-        emit said(words.join(u' '), outcome.group);
-    });
+        return words.join(u' ');
+    };
+    m_changer->run(job, [this](const LogChanger::Outcome& outcome) { emit said(outcome.words, outcome.group); });
 }
 
 void ContactActions::undo(const QUuid& group)

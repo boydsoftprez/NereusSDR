@@ -94,8 +94,10 @@ not sent to either one.
 3. Press **Enter**, or click **Log contact** (**Log QSO** on the QSO Log
    panel).
 
-Frequency, band, mode and UTC time come from your transmit slice. **Esc** or
-**Clear** empties the form without saving.
+Frequency, band, mode and UTC time come from your transmit slice. In a split,
+the frequency you listen on is saved too. In DIGU and DIGL, choose the mode,
+such as FT8: the radio does not know which one it is. **Esc** or **Clear**
+empties the form without saving.
 
 The lamps tell you about the station: **NEW COUNTRY**, **NEW BAND**,
 **NEW MODE**, **DUPE**, **NEED QSL**, **ALERT**, **LoTW** and **QRZ**. A small
@@ -113,7 +115,9 @@ In the **Log** panel:
 - Double-click a contact, or select it and click **Edit...**. Change the
   fields and click **Save**. Only the fields you change are saved. **History**
   shows what changed, when and where.
-- Select several contacts to change one field on all of them.
+- Select several contacts to change one field on all of them. Where they
+  differ, **Clear** beside the field makes it blank in all of them. **Cancel**
+  stops a large change and says how many were changed.
 - To delete, open **More** and choose **Delete**, or press the **Delete** key.
   The contact moves to **Deleted**. Click **Undo**, or find it under the
   **Deleted** filter and **Restore** it.
@@ -414,8 +418,10 @@ Open **Parks and summits**.
 2. Enter your park or summit, and your grid square if you like. Click
    **Activate**. Contacts you log now are marked with it.
 3. **Spot myself...** tells others where you are.
-4. Click **Finish** when you are done, then **Export for POTA...** or
-   **Export for SOTA...**. Upload the file on the program's own website.
+4. Click **Finish** when you are done, here or beside **Activating** where you
+   log contacts. Until then every contact is marked, also after a restart. Then
+   **Export for POTA...** or **Export for SOTA...**. Upload the file on the
+   program's own website.
 
 A park needs 10 contacts in one UTC day. A summit needs 4 different callsigns.
 **Export chaser log for SOTA...** covers summits you worked from home. When

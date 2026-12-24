@@ -44,6 +44,9 @@
 //                                    entityByName. The upstream lookups
 //                                    are unchanged. AI tooling: Anthropic
 //                                    Claude Code.
+//   2026-12-23  J.J. Boyd / KG4VCF  An alias without an override is not
+//                                    searched for one. AI-assisted via
+//                                    Anthropic Claude Code.
 
 #include "CtyDatParser.h"
 
@@ -82,6 +85,7 @@ static QString cleanPrefix(const QString& raw)
 // match the header columns, an assumption until confirmed; returned + east.
 static std::optional<GeoPosition> latLongOverride(const QString& raw)
 {
+    if (!raw.contains(u'<')) { return std::nullopt; }
     static const QRegularExpression overrideRe(
         R"(<\s*([+-]?\d+(?:\.\d+)?)\s*/\s*([+-]?\d+(?:\.\d+)?)\s*>)");
     const auto m = overrideRe.match(raw);
@@ -344,6 +348,8 @@ std::optional<GeoPosition> CtyDatParser::positionForCallsign(const QString& call
 // NereusSDR additions for the logbook, from here down.
 CtyDatParser::ZoneOverride CtyDatParser::zoneOverride(const QString& raw)
 {
+    // Most aliases have none, and there are thousands of them.
+    if (!raw.contains(u'(') && !raw.contains(u'[') && !raw.contains(u'{')) { return {}; }
     static const QRegularExpression cqRe(R"(\((\d+)\))");
     static const QRegularExpression ituRe(R"(\[(\d+)\])");
     static const QRegularExpression continentRe(R"(\{(\w+)\})");

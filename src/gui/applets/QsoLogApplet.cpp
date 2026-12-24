@@ -70,6 +70,9 @@
 //   Incremental exact-call history from SQLite and NereusSDR DXCC colors.
 //   2026-12-22 - J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   A view of the contact in progress. The log is read on its own thread.
+//   2026-12-23 - J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   Says how far a large change to the log is. The countries of the contacts
+//   are worked out on the log's thread.
 
 #include "QsoLogApplet.h"
 #include "core/AdifParser.h"
@@ -79,6 +82,7 @@
 #include "core/logbook/LogbookWorker.h"
 #include "core/recordings/RecordingNames.h"
 #include "core/wavelog/WavelogUploads.h"
+#include "gui/logbook/LogWorkBar.h"
 #include "gui/logbook/LogbookLook.h"
 #include "gui/logbook/panels/ContactEntry.h"
 #include "models/logbook/ContactInProgress.h"
@@ -194,11 +198,15 @@ void QsoLogApplet::startHistory(DxccColorProvider* provider)
 {
     m_dxcc = provider;
     if (provider) {
-        provider->ensureCtyDatLoaded();
+        provider->loadCtyDatSoon();
         provider->colorWorked = QColor();
     }
     if (LogbookAccess* const log = m_contact->logbook()) {
         connect(log, &LogbookAccess::changed, this, &QsoLogApplet::refreshHistory, Qt::UniqueConnection);
+        if (!m_work) {
+            m_work = new LogWorkBar(log, this);
+            static_cast<QVBoxLayout*>(layout())->insertWidget(0, m_work);
+        }
     }
     refreshHistory();
 }
@@ -217,30 +225,32 @@ void QsoLogApplet::refreshHistory()
     m_loading = true;
     struct Read {
         qint64 last;
-        QVector<QsoRecord> records;
+        DxccWorkedStatus worked;
         bool ok{true};
     };
     auto read = std::make_shared<Read>();
     read->last = m_lastId;
     log->inBatches(this, [read](LogbookStore& store) {
         QVector<LogbookStore::HistoryRow> rows;
+        QVector<QsoRecord> records;
         read->ok = store.historySince(read->last, rows, LogbookStore::kBatch);
         for (LogbookStore::HistoryRow& row : rows) {
             read->last = row.id;
             if (!row.adif.isEmpty()) {
-                const auto records = AdifParser::parse(row.adif);
-                if (!records.isEmpty()) { row.band = records.first().band; }
+                const auto parsed = AdifParser::parse(row.adif);
+                if (!parsed.isEmpty()) { row.band = parsed.first().band; }
             }
             if (!row.call.isEmpty() && !row.band.isEmpty() && !row.mode.isEmpty()) {
-                read->records.append(QsoRecord{row.call, row.band, AdifParser::normaliseMode(row.mode, {}), {}});
+                records.append(QsoRecord{row.call, row.band, AdifParser::normaliseMode(row.mode, {}), {}});
             }
         }
+        DxccColorProvider::resolveLocal(records, read->worked);
         return read->ok && rows.size() == LogbookStore::kBatch;
     }, [this, read] {
         m_loading = false;
         m_lastId = read->last;
         if (m_dxcc) {
-            m_dxcc->appendLocalContacts(std::move(read->records));
+            m_dxcc->appendLocalContacts(read->worked);
             m_dxcc->setEnabled(AppSettings::instance().value(
                 DxccColorProvider::kLocalColorsKey, m_dxcc->qsoCount() > 0 ? "True" : "False").toString() == "True");
         }

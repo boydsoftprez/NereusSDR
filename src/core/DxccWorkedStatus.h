@@ -27,6 +27,9 @@
 //                                    when the .cpp includes it.
 //                                    AI tooling: Anthropic Claude
 //                                    Code.
+//   2026-12-23  J.J. Boyd / KG4VCF  One status can be added to another.
+//                                    AI-assisted via Anthropic Claude
+//                                    Code.
 
 #pragma once
 
@@ -60,6 +63,7 @@ class DxccWorkedStatus {
 public:
     void load(const QVector<QsoRecord>& records);
     void append(const QVector<QsoRecord>& records);
+    void append(const DxccWorkedStatus& other); // NereusSDR addition.
     void clear();
 
     // Query worked status given the resolved DXCC primary prefix, band, and

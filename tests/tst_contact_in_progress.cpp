@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // no-port-check: NereusSDR-original tests of the contact being entered.
+#include "core/AppSettings.h"
 #include "core/wavelog/WavelogSync.h"
 #include "fakes/FakeLogbookAccess.h"
+#include "models/logbook/ActivationInProgress.h"
 #include "models/logbook/ContactInProgress.h"
 
 #include <QSemaphore>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -77,6 +80,109 @@ private slots:
         QCOMPARE(on(7180000, "RADE2-L").mode, "DIGITALVOICE");
         QCOMPARE(on(7180000, "RADE2-L").submode, "FREEDV");
         QCOMPARE(on(7180000, "SPEC").mode, "");
+        QCOMPARE(on(7180000, "DSB").mode, "SSB");
+    }
+
+    // The radio only says that it is data. No log takes "DIGU" as a mode.
+    void asksWhichDataModeItIs()
+    {
+        for (const char* mode : {"DIGU", "DIGL"}) {
+            Desk desk;
+            ContactInProgress& entry = desk.entry;
+            entry.setRadio(on(14074000, mode));
+            entry.setCall("K1ABCD");
+            QVERIFY(entry.picksMode());
+            QCOMPARE(entry.value("MODE"), "");
+            QCOMPARE(entry.problem(), "Choose the mode of this contact.");
+            entry.log();
+            QVERIFY(desk.log.applied.isEmpty());
+            entry.type("MODE", "FT4");
+            QCOMPARE(entry.problem(), "");
+            entry.log();
+            QTRY_VERIFY(!entry.isSaving());
+            const LogContact row = desk.rows().first();
+            QCOMPARE(row.field("MODE"), "MFSK");
+            QCOMPARE(row.field("SUBMODE"), "FT4");
+            QCOMPARE(row.field("RST_SENT"), "-10");
+        }
+    }
+
+    // In a split, or with XIT, the station listens somewhere else.
+    void savesWhereItTransmitsAndWhereItListens()
+    {
+        Desk desk;
+        ContactInProgress& entry = desk.entry;
+        entry.setRadio(RadioNow::from(WavelogRadio{{14205000, "USB", 'B'}, WavelogSlice{14195000, "USB", 'A'}}));
+        entry.setCall("K1ABCD");
+        entry.log();
+        QTRY_VERIFY(!entry.isSaving());
+        LogContact row = desk.rows().first();
+        QCOMPARE(row.entry.freqMHz, 14.205);
+        QCOMPARE(row.field("FREQ_RX").toDouble(), 14.195);
+        QCOMPARE(row.field("BAND_RX"), "");
+        entry.setRadio(RadioNow::from(WavelogRadio{{14195000, "USB", 'A'}, WavelogSlice{14195000, "USB", 'A'}}));
+        entry.setCall("K2ABCD");
+        entry.log();
+        QTRY_VERIFY(!entry.isSaving());
+        const QVector<LogContact> rows = desk.rows();
+        QCOMPARE(rows.size(), 2);
+        for (const LogContact& one : rows) { QCOMPARE(one.field("FREQ_RX").isEmpty(), one.entry.call == "K2ABCD"); }
+    }
+
+    // Without a saved location, the settings know who and where the station is.
+    void saysWhoLoggedItWithoutALocation()
+    {
+        AppSettings::instance().setValue("User/Callsign", "w1xyz");
+        AppSettings::instance().setValue("User/GridSquare", "FN31PR");
+        const auto tidy = qScopeGuard([] {
+            AppSettings::instance().remove("User/Callsign");
+            AppSettings::instance().remove("User/GridSquare");
+        });
+        Desk desk;
+        ContactInProgress& entry = desk.entry;
+        entry.setRadio(on(14250300, "USB"));
+        entry.setCall("K1ABCD");
+        // The grid of a park is often only the square.
+        QString problem = "not answered";
+        entry.activation()->start(Activation::Program::Pota, "US-9004", "FN31", [&problem](const QString& why) { problem = why; });
+        QTRY_COMPARE(problem, "");
+        entry.log();
+        QTRY_VERIFY(!entry.isSaving());
+        const LogContact row = desk.rows().first();
+        QCOMPARE(row.field("STATION_CALLSIGN"), "W1XYZ");
+        QCOMPARE(row.field("MY_GRIDSQUARE"), "FN31pr");
+        QCOMPARE(row.field("MY_POTA_REF"), "US-9004");
+    }
+
+    void aSpotLeavesAWayBackToWhatWasTyped()
+    {
+        Desk desk;
+        ContactInProgress& entry = desk.entry;
+        entry.setCall("K1ABCD");
+        entry.replaceWith("K2ABCD"); // Nothing was typed about it.
+        QVERIFY(!entry.replaced());
+        entry.type("NAME", "Alma");
+        entry.replaceWith("ZL1QRA");
+        QCOMPARE(entry.call(), "ZL1QRA");
+        QCOMPARE(entry.value("NAME"), "");
+        entry.replaceWith("ZL2QRB");
+        QCOMPARE(entry.replaced().value_or("none"), "K2ABCD");
+        entry.goBack();
+        QCOMPARE(entry.call(), "K2ABCD");
+        QCOMPARE(entry.value("NAME"), "Alma");
+        QVERIFY(!entry.replaced());
+    }
+
+    void asksQrzOnlyWhenItIsShown()
+    {
+        Desk desk;
+        bool shown = false;
+        desk.entry.setLookupShown([&shown] { return shown; });
+        desk.entry.setCall("K1ABCD");
+        QTest::qWait(3 * ContactInProgress::kLookupMs / 2);
+        QCOMPARE(desk.entry.lookup(), ContactInProgress::Lookup::None);
+        shown = true;
+        QTRY_VERIFY(desk.entry.lookup() != ContactInProgress::Lookup::None);
     }
 
     void takesDetailsFromTheLogThenQrz()

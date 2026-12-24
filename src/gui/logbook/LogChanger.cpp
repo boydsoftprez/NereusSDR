@@ -11,6 +11,7 @@
 #include <QHash>
 #include <QJsonArray>
 #include <QLocale>
+#include <QWidget>
 
 #include <algorithm>
 #include <memory>
@@ -42,6 +43,12 @@ QString contactsAreInWords(qint64 count)
                       : QCoreApplication::translate("Logbook", "%1 contacts are").arg(QLocale().toString(count));
 }
 
+QString partInWords(qint64 done, qint64 asked)
+{
+    return done == asked ? contactsInWords(done)
+                         : QCoreApplication::translate("Logbook", "%1 of %2").arg(QLocale().toString(done), contactsInWords(asked));
+}
+
 QString fieldInWords(const QString& field)
 {
     static const QHash<QString, const char*> names{
@@ -64,32 +71,85 @@ QString fieldInWords(const QString& field)
     return name == names.cend() ? field : QCoreApplication::translate("Logbook", *name);
 }
 
+// ---- one change -----------------------------------------------------------
+
 LogChanger::LogChanger(LogbookAccess* logbook, QObject* parent) : QObject(parent), m_logbook(logbook) {}
 
 void LogChanger::run(Job job, std::function<void(Outcome)> done)
 {
-    if (m_busy) {
-        if (done) { done({{}, 0, 0, tr("Another change is still being saved.")}); }
+    LogWork* const work = LogWork::of(m_logbook);
+    if (!work || work->isBusy()) {
+        const auto asked = static_cast<int>(job.changes.isEmpty() ? job.contacts.size() : job.changes.size());
+        const QString why = work ? tr("Another change is still being saved.") : tr("There is no logbook in this window.");
+        if (done) { done({{}, 0, asked, why, why}); }
         return;
     }
     m_busy = true;
-    m_stop = false;
-    m_job = std::move(job);
     m_done = std::move(done);
+    work->start(std::move(job), this);
+}
+
+void LogChanger::stop()
+{
+    LogWork* const work = LogWork::of(m_logbook);
+    if (m_busy && work) { work->stop(); }
+}
+
+void LogChanger::finished(const Outcome& outcome)
+{
+    m_busy = false;
+    const auto done = std::exchange(m_done, {});
+    if (done) { done(outcome); }
+}
+
+bool LogChanger::isSeen() const
+{
+    for (const QObject* at = parent(); at; at = at->parent()) {
+        if (at->isWidgetType()) { return static_cast<const QWidget*>(at)->isVisible(); }
+    }
+    return false;
+}
+
+LogWork::LogWork(LogbookAccess* logbook) : QObject(logbook), m_logbook(logbook) {}
+
+LogWork* LogWork::of(LogbookAccess* logbook)
+{
+    if (!logbook) { return nullptr; }
+    auto* const known = logbook->findChild<LogWork*>(Qt::FindDirectChildrenOnly);
+    return known ? known : new LogWork(logbook);
+}
+
+void LogWork::start(LogChanger::Job job, LogChanger* from)
+{
+    m_busy = true;
+    m_stop = false;
+    m_from = from;
+    m_job = std::move(job);
     m_next = 0;
-    m_outcome = {QUuid::createUuid(), 0, static_cast<int>(m_job.changes.isEmpty() ? m_job.contacts.size() : m_job.changes.size()), {}};
+    m_untold = {};
+    m_outcome = {};
+    m_outcome.group = QUuid::createUuid();
+    m_outcome.asked = static_cast<int>(m_job.changes.isEmpty() ? m_job.contacts.size() : m_job.changes.size());
+    emit changed();
     step();
 }
 
-void LogChanger::step()
+void LogWork::stop()
 {
-    LogbookWorker* const log = m_logbook ? m_logbook->log() : nullptr;
+    if (!m_busy || m_stop) { return; }
+    m_stop = true;
+    emit changed();
+}
+
+void LogWork::step()
+{
+    LogbookWorker* const log = m_logbook->log();
     if (!log) {
-        finish(tr("There is no logbook in this window."));
+        finish(LogChanger::tr("There is no logbook in this window."));
         return;
     }
     if (m_next >= m_outcome.asked || m_stop) {
-        finish(m_next < m_outcome.asked ? tr("It was stopped.") : QString());
+        finish(m_next < m_outcome.asked ? LogChanger::tr("It was stopped.") : QString());
         return;
     }
     const qsizetype from = std::exchange(m_next, std::min<qsizetype>(m_outcome.asked, m_next + LogbookStore::kBatch));
@@ -118,7 +178,7 @@ void LogChanger::step()
     });
 }
 
-void LogChanger::apply(QVector<ContactChange> changes)
+void LogWork::apply(QVector<ContactChange> changes)
 {
     ChangeSet set;
     set.opId = QUuid::createUuid();
@@ -128,33 +188,59 @@ void LogChanger::apply(QVector<ContactChange> changes)
     set.madeAt = QDateTime::currentDateTimeUtc();
     set.changes = std::move(changes);
     const int count = static_cast<int>(set.changes.size());
-    if (!m_logbook) {
-        finish(tr("There is no logbook in this window."));
-        return;
-    }
-    m_logbook->apply(set, [self = QPointer<LogChanger>(this), count](const ApplyResult& result) {
+    m_logbook->apply(set, [self = QPointer<LogWork>(this), count](const ApplyResult& result) {
         if (!self) { return; }
         using Status = ApplyResult::Status;
         if (result.status == Status::Refused || result.status == Status::Failed) {
-            self->finish(result.reason.isEmpty() ? tr("The logbook did not take this change.") : result.reason);
+            self->finish(result.reason.isEmpty() ? LogChanger::tr("The logbook did not take this change.") : result.reason);
             return;
         }
         self->m_outcome.done += count - static_cast<int>(result.blocking.size());
         if (result.status == Status::Kept) { self->m_outcome.problem = result.reason; }
-        emit self->progressed(self->m_outcome.done, self->m_outcome.asked);
+        if (self->m_from) { emit self->m_from->progressed(self->m_outcome.done, self->m_outcome.asked); }
+        emit self->changed();
         self->step();
     });
 }
 
-void LogChanger::finish(const QString& problem)
+void LogWork::finish(const QString& problem)
 {
     if (!problem.isEmpty()) { m_outcome.problem = problem; }
     if (m_outcome.done == 0) { m_outcome.group = QUuid(); }
+    m_outcome.words = m_job.said ? m_job.said(m_outcome)
+        : QString(m_job.title + QStringLiteral(": ") + partInWords(m_outcome.done, m_outcome.asked) + QStringLiteral(". ")
+                  + m_outcome.problem).trimmed();
     m_job = {};
     m_busy = false;
-    const auto done = std::exchange(m_done, {});
-    if (done) { done(m_outcome); }
+    const LogChanger::Outcome outcome = m_outcome;
+    // Whoever asked may be gone, or out of sight.
+    if (!m_from || !m_from->isSeen()) { m_untold = {outcome.words, outcome.group}; }
+    const QPointer<LogChanger> from = std::exchange(m_from, nullptr);
+    if (from) { from->finished(outcome); }
+    emit changed();
 }
+
+void LogWork::setTold()
+{
+    m_untold = {};
+    emit changed();
+}
+
+void LogWork::undo()
+{
+    const QUuid group = std::exchange(m_untold.group, {});
+    if (group.isNull()) { return; }
+    m_logbook->undo(group, [self = QPointer<LogWork>(this), group](const ApplyResult& result) {
+        if (!self || self->m_busy) { return; }
+        using Status = ApplyResult::Status;
+        const bool done = result.status == Status::Applied || result.status == Status::AlreadyApplied;
+        // Only what failed may be tried again.
+        self->m_untold = {done ? LogChanger::tr("Undone.") : result.reason, result.status == Status::Failed ? group : QUuid()};
+        emit self->changed();
+    });
+}
+
+// ---- the services ---------------------------------------------------------
 
 namespace {
 

@@ -164,6 +164,7 @@ private slots:
         const QByteArray two = line({{"FREQ", "14.200000"}});
         QCOMPARE(two.trimmed().size(), 81);
         QVERIFY(two.endsWith(" 0\n"));
+        QVERIFY(notes.inWords().contains("so the file has them all as transmitter 0"));
     }
 
     void savesFromTheForm()

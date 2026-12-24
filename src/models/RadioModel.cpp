@@ -7639,11 +7639,8 @@ void RadioModel::enableStationRotor()
     // callsign places it with the one cty.dat table the spots use.
     // Rotor control plan Task 4a: the Core loads that table here, once, from
     // its own resources; nereusd has no window to load it (the window's
-    // start calls the same ensureCtyDatLoaded, which then parses nothing).
-    if (m_dxccColorProvider && !m_dxccColorProvider->ensureCtyDatLoaded()) {
-        qCWarning(lcSpots) << "DXCC country table (:/cty.dat) did not load;"
-                           << "the Core cannot place callsigns for the rotor or spot bearings";
-    }
+    // start asks for the same one). Nothing here waits for it.
+    if (m_dxccColorProvider) { m_dxccColorProvider->loadCtyDatSoon(); }
     m_stationRotor = new StationRotorController(this);
     {
         QPointer<DxccColorProvider> dxcc(m_dxccColorProvider.get());

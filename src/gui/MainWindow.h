@@ -1490,6 +1490,7 @@ private:
     void setupLiveSpots(const std::function<QString(int spotIndex)>& toSpot);
     // To the layout of the logbook window that it was sent from.
     void putLogbookPanelBack(const QString& id);
+    void showSentPanel(const QString& id); // One that is in this window.
     void showLogbookPanel(const QString& id);
     // Why this window may not tune the slice there now, in the words that it
     // has for it. Empty when it may.
@@ -1500,11 +1501,14 @@ private:
     QString tuneWindowSlice(double hz);
     QString goToSpot(int spotIndex);
     void fillContact(const QString& call);
+    void fillContactFromSpot(const QString& call, int spotIndex); // With its park or summit.
     // The dialog that sends a spot, for the station on the form.
     void openSendSpot();
     // The same for a callsign and a park or summit that are not on the form.
     void openSendSpotOf(const QString& call, const QString& reference);
     std::optional<WavelogRadio> logRadioSnapshot();
+    // For the contacts that are logged: the transmit frequency has XIT in it.
+    std::optional<WavelogRadio> logbookRadio();
     void ensureWavelog();
     friend class MiniDisplayTestAccess;
     friend class ImdPanelTestAccess;

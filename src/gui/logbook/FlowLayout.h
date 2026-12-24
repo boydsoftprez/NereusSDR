@@ -24,6 +24,13 @@ public:
     // From this one on they stand at the right, as long as all are in one line.
     void setRightFrom(int index) { m_rightFrom = index; }
 
+    void insertWidget(int index, QWidget* widget)
+    {
+        addWidget(widget);
+        m_items.move(m_items.size() - 1, index);
+        if (index <= m_rightFrom) { ++m_rightFrom; }
+    }
+
     void addItem(QLayoutItem* item) override { m_items.append(item); }
     int count() const override { return static_cast<int>(m_items.size()); }
     QLayoutItem* itemAt(int index) const override { return m_items.value(index); }

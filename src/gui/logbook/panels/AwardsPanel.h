@@ -10,6 +10,9 @@
 #include <QTimer>
 #include <QVector>
 
+#include <atomic>
+#include <memory>
+
 class QComboBox;
 class QGridLayout;
 class QLabel;
@@ -75,6 +78,7 @@ private:
     QVector<AwardResult> m_all; // One for each award, without a filter.
     int m_asked{0};
     int m_cardsAsked{0};
+    std::shared_ptr<std::atomic<bool>> m_cardsDropped; // Set when nobody waits for it any more.
     bool m_stale{true}; // Read again when it is next on screen.
     QTimer m_changedTimer;
     QStringList m_bands;

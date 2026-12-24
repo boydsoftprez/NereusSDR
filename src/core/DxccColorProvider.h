@@ -58,6 +58,12 @@
 //                                    for a country not confirmed.
 //                                    AI-assisted via Anthropic Claude
 //                                    Code.
+//   2026-12-23  J.J. Boyd / KG4VCF  The country table is the one the
+//                                    logbook has, read without the window
+//                                    waiting for it, and the countries of
+//                                    logged contacts are worked out on
+//                                    another thread. AI-assisted via
+//                                    Anthropic Claude Code.
 
 #pragma once
 
@@ -102,6 +108,9 @@ public:
     // (the Core's start, the window's start) shares one parsed copy. True
     // when a table is loaded.
     bool ensureCtyDatLoaded();
+    // The same without waiting for it, for a program that starts. Colors follow
+    // when it is there. A position that is asked for sooner waits.
+    void loadCtyDatSoon();
 
     // Asynchronously parse an ADIF file; emits importFinished() when done.
     void importAdifFile(const QString& path);
@@ -121,7 +130,10 @@ public:
 
     bool isEnabled()    const { return m_enabled; }
     void setEnabled(bool on);
-    void appendLocalContacts(QVector<QsoRecord> records);
+    // Contacts of the station log. The countries of a whole log take a while to
+    // work out, so resolveLocal() may be used on any thread.
+    static void resolveLocal(QVector<QsoRecord>& records, DxccWorkedStatus& into);
+    void appendLocalContacts(const DxccWorkedStatus& worked);
     static constexpr auto kLocalColorsKey = "SpotsLocalDxccColors";
 
     // NereusSDR addition: what the station log says of the spots there are, by
@@ -166,6 +178,7 @@ private:
     static QString normaliseMode(const QString& mode);
 
     CtyDatParser    m_ctyParser;
+    bool m_ctySoon{false};
     DxccWorkedStatus m_workedStatus;
     bool             m_enabled{false};
     QHash<QString, SpotNeed> m_needs;

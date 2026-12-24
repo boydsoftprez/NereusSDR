@@ -59,7 +59,7 @@ const QVector<Layout>& layouts()
                       {44, {{"map", 44}, {"awards", 56}}}}},
         {"Contest", {{31, {{"new", 46}, {"contest", 54}}}, {42, {{"log", 62}, {"map", 38}}},
                      {27, {{"bandMap", 100}}}}},
-        {"Parks and summits", {{31, {{"new", 46}, {"parks", 54}}}, {42, {{"map", 50}, {"log", 50}}},
+        {"Parks and summits", {{31, {{"new", 50}, {"parks", 50}}}, {42, {{"map", 50}, {"log", 50}}},
                                {27, {{"station", 100}}}}},
         {"Review", {{66, {{"log", 50}, {"checkLog", 50}}}, {34, {{"station", 100}}}}},
         {"Awards", {{66, {{"awards", 100}}}, {34, {{"confirmations", 100}}}}},

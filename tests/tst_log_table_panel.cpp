@@ -5,6 +5,7 @@
 #include "core/logbook/LogbookBackups.h"
 #include "core/logbook/LogbookService.h"
 #include "fakes/FakeLogbookAccess.h"
+#include "gui/logbook/ContactActions.h"
 #include "gui/logbook/LogDateBar.h"
 #include "gui/logbook/LogMenus.h"
 #include "gui/logbook/LogTableModel.h"
@@ -25,6 +26,7 @@
 #include <QMenu>
 #include <QPlainTextEdit>
 #include <QScrollBar>
+#include <QSemaphore>
 #include <QTableView>
 #include <QTemporaryDir>
 #include <QTimeZone>
@@ -372,6 +374,149 @@ private slots:
         for (qsizetype i = 0; i < 5; ++i) { QCOMPARE(undone.at(i).entry.comment, before.at(i).entry.comment); }
     }
 
+    void cancelStopsAChangeThatIsRunning()
+    {
+        QTemporaryDir dir;
+        FakeLogbookAccess log;
+        log.openLog(dir.filePath("log.sqlite"));
+        constexpr int kMany = 1500;
+        QVERIFY(fill(log.worker.get(), kMany));
+        const auto panel = open(log);
+        child<QTableView>(*panel, "logTable")->selectAll();
+        panel->editSelected();
+        ContactEditor& editor = *panel->editor();
+        QTRY_VERIFY(editor.isVisible() && !editor.isLoading());
+        type(editor, "COMMENT", "Field day");
+        bool cancelled = false; // As soon as the first of them are saved.
+        connect(&log, &LogbookAccess::changed, &editor, [&] {
+            if (!std::exchange(cancelled, true)) { child<QAbstractButton>(editor, "editorCancel")->click(); }
+        });
+        editor.save();
+        QTRY_VERIFY_WITH_TIMEOUT(!editor.isVisible() && !message(*panel).isEmpty(), 20000);
+        const auto changed = [&log] {
+            const QVector<LogContact> all = rows(log.worker.get());
+            return std::count_if(all.cbegin(), all.cend(), [](const LogContact& one) { return one.entry.comment == "Field day"; });
+        };
+        const qsizetype some = changed();
+        QVERIFY2(some > 0 && some < kMany, qPrintable(QString::number(some)));
+        QCOMPARE(message(*panel), QStringLiteral("Changed %1 of 1,500 contacts. It was stopped.").arg(some));
+        child<QAbstractButton>(*panel, "logUndo")->click();
+        QTRY_COMPARE(message(*panel), "Undone.");
+        QCOMPARE(changed(), 0);
+    }
+
+    // In several contacts an empty field says that they differ.
+    void aFieldThatDiffersCanBeClearedInAllOfThem()
+    {
+        QTemporaryDir dir;
+        FakeLogbookAccess log;
+        log.openLog(dir.filePath("log.sqlite"));
+        QVERIFY(fill(log.worker.get(), 2));
+        const auto panel = open(log);
+        ContactEditor* editor = nullptr;
+        const auto edit = [&](const QVector<QUuid>& who) {
+            if (editor) {
+                editor->open(who);
+            } else {
+                child<QTableView>(*panel, "logTable")->selectAll();
+                panel->editSelected();
+                editor = panel->editor();
+            }
+            QTRY_VERIFY(editor->isVisible() && !editor->isLoading());
+        };
+        edit({});
+        const QVector<LogContact> all = rows(log.worker.get());
+        edit({all.first().uid});
+        QVERIFY(!child<QAbstractButton>(*editor, "editorClear_NAME")->isVisible());
+        type(*editor, "NAME", "Only this one");
+        editor->save();
+        QTRY_VERIFY(!editor->isVisible());
+        edit({all.at(0).uid, all.at(1).uid});
+        auto* const clear = child<QAbstractButton>(*editor, "editorClear_NAME");
+        QVERIFY(clear->isVisible());
+        clear->click();
+        editor->save();
+        QTRY_VERIFY(!editor->isVisible());
+        for (const LogContact& one : rows(log.worker.get())) { QCOMPARE(one.entry.name, ""); }
+    }
+
+    void theEndOfOneChangeLeavesTheNextEditingAlone()
+    {
+        QTemporaryDir dir;
+        FakeLogbookAccess log;
+        log.openLog(dir.filePath("log.sqlite"));
+        QVERIFY(fill(log.worker.get(), 500));
+        const auto panel = open(log);
+        child<QTableView>(*panel, "logTable")->selectAll();
+        const QVector<QUuid> who{rows(log.worker.get()).first().uid};
+        panel->editSelected();
+        ContactEditor& editor = *panel->editor();
+        QTRY_VERIFY(editor.isVisible() && !editor.isLoading());
+        type(editor, "COMMENT", "Field day");
+        bool again = false; // While the first ones are being saved.
+        connect(&log, &LogbookAccess::changed, &editor, [&] {
+            if (!std::exchange(again, true)) { editor.open(who); }
+        });
+        editor.save();
+        QTRY_VERIFY(again && !editor.isLoading());
+        type(editor, "NAME", "Typed meanwhile");
+        QTRY_COMPARE_WITH_TIMEOUT(message(*panel), "Changed 500 contacts.", 20000);
+        QVERIFY(editor.isVisible());
+        QCOMPARE(qobject_cast<QLineEdit*>(editor.field("NAME"))->text(), "Typed meanwhile");
+        editor.save();
+        QTRY_VERIFY(!editor.isVisible());
+        QTRY_COMPARE(message(*panel), "Changed 1 contact.");
+    }
+
+    // What is typed is checked against every contact, which takes long for a
+    // whole log. The window does not wait for it.
+    void contactsAreCheckedOnTheLogsThread()
+    {
+        QTemporaryDir dir;
+        FakeLogbookAccess log;
+        log.openLog(dir.filePath("log.sqlite"));
+        QVERIFY(fill(log.worker.get(), 200));
+        const auto panel = open(log);
+        child<QTableView>(*panel, "logTable")->selectAll();
+        panel->editSelected();
+        ContactEditor& editor = *panel->editor();
+        QTRY_VERIFY(editor.isVisible() && !editor.isLoading());
+        log.applied.clear();
+        type(editor, "GRIDSQUARE", "ZZ99");
+        QSemaphore go;
+        log.worker->ask<bool>(&log, [&go](LogbookStore&) {
+            go.acquire();
+            return true;
+        }, {});
+        editor.save();
+        const QString atOnce = editor.problemAt("GRIDSQUARE");
+        go.release();
+        QCOMPARE(atOnce, "");
+        QTRY_VERIFY(editor.problemAt("GRIDSQUARE").endsWith("ZZ99 is not a grid square."));
+        QVERIFY(editor.isVisible() && log.applied.isEmpty());
+    }
+
+    void aChangeGoesOnWithoutTheWindowThatAskedForIt()
+    {
+        QTemporaryDir dir;
+        FakeLogbookAccess log;
+        log.openLog(dir.filePath("log.sqlite"));
+        QVERIFY(fill(log.worker.get(), 1000));
+        QVector<QUuid> who;
+        for (const LogContact& one : rows(log.worker.get())) { who.append(one.uid); }
+        auto window = std::make_unique<QWidget>();
+        window->show();
+        auto* const actions = new ContactActions(&log, window.get(), [] { return kNow; });
+        connect(&log, &LogbookAccess::changed, &log, [&window] { window.reset(); });
+        log.applied.clear();
+        actions->remove(who);
+        LogFilter deleted;
+        deleted.deleted = true;
+        QTRY_COMPARE_WITH_TIMEOUT(rows(log.worker.get(), deleted).size(), 1000, 20000);
+        QVERIFY(!window);
+        for (const ChangeSet& set : std::as_const(log.applied)) { QCOMPARE(set.groupId, log.applied.first().groupId); }
+    }
+
     void whatIsWrongIsRefusedBesideTheField()
     {
         QTemporaryDir dir;
@@ -393,6 +538,7 @@ private slots:
         type(editor, "TIME", "2026-12-21 12:00");
         type(editor, "CALL", "");
         editor.save();
+        QTRY_VERIFY(!editor.problemAt("FREQ").isEmpty());
         QCOMPARE(editor.problemAt("FREQ"), "14.25 MHz is in the 20m band, not 40m.");
         QCOMPARE(editor.problemAt("GRIDSQUARE"), "ZZ99 is not a grid square.");
         QCOMPARE(editor.problemAt("TIME"), "This time is still to come.");

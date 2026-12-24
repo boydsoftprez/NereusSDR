@@ -274,10 +274,19 @@ void WsjtxLogging::take(const WsjtxLogged& contact)
         return;
     }
     LogEntry entry = contact.entry;
+    // Both now, as it may wait until the activation is over or the operator is
+    // somewhere else.
     if (m_portable) {
-        // Now, as it may wait for the operator until the activation is over.
         QMap<QString, QString> fields = fieldsOf(entry);
         m_portable(fields);
+        setFields(entry, fields);
+    }
+    if (m_place) {
+        QMap<QString, QString> fields = fieldsOf(entry);
+        const QMap<QString, QString> place = m_place();
+        for (auto it = place.cbegin(); it != place.cend(); ++it) {
+            if (fields.value(it.key()).trimmed().isEmpty()) { fields.insert(it.key(), it.value()); }
+        }
         setFields(entry, fields);
     }
     m_coming.append({uid, entry});
@@ -360,12 +369,7 @@ void WsjtxLogging::save(const QUuid& uid, const LogEntry& entry, std::function<v
     set.title = tr("Logged %1 from WSJT-X").arg(entry.call);
     set.source = LogSource::Wsjtx;
     set.madeAt = QDateTime::currentDateTimeUtc();
-    QMap<QString, QString> fields = fieldsOf(entry);
-    const QMap<QString, QString> place = m_place ? m_place() : QMap<QString, QString>();
-    for (auto it = place.cbegin(); it != place.cend(); ++it) {
-        if (fields.value(it.key()).trimmed().isEmpty()) { fields.insert(it.key(), it.value()); }
-    }
-    set.changes = {{uid, LogAction::Add, 0, fields}};
+    set.changes = {{uid, LogAction::Add, 0, fieldsOf(entry)}};
     logbook->apply(set, [self = QPointer<WsjtxLogging>(this), uid, entry, done = std::move(done)](const ApplyResult& result) {
         if (!self) { return; }
         if (result.status == ApplyResult::Status::Refused || result.status == ApplyResult::Status::Failed) {
