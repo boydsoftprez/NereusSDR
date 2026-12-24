@@ -376,7 +376,7 @@ private slots:
                 if (many-- > 0) { one["name"] = name; }
             }
         };
-        const auto named = [this](const QString& name) { return count("contacts WHERE adif LIKE '%>" + name + "%'"); };
+        const auto named = [this](const QString& name) { return count("contacts WHERE CAST(adif AS TEXT) LIKE '%>" + name + "%'"); };
         rename(19, "Ann");
         QCOMPARE(run.ask(kCheckNow)["corrected"].toInt(), 19);
         QCOMPARE(named("Ann"), 19);
