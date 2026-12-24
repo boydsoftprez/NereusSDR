@@ -440,6 +440,99 @@ struct LogButtonShotTests {
         await screen.close()
     }
 
+    /// Presses a hold PTT with a finger that rests on it, until the Core has the key.
+    static func press(_ hold: PttHoldView, _ screen: LogRadioScreen) async {
+        let now = ProcessInfo.processInfo.systemUptime
+        hold.begin(at: CGPoint(x: hold.bounds.midX, y: hold.bounds.midY), time: now - 1)
+        hold.tick(time: now)
+        #expect(await ShotWait.until { screen.model.main.transmit.ptt.transmitting && screen.station.keyed })
+    }
+
+    /// The fake Core lets go of the key.
+    static func letGo(_ screen: LogRadioScreen, _ why: String) async {
+        let transmit = screen.model.main.transmit
+        #expect(await ShotWait.until { !transmit.holding && !transmit.ptt.transmitting && !screen.station.keyed }, "\(why): still keyed")
+    }
+
+    /// The hold PTT that is shown in `window` now.
+    static func holdPtt(in window: UIWindow) async throws -> PttHoldView {
+        func find(_ view: UIView) -> PttHoldView? {
+            (view as? PttHoldView) ?? view.subviews.lazy.compactMap(find).first
+        }
+        #expect(await ShotWait.until { find(window) != nil })
+        return try #require(find(window))
+    }
+
+    /// The first text field takes the typing, and the screen's keyboard rises or its place is taken.
+    static func type(in window: UIWindow) async throws {
+        func find(_ view: UIView) -> UITextField? {
+            (view as? UITextField) ?? view.subviews.lazy.compactMap(find).first
+        }
+        let field = try #require(find(window))
+        #expect(field.becomeFirstResponder())
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(field.isFirstResponder)
+    }
+
+    @Test("the sheet's PTT keeps the key while the keyboard rises and a message appears, and lets go when it turns or closes")
+    func holdInTheSheet() async throws {
+        let screen = try await LogRadioScreen(additions: [.remoteTx, .txStageReadings, .notchAtSlice, .logbook])
+        await screen.model.logbook.use(core: "invented core")
+        let phone = try Self.thisPhone(), transmit = screen.model.main.transmit, entry = screen.model.logEntry
+        entry.messageTime = .seconds(60)
+        try await screen.window(phone, sideways: false) { window in
+            @MainActor func open() async throws -> PttHoldView {
+                do {
+                    let found = try #require(IPadShotTests.element("logButton", in: window))
+                    #expect(found.accessibilityActivate())
+                }
+                #expect(await ShotWait.until { window.rootViewController?.presentedViewController?.isBeingPresented == false })
+                return try await Self.holdPtt(in: window)
+            }
+            @MainActor func close() async {
+                window.rootViewController?.dismiss(animated: false)
+                #expect(await ShotWait.until { window.rootViewController?.presentedViewController == nil })
+            }
+            var hold = try await open()
+            await Self.press(hold, screen)
+            try await Self.type(in: window)
+            #expect(hold.phase == .held && transmit.holding && screen.station.keyed, "the keyboard rose")
+            entry.call = "W1QRA"
+            #expect(await entry.log())
+            #expect(await ShotWait.until { IPadShotTests.element("entry.undo", in: window) != nil })
+            #expect(hold.phase == .held && transmit.holding && screen.station.keyed, "a message appeared")
+            hold.lift()
+            await Self.letGo(screen, "the finger lifted")
+
+            // The sheet closes under the finger.
+            await Self.press(hold, screen)
+            await close()
+            await Self.letGo(screen, "the sheet closed")
+            hold.lift()
+            #expect(!transmit.holding)
+
+            // It turns: the button is another one there, and the finger is not on it.
+            hold = try await open()
+            await Self.press(hold, screen)
+            window.frame = CGRect(origin: .zero, size: phone.size(sideways: true))
+            await ShotWait.laidOut(window)
+            _ = try await Self.holdPtt(in: window)
+            await Self.letGo(screen, "the sheet turned")
+            window.frame = CGRect(origin: .zero, size: phone.size(sideways: false))
+            await ShotWait.laidOut(window)
+            await Self.letGo(screen, "the sheet turned back")
+            await close()
+
+            // A key made with a tap on the radio screen is not the sheet's: it stays on, as when nothing is opened.
+            try await screen.key(true)
+            _ = try await open()
+            await close()
+            #expect(screen.station.keyed && transmit.ptt.transmitting)
+            try await screen.key(false)
+        }
+        await screen.close()
+    }
+
     @Test("pictures of every arrangement on this phone", .timeLimit(.minutes(10)))
     func pictures() async throws {
         let phone = try Self.thisPhone()
@@ -464,7 +557,14 @@ struct LogButtonShotTests {
                 try await screen.window(phone, sideways: sideways, detent: .half) { window in
                     let frames = await screen.settled(window)
                     if let log = frames["logButton"] ?? frames["bandColumn.log"], let sheet = frames["roundtableSheet"] {
-                        #expect(!log.intersects(sheet), "\(way) \(dial)")
+                        if sideways, let block = frames["bandColumn.display"], sheet.minX < log.maxX {
+                            // On a phone too narrow for both, the open sheet lies over the edge of the button block, as it
+                            // did before LOG. LOG ends where the block does, so it is covered as its neighbors are, has more
+                            // left to press than they, and a press on it closes the sheet.
+                            #expect(log.maxX == block.maxX && sheet.minX - log.minX >= 88, "\(way) \(dial): \(log) \(sheet)")
+                        } else {
+                            #expect(!log.intersects(sheet), "\(way) \(dial)")
+                        }
                     }
                     Self.write(window, "radio-\(way)-\(dial.rawValue)-roundtable")
                 }

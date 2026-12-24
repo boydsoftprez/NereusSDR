@@ -4,7 +4,7 @@
 import NereusModels
 import SwiftUI
 
-/// Counts toward 10 contacts from a park or 4 different stations from a
+/// Counts toward 10 contacts from a park or 4 different callsigns from a
 /// summit, then finishes with the share sheet (design section 9.1).
 struct ActivatePage: View {
     let study: LogStudyModel
@@ -15,6 +15,7 @@ struct ActivatePage: View {
     var listsContacts = true
     @State private var spot: SpotModel?
     @FocusState private var typing: Bool
+    @Environment(\.dynamicTypeSize) private var type
 
     static let offlineText = "Spotting needs a signal. Logging does not."
 
@@ -50,7 +51,7 @@ struct ActivatePage: View {
         }
         .task(id: model.readKey) { await model.read() }
         .task { await study.look() }
-        .sheet(item: $model.shared) { shared in
+        .sheet(item: $model.shared, onDismiss: model.removeShared) { shared in
             ActivationShare(shared: shared)
         }
         .sheet(item: $spot) { SpotSheet(model: $0, spots: study.spots) }
@@ -93,6 +94,19 @@ struct ActivatePage: View {
                     .workspaceInset()
                     .accessibilityLabel(isPark ? "Park" : "Summit")
                     .accessibilityIdentifier("activate.reference")
+                TextField("Grid", text: $model.grid)
+                    .logbookFont(16, .regular, .monospaced)
+                    .foregroundStyle(ChromeColours.text)
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
+                    .submitLabel(.done)
+                    .focused($typing)
+                    .padding(.horizontal, 8)
+                    .frame(maxWidth: type.isAccessibilitySize ? .infinity : 84, minHeight: 44)
+                    .workspaceInset()
+                    .accessibilityLabel("Your grid square there")
+                    .accessibilityHint("Such as EM85aa. You can leave it empty.")
+                    .accessibilityIdentifier("activate.grid")
                 Button {
                     typing = false
                     Task { await model.start() }
@@ -106,11 +120,11 @@ struct ActivatePage: View {
                 .disabled(model.startReason != nil || !model.canStart)
                 .accessibilityIdentifier("activate.start")
             }
-            LogbookChrome.Reason(text: model.startReason ?? (isPark ? "Enter a park such as US-0001. Put a comma between two parks."
-                : "Enter a summit such as W4C/EM-001."))
+            LogbookChrome.Reason(text: model.startReason ?? ((isPark ? "Enter a park such as US-0001. Put a comma between two parks."
+                : "Enter a summit such as W4C/EM-001.") + " Your grid square there goes in each contact. You can leave it empty."))
         }
         nearby
-        Text("Works with no signal. \(isPark ? "Ten contacts" : "Four different stations") make it count.")
+        Text("Works with no signal. \(isPark ? "Ten contacts" : "Four different callsigns") make it count.")
             .logbookFont(14)
             .foregroundStyle(ChromeColours.textDim)
             .fixedSize(horizontal: false, vertical: true)
@@ -229,7 +243,8 @@ struct ActivatePage: View {
                 .logbookFont(15, .semibold)
                 .foregroundStyle(left > 0 ? WorkspacePalette.amberText : WorkspacePalette.litGreenText)
                 .accessibilityIdentifier("activate.left")
-            Text(minutes < 1 ? "Just started" : "\(minutes) min on the air")
+            Text(verbatim: (minutes < 1 ? "Just started" : "\(minutes) min on the air")
+                + (activation.grid.isEmpty ? "" : " \u{00B7} \(activation.grid)"))
                 .logbookFont(14)
                 .foregroundStyle(ChromeColours.textDim)
         }

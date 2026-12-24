@@ -29,6 +29,11 @@ final class PhonePlace {
     private(set) var grid: String?
     private(set) var isFinding = false
     private(set) var problem: String?
+    @ObservationIgnored private var found: ContinuousClock.Instant?
+    /// How long a place is good for, before it is read again for a contact.
+    @ObservationIgnored var staysGood: Duration = .seconds(60)
+    /// The longest a contact waits for that.
+    @ObservationIgnored var longestWait: Duration = .seconds(3)
     @ObservationIgnored private let makeLocator: () -> any PhoneLocator
     @ObservationIgnored private lazy var locator = makeLocator()
 
@@ -52,7 +57,7 @@ final class PhonePlace {
     }
 
     /// Reads the place again. It never asks for permission.
-    func find() async {
+    func find(keepingOld: Bool = false) async {
         guard locator.permission == .allowed else {
             grid = nil
             problem = Self.refusedReason
@@ -64,8 +69,38 @@ final class PhonePlace {
         isFinding = true
         let place = await locator.locate()
         isFinding = false
-        grid = place.flatMap { Self.grid(latitude: $0.latitude, longitude: $0.longitude) }
+        let next = place.flatMap { Self.grid(latitude: $0.latitude, longitude: $0.longitude) }
+        if next != nil {
+            found = .now
+        } else if keepingOld, grid != nil {
+            return
+        }
+        grid = next
         problem = grid == nil ? Self.unknownReason : nil
+    }
+
+    /// Reads the place again when that was a while ago. A contact does not
+    /// wait long for it: with no new place in that time the last one stays.
+    func freshen() async {
+        guard let found, grid != nil, found.duration(to: .now) >= staysGood else {
+            return
+        }
+        final class Waiter {
+            var going: CheckedContinuation<Void, Never>?
+            func go() { going?.resume(); going = nil }
+        }
+        let waiter = Waiter(), wait = longestWait
+        await withCheckedContinuation { continuation in
+            waiter.going = continuation
+            Task {
+                await find(keepingOld: true)
+                waiter.go()
+            }
+            Task {
+                try? await Task.sleep(for: wait)
+                waiter.go()
+            }
+        }
     }
 
     func forget() {

@@ -72,6 +72,11 @@ public actor LogbookCopy {
     /// The country file and the rules that ``searchedValues`` works places out by.
     private static func placesVersion(_ countries: CallsignCountry) -> String { countries.version + " rules 2" }
 
+    /// Contacts that this device had and the Core's log has not, until the
+    /// operator adds them or leaves them out (`left_out` numbers the press).
+    private static let onlyHereTable = "CREATE TABLE IF NOT EXISTS only_here(uid TEXT PRIMARY KEY, callsign TEXT NOT NULL, "
+        + "utc INTEGER NOT NULL, band TEXT, mode TEXT, adif BLOB NOT NULL, left_out INTEGER NOT NULL DEFAULT 0)"
+
     private static func prepare(_ file: LogbookFile, countries: CallsignCountry) throws {
         let found = try file.int("PRAGMA user_version") ?? 0
         guard found <= layout else {
@@ -80,9 +85,10 @@ public actor LogbookCopy {
         guard found == 0 else {
             // A copy that a lost connection cut short.
             try file.run("DROP TABLE IF EXISTS incoming")
+            try file.run(onlyHereTable)
             // The places were worked out with another country file or by other rules: copy the log again.
             if try file.text("SELECT value FROM meta WHERE key='countries'") != placesVersion(countries), !countries.isEmpty {
-                try file.run("DELETE FROM meta WHERE key='core_seq'")
+                try file.run("DELETE FROM meta WHERE key IN ('core_seq','core_op')")
             }
             return
         }
@@ -109,6 +115,7 @@ public actor LogbookCopy {
                 "CREATE INDEX outbox_contact ON outbox_contacts(outbox_id)",
                 // No adif: the Core does not have the contact.
                 "CREATE TABLE core_state(uid TEXT PRIMARY KEY, rev INTEGER NOT NULL, deleted_at INTEGER, adif BLOB)",
+                onlyHereTable,
                 "PRAGMA user_version=\(layout)",
             ]
             for statement in statements {
@@ -463,10 +470,10 @@ public actor LogbookCopy {
         if try isUndone(group) {
             throw Refused(reason: "This was already undone.")
         }
-        var contacts: [UUID] = [], title: String?
+        var contacts: [UUID] = [], known: Set<UUID> = [], title: String?
         try file.run("SELECT uid,title FROM history WHERE group_id=? ORDER BY seq", [.uid(group)]) { row in
             title = title ?? row.text(1) ?? ""
-            if let uid = row.uid(0), !contacts.contains(uid) {
+            if let uid = row.uid(0), known.insert(uid).inserted {
                 contacts.append(uid)
             }
         }
@@ -548,13 +555,19 @@ public actor LogbookCopy {
     }
 
     /// How many contacts have changes the Core has not taken yet; an undo counts as one.
-    public func outboxCount() throws -> Int {
-        var count = 0
-        try file.run("SELECT body FROM outbox WHERE confirmed=0") { row in
-            let change = try? JSONDecoder().decode(LogWire.Change.self, from: Data((row.text(0) ?? "").utf8))
-            count += max(1, change?.contacts.count ?? 1)
+    public func outboxCount() throws -> Int { try Self.waiting(in: file) }
+
+    private static func waiting(in file: LogbookFile) throws -> Int {
+        Int(try file.int("SELECT sum(CASE WHEN instr(o.body,'\"undoes\":\"\"')=0 THEN 1 ELSE "
+            + "max(1,(SELECT count(*) FROM outbox_contacts p WHERE p.outbox_id=o.id)) END) FROM outbox o WHERE o.confirmed=0") ?? 0)
+    }
+
+    /// The same for the copy of a Core that is not the chosen one; nil when it cannot be read.
+    static func waiting(at url: URL) -> Int? {
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            return 0
         }
-        return count
+        return try? waiting(in: LogbookFile(reading: url))
     }
 
     /// Marks what waits now as made without a connection, so that the Core
@@ -583,7 +596,24 @@ public actor LogbookCopy {
                 changes.append(change)
             }
         }
-        return LogWire.ExchangeRequest(book: place.book, after: place.seq, changes: changes)
+        return LogWire.ExchangeRequest(book: place.book, after: place.seq, last: try lastOp(place), changes: changes)
+    }
+
+    /// The Core's name for the last change of it that this copy has. A wrong
+    /// one makes the Core give its log another identity for every device, so
+    /// it is kept with the log and the number it belongs to, and nothing is
+    /// said when either is another now, or when the Core gave it no name.
+    private func lastOp(_ place: (book: String, seq: Int64)) throws -> String? {
+        let parts = try meta("core_op")?.split(separator: "|", omittingEmptySubsequences: false).map(String.init) ?? []
+        return parts.count == 3 && place.seq > 0 && parts[0] == place.book && parts[1] == String(place.seq) ? parts[2] : nil
+    }
+
+    private func keepLastOp(_ entry: LogWire.Entry, of book: String) throws {
+        if let op = entry.op.flatMap(UUID.init(uuidString:)) {
+            try setMeta("core_op", "\(book)|\(entry.seq)|\(op.wireText)")
+        } else {
+            try file.run("DELETE FROM meta WHERE key='core_op'")
+        }
     }
 
     /// Takes in the Core's answer to a request, all of it or nothing.
@@ -633,6 +663,9 @@ public actor LogbookCopy {
                     try replaceQuestions(questions)
                 }
                 try setMeta("core_seq", String(last))
+                if let entry = reply.changes.last {
+                    try keepLastOp(entry, of: place.book)
+                }
                 return received
             }
         } catch is Gap {
@@ -695,6 +728,7 @@ public actor LogbookCopy {
                 }
             case "refused":
                 received.notices.append(try notice(row, result.reason ?? ""))
+                try keepRefused(row)
                 try file.run("DELETE FROM saved WHERE op_id=?", [.uid(op)])
                 gone.append(row)
             default:
@@ -787,6 +821,7 @@ public actor LogbookCopy {
                 return []
             }
             let words = try notice(row, reason)
+            try keepRefused(row)
             try file.run("DELETE FROM saved WHERE op_id=?", [.text(op)])
             for uid in try remove([row]) {
                 try rebuild(uid, from: coreState(uid))
@@ -801,9 +836,13 @@ public actor LogbookCopy {
         let book: String
         let head: Int64
         let number: Int64
+        var isWhole = false
     }
 
     private var incoming: Incoming?
+
+    /// The whole log is here, and only taking it into use is left, as when that failed before.
+    public var hasWholeLog: Bool { incoming?.isWhole == true }
 
     /// Starts a new copy beside the one in use, which stays until ``finishCopy()``.
     public func startCopy() throws {
@@ -835,8 +874,42 @@ public actor LogbookCopy {
                 try insert(uid, Stored(revision: row.rev, deletedAt: deleted, record: AdifRecord(bytes: Data(row.adif.utf8))),
                            id: row.n, into: "incoming")
             }
+            incoming?.isWhole = page.next == 0
         }
     }
+
+    /// The contacts that a change still on its way to the Core adds.
+    private static let onTheirWay = "(SELECT json_extract(j.value,'$.uid') FROM outbox o, json_each(o.body,'$.contacts') j "
+        + "WHERE o.confirmed=0 AND json_extract(j.value,'$.action')='add')"
+
+    /// Keeps the old copy in a file of its own when the new one is without
+    /// something of it. Returns the file, and how many contacts it has alone.
+    private func keepOld(_ incoming: Incoming, isAnother: Bool) throws -> (file: URL, alone: Int)? {
+        let alone = Int(try file.int("SELECT count(*) FROM contacts c WHERE \(Self.alone)") ?? 0)
+        if alone == 0 {
+            // Another log is another one also where only a detail is different.
+            guard isAnother, try file.int("SELECT 1 FROM contacts c LEFT JOIN incoming i ON i.uid=c.uid WHERE c.uid NOT IN \(Self.onTheirWay) "
+                + "AND (i.uid IS NULL OR i.adif<>c.adif OR i.deleted_at IS NOT c.deleted_at) LIMIT 1") != nil else {
+                return nil
+            }
+        }
+        var number = incoming.number, kept: URL
+        repeat {
+            kept = URL(fileURLWithPath: url.deletingPathExtension().path + "-kept-\(number).sqlite")
+            number += 1
+        } while FileManager.default.fileExists(atPath: kept.path)
+        do {
+            try file.run("VACUUM INTO ?", [.text(kept.path)])
+            try LogbookFile.protect(kept)
+        } catch {
+            try? FileManager.default.removeItem(at: kept)
+            throw error
+        }
+        return (kept, alone)
+    }
+
+    /// In the copy in use, and neither in the new one nor on its way to the Core.
+    private static let alone = "c.deleted_at IS NULL AND c.uid NOT IN (SELECT uid FROM incoming) AND c.uid NOT IN \(onTheirWay)"
 
     /// Puts the new copy in the old one's place in one step, with what
     /// waits here made again on top. Returns words for the operator.
@@ -844,15 +917,28 @@ public actor LogbookCopy {
         guard let incoming else {
             throw LogbookFileError.failed
         }
-        var notices: [String] = []
-        if let old = try meta("book"), old != incoming.book, try file.int("SELECT 1 FROM contacts LIMIT 1") != nil {
-            // It may be all there is left of that log.
-            let kept = url.deletingPathExtension().path + "-kept-\(incoming.number).sqlite"
-            try file.run("VACUUM INTO ?", [.text(kept)])
-            try LogbookFile.protect(URL(fileURLWithPath: kept))
-            notices.append("This Core has a different logbook now. The copy of the earlier one is kept on this device.")
+        let old = try meta("book")
+        // It may be all there is left of that log.
+        let kept = try keepOld(incoming, isAnother: old != nil && old != incoming.book)
+        do {
+            try replace(with: incoming)
+        } catch {
+            if let kept {
+                try? FileManager.default.removeItem(at: kept.file)
+            }
+            throw error
         }
+        self.incoming = nil
+        guard let kept else {
+            return []
+        }
+        let alone = kept.alone == 0 ? "" : kept.alone == 1 ? " 1 contact is only in that copy." : " \(kept.alone) contacts are only in that copy."
+        return ["The Core has another log now. The copy of the old one was kept on this device." + alone]
+    }
+
+    private func replace(with incoming: Incoming) throws {
         try file.atOnce {
+            try file.run(Self.keepOnlyHere + "FROM contacts c WHERE \(Self.alone)" + Self.keptAlready)
             // What waits here is made again in the order it was logged in.
             var order: [UUID: Int64] = [:]
             try file.run("SELECT uid,id FROM contacts WHERE uid IN (SELECT uid FROM outbox_contacts)") { row in
@@ -870,15 +956,155 @@ public actor LogbookCopy {
             _ = try remove(done)
             try setMeta("book", incoming.book)
             try setMeta("core_seq", String(incoming.head))
+            // A whole copy does not say what the Core's last change was called.
+            try file.run("DELETE FROM meta WHERE key='core_op'")
             try setMeta("countries", Self.placesVersion(countries))
             var waiting: [UUID] = []
             try file.run("SELECT DISTINCT uid FROM outbox_contacts") { row in waiting += [row.uid(0)].compactMap { $0 } }
             for uid in waiting.sorted(by: { order[$0] ?? .max < order[$1] ?? .max }) {
                 try rebuild(uid, from: stored(uid))
             }
+            try file.run("DELETE FROM only_here WHERE uid IN (SELECT uid FROM contacts)")
         }
-        self.incoming = nil
-        return notices
+    }
+
+    // MARK: Contacts that are only here
+
+    private static let keepOnlyHere = "INSERT INTO only_here(uid,callsign,utc,band,mode,adif) "
+        + "SELECT c.uid,coalesce(c.callsign,''),coalesce(c.utc,0),c.band,c.mode,c.adif "
+    private static let keptAlready = " ON CONFLICT(uid) DO UPDATE SET callsign=excluded.callsign,utc=excluded.utc,band=excluded.band,"
+        + "mode=excluded.mode,adif=excluded.adif,left_out=0"
+
+    /// A contact the Core refused to add stays on this device, to be added again or left out.
+    private func keepRefused(_ row: Int64) throws {
+        try file.run(Self.keepOnlyHere + "FROM contacts c WHERE c.deleted_at IS NULL AND c.uid IN (SELECT json_extract(j.value,'$.uid') "
+            + "FROM outbox o, json_each(o.body,'$.contacts') j WHERE o.id=? AND json_extract(j.value,'$.action')='add')"
+            + Self.keptAlready, [.int(row)])
+    }
+
+    /// What this device has and the Core's log has not.
+    public struct OnlyHere: Equatable, Sendable {
+        public var count = 0
+        /// Of the first few.
+        public var calls: [String] = []
+
+        public init() {}
+    }
+
+    /// Not one the log has now, in Deleted or not, by its identity or as the
+    /// same callsign, band and mode within two minutes, a blank fitting any.
+    private static let isOnlyHere = "o.left_out=0 AND NOT EXISTS(SELECT 1 FROM contacts c WHERE c.uid=o.uid) "
+        + "AND NOT EXISTS(SELECT 1 FROM contacts c WHERE c.callsign=o.callsign AND c.utc BETWEEN o.utc-120 AND o.utc+120 "
+        + "AND (coalesce(c.band,'')='' OR coalesce(o.band,'')='' OR c.band=o.band COLLATE NOCASE) "
+        + "AND (coalesce(c.mode,'')='' OR coalesce(o.mode,'')='' OR c.mode=o.mode COLLATE NOCASE))"
+
+    public func onlyHere(calls most: Int = 6) throws -> OnlyHere {
+        var out = OnlyHere()
+        // Until the Core's log is here it is not known which these are.
+        guard try !needsCopy, try file.int("SELECT 1 FROM only_here WHERE left_out=0 LIMIT 1") != nil else {
+            return out
+        }
+        out.count = Int(try file.int("SELECT count(*) FROM only_here o WHERE \(Self.isOnlyHere)") ?? 0)
+        if out.count > 0 {
+            try file.run("SELECT o.callsign FROM only_here o WHERE \(Self.isOnlyHere) ORDER BY o.utc,o.uid LIMIT ?", [.int(most)]) {
+                out.calls.append($0.text(0) ?? "")
+            }
+        }
+        return out
+    }
+
+    /// Adds them to the log as one change, which one Undo takes back.
+    public func addOnlyHere(_ title: @Sendable (Int) -> String) throws -> (group: UUID, count: Int, result: ApplyResult) {
+        var changes: [ContactChange] = []
+        try file.run("SELECT o.uid,o.adif FROM only_here o WHERE \(Self.isOnlyHere) ORDER BY o.utc,o.uid") { row in
+            if let uid = row.uid(0), let bytes = row.bytes(1) {
+                changes.append(ContactChange(uid: uid, action: .add, fields: AdifRecord(bytes: bytes).fields))
+            }
+        }
+        let set = ChangeSet(title: title(changes.count), source: .import, changes: changes)
+        return (set.group, changes.count, try apply(set))
+    }
+
+    /// Asks no more about them. They stay in the file, and the number that
+    /// comes back brings them back with ``askAgain(_:)``.
+    public func leaveOut() throws -> Int64 {
+        try file.atOnce {
+            let number = (try file.int("SELECT max(left_out) FROM only_here") ?? 0) + 1
+            try file.run("UPDATE only_here AS o SET left_out=? WHERE \(Self.isOnlyHere)", [.int(number)])
+            return number
+        }
+    }
+
+    public func askAgain(_ number: Int64) throws {
+        try file.run("UPDATE only_here SET left_out=0 WHERE left_out=?", [.int(number)])
+    }
+
+    /// What came out of a damaged file.
+    public struct Rescued: Equatable, Sendable {
+        public var contacts = 0
+        /// Changes that had not been sent, and are sent now; nil when they could not be read.
+        public var waiting: Int?
+    }
+
+    /// Reads what can still be read of a damaged file into this copy, before
+    /// the Core's log is copied into it. The damaged file stays as it is.
+    public func rescue(from damaged: URL) throws -> Rescued {
+        var out = Rescued(), sent: [(op: String, body: String, at: Int64, contacts: [String])] = []
+        guard let old = try? LogbookFile(reading: damaged) else {
+            return out
+        }
+        do {
+            var rows: [Int64] = []
+            try old.run("SELECT id,op_id,body,saved_at FROM outbox WHERE confirmed=0 ORDER BY id") { row in
+                if let id = row.int(0), let op = row.text(1), let body = row.text(2) {
+                    rows.append(id)
+                    sent.append((op, body, row.int(3) ?? 0, []))
+                }
+            }
+            for (index, id) in rows.enumerated() {
+                try old.run("SELECT uid FROM outbox_contacts WHERE outbox_id=?", [.int(id)]) { row in
+                    sent[index].contacts += [row.text(0)].compactMap { $0 }
+                }
+            }
+            out.waiting = sent.count
+        } catch {
+            sent = []
+        }
+        return try file.atOnce {
+            var written: (any Error)?
+            // Row by row: what comes before a bad page is still good.
+            for table in ["only_here WHERE left_out=0", "contacts WHERE deleted_at IS NULL"] {
+                try? old.run("SELECT uid,adif FROM \(table)") { row in
+                    let record = AdifRecord(bytes: row.bytes(1) ?? Data())
+                    guard let uid = row.uid(0), record.isComplete else {
+                        return
+                    }
+                    func coded(_ name: String) -> String { record[name].trimmingCharacters(in: .whitespacesAndNewlines).uppercased() }
+                    do {
+                        try file.run("INSERT OR REPLACE INTO only_here(uid,callsign,utc,band,mode,adif) VALUES(?,?,?,?,?,?)", [
+                            .uid(uid), .text(coded("CALL")), .int(Int64(record.madeAt?.timeIntervalSince1970 ?? 0)),
+                            .words(LogText.band(of: record)), .words(coded("MODE")), .bytes(record.bytes)])
+                    } catch {
+                        written = error
+                        throw error
+                    }
+                    out.contacts += 1
+                }
+            }
+            if let written {
+                throw written
+            }
+            for one in sent {
+                try file.run("INSERT OR IGNORE INTO outbox(op_id,body,saved_at,offline) VALUES(?,?,?,1)",
+                             [.text(one.op), .text(one.body), .int(one.at)])
+                let id = file.lastRow
+                for contact in one.contacts {
+                    try file.run("INSERT OR IGNORE INTO outbox_contacts VALUES(?,?)", [.int(id), .text(contact)])
+                }
+                try file.run("INSERT OR IGNORE INTO saved VALUES(?)", [.text(one.op)])
+            }
+            return out
+        }
     }
 
     // MARK: Questions
@@ -987,6 +1213,87 @@ public actor LogbookCopy {
         let rows = try contacts("\(condition) ORDER BY \(Self.order(sort)) LIMIT ? OFFSET ?",
                                 values + [.int(limit), .int(max(0, offset))])
         return LogPage(rows: rows, total: total)
+    }
+
+    // MARK: Reading much of it
+
+    /// Some of the log's contacts in the order they came into it, from after
+    /// one place of it. Saving goes between two of these.
+    public func part(after place: Int64, most: Int = 1_000) throws -> (contacts: [LogContact], next: Int64?) {
+        var last: Int64?, count = 0
+        let rows = try contacts("c.id>? AND c.deleted_at IS NULL ORDER BY c.id LIMIT ?", [.int(place), .int(most)])
+        try file.run("SELECT max(id),count(*) FROM (SELECT id FROM contacts WHERE id>? AND deleted_at IS NULL ORDER BY id LIMIT ?)",
+                     [.int(place), .int(most)]) { (last, count) = ($0.int(0), Int($0.int(1) ?? 0)) }
+        return (rows, count == most ? last : nil)
+    }
+
+    /// The contacts with a callsign, newest first.
+    public func contacts(with call: String) throws -> [LogContact] {
+        try contacts("c.callsign=? AND c.deleted_at IS NULL ORDER BY c.utc DESC,c.id DESC", [.text(call)])
+    }
+
+    /// The contacts that count for one entry of an award, newest first.
+    public func contacts(for award: LogAward, _ key: String, most: Int) throws -> [LogContact] {
+        // What a contact counts for is worked out from it. This only passes over those that cannot count.
+        let (condition, values): (String, [LogbookValue]) = switch award {
+        case .dxcc: ("c.entity_prefix=?", [.text(key)])
+        case .states: ("c.state IN (?,?)", [.text(key), .text(key == "MD" ? "DC" : key)])
+        case .cqZones: ("c.cq_zone=?", [.int(Int64(key) ?? 0)])
+        case .continents: ("c.continent=?", [.text(key)])
+        case .grids: ("(substr(c.grid,1,4)=? OR CAST(c.adif AS TEXT) LIKE '%VUCC_GRIDS%')", [.text(key)])
+        case .wpx: ("1", [])
+        case .iota: ("CAST(c.adif AS TEXT) LIKE '%IOTA%'", [])
+        case .counties: ("CAST(c.adif AS TEXT) LIKE '%CNTY%'", [])
+        case .parks: ("(c.park IS NOT NULL OR CAST(c.adif AS TEXT) LIKE '%SIG_INFO%')", [])
+        case .summits: ("(c.summit IS NOT NULL OR CAST(c.adif AS TEXT) LIKE '%SIG_INFO%')", [])
+        }
+        struct Enough: Error {}
+        var found: [UUID] = []
+        do {
+            let columns = award == .wpx ? "c.uid,c.callsign" : "c.uid,c.adif,c.entity_prefix,c.continent,c.cq_zone"
+            try file.run("SELECT \(columns) FROM contacts c WHERE c.deleted_at IS NULL AND \(condition) ORDER BY c.utc DESC,c.id DESC",
+                         values) { row in
+                guard found.count < most else {
+                    throw Enough()
+                }
+                guard let uid = row.uid(0) else {
+                    return
+                }
+                if award == .wpx {
+                    if LogAwards.prefix(of: row.text(1) ?? "") == key {
+                        found.append(uid)
+                    }
+                    return
+                }
+                let contact = LogContact(uid: uid, revision: 0, deletedAt: nil, record: AdifRecord(bytes: row.bytes(1) ?? Data()),
+                                         place: LogPlace(country: "", prefix: row.text(2) ?? "", continent: row.text(3) ?? "",
+                                                         cqZone: Int(row.int(4) ?? 0), ituZone: 0),
+                                         isConfirmed: false, needsYou: false, isWaiting: false)
+                if award.counts(onBand: contact.band), LogAwards.keys(award, of: contact).contains(key) {
+                    found.append(uid)
+                }
+            }
+        } catch is Enough {}
+        return try found.compactMap { try contact($0) }
+    }
+
+    /// Every contact of a list, by identity alone.
+    public func identities(_ filter: LogFilter) throws -> [UUID] {
+        let (condition, values) = Self.condition(filter)
+        var out: [UUID] = []
+        try file.run("SELECT c.uid FROM contacts c WHERE \(condition)", values) { row in out += [row.uid(0)].compactMap { $0 } }
+        return out
+    }
+
+    /// Those of these contacts that are in the log, newest first, each with its revision.
+    public func revisions(of uids: Set<UUID>) throws -> [(uid: UUID, revision: Int64)] {
+        var out: [(uid: UUID, revision: Int64)] = []
+        try file.run("SELECT uid,rev FROM contacts WHERE deleted_at IS NULL ORDER BY utc DESC,id DESC") { row in
+            if let uid = row.uid(0), uids.contains(uid) {
+                out.append((uid, row.int(1) ?? 0))
+            }
+        }
+        return out
     }
 
     private static func condition(_ filter: LogFilter) -> (sql: String, values: [LogbookValue]) {

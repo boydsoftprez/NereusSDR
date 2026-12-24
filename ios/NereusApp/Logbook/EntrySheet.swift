@@ -15,9 +15,34 @@ import UIKit
 final class EntryModel {
     /// What the radio says a contact made now is on.
     struct Radio: Equatable {
+        /// What it transmits on, XIT included.
         var hertz: Int64
         /// The Core's name for the mode, `LSB`.
         var mode: String
+        /// Where the slice it listens to is, RIT left out, when that is another frequency.
+        var receives: Int64?
+        /// What it listens on, RIT included, when that is another frequency.
+        var heard: Int64?
+        /// The mode it listens in, when that is another one.
+        var heardMode: String?
+
+        /// What a station that is heard now is on.
+        var heardOn: Radio { Radio(hertz: heard ?? hertz, mode: heardMode ?? mode) }
+
+        /// Of the slice that transmits and the one that is listened to.
+        init(sending: BandSlicesModel.Entry, listening: BandSlicesModel.Entry) {
+            hertz = Int64((sending.slice.frequencyHz + sending.xitHz).rounded())
+            mode = sending.modeLabel
+            let receives = Int64(listening.slice.frequencyHz.rounded())
+            self.receives = receives == hertz ? nil : receives
+            let heard = Int64((listening.slice.frequencyHz + listening.ritHz).rounded())
+            self.heard = heard == hertz ? nil : heard
+            heardMode = listening.modeLabel == mode ? nil : listening.modeLabel
+        }
+
+        init(hertz: Int64, mode: String) {
+            (self.hertz, self.mode) = (hertz, mode)
+        }
     }
 
     /// What a contact is saved with.
@@ -59,10 +84,12 @@ final class EntryModel {
     /// The contact was made on a radio the Core does not run.
     private(set) var usesOther = false
     /// It is another radio only because there was none to read, not by choice.
+    /// What is typed about the other radio makes it one by choice.
     @ObservationIgnored private var hadNoRadio = false
-    var otherBand = ""
+    var otherBand = "" { didSet { hadNoRadio = false } }
     var otherMegahertz = "" {
         didSet {
+            hadNoRadio = false
             if let hertz = Self.hertz(otherMegahertz) {
                 let band = LogText.band(hertz: hertz)
                 if !band.isEmpty {
@@ -71,7 +98,7 @@ final class EntryModel {
             }
         }
     }
-    var otherMode = "USB"
+    var otherMode = "USB" { didSet { hadNoRadio = false } }
     /// Which data mode a contact is in, for a radio that only says DIGU.
     var dataMode = ""
     /// Logged from this phone's own grid; nil follows the setting.
@@ -204,13 +231,22 @@ final class EntryModel {
 
     var fromPhone: Bool { settings.logFromHere && (chosenFromPhone ?? true) }
 
+    /// The own grid of the park or summit that is activated, or "" where none
+    /// was given; nil without an activation.
+    private var activationGrid: String? {
+        activations.flatMap { $0.running.isEmpty ? nil : LogText.grid($0.fields["MY_GRIDSQUARE"] ?? "") }
+    }
+
     /// "From Home · FN31".
     var fromText: String {
+        if let there = activationGrid, !fromPhone || !there.isEmpty {
+            return "From \(activating.first ?? "") \u{00B7} \(there.isEmpty ? "no grid" : there)"
+        }
         guard fromPhone else {
             let home = LogText.grid(logbook.stationGrid())
             return home.isEmpty ? "From Home" : "From Home \u{00B7} \(home)"
         }
-        return "From this \(here) \u{00B7} \(place.grid ?? (place.isFinding ? "finding the grid" : "no grid yet"))"
+        return "From this \(here) \u{00B7} \(place.grid ?? (place.isFinding ? "finding the grid" : "no grid"))"
     }
 
     /// The parks and summits being activated, which the contact is marked with.
@@ -352,15 +388,20 @@ final class EntryModel {
         guard grid.isEmpty || LogPath.Point(grid: grid) != nil else {
             throw Problem(text: "Enter their grid as FN31 or FN31pr.")
         }
-        let here = fromPhone ? place.grid ?? "" : LogText.grid(logbook.stationGrid())
-        if fromPhone, here.isEmpty {
-            throw Problem(text: "This \(self.here)'s grid is not known yet. Choose Home, or try again.")
+        // An activation is somewhere else than Home, also where its grid was not given.
+        let there = activationGrid
+        let here = fromPhone ? place.grid ?? "" : there == nil ? LogText.grid(logbook.stationGrid()) : ""
+        if fromPhone, here.isEmpty, there ?? "" == "" {
+            throw Problem(text: "This \(self.here)'s grid is not known. Choose Home, or try again.")
         }
+        // A slice on another band is one the operator also listens to, and not where this station is; RIT alone is no split.
+        let receives = usesOther ? nil : radio()?.receives.flatMap { LogText.band(hertz: $0) == tuned.band ? $0 : nil }
         let stamp = LogTime.text(now()), clock = stamp.dropFirst(11).prefix(8)
         let (mode, submode) = ContactDraft.adif(mode: tuned.mode)
         var out = ["CALL": call, "QSO_DATE": stamp.prefix(10).replacingOccurrences(of: "-", with: ""),
                    "TIME_ON": clock.replacingOccurrences(of: ":", with: ""), "BAND": tuned.band, "MODE": mode,
-                   "SUBMODE": submode, "FREQ": tuned.hertz.map(LogbookText.megahertz) ?? "", "RST_SENT": sent,
+                   "SUBMODE": submode, "FREQ": tuned.hertz.map(LogbookText.megahertz) ?? "",
+                   "FREQ_RX": receives.map(LogbookText.megahertz) ?? "", "STATION_CALLSIGN": activations?.call ?? "", "RST_SENT": sent,
                    "RST_RCVD": received, "NAME": name, "GRIDSQUARE": grid, "QTH": known(record?.city),
                    "STATE": known(record?.state), "COMMENT": note, "MY_GRIDSQUARE": here]
         out.merge(try Self.reference(reference)) { _, new in new }
@@ -388,12 +429,16 @@ final class EntryModel {
         guard !isSaving else {
             return false
         }
+        isSaving = true
+        defer { isSaving = false }
+        if fromPhone {
+            // It may have moved since the form opened.
+            await place.freshen()
+        }
         do {
             let fields = try fields()
             let call = fields["CALL"] ?? ""
             problem = nil
-            isSaving = true
-            defer { isSaving = false }
             // QRZ may still be answering: what it knows then follows.
             let uid = UUID(), set = ChangeSet(title: "Logged \(call)", ContactChange(uid: uid, action: .add, fields: fields))
             let band = fields["BAND"] ?? "", new = readFor == "\(call)|\(band)|\(LogText.modeGroup(tuned.mode))" ? newText : nil
@@ -627,8 +672,9 @@ struct EntrySheet: View {
             await model.opened()
         }
         // The panel opens with the screen, and again whenever there is a radio to read, or none any more.
-        .onChange(of: model.radio() == nil, initial: true) {
-            if place == .panel {
+        // The sheet and the card only then: they have opened already.
+        .onChange(of: model.radio() == nil, initial: true) { before, now in
+            if place == .panel || before != now {
                 Task { await model.opened() }
             }
         }
@@ -874,7 +920,7 @@ struct EntrySheet: View {
     private func form(wide twoLines: Bool, from: Bool = true) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             if let station = model.passedOver {
-                LogbookChrome.Notice(title: nil, text: "This contact is not logged yet, so it was kept.",
+                LogbookChrome.Notice(title: nil, text: "This contact is not logged, so it was kept.",
                                      button: "Clear it and log \(station)", identifier: "entry.kept") { model.use(station) }
             }
             if !model.activating.isEmpty {

@@ -87,9 +87,9 @@ struct ContactsList: View {
         }
         let isWhole = model.band == nil && model.state == nil && !model.unconfirmed
         if model.entered != nil, isWhole {
-            return "Not in your log yet."
+            return "Not in your log."
         }
-        return model.search.isEmpty && isWhole ? "No contacts yet." : "Nothing matches."
+        return model.search.isEmpty && isWhole ? "No contacts." : "Nothing matches."
     }
 
     private var searchBox: some View {
@@ -239,6 +239,8 @@ struct StationTags: View {
 struct ContactCard: View {
     let contacts: [LogContact]
     let open: (LogContact) -> Void
+    /// The last one came on screen.
+    var more: () -> Void = {}
 
     var body: some View {
         SpotHubPage.Card {
@@ -248,6 +250,11 @@ struct ContactCard: View {
                         SpotHubPage.Line()
                     }
                     ContactRow(contact: contact) { open(contact) }
+                        .onAppear {
+                            if contact.uid == contacts.last?.uid {
+                                more()
+                            }
+                        }
                 }
             }
         }

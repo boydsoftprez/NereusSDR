@@ -94,7 +94,7 @@ struct QuestionPage: View {
         case .sameContact: "Is this the same contact?"
         case .bothChanged: "Which one is right?"
         case .goneFromWavelog:
-            question.isRefilled ? "Is this the same Wavelog?" : question.count > 1 ? "Gone from Wavelog" : "Deleted in Wavelog"
+            question.isCorrected ? "Different in Wavelog now" : question.isRefilled ? "Is this the same Wavelog?" : question.count > 1 ? "Gone from Wavelog" : "Deleted in Wavelog"
         }
     }
 
@@ -149,6 +149,11 @@ struct QuestionPage: View {
     /// A question about many comes with the Core's own words.
     private var words: String {
         let said = question.details["words"]?.text ?? ""
+        if question.isCorrected {
+            return LogbookText.question(question).title + " That is a lot at once. You may have corrected them in Wavelog, "
+                + "or an older backup of Wavelog was restored. Nothing was changed in either log, and nothing is sent to Wavelog "
+                + "until you answer. A backup is made before anything is changed here."
+        }
         if question.isRefilled {
             return said.isEmpty ? "Many contacts are different in Wavelog at once. Check Wavelog first. Nothing is sent until you answer." : said
         }
@@ -162,6 +167,9 @@ struct QuestionPage: View {
         case .sameContact:
             press("Yes, keep one", .keepOne, look: .glass, reason: nil)
             press("No, keep both", .keepBoth, reason: model.reason)
+        case .goneFromWavelog where question.isCorrected:
+            press("Use Wavelog's details here", .useWavelog, reason: nil)
+            press("Compare both logs again", .firstLook, reason: model.reason)
         case .goneFromWavelog where question.isRefilled:
             // Nothing can be deleted for this one, so there is one answer.
             press("Keep my contacts, and look at both logs again", .firstLook, reason: model.reason)

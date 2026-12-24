@@ -250,6 +250,109 @@ import Testing
         #expect(client.notices.count == 1)
         client.dismissNotices()
         #expect(client.notices.isEmpty)
+        #expect(client.onlyHere.count == 1 && client.onlyHere.calls == ["K1ABC"])
+        let left = try await client.leaveOnlyHere()
+        #expect(client.onlyHere.count == 0)
+        try await client.askAgain(left)
+        #expect(client.onlyHere.count == 1)
+        let added = try #require(try await client.addOnlyHere { "Added \($0)" })
+        await client.settled()
+        #expect(added.count == 1 && client.onlyHere.count == 0 && client.waiting == 0)
+        #expect(try await total(client.copy) == 1)
+        #expect(line.core.head == 1)
+        #expect(try await client.undo(added.group).status == .applied)
+        #expect(try await total(client.copy) == 0)
+    }
+
+    @Test("A copy still being opened when the connection comes, or goes, is used all the same")
+    func openedLate() async throws {
+        for goes in [false, true] {
+            let using = Task { await client.use(core: "large core \(goes)") }
+            // The file opens beside the main thread, and the session starts meanwhile.
+            for _ in 0..<1 {
+                await Task.yield()
+            }
+            #expect(client.copy == nil)
+            client.handle(.stateChanged(.receivingSnapshot))
+            if goes {
+                client.handle(.stateChanged(.idle))
+            } else {
+                client.handle(.stateChanged(.ready))
+            }
+            await using.value
+            #expect(client.copy != nil && client.problem == nil, "goes: \(goes)")
+            #expect(try await client.save(Invented.add(UUID())).status == .applied)
+            client.handle(.stateChanged(.idle))
+        }
+    }
+
+    @Test("A copy that could not be opened is tried again when the Core comes, and stays where it is")
+    func openedAgain() async throws {
+        let file = LogbookClient.file(in: folder.url, core: "locked core")
+        // As a file that is still locked away: there, and not to be opened.
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: true)
+        await client.use(core: "locked core")
+        #expect(client.copy == nil && client.problem != nil && !client.isDamaged)
+        await #expect(throws: LogbookError.offline) { try await client.copyAgain() }
+        try FileManager.default.removeItem(at: file)
+        await connect()
+        for _ in 0..<20_000 where client.copy == nil {
+            await Task.yield()
+        }
+        #expect(client.copy != nil && client.problem == nil)
+        #expect(try !FileManager.default.contentsOfDirectory(atPath: folder.url.path).contains { $0.contains("-damaged-") })
+    }
+
+    @Test("What waited in a damaged copy, and what only it has, is read out of it where that can be read")
+    func rescued() async throws {
+        await connect()
+        let sent = UUID(), waiting = UUID()
+        _ = try await client.save(Invented.add(sent, Invented.fields("K1QSH")))
+        await client.settled()
+        await drop()
+        _ = try await client.save(Invented.add(waiting, Invented.fields("K2QSH")))
+        await client.use(core: nil)
+        // The part of the file that says who has which contacts is spoiled, and the contacts are not.
+        let file = LogbookClient.file(in: folder.url, core: "invented core")
+        var page: UInt64 = 0, size: UInt64 = 0
+        do {
+            let raw = try LogbookFile(url: file)
+            try raw.run("PRAGMA wal_checkpoint(TRUNCATE)")
+            try raw.run("SELECT rootpage FROM sqlite_master WHERE name='meta'") { page = UInt64($0.int(0) ?? 0) }
+            try raw.run("PRAGMA page_size") { size = UInt64($0.int(0) ?? 0) }
+        }
+        #expect(page > 1 && size > 0)
+        let bytes = try FileHandle(forWritingTo: file)
+        try bytes.seek(toOffset: (page - 1) * size)
+        try bytes.write(contentsOf: Data(repeating: 0xFF, count: Int(size)))
+        try bytes.close()
+        await client.use(core: "invented core")
+        #expect(client.isDamaged, "\(client.problem ?? "")")
+        // The Core has lost the first one meanwhile.
+        line.core.startAnother()
+        await connect()
+        try await client.copyAgain()
+        await client.settled()
+        #expect(client.notices.first == "The damaged copy is kept on this device. "
+            + "The changes that waited to be sent were read from it, and go to the Core now.")
+        #expect(line.core.contact(waiting) != nil && client.waiting == 0)
+        #expect(client.onlyHere.calls == ["K1QSH"])
+    }
+
+    @Test("A whole copy that could not be put in place is not fetched again")
+    func fetchedOnce() async throws {
+        await connect()
+        _ = try await client.save(Invented.add(UUID()))
+        await client.settled()
+        let copy = try #require(client.copy)
+        let page = line.core.answer("{\"v\":2,\"type\":\"snapshot\",\"after\":0}", from: FakeCoreLog.Device(id: "x", name: "x"))
+        try await copy.startCopy()
+        try await copy.add(try LogWire.decode(LogWire.SnapshotReply.self, from: page))
+        #expect(await copy.hasWholeLog)
+        let asked = line.requests.filter { $0.contains("\"snapshot\"") }.count
+        try await client.copyAgain()
+        #expect(line.requests.filter { $0.contains("\"snapshot\"") }.count == asked)
+        #expect(try await total(client.copy) == 1)
     }
 
     @Test("Too much at once is sent in smaller parts, and what is too large by itself goes back with the reason")
@@ -366,6 +469,7 @@ import Testing
         #expect(client.problem == nil)
         #expect(try await client.save(Invented.add(UUID())).status == .applied)
         #expect(try FileManager.default.contentsOfDirectory(atPath: folder.url.path).contains { $0.contains("-damaged-") })
+        #expect(client.notices == ["The damaged copy is kept on this device. Changes that waited to be sent could not be read from it."])
     }
 
     @Test("Over a session with the fake Core the feature, the object and the verb fit together")

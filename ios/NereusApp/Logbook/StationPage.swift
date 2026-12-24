@@ -155,7 +155,7 @@ struct StationPage: View {
             ("Summit", contact.record["SOTA_REF"]),
             ("Logged from", (LogActivation.Program.allCases.flatMap { LogActivations.ownPlaces(contact.record, $0) }
                 + [LogText.grid(contact.record["MY_GRIDSQUARE"])]).filter { !$0.isEmpty }.joined(separator: ", ")),
-            ("Confirmed", contact.isConfirmed ? "Yes" : "Not yet"),
+            ("Confirmed", contact.isConfirmed ? "Yes" : "No"),
             ("Note", contact.record["COMMENT"]),
         ]
         return rows.filter { !$0.1.isEmpty }.map { (name: $0.0, value: $0.1) }
@@ -222,7 +222,7 @@ struct StationPage: View {
         case .found: nil
         case .unknown: "QRZ does not have \(call)."
         case .failed(let reason): reason
-        case nil: "Not looked up yet."
+        case nil: "Not looked up."
         }
     }
 
@@ -367,8 +367,8 @@ private struct BeamCard: View {
             return reason
         }
         if path == nil {
-            return hasHome ? "No heading: neither the log nor QRZ says where this station is."
-                : "No heading: the Core has no grid square for your station."
+            return hasHome ? "No heading: neither the log nor QRZ says where this callsign is."
+                : "No heading: the Core has no grid square for your location."
         }
         return rotor.turnReason
     }

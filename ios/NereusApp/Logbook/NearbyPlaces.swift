@@ -38,7 +38,7 @@ final class NearbyPlaces {
 
     static let offText = "Nearby suggestions are off in Logbook settings."
     static let noneText = "None within 60 miles."
-    static let noCallText = "The Core has no callsign for this station yet, so its country is not known."
+    static let noCallText = "The Core has no callsign of yours, so its country is not known."
     /// The Core reads the parks anew after as long.
     private static let keptFor: TimeInterval = 30 * 86_400
     private nonisolated static let mostKilometers = 60 * 1.609344

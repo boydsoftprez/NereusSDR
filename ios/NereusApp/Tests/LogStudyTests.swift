@@ -132,8 +132,13 @@ struct LogStudyTests {
         #expect(model.running.isEmpty && model.problem == "Enter a park such as US-0001. Put a comma between two parks.")
         model.typed = "us-9004"
         #expect(model.canStart)
+        model.grid = "over there"
+        await model.start()
+        #expect(model.running.isEmpty && model.problem == "Enter a grid square such as EM85 or EM85aa, or leave it empty.")
+        model.grid = "fn31PR"
         await model.start()
         #expect(model.running.map(\.reference) == ["US-9004"] && model.problem == nil)
+        #expect(model.running.first?.grid == "FN31pr" && model.fields["MY_GRIDSQUARE"] == "FN31pr" && model.grid.isEmpty)
         await shack.app.disconnect()
         shack.logbook.noSignal = true
 
@@ -162,13 +167,65 @@ struct LogStudyTests {
         #expect(model.running.isEmpty && model.fields.isEmpty)
         let shared = try #require(model.shared)
         #expect(shared.urls.map(\.lastPathComponent) == ["W1QRA@US-9004-20261220.adi"] && shared.note == nil)
-        let text = try String(contentsOf: try #require(shared.urls.first), encoding: .utf8)
+        let file = try #require(shared.urls.first), text = try String(contentsOf: file, encoding: .utf8)
+        model.removeShared()
+        #expect(!FileManager.default.fileExists(atPath: file.path), "the share sheet closed: nothing of it stays")
         #expect(text.components(separatedBy: "<EOR>").count == 12)
         #expect(text.contains("<CALL:5>K0QSH <QSO_DATE:8>20261220 <TIME_ON:6>130600 <BAND:3>20m <MODE:3>SSB <SUBMODE:3>USB "
             + "<MY_SIG:4>POTA <MY_SIG_INFO:7>US-9004 <SIG:4>POTA <SIG_INFO:7>US-9010 <EOR>"))
         // A contact logged after it is not from the park.
         entry.call = "W6QUV"
         #expect(try entry.fields()["MY_POTA_REF"] == nil)
+    }
+
+    @Test("where no grid was given for an activation, its contacts have none, and never Home's")
+    func noGridThere() async throws {
+        let (shack, _) = try await Self.shack(places: false)
+        let model = ActivationModel(logbook: shack.logbook) { "W1QRA" }, entry = Self.entry(shack, model) { Date() }
+        entry.call = "K4QSH"
+        #expect(try entry.fields()["MY_GRIDSQUARE"] == "EM85aa" && entry.fromText == "From Home \u{00B7} EM85aa")
+        model.typed = "US-9004"
+        await model.start()
+        #expect(try entry.fields()["MY_GRIDSQUARE"] == nil && entry.fromText == "From US-9004 \u{00B7} no grid")
+        #expect(try entry.fields()["MY_POTA_REF"] == "US-9004" && entry.fields()["STATION_CALLSIGN"] == "W1QRA")
+        await model.finish(.pota)
+        #expect(try entry.fields()["MY_GRIDSQUARE"] == "EM85aa" && entry.fields()["STATION_CALLSIGN"] == "W1QRA")
+        // Filled from where the phone is only once the operator lets contacts be logged from there.
+        let app = shack.app, own = app.logStudy.activations
+        await app.phonePlace.find()
+        #expect(app.phonePlace.grid == "FN31pr" && own.grid.isEmpty)
+        app.phoneSettings.logFromHere = true
+        #expect(own.grid == "FN31pr")
+        own.grid = ""
+        #expect(own.grid.isEmpty, "what was cleared stays empty")
+        await app.disconnect()
+    }
+
+    @Test("a station is spotted where it is heard, Spot myself where the radio transmits, and a contact's own receive frequency counts")
+    func spotWhereHeard() async throws {
+        let screen = try await LogRadioScreen(additions: [.remoteTx, .txStageReadings, .notchAtSlice, .logbook])
+        let app = screen.model, study = app.logStudy
+        await app.logbook.use(core: "invented core")
+        // A listens to a station, B transmits 5 kHz up with XIT.
+        await screen.station.deliver(.delta(LinkMessage.Delta(key: "slice:0", properties: [
+            .init(ordinal: 12, name: "txSlice", value: .bool(false)), .init(ordinal: 1, name: "frequency", value: .f64(7_195_000)),
+        ])))
+        await screen.station.deliver(.delta(LinkMessage.Delta(key: "slice:1", properties: [
+            .init(ordinal: 12, name: "txSlice", value: .bool(true)), .init(ordinal: 1, name: "frequency", value: .f64(7_200_000)),
+            .init(ordinal: 56, name: "xitEnabled", value: .bool(true)), .init(ordinal: 57, name: "xitHz", value: .i64(500)),
+        ])))
+        #expect(await ShotWait.until { app.logEntry.radio()?.hertz == 7_200_500 && app.logEntry.radio()?.heard == 7_195_000 },
+                "\(String(describing: app.logEntry.radio()))")
+        app.logEntry.call = "K7QRC"
+        #expect(study.spot("K7QRC", nil).draft.hertz == 7_195_000 && study.spot(app.logEntry).draft.hertz == 7_195_000)
+        let activation = LogActivation(program: .pota, reference: "US-9004", start: Date())
+        #expect(study.spotMyself(activation, nil).draft.hertz == 7_200_500)
+        #expect(try app.logEntry.fields()["FREQ"] == "7.2005" && app.logEntry.fields()["FREQ_RX"] == "7.195")
+        let contact = LogContact(uid: UUID(), revision: 1, deletedAt: nil,
+                                 record: AdifRecord(fields: ["CALL": "K7QRC", "FREQ": "7.2005", "FREQ_RX": "7.195", "MODE": "SSB"]),
+                                 place: LogPlace(), isConfirmed: false, needsYou: false, isWaiting: false)
+        #expect(study.spot("K7QRC", contact).draft.hertz == 7_195_000)
+        await screen.close()
     }
 
     @Test("a summit and a park run at once; a new UTC day starts a new count, and finishing with nothing logged says so")
@@ -191,11 +248,11 @@ struct LogStudyTests {
         #expect(await entry.log())
         await model.read()
         let words = ActivationModel.words(try #require(model.shown[.sota]).progress, try #require(model.latest(.sota)), now: now)
-        #expect(words == ["3 more stations today, by 00:00 UTC, earn the points.",
+        #expect(words == ["3 more callsigns today, by 00:00 UTC, earn the points.",
                           "The UTC day ends in 30 minutes. Contacts after 00:00 UTC start a new count."])
         now += 3600
         #expect(ActivationModel.words(try #require(model.shown[.sota]).progress, try #require(model.latest(.sota)), now: now)
-            == ["4 more stations today, by 00:00 UTC, earn the points.", "A new UTC day has begun, and a new count with it.",
+            == ["4 more callsigns today, by 00:00 UTC, earn the points.", "A new UTC day has begun, and a new count with it.",
                 "2026-12-20: 1, not complete."])
         await model.finish(.sota)
         #expect(model.shared?.urls.map(\.lastPathComponent) == ["W1QRA-SOTA-W1-QR-001-20261220.csv"])
@@ -404,6 +461,26 @@ struct LogStudyTests {
         #expect(await logbook.answer(question, .firstLook) == nil)
         #expect(shack.station.coreLog.contact(uid)?.deleted == false)
         #expect(await shack.settle { logbook.questions == 0 })
+        await shack.app.disconnect()
+    }
+
+    @Test("many contacts corrected in Wavelog at once are taken from there or compared again, and an older Core has only the second")
+    func corrected() async throws {
+        let (shack, _) = try await Self.shack(places: false), logbook = shack.logbook
+        let uids = try shack.log(["K1QSH", "K2QSH"].map {
+            ["CALL": $0, "QSO_DATE": "20261220", "TIME_ON": "120000", "BAND": "20m", "MODE": "CW", "NAME": "Alma"]
+        })
+        for (uid, answer) in [(uids[0], QuestionAnswer.useWavelog), (uids[1], .firstLook)] {
+            let question = try await question(shack, .goneFromWavelog, [uid], more: [
+                "count": 31, "checkFirst": true, "refilled": true, "corrected": true, "calls": ["K1QSH"]])
+            #expect(question.isCorrected && LogbookText.question(question).title == "31 contacts are different in Wavelog now.")
+            #expect(await logbook.answer(question, answer) == nil)
+            #expect(await shack.settle { logbook.questions == 0 })
+            #expect(shack.station.coreLog.contact(uid)?.fields["NAME"] == (answer == .useWavelog ? "As Wavelog has it" : "Alma"))
+        }
+        let older = try await question(shack, .goneFromWavelog, [uids[0]], more: ["count": 31, "refilled": true])
+        #expect(!older.isCorrected && LogbookText.question(older).title == "Wavelog may have been filled again.")
+        #expect(await logbook.answer(older, .useWavelog) == "This question cannot be answered like that.")
         await shack.app.disconnect()
     }
 }

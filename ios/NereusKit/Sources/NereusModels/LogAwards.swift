@@ -94,22 +94,40 @@ public enum LogAwards {
     /// rows and the total, and `byBand` stays whole; a mode group likewise.
     public static func result(_ award: LogAward, in contacts: [LogContact], band: String = "", modeGroup: String = "",
                               countries: CallsignCountry = .bundled) -> Result {
-        var rows: [String: Row] = [:]
-        let names = Dictionary(uniqueKeysWithValues: entries(award, countries: countries).map { ($0.key, $0.name) })
-        for contact in contacts where contact.deletedAt == nil {
+        var tally = Tally(award, band: band, modeGroup: modeGroup, countries: countries)
+        contacts.forEach { tally.add($0) }
+        return tally.result
+    }
+
+    /// Counts one contact after another, so that no more than one has to be at hand.
+    public struct Tally: Sendable {
+        private let award: LogAward
+        private let band: String
+        private let modeGroup: String
+        private let names: [String: String]
+        private var rows: [String: Row] = [:]
+
+        public init(_ award: LogAward, band: String = "", modeGroup: String = "", countries: CallsignCountry = .bundled) {
+            self.award = award
+            self.band = band
+            self.modeGroup = modeGroup
+            names = Dictionary(uniqueKeysWithValues: entries(award, countries: countries).map { ($0.key, $0.name) })
+        }
+
+        public mutating func add(_ contact: LogContact) {
             let on = contact.band
-            guard award.counts(onBand: on) else {
-                continue
+            guard contact.deletedAt == nil, award.counts(onBand: on) else {
+                return
             }
             let keys = keys(award, of: contact)
             guard !keys.isEmpty else {
-                continue
+                return
             }
             let group = LogText.modeGroup(contact.record["MODE"], contact.record["SUBMODE"])
             let one = Count(worked: 1, confirmed: isConfirmed(contact, for: award) ? 1 : 0)
             let onBand = band.isEmpty || on == band, inMode = modeGroup.isEmpty || group == modeGroup
             for key in keys {
-                var row = rows[key] ?? Row(key: key, name: names[key] ?? name(award, key))
+                var row = rows.removeValue(forKey: key) ?? Row(key: key, name: names[key] ?? name(award, key))
                 if inMode, !on.isEmpty {
                     row.byBand[on, default: Count()] += one
                 }
@@ -122,21 +140,24 @@ public enum LogAwards {
                 rows[key] = row
             }
         }
-        var out = Result(award: award, bandCounts: award.counts(onBand: band))
-        for row in rows.values {
-            for (name, count) in row.byBand {
-                out.byBand[name, default: Count()] += Count(worked: 1, confirmed: min(1, count.confirmed))
+
+        public var result: Result {
+            var out = Result(award: award, bandCounts: award.counts(onBand: band))
+            for row in rows.values {
+                for (name, count) in row.byBand {
+                    out.byBand[name, default: Count()] += Count(worked: 1, confirmed: min(1, count.confirmed))
+                }
+                for (name, count) in row.byModeGroup {
+                    out.byModeGroup[name, default: Count()] += Count(worked: 1, confirmed: min(1, count.confirmed))
+                }
+                if row.contacts.worked > 0 {
+                    out.rows.append(row)
+                    out.total += Count(worked: 1, confirmed: row.isConfirmed ? 1 : 0)
+                }
             }
-            for (name, count) in row.byModeGroup {
-                out.byModeGroup[name, default: Count()] += Count(worked: 1, confirmed: min(1, count.confirmed))
-            }
-            if row.contacts.worked > 0 {
-                out.rows.append(row)
-                out.total += Count(worked: 1, confirmed: row.isConfirmed ? 1 : 0)
-            }
+            out.rows.sort { award == .cqZones ? (Int($0.key) ?? 0) < (Int($1.key) ?? 0) : $0.key < $1.key }
+            return out
         }
-        out.rows.sort { award == .cqZones ? (Int($0.key) ?? 0) < (Int($1.key) ?? 0) : $0.key < $1.key }
-        return out
     }
 
     /// The entries not confirmed yet: of an award with a fixed list all of

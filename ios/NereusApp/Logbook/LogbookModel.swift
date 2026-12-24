@@ -48,6 +48,8 @@ final class LogbookModel {
     struct Done: Equatable {
         let group: UUID
         let text: String
+        /// Contacts that were left out of the log, by the number that brings the question back.
+        var leftOut: Int64?
     }
 
     struct Refusal: Equatable {
@@ -123,6 +125,8 @@ final class LogbookModel {
     private(set) var done: Done?
     /// Why the last undo was not made.
     private(set) var undoRefusal: Refusal?
+    /// Why the contacts that are only on this device were not added or left out.
+    private(set) var onlyHereProblem: String?
 
     @ObservationIgnored let folder: URL
     /// A Core can be asked again.
@@ -183,6 +187,7 @@ final class LogbookModel {
             photos = [:]
             done = nil
             undoRefusal = nil
+            onlyHereProblem = nil
             editing = nil
             entered = nil
         }
@@ -238,10 +243,8 @@ final class LogbookModel {
         return filter
     }
 
-    /// Everything the list is cut to, newest first, however much of it is on screen.
-    func everything() async -> [LogContact] {
-        (try? await client.copy?.page(filter, offset: 0, limit: -1).rows) ?? []
-    }
+    /// Every contact the list is cut to, however much of it is on screen.
+    func everything() async -> [UUID] { (try? await client.copy?.identities(filter)) ?? [] }
 
     func refresh() async {
         guard let copy = client.copy else {
@@ -310,8 +313,7 @@ final class LogbookModel {
                 out.contact = try await copy.contact(uid)
                 out.changes = try await copy.history(of: uid).reversed()
             }
-            let found = try await copy.page(LogFilter(text: call), offset: 0, limit: -1).rows
-            out.earlier = found.filter { $0.call == call && $0.uid != uid }
+            out.earlier = try await copy.contacts(with: call).filter { $0.uid != uid }
             out.status = try await copy.worked(call: call, band: band, modeGroup: modeGroup, now: Date())
             out.homeGrid = stationGrid()
             if out.homeGrid.isEmpty {
@@ -447,9 +449,82 @@ final class LogbookModel {
         }
     }
 
+    /// Moves many contacts to Deleted as one change, which one Undo takes back; the reason when they were not.
+    func delete(all chosen: Set<UUID>) async -> String? {
+        do {
+            guard let copy = client.copy else {
+                throw LogbookError.noCore
+            }
+            let there = try await copy.revisions(of: chosen)
+            if there.count == 1, let one = try await copy.contact(there[0].uid) {
+                return await delete([one])
+            }
+            guard !there.isEmpty else {
+                return nil
+            }
+            let set = ChangeSet(title: "Deleted \(LogbookText.contacts(there.count))",
+                                changes: there.map { ContactChange(uid: $0.uid, action: .delete, base: $0.revision) })
+            try await save(set)
+            done = Done(group: set.group, text: "Deleted \(LogbookText.contacts(there.count)).")
+            undoRefusal = nil
+            return nil
+        } catch {
+            return Self.words(error)
+        }
+    }
+
+    // MARK: Contacts that are only on this device
+
+    /// "3 contacts are only on this phone.", or nil where there are none.
+    var onlyHereTitle: String? {
+        let count = client.onlyHere.count
+        return count == 0 ? nil : "\(LogbookText.contacts(count)) \(count == 1 ? "is" : "are") only on this \(LogbookText.here)."
+    }
+
+    /// "The Core's log is without them: K1QSH, K2QSH and 4 more."
+    var onlyHereText: String {
+        let only = client.onlyHere, more = only.count - only.calls.count
+        let calls = only.calls.joined(separator: ", ") + (more > 0 ? " and \(more) more" : "")
+        return "The Core's log is without \(only.count == 1 ? "it" : "them"): \(calls)."
+    }
+
+    func addOnlyHere() async {
+        let here = LogbookText.here
+        do {
+            let added = try await client.addOnlyHere { "Added \(LogbookText.contacts($0)) that \($0 == 1 ? "was" : "were") only on this \(here)" }
+            if let added {
+                done = Done(group: added.group, text: "Added \(LogbookText.contacts(added.count)) to the log.")
+            }
+            (onlyHereProblem, undoRefusal) = (nil, nil)
+        } catch {
+            onlyHereProblem = Self.words(error)
+        }
+    }
+
+    func leaveOnlyHere() async {
+        do {
+            let count = client.onlyHere.count, number = try await client.leaveOnlyHere()
+            done = Done(group: UUID(), text: "Left out. \(count == 1 ? "It is" : "They are") still kept on this \(LogbookText.here).",
+                        leftOut: number)
+            (onlyHereProblem, undoRefusal) = (nil, nil)
+        } catch {
+            onlyHereProblem = Self.words(error)
+        }
+    }
+
+    /// The changes to contacts that wait on this device for a Core, also one that is not the chosen one.
+    func waiting(core identity: String) -> Int {
+        identity == core && client.copy != nil ? client.waiting : LogbookClient.waiting(in: folder, core: identity) ?? 0
+    }
+
     /// Takes back a group of changes, or keeps why it could not.
     func undo(_ group: UUID) async {
         do {
+            if let left = done, left.group == group, let number = left.leftOut {
+                try await client.askAgain(number)
+                done = nil
+                return
+            }
             let result = try await client.undo(group)
             guard result.status != .refused else {
                 throw LogbookError.refused(result.reason)
@@ -539,6 +614,8 @@ final class LogbookModel {
             do {
                 if let contact = try await copy.contact(uid), contact.deletedAt == nil,
                    let record = try await client.lookup(contact.call),
+                   // Only what is known of this callsign, never of another one.
+                   record.call?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == contact.call,
                    // Read again: it may have been edited while QRZ was asked.
                    let now = try await copy.contact(uid), now.deletedAt == nil, now.call == contact.call {
                     guard !Task.isCancelled else {
@@ -741,6 +818,9 @@ enum LogbookText {
             return ("\(who) was logged on two devices.", "Is it the same contact?")
         case .bothChanged:
             return ("\(who) was changed here and in Wavelog.", "Which is right?")
+        case .goneFromWavelog where question.isCorrected:
+            let count = question.count
+            return ("\(LogbookText.contacts(count)) \(count == 1 ? "is" : "are") different in Wavelog now.", "Check Wavelog first.")
         case .goneFromWavelog where question.isRefilled:
             return ("Wavelog may have been filled again.", "Check Wavelog first.")
         case .goneFromWavelog:

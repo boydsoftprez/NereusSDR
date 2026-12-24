@@ -30,6 +30,8 @@ public final class FakeCoreLog: @unchecked Sendable {
         public var enabled: Bool
         /// Why everything but `state` is refused; nil when it is not.
         public var refusal: String?
+        /// Off, as after a sign-in to another account: which contacts it starts with is still to be chosen.
+        public var needsStart = false
 
         public init(state: String = "ok", problem: String = "", signedIn: Bool = true, canSignIn: Bool = true,
                     enabled: Bool = true, refusal: String? = nil) {
@@ -59,7 +61,7 @@ public final class FakeCoreLog: @unchecked Sendable {
         let device: Device
         let source: String
         let group: String
-        let op: String
+        var op: String
         let undoes: String
         let title: String
         let offline: Bool
@@ -141,6 +143,27 @@ public final class FakeCoreLog: @unchecked Sendable {
         lock.withLock {
             log = Log()
             bookId = UUID().wireText
+        }
+    }
+
+    /// The log as it is now, to go back to with ``putBack(_:)``.
+    public struct Backup: @unchecked Sendable {
+        fileprivate let log: Any
+    }
+
+    public func backup() -> Backup { lock.withLock { Backup(log: log) } }
+
+    /// An older file takes the log's place, and nobody saw it: the log keeps its identity.
+    public func putBack(_ backup: Backup) {
+        lock.withLock { log = backup.log as? Log ?? log }
+    }
+
+    /// The Core's own copy of its history has no name for its last change, as one made by an older Core.
+    public func forgetLastName() {
+        lock.withLock {
+            if !log.history.isEmpty {
+                log.history[log.history.count - 1].op = ""
+            }
         }
     }
 
@@ -295,8 +318,16 @@ public final class FakeCoreLog: @unchecked Sendable {
         guard let after = request["after"] as? Int, let changes = request["changes"] as? [[String: Any]] else {
             return ["error": "The request does not say where to start."]
         }
-        guard request["book"] as? String == bookId, after <= log.history.count else {
-            return ["error": "This copy is of another log.", "resync": true]
+        let resync: [String: Any] = ["error": "This copy is of another log.", "resync": true]
+        guard request["book"] as? String == bookId else {
+            return resync
+        }
+        // The device is further on than this log, or its last change is not the
+        // one here: an older file took the log's place. It is another log now.
+        let last = UUID(uuidString: request["last"] as? String ?? "")
+        if after > log.history.count || (last != nil && after > 0 && UUID(uuidString: log.history[after - 1].op) != last) {
+            bookId = UUID().wireText
+            return resync
         }
         guard changes.reduce(0, { $0 + ($1["contacts"] as? [Any] ?? []).count }) <= mostContacts else {
             return ["error": "Too much at once.", "tooLarge": true]
@@ -585,6 +616,7 @@ public final class FakeCoreLog: @unchecked Sendable {
         func no(_ reason: String) -> [String: Any] { ["ok": false, "reason": reason] }
         let question = log.questions[index], choice = request["choice"] as? String ?? "", op = UUID().wireText
         let isRefilled = question.details["refilled"] as? Bool == true
+        let isCorrected = isRefilled && question.details["corrected"] as? Bool == true
         var writer = Writer(device: device, op: op, group: op)
         switch (question.kind, choice) {
         case (LogQuestion.Kind.bothChanged.rawValue, "merge"):
@@ -610,6 +642,11 @@ public final class FakeCoreLog: @unchecked Sendable {
             }
         case (LogQuestion.Kind.goneFromWavelog.rawValue, "deleteHere"):
             return no("Nothing is deleted for this question. Keep the contacts, and look at both logs again.")
+        case (LogQuestion.Kind.goneFromWavelog.rawValue, "useWavelog") where isCorrected:
+            writer.title = "Corrected in Wavelog"
+            for uid in question.contacts {
+                write(uid, ["NAME": "As Wavelog has it"], deleted: false, writer)
+            }
         case (LogQuestion.Kind.goneFromWavelog.rawValue, "putBack"), (LogQuestion.Kind.goneFromWavelog.rawValue, "firstLook"):
             guard isRefilled || choice == "putBack" else {
                 return no("This question cannot be answered like that.")
@@ -706,6 +743,9 @@ public final class FakeCoreLog: @unchecked Sendable {
             switch what {
             case "signIn": (one.signedIn, one.state) = (true, "ok")
             case "signOut": (one.signedIn, one.state) = (false, "off")
+            case "set" where one.needsStart && request["enabled"] as? Bool == true && request["older"] == nil:
+                return ["ok": false, "needsStart": true, "older": 12,
+                        "reason": "Choose whether to start from today or to send the older contacts too."]
             case "set": one.enabled = request["enabled"] as? Bool ?? one.enabled
             default: break
             }

@@ -446,6 +446,15 @@ struct KeyedMeterOverlayShotTests {
         window.rootViewController = host
         window.isHidden = false
         defer { window.isHidden = true; window.rootViewController = nil }
+        if sideways {
+            // The band is as high on every phone. An SE has no island and no
+            // home indicator, so its band was higher here, flag A ended above
+            // the PTT's row and there was nothing for the PTT to move past.
+            window.layoutIfNeeded()
+            let own = window.safeAreaInsets
+            host.additionalSafeAreaInsets.top += max(0, 47 - own.top)
+            host.additionalSafeAreaInsets.bottom += max(0, 34 - own.bottom)
+        }
         let draw = try await ShotWait.requireBandLaidOut(model.main.band, in: window)
         BandFlagShotTests.feed(model.main.band, width: draw.requestedPixels, lines: Int(size.height * 3))
         try await ShotWait.requireBandShown(model.main.band, in: window, after: draw)

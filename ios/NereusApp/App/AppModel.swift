@@ -123,10 +123,10 @@ final class AppModel: ObservableObject {
     lazy var logEntry: EntryModel = EntryModel(logbook: logbook, settings: phoneSettings, place: phonePlace, nearby: nearbyPlaces,
                                    activations: logStudy.activations) { [weak self] in
         guard let self, mirror.isSnapshotComplete, !mirror.isStale,
-              let entry = main.slices.entries.first(where: { $0.slice.txSlice }) ?? main.slices.active else {
+              let sending = main.slices.entries.first(where: { $0.slice.txSlice }) ?? main.slices.active else {
             return nil
         }
-        return EntryModel.Radio(hertz: Int64(entry.slice.frequencyHz.rounded()), mode: entry.modeLabel)
+        return EntryModel.Radio(sending: sending, listening: main.slices.active ?? sending)
     }
     /// Logbook settings, in Setup and behind the Logbook's gear.
     lazy var logbookSettings = LogbookSettingsModel(logbook: logbook, settings: phoneSettings, place: phonePlace,
@@ -137,7 +137,9 @@ final class AppModel: ObservableObject {
     }
     /// The Logbook's Activate, Awards and Map pages.
     lazy var logStudy: LogStudyModel = LogStudyModel(
-        logbook: logbook, activations: ActivationModel(logbook: logbook) { [weak self] in self?.freedv.callsign ?? "" },
+        logbook: logbook, activations: ActivationModel(logbook: logbook, phoneGrid: { [weak self] in
+            self.flatMap { $0.phoneSettings.logFromHere ? $0.phonePlace.grid : nil } ?? ""
+        }) { [weak self] in self?.freedv.callsign ?? "" },
         nearby: nearbyPlaces, spots: spots) { [weak self] in self?.logEntry.radio() }
     /// Each flag's Record and Play, the playing bar and the Kept notice.
     lazy var recordingFlag: RecordingFlagModel = {

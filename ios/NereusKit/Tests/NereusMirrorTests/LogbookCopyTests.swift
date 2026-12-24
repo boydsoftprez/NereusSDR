@@ -503,7 +503,7 @@ func putInStep(_ copy: LogbookCopy, _ core: FakeCoreLog, _ device: FakeCoreLog.D
             after = page.next
         } while after != 0
         let notices = try await again.finishCopy()
-        #expect(notices == ["This Core has a different logbook now. The copy of the earlier one is kept on this device."])
+        #expect(notices == ["The Core has another log now. The copy of the old one was kept on this device. 20 contacts are only in that copy."])
         #expect(try await again.page(LogFilter(), offset: 0, limit: 0).total == 26)
         try await putInStep(again, core, phone)
         #expect(core.contact(uid) != nil)
@@ -525,7 +525,244 @@ func putInStep(_ copy: LogbookCopy, _ core: FakeCoreLog, _ device: FakeCoreLog.D
         #expect(try await copy.page(LogFilter(), offset: 0, limit: 0).total == 3)
     }
 
+    // MARK: The Core has an older log now
+
+    /// Every row of a contact in the copy and the ones that are only on this device.
+    private func kept() throws -> [URL] {
+        try FileManager.default.contentsOfDirectory(at: folder.url, includingPropertiesForKeys: nil)
+            .filter { $0.lastPathComponent.hasPrefix("copy-kept-") && $0.pathExtension == "sqlite" }
+    }
+
+    private func copyAll(_ copy: LogbookCopy) async throws -> [String] {
+        try await copy.startCopy()
+        try await copy.add(try LogWire.decode(LogWire.SnapshotReply.self, from: core.answer(
+            try LogWire.encode(LogWire.SnapshotRequest(after: 0)), from: phone)))
+        return try await copy.finishCopy()
+    }
+
+    /// Logs on the phone and puts it in step.
+    private func log(_ calls: [String], _ copy: LogbookCopy) async throws {
+        for call in calls {
+            _ = try await copy.apply(Invented.add(UUID(), Invented.fields(call)))
+        }
+        try await putInStep(copy, core, phone)
+    }
+
+    @Test("Contacts the Core's older log is without are kept, offered, added with one Undo, or left out, also after a stop of the app")
+    func olderLog() async throws {
+        let copy = try folder.open()
+        try await log(["K1QSH"], copy)
+        let backup = core.backup(), book = core.book
+        try await log(["K2QSH", "K3QSH"], copy)
+        core.putBack(backup)
+        // The phone is further on than the Core, which has another log from then on.
+        let request = try #require(try await copy.exchangeRequest())
+        #expect(throws: LogWire.Refusal.self) {
+            try LogWire.decode(LogWire.ExchangeReply.self, from: core.answer(try LogWire.encode(request), from: phone))
+        }
+        #expect(core.book != book)
+        #expect(try await copyAll(copy)
+            == ["The Core has another log now. The copy of the old one was kept on this device. 2 contacts are only in that copy."])
+        #expect(try kept().count == 1)
+        #expect(try await copy.page(LogFilter(), offset: 0, limit: 9).rows.map(\.call) == ["K1QSH"], "nothing is added without a yes")
+
+        let again = try folder.open()
+        var only = try await again.onlyHere()
+        #expect(only.count == 2 && only.calls.sorted() == ["K2QSH", "K3QSH"])
+        let left = try await again.leaveOut()
+        #expect(try await again.onlyHere().count == 0)
+        try await again.askAgain(left)
+        #expect(try await again.onlyHere().count == 2)
+
+        let added = try await again.addOnlyHere { "Added \($0) contacts" }
+        #expect(added.count == 2 && added.result.status == .applied)
+        #expect(try await again.onlyHere().count == 0)
+        try await putInStep(again, core, phone)
+        let page = try await again.page(LogFilter(), offset: 0, limit: 9)
+        #expect(page.total == 3 && page.rows.allSatisfy { core.contact($0.uid)?.deleted == false })
+        #expect(try await again.apply(ChangeSet(undoes: added.group)).status == .applied)
+        try await putInStep(again, core, phone)
+        #expect(try await again.page(LogFilter(), offset: 0, limit: 9).total == 1)
+        only = try await again.onlyHere()
+        #expect(only.count == 0, "what an Undo took back is in Deleted, and not asked about again")
+    }
+
+    @Test("Copying the same log again loses nothing it does not have: with fewer contacts, after a gap, and with another country file",
+          arguments: ["fewer", "gap", "countries"])
+    func sameLog(_ why: String) async throws {
+        var copy = try folder.open()
+        try await log(["K1QSH"], copy)
+        let backup = core.backup()
+        try await log(["K2QSH"], copy)
+        core.putBack(backup)
+        switch why {
+        case "countries":
+            copy = try LogbookCopy(url: folder.url.appendingPathComponent("copy.sqlite"),
+                                   countries: CallsignCountry(text: "Invented: 05: 08: NA: 40.0: 75.0: 5.0: K:\n    K,N,W;\n"))
+            #expect(try await copy.needsCopy)
+        case "gap":
+            // The Core logged on from the older log, past where the phone is.
+            let second = try folder.open("second")
+            for call in ["W1QRA", "W2QRA"] {
+                _ = try await second.apply(Invented.add(UUID(), Invented.fields(call)))
+            }
+            try await putInStep(second, core, other)
+        default: break
+        }
+        #expect(try await copyAll(copy)
+            == ["The Core has another log now. The copy of the old one was kept on this device. 1 contact is only in that copy."])
+        #expect(try await copy.onlyHere().calls == ["K2QSH"])
+        #expect(try kept().count == 1)
+        // The same again: nothing is missing now, so no file and no words.
+        #expect(try await copyAll(copy) == [])
+        #expect(try kept().count == 1)
+        #expect(try await copy.onlyHere().count == 1)
+        // It is there in all but name: logged again at the same minute.
+        _ = try await copy.apply(Invented.add(UUID(), Invented.fields("K2QSH", time: "120130", band: "", ["FREQ": "14.250"])))
+        #expect(try await copy.onlyHere().count == 0)
+    }
+
+    @Test("What the Core took and lost again is offered; what still waits goes by itself")
+    func confirmedAndWaiting() async throws {
+        let copy = try folder.open()
+        try await log(["K1QSH"], copy)
+        let backup = core.backup()
+        _ = try await copy.apply(Invented.add(uid, Invented.fields("K2QSH")))
+        // The Core says that it has it, and its own entry never comes.
+        let request = try #require(try await copy.exchangeRequest())
+        var reply = try LogWire.decode(LogWire.ExchangeReply.self, from: core.answer(try LogWire.encode(request), from: phone))
+        reply.changes = []
+        reply.head = request.after
+        reply.more = true
+        _ = try await copy.receive(reply, to: request)
+        #expect(try await copy.outboxCount() == 0)
+        core.putBack(backup)
+        let waiting = UUID()
+        _ = try await copy.apply(Invented.add(waiting, Invented.fields("K3QSH")))
+        _ = try await copyAll(copy)
+        #expect(try await copy.onlyHere().calls == ["K2QSH"])
+        #expect(try await copy.contact(waiting) != nil)
+        #expect(try await copy.contact(uid) == nil)
+        try await putInStep(copy, core, phone)
+        #expect(core.contact(waiting) != nil && core.contact(uid) == nil)
+    }
+
+    @Test("The phone names the Core's last change only when it is sure of it, so no Core starts a new log for nothing")
+    func lastName() async throws {
+        let copy = try folder.open(), book = core.book
+        #expect(try await copy.exchangeRequest() == nil)
+        try await putInStep(copy, core, phone)
+        #expect(try await copy.exchangeRequest()?.last == nil, "the log is empty")
+        try await log(["K1QSH"], copy)
+        let first = try #require(try await copy.exchangeRequest())
+        #expect(first.after == 1 && first.last != nil)
+        #expect(try LogWire.encode(first).contains("\"last\":"))
+        // An answer without changes leaves it as it is, and so does starting again.
+        try await putInStep(copy, core, phone)
+        #expect(try await folder.open().exchangeRequest()?.last == first.last)
+        // A change that the Core has no name for has none here either.
+        _ = try await copy.apply(Invented.add(uid, Invented.fields("K2QSH")))
+        let sent = try #require(try await copy.exchangeRequest())
+        let answer = try LogWire.encode(sent)
+        _ = core.answer(answer, from: phone)
+        core.forgetLastName()
+        _ = try await copy.receive(try LogWire.decode(LogWire.ExchangeReply.self, from: core.answer(answer, from: phone)), to: sent)
+        let nameless = try #require(try await copy.exchangeRequest())
+        #expect(nameless.after == 2 && nameless.last == nil)
+        #expect(try !LogWire.encode(nameless).contains("last"))
+        // After a whole copy the name is not known, until the next change.
+        try await log(["K3QSH"], copy)
+        #expect(try await copy.exchangeRequest()?.last != nil)
+        _ = try await copyAll(copy)
+        #expect(try await copy.exchangeRequest()?.last == nil)
+        try await log(["K4QSH"], copy)
+        #expect(try await copy.exchangeRequest()?.last != nil)
+        #expect(core.book == book, "the Core never took it for an older log")
+        // An older log that has logged on past the phone's last change is found by the name.
+        let backup = core.backup()
+        try await log(["K5QSH"], copy)
+        core.putBack(backup)
+        let second = try folder.open("second")
+        _ = try await second.apply(Invented.add(UUID(), Invented.fields("W1QRA")))
+        try await putInStep(second, core, other)
+        let asks = try #require(try await copy.exchangeRequest())
+        #expect(core.head >= asks.after)
+        _ = core.answer(try LogWire.encode(asks), from: phone)
+        #expect(core.book != book)
+    }
+
+    @Test("A contact the Core refused to add stays here, to be added again")
+    func refusedAdd() async throws {
+        let copy = try folder.open()
+        try await putInStep(copy, core, phone)
+        let set = Invented.add(uid, Invented.fields("K1QSH"))
+        _ = try await copy.apply(set)
+        let request = try #require(try await copy.exchangeRequest())
+        let reply = try LogWire.decode(LogWire.ExchangeReply.self, from: """
+            {"v":2,"book":"\(core.book)","head":0,"more":false,"changes":[],
+             "results":[{"op":"\(set.id.wireText)","status":"refused","reason":"Not this one."}]}
+            """)
+        #expect(try await copy.receive(reply, to: request).notices == ["K1QSH: Not this one."])
+        #expect(try await copy.contact(uid) == nil)
+        #expect(try await copy.onlyHere().calls == ["K1QSH"])
+        #expect(try await copy.addOnlyHere { _ in "Again" }.count == 1)
+        try await putInStep(copy, core, phone)
+        #expect(core.contact(uid) != nil)
+        #expect(try await copy.onlyHere().count == 0)
+    }
+
+    @Test("What waits is counted by contacts, an undo as one, and a large undo is quick")
+    func counted() async throws {
+        let copy = try folder.open()
+        let set = ChangeSet(title: "Imported", source: .import, changes: (0..<3_000).map {
+            ContactChange(uid: UUID(), action: .add, fields: Invented.fields("K\($0 % 10)\(Self.letters($0))"))
+        })
+        _ = try await copy.apply(set)
+        #expect(try await copy.outboxCount() == 3_000)
+        #expect(try await copy.apply(ChangeSet(undoes: set.group)).status == .applied)
+        #expect(try await copy.outboxCount() == 3_001)
+        #expect(LogbookCopy.waiting(at: folder.url.appendingPathComponent("copy.sqlite")) == 3_001)
+        #expect(LogbookCopy.waiting(at: folder.url.appendingPathComponent("none.sqlite")) == 0)
+    }
+
     // MARK: Reading
+
+    @Test("Awards, one entry's contacts, a callsign's and a selection are read without the whole log")
+    func partly() async throws {
+        let copy = try folder.open()
+        let more: [(String, [String: String])] = [
+            ("W1QRA", ["STATE": "MA", "GRIDSQUARE": "FN42", "CNTY": "MA,Essex", "LOTW_QSL_RCVD": "Y"]),
+            ("W3QRA", ["STATE": "DC", "GRIDSQUARE": "FM18"]), ("W3QRB", ["STATE": "MD", "VUCC_GRIDS": "FM18,FM19"]),
+            ("G4QSZ", ["IOTA": "EU-005", "SIG": "POTA", "SIG_INFO": "GB-0001"]), ("DL1QSA", ["SOTA_REF": "DL/AL-001"]),
+            ("W1QRA/P", ["POTA_REF": "US-0001,US-0002", "BAND": "60m"]), ("VP9QXA/MM", [:]),
+        ]
+        for (index, one) in more.enumerated() {
+            _ = try await copy.apply(Invented.add(UUID(), Invented.fields(one.0, time: "12000\(index)", one.1)))
+        }
+        let whole = try await copy.page(LogFilter(), offset: 0, limit: -1).rows, countries = try LogbookFolder.countries.get()
+        var walked: [LogContact] = [], after: Int64? = 0
+        while let place = after {
+            let part = try await copy.part(after: place, most: 3)
+            #expect(part.contacts.count <= 3)
+            walked += part.contacts
+            after = part.next
+        }
+        #expect(Set(walked.map(\.uid)) == Set(whole.map(\.uid)) && walked.count == 7)
+        for award in LogAward.allCases {
+            let result = LogAwards.result(award, in: whole, countries: countries)
+            #expect(LogAwards.result(award, in: walked, countries: countries) == result)
+            for row in result.rows {
+                let found = try await copy.contacts(for: award, row.key, most: 100).map(\.uid)
+                let counted = whole.filter { award.counts(onBand: $0.band) && LogAwards.keys(award, of: $0).contains(row.key) }.map(\.uid)
+                #expect(found == counted && found.count == row.contacts.worked, "\(award) \(row.key)")
+                #expect(try await copy.contacts(for: award, row.key, most: 1).map(\.uid) == Array(counted.prefix(1)))
+            }
+        }
+        #expect(LogMapGeometry.places(of: walked, countries: countries) == LogMapGeometry.places(of: whole, countries: countries))
+        #expect(try await copy.contacts(with: "W1QRA").map(\.call) == ["W1QRA"])
+        #expect(try await copy.identities(LogFilter(text: "w1qra")).count == 2)
+        #expect(try await copy.revisions(of: [whole[1].uid, whole[0].uid, UUID()]).map(\.uid) == [whole[0].uid, whole[1].uid])
+    }
 
     @Test("Lists are filtered, searched and sorted")
     func lists() async throws {

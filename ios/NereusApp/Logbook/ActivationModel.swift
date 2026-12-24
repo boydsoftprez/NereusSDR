@@ -39,6 +39,8 @@ final class ActivationModel {
     let logbook: LogbookModel
     /// The station's callsign from the Core's settings; empty when not known.
     @ObservationIgnored private let stationCall: () -> String
+    /// Where this device is, or "" unless the operator lets contacts be logged from there.
+    @ObservationIgnored private let phoneGrid: () -> String
     @ObservationIgnored private let now: () -> Date
     private var kept: [String: Kept] = [:]
 
@@ -50,13 +52,23 @@ final class ActivationModel {
         }
     }
     var typed = ""
+    /// Nil leaves what this device says of where it is.
+    private var typedGrid: String?
+    /// The operator's own grid there, and "" where it is not given.
+    var grid: String {
+        get { typedGrid ?? phoneGrid() }
+        set { typedGrid = newValue }
+    }
     private(set) var problem: String?
     /// When Start was pressed, for the form that opens with it.
     @ObservationIgnored private var begun: ContinuousClock.Instant?
     private(set) var shown: [LogActivation.Program: Shown] = [:]
     var shared: Shared?
+    @ObservationIgnored private var sharing: [URL] = []
 
-    init(logbook: LogbookModel, now: @escaping () -> Date = { Date() }, call: @escaping () -> String) {
+    init(logbook: LogbookModel, now: @escaping () -> Date = { Date() }, phoneGrid: @escaping () -> String = { "" },
+         call: @escaping () -> String) {
+        self.phoneGrid = phoneGrid
         self.logbook = logbook
         self.now = now
         stationCall = call
@@ -113,7 +125,7 @@ final class ActivationModel {
     // MARK: Starting and finishing
 
     /// Why nothing can be started now, or nil.
-    var startReason: String? { logbook.client.copy == nil ? "There is no log on this \(LogbookText.here) yet." : nil }
+    var startReason: String? { logbook.client.copy == nil ? "There is no log on this \(LogbookText.here)." : nil }
 
     /// Whether what is typed can be a reference.
     var canStart: Bool { !LogActivations.reference(program, typed: typed).isEmpty }
@@ -128,14 +140,20 @@ final class ActivationModel {
                 : "Enter a summit such as W1/AM-001."
             return
         }
+        let there = LogText.grid(grid)
+        guard there.isEmpty || LogPath.Point(grid: there) != nil else {
+            problem = "Enter a grid square such as EM85 or EM85aa, or leave it empty."
+            return
+        }
         problem = nil
         let call = call
         change { own in
             own.activations.removeAll { $0.program == program }
-            own.activations.append(LogActivation(program: program, reference: reference, start: now()))
+            own.activations.append(LogActivation(program: program, reference: reference, start: now(), grid: there))
             own.call = call
         }
         typed = ""
+        typedGrid = nil
         begun = .now
         await read()
     }
@@ -175,11 +193,20 @@ final class ActivationModel {
             if made.leftOut > 0 {
                 notes.append("Left out, for want of a band or mode it takes: \(made.leftOut).")
             }
-            shared = Shared(urls: try made.files.map { try LogActivations.file($0) },
+            for file in made.files {
+                sharing.append(try LogActivations.file(file))
+            }
+            shared = Shared(urls: sharing.suffix(made.files.count),
                             note: notes.isEmpty ? nil : notes.joined(separator: " "))
         } catch {
             problem = "The file could not be saved on this \(LogbookText.here)."
         }
+    }
+
+    /// The share sheet closed: its files are not kept, as they can be made again.
+    func removeShared() {
+        LogActivations.remove(sharing)
+        sharing = []
     }
 
     private func change(_ edit: (inout Kept) -> Void) {
@@ -231,8 +258,8 @@ final class ActivationModel {
         case (.pota, 1): out.append("1 more contact today, by 00:00 UTC, activates it.")
         case (.pota, _): out.append("\(missing) more contacts today, by 00:00 UTC, activate it.")
         case (.sota, ...0): out.append("The points for this summit are earned.")
-        case (.sota, 1): out.append("1 more station today, by 00:00 UTC, earns the points.")
-        case (.sota, _): out.append("\(missing) more stations today, by 00:00 UTC, earn the points.")
+        case (.sota, 1): out.append("1 more callsign today, by 00:00 UTC, earns the points.")
+        case (.sota, _): out.append("\(missing) more callsigns today, by 00:00 UTC, earn the points.")
         }
         if LogActivations.day(activation.start) != today.date, today.counted == 0 {
             out.append("A new UTC day has begun, and a new count with it.")

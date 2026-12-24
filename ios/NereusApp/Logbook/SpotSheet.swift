@@ -114,7 +114,7 @@ final class SpotModel: Identifiable {
         self.cluster = cluster
     }
 
-    var title: String { draft.program != nil ? "Spot myself" : draft.station.isEmpty ? "Spot a station" : "Spot \(draft.station)" }
+    var title: String { draft.program != nil ? "Spot myself" : draft.station.isEmpty ? "Send a spot" : "Spot \(draft.station)" }
 
     var reason: String? {
         logbook.reason ?? cluster() ?? draft.problem ?? (sent == draft ? Self.sentReason : nil)
@@ -186,8 +186,8 @@ struct StationSpotRow<Buttons: View>: View {
                 }
                 .buttonStyle(WorkspaceButtonStyle(.raised))
                 .disabled(reason != nil || missing != nil)
-                .accessibilityLabel("Spot this station")
-                .accessibilityHint(reason ?? missing ?? "Shows what would go to the DX cluster. Nothing is sent yet.")
+                .accessibilityLabel("Spot this callsign")
+                .accessibilityHint(reason ?? missing ?? "Shows what would go to the DX cluster. Nothing is sent by this.")
                 .accessibilityIdentifier(identifier)
             }
             if let reason {

@@ -222,6 +222,16 @@ public final class LogbookClient {
     public private(set) var isCopying = false
     /// The copy of the chosen Core's log; nil before one is chosen, or when it cannot be opened.
     public private(set) var copy: LogbookCopy?
+    /// The copy is damaged, and only another one in its place helps.
+    public var isDamaged: Bool { copy == nil && openFailure as? LogbookFileError == .damaged }
+    /// Contacts of this device that the Core's log does not have, until they are added or left out.
+    public private(set) var onlyHere = LogbookCopy.OnlyHere()
+
+    /// How many contacts have changes that a Core does not have, also one
+    /// that is not the chosen one; nil when its copy cannot be read.
+    nonisolated public static func waiting(in folder: URL, core identity: String) -> Int? {
+        LogbookCopy.waiting(at: file(in: folder, core: identity))
+    }
 
     /// Whether a Core's log was ever copied whole to this phone, to be read
     /// without the Core. One only connected to has a file, but no log in it.
@@ -253,6 +263,10 @@ public final class LogbookClient {
 
     @ObservationIgnored private var core: String?
     @ObservationIgnored private var openFailure: (any Error)?
+    /// Counts chosen Cores: a file that is still being opened for an earlier
+    /// one is not used. A session has nothing to do with it.
+    @ObservationIgnored private var chosen = 0
+    @ObservationIgnored private var isOpening = false
     /// Counts sessions and chosen Cores. Work begun in an earlier one stops.
     @ObservationIgnored private var session = 0
     @ObservationIgnored private var linkUp = false
@@ -301,27 +315,39 @@ public final class LogbookClient {
         }
         core = identity
         session += 1
+        chosen += 1
+        isOpening = false
         stopSyncing()
         copy = nil
         openFailure = nil
         problem = nil
         waiting = 0
         questions = 0
+        onlyHere = LogbookCopy.OnlyHere()
         most = LogWire.mostContacts
-        if let identity {
-            await open(Self.file(in: folder, core: identity), session)
+        await open()
+    }
+
+    /// Tries once more to open the copy of the chosen Core's log.
+    public func openAgain() async {
+        if copy == nil, !isOpening {
+            await open()
         }
-        revision += 1
-        sessionReady()
     }
 
     /// Opened away from the main thread, as a large log takes a moment.
-    private func open(_ url: URL, _ mine: Int) async {
-        let countries = countries
-        let opened = await Task.detached { Result { try LogbookCopy(url: url, countries: countries) } }.value
-        guard mine == session else {
+    private func open() async {
+        guard let core else {
+            revision += 1
             return
         }
+        let mine = chosen, url = Self.file(in: folder, core: core), countries = countries
+        isOpening = true
+        let opened = await Task.detached { Result { try LogbookCopy(url: url, countries: countries) } }.value
+        guard mine == chosen else {
+            return
+        }
+        isOpening = false
         switch opened {
         case .success(let copy):
             self.copy = copy
@@ -333,6 +359,11 @@ public final class LogbookClient {
             problem = error.localizedDescription
             Self.logger.error("The logbook copy could not be opened")
         }
+        guard mine == chosen else {
+            return
+        }
+        revision += 1
+        sessionReady()
     }
 
     private func recount() async {
@@ -341,6 +372,7 @@ public final class LogbookClient {
         }
         waiting = (try? await copy.outboxCount()) ?? waiting
         questions = (try? await copy.questions().count) ?? questions
+        onlyHere = (try? await copy.onlyHere()) ?? onlyHere
         revision += 1
     }
 
@@ -365,13 +397,51 @@ public final class LogbookClient {
         try await save(ChangeSet(undoes: group))
     }
 
+    // MARK: Contacts that are only here
+
+    /// Adds the contacts of ``onlyHere`` to the log as one change. Returns
+    /// that change, for its Undo, and how many they were; nil when there are none now.
+    public func addOnlyHere(_ title: @Sendable (Int) -> String) async throws -> (group: UUID, count: Int)? {
+        guard let copy else {
+            throw openFailure ?? LogbookError.noCore
+        }
+        let (group, count, result) = try await copy.addOnlyHere(title)
+        guard result.status != .refused else {
+            throw LogbookError.refused(result.reason)
+        }
+        await recount()
+        sync()
+        return count == 0 ? nil : (group, count)
+    }
+
+    /// Asks no more about the contacts of ``onlyHere``. The number is what ``askAgain(_:)`` takes.
+    public func leaveOnlyHere() async throws -> Int64 {
+        guard let copy else {
+            throw openFailure ?? LogbookError.noCore
+        }
+        let number = try await copy.leaveOut()
+        await recount()
+        return number
+    }
+
+    public func askAgain(_ number: Int64) async throws {
+        try await copy?.askAgain(number)
+        await recount()
+    }
+
     // MARK: Asking the Core
 
     private struct Answer: Decodable {
         var ok: Bool?
         var reason: String?
         var error: String?
+        /// The service was off, and nobody said yet which contacts it starts with.
+        var needsStart: Bool?
     }
+
+    /// That question comes with the service's sign-in, on a computer.
+    public static let needsStartText =
+        "It is off. In Setup on a computer, choose whether to send contacts from today or the older ones too."
 
     private struct LookupAnswer: Decodable {
         var found: Bool?
@@ -522,7 +592,7 @@ public final class LogbookClient {
             throw LogbookError.refused(error)
         }
         guard answer.ok == true else {
-            throw LogbookError.refused(answer.reason ?? "The Core did not do this.")
+            throw LogbookError.refused(answer.needsStart == true ? needsStartText : answer.reason ?? "The Core did not do this.")
         }
     }
 
@@ -591,6 +661,10 @@ public final class LogbookClient {
                 retryAfter = Self.firstRetry
                 readStatus()
                 sessionReady()
+                if copy == nil, core != nil, !isDamaged {
+                    // It could not be opened before, as on a phone that was not unlocked since it started.
+                    Task { await openAgain() }
+                }
             }
         case .refused:
             break
@@ -772,20 +846,23 @@ public final class LogbookClient {
                 isCopying = false
             }
         }
-        try await copy.startCopy()
-        var after: Int64 = 0
-        repeat {
-            let page = try LogWire.decode(LogWire.SnapshotReply.self,
-                                          from: try await send(try LogWire.encode(LogWire.SnapshotRequest(after: after))))
-            guard mine == session else {
-                throw LogbookError.offline
-            }
-            guard page.next == 0 || page.next > after else {
-                throw LogbookError.badAnswer
-            }
-            try await copy.add(page)
-            after = page.next
-        } while after != 0
+        // One that came whole but could not be put in place, as with no room left, is not asked for again.
+        if await !copy.hasWholeLog {
+            try await copy.startCopy()
+            var after: Int64 = 0
+            repeat {
+                let page = try LogWire.decode(LogWire.SnapshotReply.self,
+                                              from: try await send(try LogWire.encode(LogWire.SnapshotRequest(after: after))))
+                guard mine == session else {
+                    throw LogbookError.offline
+                }
+                guard page.next == 0 || page.next > after else {
+                    throw LogbookError.badAnswer
+                }
+                try await copy.add(page)
+                after = page.next
+            } while after != 0
+        }
         guard mine == session else {
             throw LogbookError.offline
         }
@@ -800,10 +877,15 @@ public final class LogbookClient {
     /// until the new one is complete, and what waits here is kept.
     public func copyAgain() async throws {
         try requireCore()
-        if copy == nil, let core, openFailure != nil {
+        await openAgain()
+        if isDamaged, let core {
             // A damaged file is put aside, not thrown away: it may hold contacts that were never sent.
-            try Self.putAside(Self.file(in: folder, core: core))
-            await open(Self.file(in: folder, core: core), session)
+            let aside = try Self.putAside(Self.file(in: folder, core: core)), mine = chosen
+            await openAgain()
+            if mine == chosen, let copy {
+                notices.append(Self.words(try await copy.rescue(from: aside)))
+                await recount()
+            }
         }
         guard copy != nil else {
             throw openFailure ?? LogbookError.noCore
@@ -820,12 +902,27 @@ public final class LogbookClient {
         }
     }
 
-    nonisolated private static func putAside(_ url: URL) throws {
-        let name = url.deletingPathExtension().path + "-damaged-\(Int(Date().timeIntervalSince1970)).sqlite"
-        for (file, kept) in zip(LogbookFile.files(of: url), LogbookFile.files(of: URL(fileURLWithPath: name)))
+    nonisolated private static func putAside(_ url: URL) throws -> URL {
+        let stem = url.deletingPathExtension().path + "-damaged-\(Int(Date().timeIntervalSince1970))"
+        var aside = URL(fileURLWithPath: stem + ".sqlite"), number = 2
+        while FileManager.default.fileExists(atPath: aside.path) {
+            aside = URL(fileURLWithPath: stem + "-\(number).sqlite")
+            number += 1
+        }
+        for (file, kept) in zip(LogbookFile.files(of: url), LogbookFile.files(of: aside))
         where FileManager.default.fileExists(atPath: file.path) {
             try FileManager.default.moveItem(at: file, to: kept)
         }
+        return aside
+    }
+
+    nonisolated private static func words(_ rescued: LogbookCopy.Rescued) -> String {
+        let changes = switch rescued.waiting {
+        case nil: "Changes that waited to be sent could not be read from it."
+        case 0: "No change waited to be sent in it."
+        default: "The changes that waited to be sent were read from it, and go to the Core now."
+        }
+        return "The damaged copy is kept on this device. " + changes
     }
 
     private func failCopyWaiters(_ error: any Error) {
