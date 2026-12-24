@@ -1004,6 +1004,7 @@ nereus_add_test(tst_free_canvas_extent)
 # The visual preview waits for a quiet layout, not a fixed time, before it
 # freezes, feeds and grabs (offscreen; tests/visual/PreviewData.cpp).
 nereus_add_test(tst_visual_preview_quiet_layout visual/PreviewData.cpp)
+target_compile_definitions(tst_visual_preview_quiet_layout PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
 # R-R3-49: container title bar and filter passband use native hand cursors
 # (Qt 6.11.0 crashes drawing SizeAllCursor on macOS).
 nereus_add_test(tst_native_cursors EXTRA_LABELS gui)
@@ -3803,7 +3804,8 @@ nereus_add_test(tst_workspace_colour_sweep
     visual/ControlsSheet.cpp
     visual/PreviewData.cpp
     fakes/RemoteWindowHarness.cpp)
-target_compile_definitions(tst_workspace_colour_sweep PRIVATE NEREUS_BUILD_TESTS)
+target_compile_definitions(tst_workspace_colour_sweep PRIVATE NEREUS_BUILD_TESTS
+    NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
 # visual/PreviewScenes.cpp includes "fakes/..." headers, which resolve from
 # tests/ only, as on nereus_visual_preview (tests/visual/CMakeLists.txt).
 target_include_directories(tst_workspace_colour_sweep PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
