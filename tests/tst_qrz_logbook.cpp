@@ -630,6 +630,73 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(bench.waiting(), 0, 30000);
     }
 
+    // What one logbook had is new to another, and the operator chooses again.
+    void anotherLogbookStartsAnew()
+    {
+        Bench bench;
+        QVERIFY(bench.settled());
+        QVERIFY(bench.does("signOut").value("ok").toBool());
+        bench.qrz.answer(200, kStatus);
+        QVERIFY(bench.does("signIn", {{"key", kKey}}).value("ok").toBool()); // It says whose logbook that is.
+        QVERIFY(bench.settled());
+        const ContactChange logged = contact("JA9QXD", "20261222");
+        bench.change({logged});
+        bench.qrz.answer(200, "RESULT=OK&LOGID=11");
+        QVERIFY(bench.sending(false));
+        QTRY_COMPARE_WITH_TIMEOUT(bench.waiting(), 0, 30000);
+        // The same logbook with a new key goes on.
+        bench.qrz.answer(200, kStatus);
+        bench.qrz.answerAlways(200, "RESULT=OK&LOGID=12");
+        QJsonObject in = bench.does("signIn", {{"key", "NEW-KEY"}});
+        QVERIFY(in.value("ok").toBool() && !in.value("newAccount").toBool());
+        bench.change({contact("DL9QXC", "20261223")});
+        QTRY_COMPARE_WITH_TIMEOUT(bench.asked("INSERT").size(), 2, 30000);
+        QTRY_COMPARE_WITH_TIMEOUT(bench.waiting(), 0, 30000);
+        // Another one of the same callsign does not.
+        bench.qrz.answer(200, kStatus + "&BOOKID=77");
+        in = bench.does("signIn", {{"key", "SECOND-BOOK"}});
+        QVERIFY(in.value("ok").toBool() && in.value("newAccount").toBool());
+        QVERIFY(!bench.state().value("enabled").toBool(true));
+        QTest::qWait(300);
+        QCOMPARE(bench.asked("INSERT").size(), 2);
+        const QJsonObject ask = bench.does("set", {{"enabled", true}});
+        QVERIFY(ask.value("needsStart").toBool());
+        QVERIFY(bench.sending(true));
+        QTRY_COMPARE_WITH_TIMEOUT(bench.asked("INSERT").size(), 4, 30000);
+        QTRY_COMPARE_WITH_TIMEOUT(bench.waiting(), 0, 30000);
+        // Back at the first one, which has them. Also after a sign-out.
+        QVERIFY(bench.does("signOut").value("ok").toBool());
+        bench.qrz.answer(200, kStatus);
+        in = bench.does("signIn", {{"key", "NEW-KEY"}});
+        QVERIFY(in.value("newAccount").toBool());
+        QVERIFY(bench.sending(true));
+        QCOMPARE(bench.waiting(), 0);
+        QCOMPARE(bench.ask<QString>([uid = logged.uid](LogbookStore& store) {
+            return ServiceLog(store, "qrzLogbook", QrzLogbook::kDestination, {}).numberOf(uid).value_or("?");
+        }), "11");
+    }
+
+    // Contacts from before sending was turned on are told, and can go later.
+    void whatIsFromBeforeIsCounted()
+    {
+        Bench bench;
+        // An evening in New York, when it is the next day in UTC already.
+        bench.now = QDateTime(QDate(2026, 12, 21), QTime(20, 0), QTimeZone(-5 * 3600));
+        QVERIFY(bench.settled());
+        bench.change({contact("JA9QXD", "20261220"), contact("DL9QXC", "20261221")}); // 10:00 UTC
+        QCOMPARE(bench.state().value("before").toInt(), 0); // Off.
+        QCOMPARE(bench.does("set", {{"enabled", true}}).value("older").toInt(), 1);
+        bench.qrz.answerAlways(200, "RESULT=OK&LOGID=1");
+        QVERIFY(bench.sending(false));
+        QTRY_COMPARE_WITH_TIMEOUT(bench.asked("INSERT").size(), 1, 30000); // Of this local day.
+        bench.change({contact("F9QXB", "20261219")}); // Late from another device.
+        QTRY_COMPARE_WITH_TIMEOUT(bench.state().value("before").toInt(), 2, 30000);
+        QCOMPARE(bench.state().value("beforeDay").toString(), "2026-12-21");
+        QVERIFY(bench.sending(true));
+        QTRY_COMPARE_WITH_TIMEOUT(bench.asked("INSERT").size(), 3, 30000);
+        QCOMPARE(bench.state().value("before").toInt(), 0);
+    }
+
     void anEndedSubscriptionHasItsOwnWords()
     {
         Bench bench;

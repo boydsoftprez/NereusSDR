@@ -35,6 +35,23 @@ public:
     // log now too. What was waiting is looked at anew.
     bool turnOn(const QDateTime& today, bool older);
     bool turnOff();
+    // When `now`, the station's time, began: the day at the station or the one
+    // in UTC, whichever is earlier, so nothing of this day counts as older.
+    static QDateTime dayOf(const QDateTime& now);
+    // Contacts that stay here because they are from before the day that
+    // sending starts from.
+    struct Before {
+        int contacts{0};
+        QDateTime day; // Invalid when there is no such day.
+    };
+    std::optional<Before> before();
+    // What was sent is remembered for each account. With another one than
+    // before, sending is off until the operator turns it on again, and `true`
+    // comes back. `account` can be anything that stands for it.
+    std::optional<bool> useAccount(const QString& account);
+    // The operator wants these to go, whoever logged them. What the service has
+    // already is `there`.
+    std::optional<ServiceQueue::Added> add(const QVector<QUuid>& contacts);
     // Puts what is new in the log in the queue, up to LogbookStore::kBatch
     // contacts at a time. True when there is more. Contacts from a file or
     // from another service are only sent when they were there as `older`.

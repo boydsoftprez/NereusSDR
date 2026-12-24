@@ -249,6 +249,7 @@ private slots:
             QCOMPARE(problem, "");
             QCOMPARE(state.value("state").toString(), "ok");
             QVERIFY(!state.value("lastOk").toString().isEmpty());
+            QCOMPARE(state.value("leftOut").toInt(), outcome == "sent" ? 0 : 1);
         } else {
             QVERIFY2(problem.endsWith("1 contact is waiting. Nothing is lost."), qPrintable(problem));
             if (outcome == "certificate-expired") { QVERIFY(problem.contains("Renew it in TQSL.")); }
@@ -257,6 +258,61 @@ private slots:
             bench.now = bench.now.addDays(1);
             QCOMPARE(callsIn(bench.take()), QStringList{"JA9QXD"});
         }
+    }
+
+    // LoTW may not have them, so that is said, and they can go again.
+    void whatTqslLeftOutIsTold()
+    {
+        Bench bench;
+        bench.apply({contact("JA9QXD"), contact("DL9QXC")});
+        QVERIFY(bench.sending());
+        QVERIFY(bench.report(bench.take(), "all-duplicates").value("counted").toBool());
+        QJsonObject state = bench.does("state");
+        QCOMPARE(state.value("waiting").toInt(), 0);
+        QCOMPARE(state.value("leftOut").toInt(), 2);
+        QCOMPARE(state.value("leftOutWords").toString(),
+                 "TQSL left out 2 contacts. LoTW had them already, or they are outside the dates of your certificate.");
+        QCOMPARE(state.value("leftOutContacts").toArray().size(), 2);
+        QCOMPARE(state.value("leftOutContacts").toArray().at(0).toObject().value("call").toString(), "DL9QXC");
+        // Not every day, and not with the others.
+        bench.now = bench.now.addDays(1);
+        QVERIFY(isEmpty(bench.take()));
+        QVERIFY(bench.isOk("retry"));
+        QVERIFY(isEmpty(bench.take()));
+        QVERIFY(bench.isOk("retry", {{"leftOut", true}}));
+        QCOMPARE(bench.does("state").value("leftOut").toInt(), 0);
+        QJsonObject lot = bench.take();
+        QCOMPARE(callsIn(lot).size(), 2);
+        QVERIFY(bench.report(lot, "some-duplicates").value("counted").toBool());
+        state = bench.does("state");
+        QCOMPARE(state.value("leftOutWords").toString(),
+                 "TQSL left out some of 2 contacts and does not say which. "
+                 "LoTW had them already, or they are outside the dates of your certificate.");
+        // One that LoTW confirms is there.
+        const QUuid uid(state.value("leftOutContacts").toArray().at(0).toObject().value("uid").toString());
+        bench.ask<ApplyResult>([uid](LogbookStore& store) {
+            ChangeSet set;
+            set.opId = QUuid::createUuid();
+            set.source = LogSource::Lotw;
+            set.changes = {{uid, LogAction::Edit, store.contact(uid)->rev, {{"LOTW_QSL_RCVD", "Y"}}}};
+            return store.apply(set);
+        });
+        QCOMPARE(bench.does("state").value("leftOut").toInt(), 1);
+        QVERIFY(bench.isOk("retry", {{"leftOut", true}}));
+        lot = bench.take();
+        QCOMPARE(callsIn(lot).size(), 1);
+        QVERIFY(bench.report(lot, "sent").value("counted").toBool());
+        QCOMPARE(bench.does("state").value("leftOut").toInt(), 0);
+    }
+
+    void contactsFromBeforeAreCounted()
+    {
+        Bench bench;
+        bench.apply({contact("JA9QXD", "20261221"), contact("DL9QXC")});
+        QVERIFY(bench.sending(false));
+        const QJsonObject state = bench.does("state");
+        QCOMPARE(state.value("before").toInt(), 1);
+        QCOMPARE(state.value("beforeDay").toString(), "2026-12-22");
     }
 
     void theOperatorCanTryAgainAtOnce()
@@ -539,6 +595,17 @@ private slots:
         QCOMPARE(callsIn(seen), QStringList{"JA9QXD"});
         QCOMPARE(seen.value("arguments").toArray().at(6).toString(), "Home");
         QVERIFY(bench.problem().contains("TQSL with the location Club"));
+
+        // Another computer's "Home" is another station, so nothing is signed
+        // there until the operator chose that one.
+        QVERIFY(bench.isOk("set", {{"location", "club"}, {"send", false}}));
+        bench.apply({contact("G9QXA", "20261222", {{"STATION_CALLSIGN", "W9QXY"}})});
+        QVERIFY(bench.isOk("set", {{"location", "home"}, {"tqsl", "Home"}, {"callsign", "W9QXY"}, {"grid", "EM12"}}));
+        QVERIFY(bench.isOk("retry"));
+        signer.work();
+        QTest::qWait(500);
+        QCOMPARE(runs(), 1);
+        QVERIFY2(bench.problem().contains("TQSL with the location Home"), qPrintable(bench.problem()));
 
         // Without TQSL the Core hears why.
         QVERIFY(!signer.choose(bench.dir.path()));

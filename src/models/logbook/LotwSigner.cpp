@@ -85,9 +85,14 @@ void LotwSigner::take()
         request.insert("tqsl", false);
     } else {
         // Only these can be signed here.
-        QJsonArray names;
-        for (const TqslRunner::Location& location : m_runner.locations()) { names.append(location.name); }
+        QJsonArray names, stations;
+        for (const TqslRunner::Location& location : m_runner.locations()) {
+            names.append(location.name);
+            // Another computer can have one of the same name for another station.
+            stations.append(QJsonObject{{"name", location.name}, {"callsign", location.callsign}, {"grid", location.grid}});
+        }
         request.insert("locations", names);
+        request.insert("stations", stations);
     }
     ask(request, [this](const QJsonObject& lot) {
         if (lot.value("ok").toBool() && !lot.value("lease").toString().isEmpty()) {

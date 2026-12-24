@@ -427,6 +427,34 @@ private slots:
         QVERIFY(!bundle.isEmpty() && !bundle.contains("walrus"));
     }
 
+    void anotherAccountStartsAnew()
+    {
+        Bench bench;
+        bench.add({contact("JA9QXD", "20261222")});
+        QVERIFY(bench.sending(false, {"<BR>Result: 1 out of 1 records added<BR>"}));
+        QTRY_COMPARE_WITH_TIMEOUT(bench.uploads().size(), 1, 30000);
+        QTRY_COMPARE_WITH_TIMEOUT(bench.waiting(), 0, 30000);
+        const auto signIn = [&bench](const QString& user) {
+            QJsonObject in;
+            for (int again = 0; again < 100; ++again) {
+                in = bench.does("signIn", {{"user", user}, {"password", kPassword}});
+                if (!in.value("busy").toBool()) { break; }
+                QTest::qWait(50);
+            }
+            return in;
+        };
+        QVERIFY(!signIn(QString(kUser).toLower()).value("newAccount").toBool(true));
+        QVERIFY(bench.does("state").value("enabled").toBool());
+        const QJsonObject in = signIn("W9QXY");
+        QVERIFY(in.value("ok").toBool() && in.value("newAccount").toBool());
+        const QJsonObject state = bench.does("state");
+        QVERIFY(!state.value("enabled").toBool(true));
+        QCOMPARE(state.value("older").toInt(), 0); // It is of today.
+        bench.eqsl.answerAlways(200, "<BR>Result: 1 out of 1 records added<BR>");
+        QVERIFY(bench.does("set", {{"enabled", true}, {"older", true}}).value("ok").toBool());
+        QTRY_COMPARE_WITH_TIMEOUT(bench.uploads().size(), 2, 30000);
+    }
+
     void signingOutStopsSending()
     {
         Bench bench;

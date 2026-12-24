@@ -82,6 +82,30 @@ public:
     // The operator wants everything to be sent now.
     bool sendNow();
 
+    // Contacts that TQSL left out of what it sent. It says only that LoTW had
+    // them or that they are outside the dates of the certificate. They count as
+    // sent, so they do not go every day, until sendLeftOut().
+    struct LeftOut {
+        int all{0};  // Each of these was left out,
+        int some{0}; // and of these at least one, but TQSL does not say which.
+        struct Contact {
+            QUuid uid;
+            QString call;
+            QDateTime at;
+        };
+        QVector<Contact> contacts; // The latest ones.
+    };
+    std::optional<LeftOut> leftOut(int most);
+    bool sendLeftOut();
+
+    // Whose station a location in TQSL is, as the operator chose it. Another
+    // computer can have one with the same name. Empty when it is not known.
+    struct Station {
+        QString callsign, grid;
+    };
+    std::optional<Station> stationOf(const QString& place);
+    bool setStation(const QString& place, const Station& station);
+
     // The last date that LoTW gave, or empty for all confirmations.
     std::optional<QString> since();
     bool setSince(const QString& since);

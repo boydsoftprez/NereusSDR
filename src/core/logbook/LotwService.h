@@ -40,18 +40,22 @@ public:
     // LogService. "signIn" and "test" take "user" and "password", and "test"
     // without them tries the ones in use. "set" takes "location" and one of
     // "tqsl", the name of a station location in TQSL, or "send" false for "Do
-    // not send", or neither to choose again later. Or it takes "enabled", and
-    // to turn it on also "older", as eQSL does.
+    // not send", or neither to choose again later. With "tqsl" the "callsign"
+    // and the "grid" of that location, because another computer can have one of
+    // the same name. Or it takes "enabled", and to turn it on also "older", as
+    // eQSL does.
     //
     // "take" lends up to LotwLog::kMostLent contacts of one location. It takes
-    // "locations", those that TQSL has on that computer, or "tqsl" false when
-    // it has no TQSL. The answer has "lease", "location", "contacts", "adif"
+    // "locations", those that TQSL has on that computer, and "stations", each of
+    // these with "name", "callsign" and "grid", or "tqsl" false when it has no
+    // TQSL. The answer has "lease", "location", "contacts", "adif"
     // and "until", or an empty "lease". "waitSec" says when to ask again.
     // "report" takes "lease" and "outcome", a name of TqslOutcome. "counted" is
     // false when the lease had ended and the contacts were lent again.
     //
     // "since" reads the confirmations now, from "date" on when there is one, or
-    // all of them when that is empty. "retry" tries everything again now.
+    // all of them when that is empty. "retry" tries everything again now, and
+    // with "leftOut" also what TQSL left out before.
     // No answer holds a user or a password.
     QString id() const override { return QString::fromLatin1(LotwLog::kService); }
     void work() override;
@@ -97,7 +101,7 @@ private:
     void lend(const QJsonObject& request, const LogDevice& device, Answer answer);
     void settle(const QJsonObject& request, const LogDevice& device, Answer answer);
     void readSince(const QJsonObject& request, const LogDevice& device, Answer answer);
-    void retry(const LogDevice& device, Answer answer);
+    void retry(bool leftOut, const LogDevice& device, Answer answer);
     void changeSettings(const QJsonObject& request, const LogDevice& device, Answer answer);
     void trySignIn(const QJsonObject& request, bool keep, const LogDevice& device, Answer answer);
     void tried(const ServiceReply& reply);

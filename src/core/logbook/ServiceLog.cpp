@@ -3,18 +3,25 @@
 #include "ServiceLog.h"
 #include "core/LogbookStore.h"
 
+#include <QCryptographicHash>
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSqlError>
 #include <QSqlQuery>
+#include <QTimeZone>
+
+#include <algorithm>
 
 namespace NereusSDR {
 namespace {
 
 // SQL would take a null string for NULL.
 QString text(const QString& value) { return value.isNull() ? QStringLiteral("") : value; }
+
+// Where the account is kept whose contacts `service_sent` has.
+const QString kAccount = QStringLiteral("account");
 
 // What a service is told of a contact. Cards and confirmations are not.
 bool isTold(const QString& field) { return !field.startsWith(u"APP_") && !field.contains(u"QSL"); }
@@ -100,6 +107,71 @@ bool ServiceLog::turnOn(const QDateTime& today, bool older)
 }
 
 bool ServiceLog::turnOff() { return save({}) && clearQueue(); }
+
+QDateTime ServiceLog::dayOf(const QDateTime& now)
+{
+    return std::min(now.toUTC().date().startOfDay(QTimeZone::utc()), now.date().startOfDay(now.timeZone())).toUTC();
+}
+
+std::optional<ServiceLog::Before> ServiceLog::before()
+{
+    const std::optional<Sending> now = sending();
+    if (!now) { return std::nullopt; }
+    if (!now->on || now->from == 0) { return Before(); }
+    QSqlQuery query(m_store.m_db);
+    if (!m_store.ask(query, "SELECT count(*) FROM contacts c WHERE c.utc<? AND " + m_notSent
+                                + " AND NOT EXISTS(SELECT 1 FROM service_queue q WHERE q.service=? AND q.destination=? AND q.uid=c.uid)",
+                     {now->from, m_service, m_destination}) || !query.next()) { return std::nullopt; }
+    return Before{query.value(0).toInt(), QDateTime::fromSecsSinceEpoch(now->from, QTimeZone::utc())};
+}
+
+std::optional<bool> ServiceLog::useAccount(const QString& account)
+{
+    // Nobody can read the account from this, as the log is copied and backed up.
+    const QString name = QString::fromLatin1(QCryptographicHash::hash((m_service + u'\n' + account).toUtf8(),
+                                                                      QCryptographicHash::Sha256).toHex().left(16));
+    const std::optional<QString> known = resume(kAccount);
+    if (!known) { return std::nullopt; }
+    if (*known == name) { return false; }
+    // One from before this was kept is the one in use.
+    if (known->isEmpty()) { return setResume(kAccount, name) ? std::optional(false) : std::nullopt; }
+    // First off, so that nothing goes to the new account when this ends in between.
+    if (!turnOff() || !m_store.beginRows()) { return std::nullopt; }
+    const auto run = [this](const QString& sql, const QVariantList& values) {
+        QSqlQuery query(m_store.m_db);
+        return m_store.ask(query, sql, values);
+    };
+    const QString move = QStringLiteral("UPDATE OR REPLACE service_sent SET service=? WHERE service=?");
+    if (!run(move, {m_service + u'#' + *known, m_service}) || !run(move, {m_service, m_service + u'#' + name})
+        || !run(QStringLiteral("UPDATE service_state SET resume=? WHERE service=? AND destination=?"), {name, m_service, kAccount})) {
+        m_store.m_db.rollback();
+        return std::nullopt;
+    }
+    return m_store.commit(false) ? std::optional(true) : std::nullopt;
+}
+
+std::optional<ServiceQueue::Added> ServiceLog::add(const QVector<QUuid>& contacts)
+{
+    ServiceQueue::Added out;
+    QVector<QUuid> some;
+    for (const QUuid& contact : contacts) {
+        QSqlQuery query(m_store.m_db);
+        if (!m_store.ask(query, "SELECT c.deleted_at IS NOT NULL," + m_notSent + " FROM contacts c WHERE c.uid=?",
+                         {contact.toString(QUuid::WithoutBraces)})) { return std::nullopt; }
+        if (!query.next()) {
+            ++out.missing;
+        } else if (query.value(1).toBool()) {
+            some.append(contact);
+        } else if (!query.value(0).toBool()) {
+            ++out.there;
+        }
+    }
+    if (some.isEmpty()) { return out; }
+    const auto added = ServiceQueue(m_store, m_service, m_destination).add(some);
+    if (!added) { return std::nullopt; }
+    out.waiting = added->waiting;
+    return out;
+}
 
 // The log is gone through from the start when it is turned on.
 bool ServiceLog::clearQueue()

@@ -22,6 +22,7 @@
 #include "core/AppSettings.h"
 #include "core/LogbookStore.h"
 
+#include <QCryptographicHash>
 #include <QHash>
 #include <QJsonArray>
 #include <QLocale>
@@ -48,6 +49,7 @@ constexpr int kLongestValue = 100;           // In a row for a device.
 constexpr int kMostCalls = 12;
 constexpr int kNightHour = 3;                // Local. Confirmations are due then.
 constexpr auto kConfirmations = "confirmations"; // The queue's name for them.
+const QString kAccount = QStringLiteral("account"); // With the key: which logbook it is for.
 constexpr auto kBeginning = "1900-01-01";
 
 QJsonObject refusal(const QString& reason) { return {{"ok", false}, {"reason", reason}}; }
@@ -63,8 +65,6 @@ ServiceProblem problemWith(const ServiceReply& reply)
 }
 
 QString timeIn(const QDateTime& at) { return at.isValid() ? at.toUTC().toString(Qt::ISODate) : QString(); }
-
-QDateTime dayOf(const QDateTime& now) { return now.toUTC().date().startOfDay(QTimeZone::utc()); }
 
 QDateTime lastNight(const QDateTime& now)
 {
@@ -237,6 +237,16 @@ ServiceQueue::Key QrzLogbook::key() const
     return {QString::fromLatin1(kDestination), m_signIn ? m_signIn->secret : QString(), m_refused};
 }
 
+// A new key for the same logbook is the same account. The callsign and QRZ's
+// number of the logbook say so, or else only the same key does.
+QString QrzLogbook::accountOf(const SignIn& signIn)
+{
+    if (const QString kept = signIn.options.value(kAccount).toString(); !kept.isEmpty()) { return kept; }
+    const QString call = signIn.options.value(QLatin1StringView("callsign")).toString();
+    if (!call.isEmpty()) { return call; }
+    return QString::fromLatin1(QCryptographicHash::hash(signIn.secret.toUtf8(), QCryptographicHash::Sha256).toHex().left(16));
+}
+
 QString QrzLogbook::option(const char* name) const
 {
     return m_signIn ? m_signIn->options.value(QLatin1StringView(name)).toString() : QString();
@@ -298,6 +308,8 @@ QrzLogbook::Reply QrzLogbook::read(const QByteArray& body)
     out.logId = values.value(QStringLiteral("LOGID"));
     static const QRegularExpression callsign(QStringLiteral("^[A-Z0-9/]{3,20}$"));
     if (const QString call = values.value(QStringLiteral("CALLSIGN")).toUpper(); callsign.match(call).hasMatch()) { out.callsign = call; }
+    static const QRegularExpression number(QStringLiteral("^\\d{1,12}$"));
+    if (const QString book = values.value(QStringLiteral("BOOKID")); number.match(book).hasMatch()) { out.book = book; }
     for (const QString& one : values.value(QStringLiteral("LOGIDS")).split(u',', Qt::SkipEmptyParts)) {
         out.lastId = std::max(out.lastId, one.trimmed().toLongLong());
     }
@@ -411,9 +423,11 @@ void QrzLogbook::step()
     }
     using Found = std::optional<Look>;
     const bool replaced = std::exchange(m_replaced, false);
-    m_logbook->worker()->ask<Found>(this, [key = key(), now = m_now(), replaced](LogbookStore& store) -> Found {
+    m_logbook->worker()->ask<Found>(this, [key = key(), account = accountOf(*m_signIn), now = m_now(), replaced](LogbookStore& store) -> Found {
         if (replaced && !ServiceQueue(store, QString::fromLatin1(kService), key.account, key).signInReplaced()) { return std::nullopt; }
-        const std::optional<bool> more = logIn(store).takeNew();
+        ServiceLog log = logIn(store);
+        if (!log.useAccount(account)) { return std::nullopt; } // Before anything goes to it.
+        const std::optional<bool> more = log.takeNew();
         if (!more) { return std::nullopt; }
         Found look = lookIn(store, key, now);
         if (look) { look->more = *more; }
@@ -1055,6 +1069,7 @@ void QrzLogbook::tellState(std::function<void(QJsonObject)> answer)
         std::optional<Look> look;
         std::optional<QVector<ServiceQueue::Refusal>> refusals;
         std::optional<int> older;
+        std::optional<ServiceLog::Before> before;
         qsizetype changed{0};
     };
     const QDateTime now = m_now();
@@ -1063,7 +1078,8 @@ void QrzLogbook::tellState(std::function<void(QJsonObject)> answer)
         read.look = lookIn(store, key, now);
         read.refusals = ServiceQueue(store, QString::fromLatin1(kService), QString::fromLatin1(kDestination), key).refusals();
         ServiceLog log = logIn(store);
-        read.older = log.older(dayOf(now));
+        read.older = log.older(ServiceLog::dayOf(now));
+        read.before = log.before();
         read.changed = log.changedSince().value_or(QVector<ServiceLog::Changed>()).size();
         return read;
     }, [this, answer = std::move(answer)](const Read& read) {
@@ -1100,6 +1116,10 @@ void QrzLogbook::tellState(std::function<void(QJsonObject)> answer)
                         {"nextTry", timeIn(look.status.nextAttempt)}, {"confirmationsAt", timeIn(look.confirmations.lastSuccess)},
                         {"confirmed", m_confirmed}, {"notInLog", m_notInLog}};
         if (read.older) { out.insert("older", *read.older); }
+        if (read.before) {
+            out.insert("before", read.before->contacts);
+            out.insert("beforeDay", read.before->day.isValid() ? read.before->day.date().toString(Qt::ISODate) : QString());
+        }
         if (m_compare) {
             using Phase = Compare::Phase;
             const Phase phase = m_compare->phase;
@@ -1182,7 +1202,7 @@ void QrzLogbook::changeSettings(const QJsonObject& request, const LogDevice& dev
         return;
     }
     const std::optional<bool> older = request.value("older").isBool() ? std::optional(request.value("older").toBool()) : std::nullopt;
-    m_logbook->worker()->ask<QJsonObject>(this, [on, older, device, no, today = dayOf(m_now())](LogbookStore& store) {
+    m_logbook->worker()->ask<QJsonObject>(this, [on, older, device, no, today = ServiceLog::dayOf(m_now())](LogbookStore& store) {
         ServiceLog log = logIn(store);
         if (device.isRemoved()) { return refusal(gone()); }
         if (on && !older) {
@@ -1258,8 +1278,11 @@ void QrzLogbook::tried(const ServiceReply& reply)
     }
     if (!theirs.isEmpty()) { trial->signIn.options.insert("callsign", theirs); }
     if (m_signIn) { trial->signIn.options.insert("confirmations", m_signIn->options.value("confirmations").toBool(true)); }
+    const bool same = m_signIn && m_signIn->secret == trial->signIn.secret;
+    const QString account = same ? accountOf(*m_signIn) : accountOf(trial->signIn) + (said.book.isEmpty() ? QString() : u'/' + said.book);
+    trial->signIn.options.insert(kAccount, account);
     m_signInWork->write(id(), trial->signIn, [trial] { return !trial->device.isRemoved(); },
-                        [this, trial, theirs, turn = m_turn](bool saved) {
+                        [this, trial, theirs, account, turn = m_turn](bool saved) {
         if (!saved) {
             if (turn == m_turn) { m_busy = false; }
             work();
@@ -1268,11 +1291,16 @@ void QrzLogbook::tried(const ServiceReply& reply)
                            : tr("The Core could not keep this key.")));
             return;
         }
+        // Before use(), which begins to send.
+        m_logbook->worker()->ask<bool>(this, [account](LogbookStore& store) {
+            return logIn(store).useAccount(account).value_or(false);
+        }, [this, trial, theirs](bool isNew) {
+            trial->answer({{"ok", true}, {"callsign", theirs}, {"otherCallsign", isOtherCallsign()}, {"newAccount", isNew}});
+        });
         use(trial->signIn, true);
         // It may be another logbook, so all its confirmations are read once.
         m_checkNow = true;
         m_checkAll = true;
-        trial->answer({{"ok", true}, {"callsign", theirs}, {"otherCallsign", isOtherCallsign()}});
     });
 }
 

@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // no-port-check: NereusSDR-original tests of the station logbook's messages.
 #include "core/LogbookStore.h"
+#include "core/logbook/EqslLog.h"
 #include "core/logbook/LogbookWire.h"
+#include "core/logbook/LotwLog.h"
+#include "core/logbook/QrzLogbook.h"
+#include "core/logbook/ServiceQueue.h"
 
 #include <QFile>
 #include <QJsonArray>
@@ -284,6 +288,47 @@ private slots:
         const QJsonObject history = ask(*m_store, {{"v", 2}, {"type", "history"}, {"uid", uid}});
         QCOMPARE(history.value("changes").toArray().size(), 1);
         QCOMPARE(history.value("changes")[0]["source"].toString(), "import");
+    }
+
+    // To every service that is on, and to no other.
+    void whatIsSentGoesToEveryServiceThatIsOn()
+    {
+        const LogbookWire::Asker wavelog{{QStringLiteral("Bench phone"), QStringLiteral("a")}, QStringLiteral("somewhere"), {}};
+        const LogbookWire::Asker none{{QStringLiteral("Bench phone"), QStringLiteral("a")}, {}, {}};
+        const auto send = [this](const QJsonObject& more, const LogbookWire::Asker& asker) {
+            QJsonObject request{{"v", 2}, {"type", "send"}};
+            for (auto it = more.begin(); it != more.end(); ++it) { request.insert(it.key(), it.value()); }
+            return parsed(LogbookWire::answer(*m_store, written(request), asker).text);
+        };
+        const auto queued = [this](const QString& service, const char* destination) {
+            return ServiceQueue(*m_store, service, QString::fromLatin1(destination)).look(QDateTime::currentDateTimeUtc())->status.waiting;
+        };
+        QJsonObject imported = change({newContact(1)});
+        imported.insert("source", "import");
+        LogbookWire::answer(*m_store, written(exchange(m_book, 0, {imported})), wavelog);
+        const QJsonArray uids{imported["contacts"][0]["uid"]};
+        QCOMPARE(send({{"names", true}}, none)["services"].toArray(), QJsonArray());
+        QCOMPARE(send({{"names", true}}, wavelog)["services"].toArray(), QJsonArray{"wavelog"});
+        QVERIFY(!send({{"uids", uids}}, none)["ok"].toBool(true));
+
+        const QDateTime today = QDateTime::currentDateTimeUtc();
+        QVERIFY(EqslLog(*m_store).turnOn(today, false) && LotwLog(*m_store).turnOn(today, false));
+        QCOMPARE(send({{"names", true}}, none)["services"].toArray(), (QJsonArray{"eqsl", "lotw"}));
+        QJsonObject sent = send({{"uids", uids}}, none);
+        QVERIFY(sent["ok"].toBool());
+        QCOMPARE(sent["services"].toArray(), (QJsonArray{"eqsl", "lotw"}));
+        QCOMPARE(sent["waiting"].toInt(), 1);
+        QCOMPARE(queued("eqsl", EqslLog::kDestination), 1);
+        QCOMPARE(queued("lotw", LotwLog::kDestination), 1);
+        QCOMPARE(queued("qrzLogbook", QrzLogbook::kDestination), 0);
+        QCOMPARE(m_store->counts("somewhere").waiting, 0);
+        // Once more is not twice, and what a service has does not go again.
+        QVERIFY(LotwLog(*m_store).sent({{QUuid(uids[0].toString()), 0, {}}}, today));
+        sent = send({{"uids", uids}}, wavelog);
+        QCOMPARE(sent["services"].toArray(), (QJsonArray{"wavelog", "eqsl", "lotw"}));
+        QCOMPARE(sent["waiting"].toInt(), 1);
+        QCOMPARE(queued("eqsl", EqslLog::kDestination), 1);
+        QCOMPARE(m_store->counts("somewhere").waiting, 1);
     }
 
     void aChangeThatWasNotSavedStopsTheOnesAfterIt()

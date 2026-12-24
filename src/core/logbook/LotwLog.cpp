@@ -29,6 +29,15 @@ const QString& destination()
 // Where ServiceQueue keeps how sending with one TQSL station location goes.
 QString courseOf(const QString& tqsl) { return QStringLiteral("tqsl#") + tqsl; }
 
+QString stationOfPlace(const QString& place) { return QStringLiteral("station#") + place; }
+
+// In place of a number, which LoTW gives to no contact.
+const QString kAllLeftOut = QStringLiteral("left-out");
+const QString kSomeLeftOut = QStringLiteral("left-out-some");
+// LoTW has said that it has the others.
+const QString kLeftOut = QStringLiteral("FROM service_sent s JOIN contacts c ON c.uid=s.uid WHERE s.service=? AND s.number IN(?,?) "
+                                        "AND c.deleted_at IS NULL AND coalesce(c.lotw_rcvd,'') NOT IN('Y','V')");
+
 // Where the day is kept whose contacts may go.
 const QString kDay = QStringLiteral("day");
 
@@ -333,10 +342,12 @@ std::optional<LotwLog::Settled> LotwLog::settle(const QUuid& lease, TqslOutcome:
     const bool ok = write([&] {
         if (whole && sent) {
             // As it was signed: the same record, with the same TQSL location.
-            if (!run("INSERT OR IGNORE INTO service_sent(service,uid,at,rev) SELECT l.service,l.uid,?,l.rev FROM service_lent l "
+            const QString mark = kind == TqslOutcome::Kind::AllDuplicates ? kAllLeftOut
+                : kind == TqslOutcome::Kind::SomeDuplicates               ? kSomeLeftOut : QStringLiteral("");
+            if (!run("INSERT OR IGNORE INTO service_sent(service,uid,at,rev,number) SELECT l.service,l.uid,?,l.rev,? FROM service_lent l "
                      "JOIN contacts c ON c.uid=l.uid AND c.rev=l.rev "
                      "JOIN service_places p ON p.service=l.service AND p.place=coalesce(c.location_id,'') AND p.name=? "
-                     "WHERE l.lease=?", {now.toSecsSinceEpoch(), tqsl, id})
+                     "WHERE l.lease=?", {now.toSecsSinceEpoch(), mark, tqsl, id})
                 || !run("DELETE FROM service_queue WHERE service=? AND destination=? AND uid IN "
                         "(SELECT l.uid FROM service_lent l JOIN service_sent s ON s.service=l.service AND s.uid=l.uid "
                         "WHERE l.lease=?)", {service(), destination(), id})) { return false; }
@@ -370,6 +381,51 @@ bool LotwLog::sendNow()
             && run("UPDATE service_state SET next_attempt=NULL,attempts=0,last_problem=NULL WHERE service=? "
                    "AND destination LIKE 'tqsl#%'", {service()});
     });
+}
+
+std::optional<LotwLog::LeftOut> LotwLog::leftOut(int most)
+{
+    if (!isOn()) { return std::nullopt; }
+    LeftOut out;
+    QSqlQuery query(m_store.m_db);
+    const QVariantList which{service(), kAllLeftOut, kSomeLeftOut};
+    if (!m_store.ask(query, "SELECT s.number,count(*) " + kLeftOut + " GROUP BY s.number", which)) { return std::nullopt; }
+    while (query.next()) { (query.value(0).toString() == kAllLeftOut ? out.all : out.some) = query.value(1).toInt(); }
+    query.finish();
+    if (!m_store.ask(query, "SELECT c.uid,c.callsign,c.utc " + kLeftOut + " ORDER BY c.utc DESC,c.id DESC LIMIT ?",
+                     which + QVariantList{most})) { return std::nullopt; }
+    while (query.next()) {
+        out.contacts.append({QUuid(query.value(0).toString()), query.value(1).toString(),
+                             QDateTime::fromSecsSinceEpoch(query.value(2).toLongLong(), QTimeZone::utc())});
+    }
+    return out;
+}
+
+bool LotwLog::sendLeftOut()
+{
+    if (!isOn()) { return false; }
+    const QVariantList which{service(), kAllLeftOut, kSomeLeftOut};
+    return write([&] {
+        return run("INSERT INTO service_queue(service,destination,uid,action) SELECT ?,?,c.uid,'add' " + kLeftOut
+                       + " ORDER BY c.id ON CONFLICT(service,destination,uid) DO UPDATE SET last_refusal=NULL",
+                   QVariantList{service(), destination()} + which)
+            && run("DELETE FROM service_sent WHERE service=? AND uid IN(SELECT c.uid " + kLeftOut + ")",
+                   QVariantList{service()} + which);
+    }) && sendNow();
+}
+
+std::optional<LotwLog::Station> LotwLog::stationOf(const QString& place)
+{
+    const std::optional<QString> stored = resume(stationOfPlace(place));
+    if (!stored) { return std::nullopt; }
+    const QJsonObject json = QJsonDocument::fromJson(stored->toUtf8()).object();
+    return Station{json.value("callsign").toString(), json.value("grid").toString()};
+}
+
+bool LotwLog::setStation(const QString& place, const Station& station)
+{
+    const QJsonObject json{{"callsign", station.callsign}, {"grid", station.grid}};
+    return setResume(stationOfPlace(place), QString::fromUtf8(QJsonDocument(json).toJson(QJsonDocument::Compact)));
 }
 
 std::optional<QString> LotwLog::since() { return resume(QString::fromLatin1(kConfirmations)); }

@@ -71,7 +71,8 @@ QJsonObject LogbookCounts::in(LogbookStore& store)
             if (last > service.value("lastSuccess").toString()) { service.insert("lastSuccess", last); }
         }
     }
-    if (store.ask(query, "SELECT service,count(*) FROM service_sent GROUP BY service")) {
+    // Without what an account from before had (ServiceLog::useAccount).
+    if (store.ask(query, "SELECT service,count(*) FROM service_sent WHERE instr(service,'#')=0 GROUP BY service")) {
         while (query.next()) { of(query.value(0)).insert("sent", query.value(1).toLongLong()); }
     }
     if (store.ask(query, "SELECT service,count(*) FROM unmatched_confirmations GROUP BY service")) {

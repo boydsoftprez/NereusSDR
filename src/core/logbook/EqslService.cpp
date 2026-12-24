@@ -74,13 +74,14 @@ QString countOf(int count)
 
 QString timeIn(const QDateTime& at) { return at.isValid() ? at.toUTC().toString(Qt::ISODate) : QString(); }
 
-QDateTime dayOf(const QDateTime& now) { return now.toUTC().date().startOfDay(QTimeZone::utc()); }
-
 QDateTime lastNight(const QDateTime& now)
 {
     const QDateTime tonight(now.date(), QTime(kNightHour, 0), now.timeZone());
     return tonight <= now ? tonight : tonight.addDays(-1);
 }
+
+// eQSL's usernames are callsigns, so they are the same in any letters.
+QString accountOf(const SignIn& signIn) { return signIn.user.trimmed().toUpper(); }
 
 bool isPlainText(const QString& value)
 {
@@ -225,11 +226,13 @@ void EqslService::step()
     }
     using Found = std::optional<Look>;
     const bool replaced = std::exchange(m_replaced, false);
-    m_logbook->worker()->ask<Found>(this, [key = key(), now = m_now(), replaced](LogbookStore& store) -> Found {
+    m_logbook->worker()->ask<Found>(this, [key = key(), account = accountOf(*m_signIn), now = m_now(), replaced](LogbookStore& store) -> Found {
         if (replaced && !ServiceQueue(store, QString::fromLatin1(EqslLog::kService), key.account, key).signInReplaced()) {
             return std::nullopt;
         }
-        const std::optional<bool> more = EqslLog(store).takeNew();
+        EqslLog log(store);
+        if (!log.useAccount(account)) { return std::nullopt; } // Before anything goes to it.
+        const std::optional<bool> more = log.takeNew();
         if (!more) { return std::nullopt; }
         Found look = lookIn(store, key, now);
         if (look) { look->more = *more; }
@@ -715,6 +718,7 @@ void EqslService::tellState(std::function<void(QJsonObject)> answer)
         std::optional<Look> look;
         std::optional<QVector<ServiceQueue::Refusal>> refusals;
         std::optional<int> older;
+        std::optional<ServiceLog::Before> before;
     };
     const QDateTime now = m_now();
     m_logbook->worker()->ask<Read>(this, [key = key(), now](LogbookStore& store) {
@@ -722,7 +726,9 @@ void EqslService::tellState(std::function<void(QJsonObject)> answer)
         read.look = lookIn(store, key, now);
         read.refusals = ServiceQueue(store, QString::fromLatin1(EqslLog::kService), QString::fromLatin1(EqslLog::kDestination),
                                      key).refusals();
-        read.older = EqslLog(store).older(dayOf(now));
+        EqslLog log(store);
+        read.older = log.older(ServiceLog::dayOf(now));
+        read.before = log.before();
         return read;
     }, [this, answer = std::move(answer)](const Read& read) {
         if (!read.look) {
@@ -764,6 +770,10 @@ void EqslService::tellState(std::function<void(QJsonObject)> answer)
                         {"lastOk", timeIn(look.status.lastSuccess)}, {"nextTry", timeIn(look.status.nextAttempt)},
                         {"inboxAt", timeIn(inboxAt)}, {"confirmed", m_confirmed}, {"notInLog", m_notInLog}};
         if (read.older) { out.insert("older", *read.older); }
+        if (read.before) {
+            out.insert("before", read.before->contacts);
+            out.insert("beforeDay", read.before->day.isValid() ? read.before->day.date().toString(Qt::ISODate) : QString());
+        }
         answer(out);
     });
 }
@@ -805,7 +815,7 @@ void EqslService::changeSettings(const QJsonObject& request, const LogDevice& de
         return;
     }
     const std::optional<bool> older = request.value("older").isBool() ? std::optional(request.value("older").toBool()) : std::nullopt;
-    m_logbook->worker()->ask<QJsonObject>(this, [on, older, device, no, gone, today = dayOf(m_now())](LogbookStore& store) {
+    m_logbook->worker()->ask<QJsonObject>(this, [on, older, device, no, gone, today = ServiceLog::dayOf(m_now())](LogbookStore& store) {
         EqslLog log(store);
         if (device.isRemoved()) { return refusal(gone); }
         if (on && !older) {
@@ -898,12 +908,15 @@ void EqslService::tried(const ServiceReply& reply)
                 : tr("The Core could not keep this sign-in.")));
             return;
         }
+        // Before use(), which begins to send.
+        m_logbook->worker()->ask<bool>(this, [account = accountOf(trial->signIn)](LogbookStore& store) {
+            return EqslLog(store).useAccount(account).value_or(false);
+        }, [trial](bool isNew) { trial->answer({{"ok", true}, {"newAccount", isNew}}); });
         use(trial->signIn, true);
         // It may be another account, so its whole inbox is read once.
         m_checkNow = true;
         m_checkAll = true;
         m_checked.clear();
-        trial->answer({{"ok", true}});
     });
 }
 

@@ -74,7 +74,8 @@ public:
         ServiceProblem problem{ServiceProblem::BadAnswer}; // None unless the key or the answer is no good.
         QString reason;
         QString logId;
-        QString callsign;   // Whose logbook it is, when it says so.
+        QString callsign;   // Whose logbook it is, when it says so,
+        QString book;       // and QRZ's number of it.
         qint64 lastId{-1};  // The highest that it names.
         int count{0};
         QByteArray adif;
@@ -82,6 +83,8 @@ public:
         bool whole{false};
     };
     static Reply read(const QByteArray& body);
+    // What the log keeps about sending to it. For the log's thread.
+    static ServiceLog logIn(LogbookStore& store);
     // A contact as it is sent, without what is nobody else's business.
     static QByteArray recordFor(const QByteArray& adif);
 
@@ -107,7 +110,7 @@ private:
     ServiceQueue::Key key() const;
     QString option(const char* name) const;
     bool isOtherCallsign() const;
-    static ServiceLog logIn(LogbookStore& store);
+    static QString accountOf(const SignIn& signIn);
     static std::optional<Look> lookIn(LogbookStore& store, const ServiceQueue::Key& key, const QDateTime& now);
     void step();
     void looked(const Look& look);

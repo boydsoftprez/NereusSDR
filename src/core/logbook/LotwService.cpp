@@ -31,6 +31,7 @@ namespace NereusSDR {
 namespace {
 
 // LoTW makes the report while it is waited for, which can take minutes.
+constexpr int kMostLeftOut = 100; // Those that are named.
 constexpr int kQuietMs = 3 * 60 * 1000;
 constexpr int kWholeMs = 10 * 60 * 1000;
 constexpr int kBetweenMs = 500;               // From one request to the next.
@@ -60,12 +61,38 @@ QString endingFor(int waiting)
 
 QString timeIn(const QDateTime& at) { return at.isValid() ? at.toUTC().toString(Qt::ISODate) : QString(); }
 
-QDateTime dayOf(const QDateTime& now) { return now.toUTC().date().startOfDay(QTimeZone::utc()); }
+QString countOf(int contacts)
+{
+    return contacts == 1 ? QStringLiteral("1 contact")
+                         : QStringLiteral("%1 contacts").arg(QLocale(QLocale::English, QLocale::UnitedStates).toString(contacts));
+}
+
+// As far as TQSL tells.
+QString wordsFor(const LotwLog::LeftOut& left)
+{
+    QStringList out;
+    if (left.all > 0) { out << QStringLiteral("TQSL left out %1.").arg(countOf(left.all)); }
+    if (left.some > 0) { out << QStringLiteral("TQSL left out some of %1 and does not say which.").arg(countOf(left.some)); }
+    if (out.isEmpty()) { return {}; }
+    return out.join(u' ') + (left.all + left.some == 1 ? QStringLiteral(" LoTW had it already, or it is outside the dates of your certificate.")
+                                                       : QStringLiteral(" LoTW had them already, or they are outside the dates of your certificate."));
+}
 
 QDateTime lastNight(const QDateTime& now)
 {
     const QDateTime tonight(now.date(), QTime(kNightHour, 0), now.timeZone());
     return tonight <= now ? tonight : tonight.addDays(-1);
+}
+
+// What only one of them says is no difference. A grid can be longer than another.
+bool isSameStation(const LotwLog::Station& a, const LotwLog::Station& b)
+{
+    const auto fits = [](const QString& one, const QString& other) {
+        const qsizetype size = std::min(one.size(), other.size());
+        return size == 0 || one.left(size).compare(other.left(size), Qt::CaseInsensitive) == 0;
+    };
+    return (a.callsign.isEmpty() || b.callsign.isEmpty() || a.callsign.compare(b.callsign, Qt::CaseInsensitive) == 0)
+        && fits(a.grid, b.grid);
 }
 
 bool isPlainText(const QString& value)
@@ -417,7 +444,7 @@ void LotwService::request(const QJsonObject& request, const LogDevice& device, s
     } else if (what == "set") {
         changeSettings(request, device, std::move(answer));
     } else if (what == "retry") {
-        retry(device, std::move(answer));
+        retry(request.value("leftOut").toBool(), device, std::move(answer));
     } else {
         answer(refusal(tr("LoTW does not know that request.")));
     }
@@ -446,32 +473,54 @@ void LotwService::lend(const QJsonObject& request, const LogDevice& device, Answ
         }
         locations.emplace();
         for (const QJsonValue& name : named) { locations->append(name.toString()); }
-        for (const QString& name : std::as_const(*locations)) { m_offered.insert(name, now); }
     } else {
         m_offered.insert(QString(), now);
     }
     m_offered.removeIf([&now](const auto& one) { return one.value().secsTo(now) > kOfferedSec; });
-    fill([this, locations, device, answer] {
+    // Whose station each of them is on that computer, when it says so.
+    QHash<QString, LotwLog::Station> stations;
+    for (const QJsonValue& one : request.value("stations").toArray()) {
+        stations.insert(one["name"].toString(), {one["callsign"].toString().trimmed(), one["grid"].toString().trimmed()});
+    }
+    fill([this, locations, stations, device, answer] {
         if (!m_logbook) { return; }
         struct Offer {
             std::optional<LotwLog::Lot> lot;
             QString problem;
             std::optional<QVector<LotwLog::Course>> courses;
+            std::optional<QStringList> locations; // Without another station's of the same name.
         };
         const QDateTime now = m_now();
         const QDateTime night = lastNight(now);
-        m_logbook->worker()->ask<Offer>(this, [locations, device, now, night](LogbookStore& store) {
+        m_logbook->worker()->ask<Offer>(this, [locations, stations, device, now, night](LogbookStore& store) {
             Offer out;
+            out.locations = locations;
             if (device.isRemoved()) {
                 out.problem = QStringLiteral("This device is no longer paired with the Core.");
                 return out;
             }
             LotwLog log(store);
-            out.lot = log.lend(now, night, locations);
+            if (out.locations && !stations.isEmpty()) {
+                const std::optional<QVector<LotwLog::Place>> places = log.places();
+                for (const LotwLog::Place& place : places.value_or(QVector<LotwLog::Place>())) {
+                    if (!place.tqsl || !stations.contains(*place.tqsl)) { continue; }
+                    const std::optional<LotwLog::Station> chosen = log.stationOf(place.name);
+                    if (!chosen || !isSameStation(*chosen, stations.value(*place.tqsl))) { out.locations->removeAll(*place.tqsl); }
+                }
+                if (!store.error().isEmpty()) {
+                    out.problem = store.error();
+                    return out;
+                }
+            }
+            out.lot = log.lend(now, night, out.locations);
             if (!out.lot && !store.error().isEmpty()) { out.problem = store.error(); }
             if (!out.lot) { out.courses = log.courses(now, night); }
             return out;
-        }, [now, night, locations, answer](const Offer& offer) {
+        }, [this, now, night, answer](const Offer& offer) {
+            const std::optional<QStringList>& locations = offer.locations;
+            if (locations) {
+                for (const QString& name : *locations) { m_offered.insert(name, now); }
+            }
             if (!offer.problem.isEmpty()) {
                 answer(refusal(offer.problem));
             } else if (offer.lot) {
@@ -540,10 +589,10 @@ void LotwService::readSince(const QJsonObject& request, const LogDevice& device,
     });
 }
 
-void LotwService::retry(const LogDevice& device, Answer answer)
+void LotwService::retry(bool leftOut, const LogDevice& device, Answer answer)
 {
-    m_logbook->worker()->ask<bool>(this, [device](LogbookStore& store) {
-        return !device.isRemoved() && LotwLog(store).sendNow();
+    m_logbook->worker()->ask<bool>(this, [leftOut, device](LogbookStore& store) {
+        return !device.isRemoved() && (leftOut ? LotwLog(store).sendLeftOut() : LotwLog(store).sendNow());
     }, [this, answer = std::move(answer)](bool ok) {
         if (!ok) {
             answer(refusal(tr("The logbook could not be changed. Try again in a moment.")));
@@ -622,10 +671,13 @@ void LotwService::tellState(Answer answer)
         struct Read {
             std::optional<Look> look;
             std::optional<int> older;
+            std::optional<LotwLog::Before> before;
+            std::optional<LotwLog::LeftOut> left;
         };
         const QDateTime now = m_now();
         m_logbook->worker()->ask<Read>(this, [key = key(), now](LogbookStore& store) {
-            return Read{lookIn(store, key, now), LotwLog(store).older(dayOf(now))};
+            LotwLog log(store);
+            return Read{lookIn(store, key, now), log.older(LotwLog::dayOf(now)), log.before(), log.leftOut(kMostLeftOut)};
         }, [this, answer](const Read& read) {
             if (!read.look) {
                 answer(refusal(tr("The logbook could not be read. Try again in a moment.")));
@@ -677,6 +729,19 @@ void LotwService::tellState(Answer answer)
                             {"confirmationsAt", timeIn(look.reading.lastSuccess)}, {"confirmed", m_confirmed},
                             {"notInLog", m_notInLog}};
             if (read.older) { out.insert("older", *read.older); }
+            if (read.before) {
+                out.insert("before", read.before->contacts);
+                out.insert("beforeDay", read.before->day.isValid() ? read.before->day.date().toString(Qt::ISODate) : QString());
+            }
+            if (read.left) {
+                QJsonArray left;
+                for (const LotwLog::LeftOut::Contact& one : read.left->contacts) {
+                    left.append(QJsonObject{{"uid", one.uid.toString(QUuid::WithoutBraces)}, {"call", one.call}, {"at", timeIn(one.at)}});
+                }
+                out.insert("leftOut", read.left->all + read.left->some);
+                out.insert("leftOutWords", wordsFor(*read.left));
+                out.insert("leftOutContacts", left);
+            }
             answer(out);
         });
     });
@@ -699,10 +764,16 @@ void LotwService::changeSettings(const QJsonObject& request, const LogDevice& de
             answer(refusal(tr("That is not a location in TQSL.")));
             return;
         }
-        m_logbook->worker()->ask<QString>(this, [place, tqsl, device, no, gone](LogbookStore& store) {
+        const LotwLog::Station station{name.isEmpty() ? QString() : request.value("callsign").toString().trimmed().left(kLongestLocation),
+                                       name.isEmpty() ? QString() : request.value("grid").toString().trimmed().left(kLongestLocation)};
+        m_logbook->worker()->ask<QString>(this, [place, tqsl, station, device, no, gone](LogbookStore& store) {
             if (device.isRemoved()) { return gone; }
-            return LotwLog(store).setPlace(place, tqsl) ? QString() : no;
-        }, [answer](const QString& problem) { answer(problem.isEmpty() ? QJsonObject{{"ok", true}} : refusal(problem)); });
+            LotwLog log(store);
+            return log.setStation(place, station) && log.setPlace(place, tqsl) ? QString() : no;
+        }, [this, name, answer](const QString& problem) {
+            m_offered.remove(name); // It may be another station's from now on.
+            answer(problem.isEmpty() ? QJsonObject{{"ok", true}} : refusal(problem));
+        });
         return;
     }
     if (!request.value("enabled").isBool()) {
@@ -711,7 +782,7 @@ void LotwService::changeSettings(const QJsonObject& request, const LogDevice& de
     }
     const bool on = request.value("enabled").toBool();
     const std::optional<bool> older = request.value("older").isBool() ? std::optional(request.value("older").toBool()) : std::nullopt;
-    m_logbook->worker()->ask<QJsonObject>(this, [on, older, device, no, gone, today = dayOf(m_now())](LogbookStore& store) {
+    m_logbook->worker()->ask<QJsonObject>(this, [on, older, device, no, gone, today = LotwLog::dayOf(m_now())](LogbookStore& store) {
         LotwLog log(store);
         if (device.isRemoved()) { return refusal(gone); }
         if (on && !older) {

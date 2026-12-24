@@ -2,6 +2,9 @@
 // no-port-check: NereusSDR-original station logbook messages.
 #include "LogbookWire.h"
 #include "Contests.h"
+#include "EqslLog.h"
+#include "LotwLog.h"
+#include "QrzLogbook.h"
 #include "ServiceQueue.h"
 
 #include <QJsonArray>
@@ -185,9 +188,28 @@ Answer history(LogbookStore& store, const QJsonObject& request)
                                {"more", sent < changes.size()}})};
 }
 
-// Contacts the operator chose go to the logging services.
+// Contacts the operator chose go to every logging service that is turned on.
+// `destination` is Wavelog's, or empty while that is off. With "names" true
+// nothing is sent, and the answer only says which services those are.
 Answer sendToServices(LogbookStore& store, const QJsonObject& request, const QString& destination)
 {
+    if (!store.upgradeNotice().isEmpty()) { return {refusal(problemWith(store))}; }
+    const QString wavelog = QStringLiteral("wavelog");
+    QJsonArray services;
+    if (!destination.isEmpty()) { services.append(wavelog); }
+    struct Log {
+        const char* service;
+        ServiceLog log;
+    };
+    Log logs[]{{EqslLog::kService, EqslLog(store)}, {LotwLog::kService, LotwLog(store)}, {QrzLogbook::kService, QrzLogbook::logIn(store)}};
+    for (Log& one : logs) {
+        const std::optional<bool> isOn = one.log.isOn();
+        if (!isOn) { return {refusal(problemWith(store))}; }
+        if (*isOn) { services.append(QString::fromLatin1(one.service)); }
+    }
+    if (request.value("names").toBool()) {
+        return {textOf(QJsonObject{{"v", kVersion}, {"type", "send"}, {"ok", true}, {"services", services}})};
+    }
     QVector<QUuid> contacts;
     for (const QJsonValue& uid : request.value("uids").toArray()) {
         contacts.append(QUuid(uid.toString()));
@@ -195,17 +217,37 @@ Answer sendToServices(LogbookStore& store, const QJsonObject& request, const QSt
     }
     if (contacts.isEmpty()) { return {refusal(QString::fromLatin1(kUnread))}; }
     if (contacts.size() > kMaxContacts) { return {tooLarge()}; }
-    if (!store.upgradeNotice().isEmpty()) { return {refusal(problemWith(store))}; }
-    if (destination.isEmpty()) {
+    if (services.isEmpty()) {
         return {textOf(QJsonObject{{"v", kVersion}, {"type", "send"}, {"ok", false},
                                    {"reason", "No logging service is set up to take contacts."}})};
     }
-    const QString service = QStringLiteral("wavelog");
-    const std::optional<ServiceQueue::Added> added = ServiceQueue(store, service, destination).add(contacts);
-    if (!added) { return {refusal(problemWith(store))}; }
-    return {textOf(QJsonObject{{"v", kVersion}, {"type", "send"}, {"ok", true}, {"services", QJsonArray{service}},
-                               {"waiting", added->waiting}, {"there", added->there}, {"missing", added->missing}}),
-            added->waiting > 0, {}};
+    // Each contact counts once: it waits for a service, or all have it.
+    int waiting = 0, there = 0, missing = 0;
+    QStringList to; // Not those that have them all already.
+    for (const QUuid& contact : std::as_const(contacts)) {
+        ServiceQueue::Added all;
+        const auto count = [&all, &to](const QString& service, const std::optional<ServiceQueue::Added>& added) {
+            if (!added) { return false; }
+            if (added->waiting > 0 && !to.contains(service)) { to.append(service); }
+            all.waiting += added->waiting;
+            all.there += added->there;
+            all.missing += added->missing;
+            return true;
+        };
+        if (!destination.isEmpty() && !count(wavelog, ServiceQueue(store, wavelog, destination).add({contact}))) {
+            return {refusal(problemWith(store))};
+        }
+        for (Log& one : logs) {
+            const QString service = QString::fromLatin1(one.service);
+            if (services.contains(service) && !count(service, one.log.add({contact}))) {
+                return {refusal(problemWith(store))};
+            }
+        }
+        (all.waiting > 0 ? waiting : all.there > 0 ? there : missing) += all.waiting + all.there + all.missing > 0 ? 1 : 0;
+    }
+    return {textOf(QJsonObject{{"v", kVersion}, {"type", "send"}, {"ok", true}, {"services", services},
+                               {"to", QJsonArray::fromStringList(to)}, {"waiting", waiting}, {"there", there}, {"missing", missing}}),
+            waiting > 0, {}};
 }
 
 // The contest the station is in.
