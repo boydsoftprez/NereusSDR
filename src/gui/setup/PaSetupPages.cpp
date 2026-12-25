@@ -430,7 +430,6 @@ namespace {
 void buildPhase8WarningRows(
     QLabel*& noPaSupportBanner,
     QLabel*& ganymedeWarning,
-    QLabel*& psWarning,
     QWidget* parent,
     QBoxLayout* contentLayout)
 {
@@ -451,15 +450,6 @@ void buildPhase8WarningRows(
     ganymedeWarning->setWordWrap(true);
     ganymedeWarning->setVisible(false);
     contentLayout->insertWidget(contentLayout->count() - 1, ganymedeWarning);
-
-    psWarning = new QLabel(QStringLiteral(
-        "PA Profile / TX Profile recovery linkage active. PureSignal "
-        "feedback can re-tune the PA gain table; see Setup -> Transmit "
-        "-> PureSignal for details."), parent);
-    psWarning->setStyleSheet(bannerInfoStyle());
-    psWarning->setWordWrap(true);
-    psWarning->setVisible(false);
-    contentLayout->insertWidget(contentLayout->count() - 1, psWarning);
 }
 } // namespace
 
@@ -494,7 +484,6 @@ PaGainByBandPage::PaGainByBandPage(RadioModel* model, QWidget* parent)
         // dropped in v0.3.2 cleanup; ATT-on-TX UI lands with PureSignal in
         // Phase 3M-4 — see CHANGELOG ATT-on-TX entry.)
         buildPhase8WarningRows(m_noPaSupportBanner, m_ganymedeWarning,
-                               m_psWarning,
                                this, contentLayout());
         // The calibration panel, so applyCapabilityVisibility() and
         // calibrationPanelForTest() have a target in the model-less path.
@@ -739,7 +728,8 @@ PaGainByBandPage::PaGainByBandPage(RadioModel* model, QWidget* parent)
         disableUnusedPowerCell(m_useMaxPowerChecks[n], QStringLiteral(
             "Use Max does not limit power on %1. The RF Power and Tune limits do.")
             .arg(bandLabel(band)));
-        grid->addWidget(m_useMaxPowerChecks[n], row, kColUseMaxPower);
+        // Under its heading, however wide the column is.
+        grid->addWidget(m_useMaxPowerChecks[n], row, kColUseMaxPower, Qt::AlignCenter);
         wireUseMaxCheck(m_useMaxPowerChecks[n], band);
 
         ++row;
@@ -749,6 +739,10 @@ PaGainByBandPage::PaGainByBandPage(RadioModel* model, QWidget* parent)
     // fit the Settings window, so the table scrolls sideways inside its own
     // frame (the page itself never does).
     auto* gainFrame = new SetupFit::SidewaysFrame(this);
+    // A wide window's spare width goes to the right of the table, not into
+    // the last column.
+    grid->setColumnStretch(kColUseMaxPower + 1, 1);
+
     gainFrame->setObjectName(QStringLiteral("paGainTableFrame"));
     gainFrame->setWidget(gainGroup);
     contentLayout()->insertWidget(contentLayout()->count() - 1, gainFrame);
@@ -833,7 +827,6 @@ PaGainByBandPage::PaGainByBandPage(RadioModel* model, QWidget* parent)
     //
     // - m_noPaSupportBanner   shown when !caps.hasPaProfile
     // - m_ganymedeWarning     shown when caps.canDriveGanymede
-    // - m_psWarning           shown when caps.hasPureSignal
     //
     // (m_attOnTxWarning was originally part of this block but was dropped in
     //  v0.3.2 cleanup — see CHANGELOG ATT-on-TX entry. The ATT-on-TX UI lands
@@ -862,15 +855,6 @@ PaGainByBandPage::PaGainByBandPage(RadioModel* model, QWidget* parent)
     m_ganymedeWarning->setWordWrap(true);
     m_ganymedeWarning->setVisible(false);
     contentLayout()->insertWidget(contentLayout()->count() - 1, m_ganymedeWarning);
-
-    m_psWarning = new QLabel(QStringLiteral(
-        "PA Profile / TX Profile recovery linkage active. PureSignal "
-        "feedback can re-tune the PA gain table; see Setup -> Transmit "
-        "-> PureSignal for details."), this);
-    m_psWarning->setStyleSheet(bannerInfoStyle());
-    m_psWarning->setWordWrap(true);
-    m_psWarning->setVisible(false);
-    contentLayout()->insertWidget(contentLayout()->count() - 1, m_psWarning);
 
     // Initial population.
     rebuildProfileCombo();
@@ -1148,13 +1132,6 @@ void PaGainByBandPage::applyCapabilityVisibility(const BoardCapabilities& caps)
         m_ganymedeWarning->setVisible(caps.canDriveGanymede);
     }
 
-    // ── PA / TX-Profile recovery linkage warning ────────────────────────
-    // PS-capable radios only. The warning describes future 3M-4 PS feedback
-    // behaviour; the gate itself is dormant until the PS feedback DDC lands.
-    if (m_psWarning) {
-        m_psWarning->setVisible(caps.hasPureSignal);
-    }
-
     // From Thetis setup.cs:19920 [v2.10.3.15] //N1GP G2E added:
     //   chkAutoPACalibrate.Visible = false;  (in ANAN_G2E case)
     // G2E sets allowsAutoPaCalibrate=false; all other boards default true.
@@ -1212,11 +1189,6 @@ bool PaGainByBandPage::isNoPaSupportBannerVisibleForTest() const
 bool PaGainByBandPage::isGanymedeWarningVisibleForTest() const
 {
     return m_ganymedeWarning && m_ganymedeWarning->isVisibleTo(this);
-}
-
-bool PaGainByBandPage::isPsWarningVisibleForTest() const
-{
-    return m_psWarning && m_psWarning->isVisibleTo(this);
 }
 #endif
 
@@ -2274,8 +2246,9 @@ void PaWattMeterPage::buildBandCorrection(RadioModel* radio)
     note->setWordWrap(true);
     layout->addWidget(note);
 
-    // Four bands to a row, so all eleven fit without scrolling sideways.
-    constexpr int kBandsPerRow = 4;
+    // Three bands to a row, so the smallest Setup window shows them all
+    // without scrolling sideways.
+    constexpr int kBandsPerRow = 3;
     auto* grid = new QGridLayout;
     grid->setHorizontalSpacing(8);
     grid->setVerticalSpacing(6);

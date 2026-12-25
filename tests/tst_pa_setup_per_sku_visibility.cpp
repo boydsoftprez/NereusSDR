@@ -16,7 +16,6 @@
 //   caps.hasPaProfile        — false → PaGainByBandPage disabled + banner shown
 //   caps.isRxOnlySku         — true  → entire PA category should hide
 //   caps.canDriveGanymede    — true  → Ganymede 500W warning visible
-//   caps.hasPureSignal       — true  → PA/TX-Profile recovery warning visible
 //
 // ATT-on-TX visibility was tested in v0.3.2-rc; the m_attOnTxWarning label
 // was dropped in the v0.3.2 pre-tag cleanup pass (PR follow-up to 3M-4).
@@ -59,7 +58,6 @@ private slots:
     // ── Edge cases:
     void rxOnly_sku_disables_pa_page();
     void andromeda_sku_shows_ganymede_warning();
-    void puresignal_radio_shows_ps_warning();
 
     // ── D3: chkAutoPACalibrate visibility per allowsAutoPaCalibrate ────────
     // From Thetis setup.cs:19920 [v2.10.3.15] //N1GP G2E added:
@@ -160,7 +158,6 @@ void TstPaSetupPerSkuVisibility::hpsdrModel_hermes_pa_enabled()
     QVERIFY(page.isPaEditorEnabledForTest());
     QVERIFY(!page.isNoPaSupportBannerVisibleForTest());
     QVERIFY(!page.isGanymedeWarningVisibleForTest());
-    QVERIFY(!page.isPsWarningVisibleForTest());
 }
 
 void TstPaSetupPerSkuVisibility::hpsdrModel_anan10_pa_enabled()
@@ -309,18 +306,6 @@ void TstPaSetupPerSkuVisibility::andromeda_sku_shows_ganymede_warning()
              "Andromeda console (canDriveGanymede=true) must show the Ganymede 500W follow-up warning row");
 }
 
-// PureSignal-active radio: PA/TX-Profile recovery linkage warning.
-void TstPaSetupPerSkuVisibility::puresignal_radio_shows_ps_warning()
-{
-    PaGainByBandPage page(/*model=*/nullptr);
-    page.applyCapabilityVisibility(
-        makeCapsForVisibility(/*hasPa=*/true, /*rxOnly=*/false,
-                               /*ganymede=*/false, /*ps=*/true,
-                               /*stepAttCal=*/true));
-    QVERIFY(page.isPaEditorEnabledForTest());
-    QVERIFY2(page.isPsWarningVisibleForTest(),
-             "PureSignal-capable radio must show the PA/TX-Profile recovery linkage warning");
-}
 
 // ATT-on-TX warning dropped in v0.3.2 cleanup; see 3M-4 follow-up issue.
 // The original test case (no_step_atten_cal_hides_att_on_tx_warning) was

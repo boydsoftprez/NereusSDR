@@ -79,6 +79,9 @@
 ### Radio control
 
 - **Switch CW break-in and QSK, and set the CW speed**, from a key, a MIDI
+- In a wide window, the **Use Max** heading on that page sits over its boxes.
+  The line that said PureSignal can re-tune the gain table is gone, because it
+  never does.
   controller or a deck. New actions also cover the peak filter, RIT, XIT, the
   filter's width, shift and edges, and CWL and CWU. None has a default key.
   Thanks to Simo (IU3QEZ).

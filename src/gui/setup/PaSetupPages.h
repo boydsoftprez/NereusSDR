@@ -342,7 +342,6 @@ public:
     bool isPaEditorEnabledForTest()           const;
     bool isNoPaSupportBannerVisibleForTest()  const;
     bool isGanymedeWarningVisibleForTest()    const;
-    bool isPsWarningVisibleForTest()          const;
 
     /// Inject a name string consumed by the next New / Copy click instead of
     /// opening QInputDialog::getText. Cleared after consumption.
@@ -522,7 +521,6 @@ private:
     //  surface is added back when PS arrives.)
     QLabel* m_noPaSupportBanner{nullptr};   // shown when !caps.hasPaProfile
     QLabel* m_ganymedeWarning{nullptr};     // shown when caps.canDriveGanymede
-    QLabel* m_psWarning{nullptr};           // shown when caps.hasPureSignal
 
     // Phase 8 of #167: model-less placeholder. Set only when the page is
     // constructed without a live RadioModel (test fixture / headless
