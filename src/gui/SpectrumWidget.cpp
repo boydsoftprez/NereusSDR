@@ -8,6 +8,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - A wheel turn on a flag's digit goes on when the flag has slid
+//                out from under the pointer (VfoWidget::continueDigitTurn).
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-21 - J.J. Boyd (KG4VCF), assisted by OpenAI Codex. Adapted
 //                Joe Torrey's (WD5Y) per-row waterfall palette from
 //                a977d5341 (#915) to live and recalled rows.
@@ -18203,6 +18206,12 @@ void SpectrumWidget::leaveEvent(QEvent* event)
 
 void SpectrumWidget::wheelEvent(QWheelEvent* event)
 {
+    // A wheel turn on a flag's digit goes on when the flag has slid out from
+    // under the pointer (VfoWidget::continueDigitTurn).
+    for (VfoWidget* flag : std::as_const(m_vfoWidgets)) {
+        if (flag && flag->continueDigitTurn(event)) { return; }
+    }
+
     // One answer per event for every branch below: -1, 0 or +1, one step
     // per mouse notch or per 15 px of trackpad travel (WheelStepAccumulator).
     // A trackpad sends many small events a second, and each used to be a

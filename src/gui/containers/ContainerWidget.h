@@ -358,6 +358,21 @@ public:
     double windowScale() const { return m_windowScale; }
     bool edgeMovesOffered() const { return m_edgeMovesOffered; }
 
+    // --- Keep this width (a panel docked at the top or bottom) ---
+    /// Config key of the kept width, in px; absent while the panel shares
+    /// the strip as the others do.
+    static constexpr const char* kKeepWidthConfigKey = "keepWidthPx";
+    int keptWidth() const { return m_keptWidth; }
+    void setKeptWidth(int width);
+    /// The strip holds the panel at its kept width, or lets it share the
+    /// room (EdgeDockStrip::applyKeptWidths).
+    void holdKeptWidth(bool hold);
+    /// Why this panel cannot keep a width where it is; empty when it can.
+    QString keepWidthUnavailableReason() const;
+
+    /// Fills the header's options menu.
+    void populateWorkspaceMenu(QMenu& menu);
+
     // --- Axis Lock ---
     AxisLock axisLock() const { return m_axisLock; }
     void setAxisLock(AxisLock lock);
@@ -589,6 +604,9 @@ signals:
     // top, or not, from the header's pin or the Options menu. The widget
     // has already taken the state; the owner saves it.
     void pinOnTopRequested(bool pin);
+    // Workspace preview: Keep this width was ticked (the width to keep) or
+    // cleared (0). The owner saves it.
+    void keepWidthRequested(int width);
     // Workspace preview: the options menu's Arrange workspace.
     void arrangeWorkspaceRequested(bool active);
     // Workspace preview: a source menu choice, kActiveSliceSource or 1..4.
@@ -671,10 +689,12 @@ private:
     QSize qrzFrameSize() const;
     void resizeQrzFrame(const QSize& frame);
     void requestPinOnTop(bool pin);
-    void populateWorkspaceMenu(QMenu& menu);
     // Copy to Workspace, in the options and right-click menus; nothing
     // when there is no other workspace.
     void addCopyToWorkspaceMenu(QMenu& menu);
+    void addKeepWidthAction(QMenu& menu);
+    // The least and most width: the content's floor, or the kept width.
+    void updateWidthLimits();
     void buildUI();
     void updateTitleBar();
     void updateTitle();
@@ -734,6 +754,8 @@ private:
     bool m_resizing{false};
     AxisLock m_axisLock{AxisLock::TopLeft};
     bool m_pinOnTop{false};
+    int  m_keptWidth{0};
+    bool m_holdsKeptWidth{false};
 
     // --- Properties (defaults from Thetis ucMeter.cs:95-103) ---
     bool m_border{false};             // off unless chosen (JJ, 2026-12-06)

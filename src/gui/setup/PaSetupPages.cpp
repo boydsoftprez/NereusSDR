@@ -11,6 +11,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - PA gain calibration: Esc stops the run from any window.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - Max W and Use Max say where the power limits are.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25: PA gain calibration from a remote window. See the header.
@@ -281,6 +283,7 @@
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
@@ -292,6 +295,7 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QHideEvent>
+#include <QKeyEvent>
 #include <QKeySequence>
 #include <QInputDialog>
 #include <QLabel>
@@ -1989,6 +1993,15 @@ void PaGainByBandPage::refreshCalUi()
     m_calGoButton->setEnabled(prompt && mine);
     m_calSkipButton->setEnabled(prompt && mine);
     m_calStopButton->setEnabled((prompt || keying) && mayStop);
+    const bool watchEscape = (prompt || keying) && mine;
+    if (watchEscape != m_calWatchesEscape) {
+        m_calWatchesEscape = watchEscape;
+        if (watchEscape) {
+            qApp->installEventFilter(this);
+        } else {
+            qApp->removeEventFilter(this);
+        }
+    }
     m_calKeepButton->setVisible(askKeep);
     m_calRevertButton->setVisible(askKeep);
     m_calKeepButton->setEnabled(mine);
@@ -2099,6 +2112,27 @@ void PaGainByBandPage::refreshCalUi()
         m_calRunActive = active;
         applyPaSettingsGate();
     }
+}
+
+bool PaGainByBandPage::eventFilter(QObject* watched, QEvent* event)
+{
+    if (m_calWatchesEscape
+        && (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress)) {
+        auto* key = static_cast<QKeyEvent*>(event);
+        if (key->key() == Qt::Key_Escape
+            && (key->modifiers() & ~Qt::KeypadModifier) == Qt::NoModifier) {
+            event->accept();
+            // An accepted ShortcutOverride comes back as the key press, ahead
+            // of any shortcut that uses Esc.
+            if (event->type() == QEvent::KeyPress) {
+                if (RadioModel* radio = model()) {
+                    radio->requestPaGainCalibrationStop();
+                }
+            }
+            return true;
+        }
+    }
+    return SetupPage::eventFilter(watched, event);
 }
 
 void PaGainByBandPage::hideEvent(QHideEvent* event)

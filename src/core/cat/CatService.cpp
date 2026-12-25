@@ -52,6 +52,11 @@ Added extended CAT commands for APF funtions - May 2017.
 
 // Ported from Thetis Project Files/Source/Console/CAT/SerialPortPTT.cs and CATCommands.cs
 // Modification history (NereusSDR):
+// 2026-12-25 - The Input PTT port's RTS and DTR lines are on while it is used,
+//              a release counts only once they settle, and with no slice
+//              chosen the switch keys the transmit slice. Joe Torrey (WD5Y)
+//              reported the switch box that did not key. J.J. Boyd (KG4VCF),
+//              AI-assisted via Anthropic Claude Code.
 // 2026-10-04 - Complete accepted nested PTT ingress retirement and preserve
 //              replacement sampling on a retained shared serial transport.
 //              J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
@@ -962,6 +967,10 @@ void CatService::startPtt() {
         const bool opened = input->transport->start(serial);
         if (!currentOperation() || m_ptt != input || !opened) { return; }
     }
+    // Before the first sample, so a switch or loopback fed by the lines is
+    // first seen as it really is.
+    input->transport->setOutputLines(true);
+    input->linesOn.start();
     const bool sampled = input->transport->setPinSampling(true);
     if (!currentOperation() || m_ptt != input || !sampled) { return; }
     setPttState(input->armed ? "Armed" : "Waiting for release");
@@ -978,6 +987,7 @@ void CatService::stopPtt() {
         && self->m_ptt->transport == input->transport;
     if (!replacementOwnsTransport) {
         input->transport->setPinSampling(false);
+        input->transport->setOutputLines(false);
         if (input->separate) { input->transport->stop(); }
     }
     if (self && generation == m_lifecycleGeneration && !m_ptt) { setPttState("Stopped"); }
@@ -992,6 +1002,7 @@ void CatService::applyPttSample(int channel, bool cts, bool dsr) {
     const QPointer<CatService> self(this);
     const quint64 generation = m_lifecycleGeneration;
     if (!asserted) {
+        if (!input->armed && !input->asserted && input->linesOn.elapsed() < m_pttLineSettleMs) { return; }
         // Only the release edge cancels a CAT TX held for the end of the
         // walk back to receive; an idle pin, sampled every 20 ms, does
         // not. Thetis ORs the pin into cat_ptt (console.cs:25476-25477
@@ -1010,6 +1021,10 @@ void CatService::applyPttSample(int channel, bool cts, bool dsr) {
     if (selected == input->binding.primarySliceId) { target = m_adapter.resolveSlice(input->binding, CatVfo::Primary); }
     else if (input->binding.secondarySliceId && selected == *input->binding.secondarySliceId) {
         target = m_adapter.resolveSlice(input->binding, CatVfo::Secondary);
+    } else if (input->binding.primarySliceId < 0 && !input->binding.secondarySliceId) {
+        // No slice is chosen for this CAT channel: the switch keys the slice
+        // that is already set to transmit.
+        target = m_model->sliceById(selected);
     }
     // No implicit slice selection or handoff: the coordinator receives the actual live selected target only.
     const bool accepted = target && m_txCoordinator.requestPtt(input->sessionId, selected);

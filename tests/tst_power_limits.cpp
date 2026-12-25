@@ -427,7 +427,8 @@ private slots:
         run->go();
         pump();
         QVERIFY(b.model.isTune());
-        QCOMPARE(b.tx().limitTunePowerForBand(Band::Band40m), 100);
+        QCOMPARE(b.tx().tunePowerLimit(), 100);
+        QCOMPARE(b.tx().limitTunePowerForBand(Band::Band40m), 5);
         const QString reason = b.model.requestPowerLimit(true, Band::Band40m, 50);
         QVERIFY(reason.contains(QStringLiteral("calibration")));
         QVERIFY(OperatorWording::isPlain(reason));
@@ -441,6 +442,7 @@ private slots:
         run->answerKeep(false);
         QTRY_VERIFY(tune40->isEnabled());
         QCOMPARE(tune40->value(), 5);
+        QCOMPARE(b.tx().tunePowerLimit(), 60);  // back on 20 m
     }
 
     // Pictures for a design review, in the black workspace look.

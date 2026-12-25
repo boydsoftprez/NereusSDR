@@ -323,8 +323,15 @@ private slots:
                 QTest::qWait(50);
             }
             const qint64 silent = s.core.now - from;
-            QVERIFY2(silent > RemoteTxWatchdog::kLinkCutMs - 100 && silent <= 3300,
+            // Keyed, the run ends as soon as the Core holds the silent
+            // device's RF, which leaves nothing to measure. At a prompt
+            // there is no RF to hold, and it ends at the cut.
+            const int limit = keyed ? RemoteTxWatchdog::kLinkHoldMs : RemoteTxWatchdog::kLinkCutMs;
+            QVERIFY2(silent > limit - 100 && silent <= limit + 300,
                      qPrintable(QString::number(silent)));
+            if (keyed) {
+                words = QStringLiteral("the connection to the device running the calibration");
+            }
         } else if (how == QLatin1String("remote transmit turned off")) {
             s.core.server->setRemoteTransmitAllowed(false);
         } else if (how == QLatin1String("device removed")) {

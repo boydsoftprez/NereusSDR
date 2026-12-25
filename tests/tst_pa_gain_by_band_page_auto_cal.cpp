@@ -190,6 +190,7 @@ private slots:
     void revert_answer_reaches_the_core();
     void results_table_lists_each_band();
     void escape_is_the_stop_shortcut();
+    void escape_stops_the_run_from_any_window();
     void hiding_the_page_stops_a_run();
     void hiding_the_page_leaves_the_keep_question_open();
     void panel_open_on_anvelina_disabled_on_hl2();
@@ -394,6 +395,54 @@ void TstPaGainByBandPageAutoCal::escape_is_the_stop_shortcut()
 {
     Bench b;
     QCOMPARE(b.page->calStopButtonForTest()->shortcut(), QKeySequence(Qt::Key_Escape));
+}
+
+void TstPaGainByBandPageAutoCal::escape_stops_the_run_from_any_window()
+{
+    // Another window of the program, which counts the Esc presses it gets.
+    class Other : public QWidget {
+    public:
+        int escapes = 0;
+    protected:
+        void keyPressEvent(QKeyEvent* event) override
+        {
+            escapes += event->key() == Qt::Key_Escape ? 1 : 0;
+        }
+    };
+    PaGainCalibrationRun::Timings slow = fastTimings();
+    slow.capMs = 600000;
+    slow.agreement = -1.0;       // no reading ever settles
+    slow.agreementWatts = -1.0;
+    Bench b(slow);
+    b.page->show();
+    Other other;
+    other.show();
+    other.activateWindow();
+    QVERIFY(QTest::qWaitForWindowExposed(&other));
+
+    QTest::keyClick(&other, Qt::Key_Escape);
+    QCOMPARE(other.escapes, 1);   // no run: Esc is the other window's
+
+    b.startOn({Band::Band20m});
+    b.page->calGoButtonForTest()->click();
+    QCOMPARE(b.run().state(), State::StepsKeying);
+    QTest::keyClick(&other, Qt::Key_A);
+    QCOMPARE(b.run().state(), State::StepsKeying);
+    QTest::keyClick(&other, Qt::Key_Escape);
+    QCOMPARE(b.run().state(), State::Done);
+    QVERIFY(!b.host.keyed);
+    QCOMPARE(b.run().message(), QStringLiteral("Stopped by the operator."));
+    QCOMPARE(other.escapes, 1);
+
+    QTest::keyClick(&other, Qt::Key_Escape);
+    QCOMPARE(other.escapes, 2);   // the run is over
+
+    // At a prompt too.
+    b.startOn({Band::Band20m});
+    QCOMPARE(b.run().state(), State::AwaitSteps);
+    QTest::keyClick(&other, Qt::Key_Escape);
+    QCOMPARE(b.run().state(), State::Done);
+    QCOMPARE(other.escapes, 2);
 }
 
 void TstPaGainByBandPageAutoCal::hiding_the_page_stops_a_run()

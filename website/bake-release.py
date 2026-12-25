@@ -27,7 +27,7 @@ args = parser.parse_args()
 if not re.fullmatch(r'v\d+\.\d+\.\d+', args.tag):
     sys.exit(f'Not a release tag: {args.tag}')
 if args.release_json:
-    release = json.loads(args.release_json.read_text())
+    release = json.loads(args.release_json.read_text(encoding='utf-8'))
 else:
     answer = subprocess.run(
         ['gh', 'release', 'view', args.tag, '--repo', REPO,
@@ -42,7 +42,7 @@ sizes = {a['name']: a['size'] for a in release['assets']}
 published = datetime.datetime.fromisoformat(release['publishedAt'].replace('Z', '+00:00'))
 stamp = published.astimezone(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
 
-page = args.page.read_text()
+page = args.page.read_text(encoding='utf-8')
 prefix = f'https://github.com/{REPO}/releases/download/{args.tag}/'
 linked = re.findall(re.escape(prefix) + r'([^"]+)"', page)
 if not linked:
@@ -67,6 +67,6 @@ page, listed = re.subn(r'(<time data-release-history datetime=")[^"]*(">)[^<]*(<
                        lambda m: f'{m.group(1)}{stamp}{m.group(2)}{published.day} {published:%b %Y}{m.group(3)}', page)
 if not (filled and dated and listed):
     sys.exit(f'Found {filled} sizes, {dated} release dates and {listed} history dates; expected all three')
-args.page.write_text(page)
+args.page.write_text(page, encoding='utf-8')
 print(f'{args.tag}: {filled} file sizes, {dated} release dates and {listed} history date, '
       f'published {stamp}; {len(set(linked))} linked files all present')

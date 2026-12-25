@@ -49,6 +49,9 @@
 //                host is asked before each key-down (keyRefusal) and the run
 //                stops when its TUNE has ended (keyOn). J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - remoteHeld, and SWR from measuredForwardWatts and
+//                measuredReflectedWatts. J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 // =================================================================
 
 // --- From console.cs ---
@@ -145,7 +148,8 @@ public:
     // unkeyed. False when the slice is not there afterwards (gone, locked,
     // or no longer the transmit slice).
     virtual bool selectBand(Band band) = 0;
-    // Sets the band's tune power to `watts`, raising its limit if needed.
+    // Sets the band's tune power to `watts` as the power TUNE uses, and
+    // lifts the Tune limit in use when it is lower.
     virtual void setTunePower(Band band, int watts) = 0;
     // Why TUNE cannot key now (the radio is on the air, another device holds
     // transmit, a safety block), or empty. Asked before every key-down and
@@ -155,6 +159,10 @@ public:
     virtual QString keyTune() = 0;
     // True while the TUNE keyTune() keyed is still on.
     virtual bool keyOn() const = 0;
+    // True when the RF has been held silent since keyTune(), even briefly,
+    // because the link of the remote device that keyed dropped out. The meter
+    // then says nothing about the PA.
+    virtual bool remoteHeld() const { return false; }
     // The end of a good reading: TUNE off, as the TUNE button.
     virtual void unkeyTune() = 0;
     // A stop: the RF is cut at once, without waiting for the transmit
@@ -166,6 +174,10 @@ public:
     virtual double forwardWatts() const = 0;
     virtual double reflectedWatts() const = 0;
     virtual quint64 telemetrySample() const = 0;
+    // The same two powers as measured, before the operator's watt meter
+    // corrections: what SWR protection judges SWR from.
+    virtual double measuredForwardWatts() const { return forwardWatts(); }
+    virtual double measuredReflectedWatts() const { return reflectedWatts(); }
     // SWR protection state and the configured SWR limit.
     virtual double protectFactor() const = 0;
     virtual bool highSwr() const = 0;

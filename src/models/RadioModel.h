@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - paMeasuredForwardWatts, paMeasuredReflectedWatts; driveTxBand
+//                 is public. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-12-25 - Power limits for each band: requestPowerLimit and why not.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - The PA gain calibration ends with Stop All TX and with any
@@ -5417,6 +5420,13 @@ public:
     void closePaGainCalibrationForTest();
     // A count that changes on every PA telemetry sample, transmitting or not.
     quint64 paTelemetrySampleCount() const { return m_paTelemetrySamples; }
+    // The latest forward and reflected watts before the operator's watt meter
+    // corrections, the pair SWR protection reads; 0 while not transmitting.
+    double paMeasuredForwardWatts() const { return m_paMeasuredForwardWatts; }
+    double paMeasuredReflectedWatts() const { return m_paMeasuredReflectedWatts; }
+    // m_txBand once known, else transmitSliceBand(): the band the drive math
+    // reads and saves PWR to (Thetis _tx_band).
+    Band driveTxBand() const;
     // Zero beat, Thetis btnZeroBeat_Click (console.cs:36095-36182
     // [v2.10.3.15]) on one slice (-1: the active slice). Available always
     // locally, in a remote window when its Core offers zeroBeat. Empty when
@@ -7745,9 +7755,6 @@ private:
     // loads the new band's stored power into PWR. `initializing` is the
     // connect-time call after the per-band store loads. Local role only.
     void applyTransmitBand(Band band, bool initializing);
-    // m_txBand once known, else transmitSliceBand(): the band the drive math
-    // reads and saves PWR to (Thetis _tx_band).
-    Band driveTxBand() const;
     // The first-MOX audioVolume seed: PWR's drive, pushed once the TxChannel
     // exists so the first key is not silent (txSetup in connectToRadio).
     void seedInitialAudioVolume();
@@ -10642,6 +10649,8 @@ private:
     // The watt meter correction the last raw reading was announced with.
     double m_paRawWattCorrection{1.0};
     quint64 m_paTelemetrySamples{0};
+    double m_paMeasuredForwardWatts{0.0};
+    double m_paMeasuredReflectedWatts{0.0};
     int m_stationDspAssetVersion{0};
     qint64 m_dspOptionsLastApplyMs{0};
     bool m_stationRadioChangeUnderway{false};

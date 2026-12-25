@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - The transmit panel's audio stage lights: off with the reason
+//                on an older Core, and a click opens Audio Chain. J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-23 - The VFO flag's APF type, bandwidth and gain reach the slice.
 //                Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
 //   2026-12-23 - A filter display's receive window is centred on the slice's
@@ -1781,6 +1784,7 @@ warren@wpratt.com
 #include "gui/hotkeys/DeckLink.h"
 #include "gui/hotkeys/devices/DeviceInput.h"
 #include "core/accessories/UsbBcdOutput.h"
+#include "core/accessories/WaveNodeUsb.h"
 #include "gui/hotkeys/HotKeyStateFeed.h"
 #include "gui/hotkeys/HotKeyDispatcher.h"
 #include "gui/hotkeys/KeyboardRouter.h"
@@ -2328,6 +2332,8 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
         new UsbBcdOutput(m_radioModel);
     }
 #endif
+    // Off until the operator picks a WaveNode in Tools > WaveNode.
+    new WaveNodeUsb(m_radioModel, DeviceInput::realDevicesAllowed() ? WaveNodeUsb::systemInput() : nullptr);
     traceStartup("after building UI");
     // Rotor other-programs plan Task 1: with "Let other programs on this
     // computer turn the rotor" saved on, the window listens from startup.
@@ -15291,6 +15297,15 @@ void MainWindow::populateDefaultMeter()
         connect(m_voiceKeyerApplet, &VoiceKeyerApplet::takeTransmitRequested, m_txApplet,
                 &TxApplet::takeTransmitRequested);
         connect(m_txApplet, &TxApplet::voiceKeyerPanelRequested, this, &MainWindow::showVoiceKeyerPanel);
+        connect(m_txApplet, &TxApplet::audioChainRequested, this, [this] {
+            if (auto* open = findChild<QDialog*>(QLatin1String(kAudioChainDialogName))) {
+                open->show();
+                open->raise();
+                open->activateWindow();
+            } else if (auto* action = findChild<QAction*>(QLatin1String(kAudioChainActionName))) {
+                action->trigger();
+            }
+        });
         connect(m_txApplet, &TxApplet::voiceRefused, this, [this](const QString& words) {
             showToast(words, ToastSeverity::Warning, 4000);
         });
@@ -23036,6 +23051,10 @@ void MainWindow::applyRemoteRoleGating()
             m_stationClient == nullptr
                 || m_stationClient->capabilities().txMonitorAudioVersion >= 1,
             TxApplet::monitorOutputUnavailableReason());
+        // The audio stage lights read AudioTools, as the Audio Chain window does.
+        m_txApplet->setStageLightsAvailable(
+            m_stationClient == nullptr || !m_stationClient->isHandshakeComplete()
+            || m_stationClient->capabilities().audioToolsVersion == 1);
         m_txApplet->setTxProfilePermitted(profilePermitted, profileReason);
         m_txApplet->setTxProcessingPermitted(processingPermitted, processingReason);
         // R-R3-49 (parity Task 7): PS-A arms PureSignal (version 7).
