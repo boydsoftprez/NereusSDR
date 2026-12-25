@@ -617,6 +617,22 @@ private slots:
         QCOMPARE(previous, 2);
     }
 
+    // The peak filter's width runs 10 to 150 Hz in 5 Hz steps: 28 of them.
+    void routing_faderCrossesThePeakFiltersWidthOnce()
+    {
+        host().onMidiPortOpened(kPad);
+        host().setMidiProfile(profileWith({absoluteKnob(kFader, QStringLiteral("apf.width.up"), QStringLiteral("apf.width.down"))}));
+        sendAndFlush(kFader, 0, 0);
+        for (int value = 1; value <= 127; ++value) {
+            sendAndFlush(kFader, value, 1);
+        }
+        int up = 0;
+        for (const FakeTargets::SliceCall& call : std::as_const(t().sliceActions)) {
+            up += call.id == QLatin1String("apf.width.up") ? 1 : 0;
+        }
+        QCOMPARE(up, 28);
+    }
+
     void routing_pitchBendCountsLikeACc()
     {
         host().onMidiPortOpened(kPad);

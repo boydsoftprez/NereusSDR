@@ -56,6 +56,14 @@ QList<ExpectedAction> expectedActions()
         {"slice.next", "Tuning", G::Press, false, {"`"}},
         {"filter.next", "Filter", G::Press, false, {"B"}},
         {"filter.previous", "Filter", G::Press, false, {"V"}},
+        {"filter.wider", "Filter", G::Press, false, {}},
+        {"filter.narrower", "Filter", G::Press, false, {}},
+        {"filter.shift.up", "Filter", G::Press, false, {}},
+        {"filter.shift.down", "Filter", G::Press, false, {}},
+        {"filter.high.up", "Filter", G::Press, false, {}},
+        {"filter.high.down", "Filter", G::Press, false, {}},
+        {"filter.low.up", "Filter", G::Press, false, {}},
+        {"filter.low.down", "Filter", G::Press, false, {}},
         {"volume.up", "Audio", G::Turn, false, {"Up", "Num++"}},
         {"volume.down", "Audio", G::Turn, false, {"Down", "Num+-"}},
         {"mute", "Audio", G::Press, false, {"U", "Num+*"}},
@@ -67,6 +75,8 @@ QList<ExpectedAction> expectedActions()
         {"bandstack.panel", "Band and mode", G::Press, false, {"Shift+N"}},
         {"mode.next", "Band and mode", G::Press, false, {"X"}},
         {"mode.previous", "Band and mode", G::Press, false, {"Z"}},
+        {"mode.cwl", "Band and mode", G::Press, false, {}},
+        {"mode.cwu", "Band and mode", G::Press, false, {}},
         {"zoom.in", "Display", G::Press, false, {"="}},
         {"zoom.out", "Display", G::Press, false, {"-"}},
         {"nr.toggle", "DSP", G::Press, false, {"R"}},
@@ -74,6 +84,20 @@ QList<ExpectedAction> expectedActions()
         {"anf.toggle", "DSP", G::Press, false, {"A"}},
         {"rit.toggle", "DSP", G::Press, false, {"I"}},
         {"xit.toggle", "DSP", G::Press, false, {"O"}},
+        {"rit.up", "DSP", G::Press, false, {}},
+        {"rit.down", "DSP", G::Press, false, {}},
+        {"rit.clear", "DSP", G::Press, false, {}},
+        {"xit.up", "DSP", G::Press, false, {}},
+        {"xit.down", "DSP", G::Press, false, {}},
+        {"xit.clear", "DSP", G::Press, false, {}},
+        {"apf.toggle", "DSP", G::Press, false, {}},
+        {"apf.type.next", "DSP", G::Press, false, {}},
+        {"apf.tune.up", "DSP", G::Press, false, {}},
+        {"apf.tune.down", "DSP", G::Press, false, {}},
+        {"apf.width.up", "DSP", G::Press, false, {}},
+        {"apf.width.down", "DSP", G::Press, false, {}},
+        {"apf.gain.up", "DSP", G::Press, false, {}},
+        {"apf.gain.down", "DSP", G::Press, false, {}},
         {"tx.hold", "Transmit", G::Hold, true, {"Space"}},
         {"tx.mox", "Transmit", G::Press, true, {"Ctrl+Shift+M"}},
         {"tx.tune", "Transmit", G::Press, true, {"Ctrl+T"}},
@@ -97,6 +121,10 @@ QList<ExpectedAction> expectedActions()
         {"cw.dot", "CW", G::Hold, true, {","}},
         {"cw.dash", "CW", G::Hold, true, {"."}},
         {"cw.straight", "CW", G::Hold, true, {"/"}},
+        {"cw.breakin", "CW", G::Press, true, {}},
+        {"cw.qsk", "CW", G::Press, true, {}},
+        {"cw.speed.up", "CW", G::Press, false, {}},
+        {"cw.speed.down", "CW", G::Press, false, {}},
         {"voice.msg1", "Voice", G::Press, true, {"Ctrl+Shift+F1"}},
         {"voice.msg2", "Voice", G::Press, true, {"Ctrl+Shift+F2"}},
         {"voice.msg3", "Voice", G::Press, true, {"Ctrl+Shift+F3"}},
@@ -145,7 +173,7 @@ private slots:
     {
         const QList<ExpectedAction> expected = expectedActions();
         const QList<HotKeyAction>& actual = HotKeyActionList::all();
-        QCOMPARE(actual.size(), 64);
+        QCOMPARE(actual.size(), 92);
         QCOMPARE(actual.size(), expected.size());
         for (int i = 0; i < expected.size(); ++i) {
             const ExpectedAction& e = expected.at(i);
@@ -649,7 +677,7 @@ private slots:
         HotKeyBindings b;
         b.setPin("tune.up", QLatin1Char('D'));
         const QStringList lines = b.exportText().split('\n', Qt::SkipEmptyParts);
-        QCOMPARE(lines.size(), 65);
+        QCOMPARE(lines.size(), 93);
         QCOMPARE(lines.at(0), QStringLiteral("# NereusSDR shortcuts 1"));
         QCOMPARE(lines.at(1), QStringLiteral("tune.up\tRight\tD"));
         QVERIFY(lines.contains(QStringLiteral("volume.up\tUp Num++\t")));

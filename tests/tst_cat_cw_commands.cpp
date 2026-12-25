@@ -394,11 +394,23 @@ private slots:
         rig.model.setCwxAppletHost({}, {});
     }
 
-    // ── ZZCM and ZZCF stay unavailable (section 7) ─────────────────────────
-    void zzcmAndZzcfStayUnavailable()
+    // CATCommands.cs:1776-1798 [v2.10.3.15]: 1 turns the radio's sidetone off.
+    void zzcmSwitchesTheRadiosSidetoneInverted()
     {
         Rig rig;
-        QCOMPARE(rig.cat("ZZCM;"), QByteArray("?;"));
+        QCOMPARE(rig.cat("ZZCM;"), QByteArray("ZZCM0;"));
+        QCOMPARE(rig.cat("ZZCM1;"), QByteArray());
+        QVERIFY(!rig.tx().cwRadioSidetone());
+        QCOMPARE(rig.cat("ZZCM;"), QByteArray("ZZCM1;"));
+        QCOMPARE(rig.cat("ZZCM0;"), QByteArray());
+        QVERIFY(rig.tx().cwRadioSidetone());
+        QCOMPARE(rig.cat("ZZCM2;"), QByteArray("?;"));
+    }
+
+    // ── ZZCF stays unavailable (section 7) ─────────────────────────────────
+    void zzcfStaysUnavailable()
+    {
+        Rig rig;
         QCOMPARE(rig.cat("ZZCF;"), QByteArray("?;"));
     }
 };

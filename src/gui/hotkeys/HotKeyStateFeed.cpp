@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Modification history (NereusSDR):
+//   2026-12-23 - Break-in, QSK and APF states. Simo (IU3QEZ), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-11-06 - J.J. Boyd (KG4VCF), hot keys plan Task 12.
 //                AI-assisted implementation via Anthropic Claude Code.
 //   2026-11-06 - J.J. Boyd (KG4VCF), hot keys plan Task 17: what an RC-28's TX light
@@ -25,7 +27,8 @@ namespace {
 const QStringList& transmitIds()
 {
     static const QStringList kIds = {QStringLiteral("tx.mox"), QStringLiteral("tx.tune"), QStringLiteral("tx.twotone"),
-                                     QStringLiteral("tx.hold"), QStringLiteral("vox.toggle")};
+                                     QStringLiteral("tx.hold"), QStringLiteral("vox.toggle"),
+                                     QStringLiteral("cw.breakin"), QStringLiteral("cw.qsk")};
     return kIds;
 }
 
@@ -33,7 +36,8 @@ const QStringList& sliceIds()
 {
     static const QStringList kIds = {QStringLiteral("mute"), QStringLiteral("slice.lock"), QStringLiteral("rit.toggle"),
                                      QStringLiteral("xit.toggle"), QStringLiteral("nr.toggle"),
-                                     QStringLiteral("nb.toggle"), QStringLiteral("anf.toggle")};
+                                     QStringLiteral("nb.toggle"), QStringLiteral("anf.toggle"),
+                                     QStringLiteral("apf.toggle")};
     return kIds;
 }
 
@@ -57,6 +61,9 @@ bool sliceOn(const QString& id, const SliceModel& slice)
     }
     if (id == QLatin1String("anf.toggle")) {
         return slice.anfEnabled();
+    }
+    if (id == QLatin1String("apf.toggle")) {
+        return slice.apfEnabled();
     }
     return false;
 }
@@ -131,6 +138,7 @@ void HotKeyStateFeed::bindSlice(SliceModel* slice)
     follow(&SliceModel::activeNrChanged);
     follow(&SliceModel::nbModeChanged);
     follow(&SliceModel::anfEnabledChanged);
+    follow(&SliceModel::apfEnabledChanged);
     // Going away: m_slice has cleared itself by the time this runs, and the source
     // may still name the slice, so it isn't asked.
     m_sliceConnections.append(connect(slice, &QObject::destroyed, this, &HotKeyStateFeed::update, Qt::QueuedConnection));

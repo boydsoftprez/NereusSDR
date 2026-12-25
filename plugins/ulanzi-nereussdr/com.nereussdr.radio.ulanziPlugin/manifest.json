@@ -222,6 +222,134 @@
       ]
     },
     {
+      "Name": "Filter wider",
+      "Icon": "assets/icons/action.png",
+      "PropertyInspectorPath": "property-inspector/slice.html",
+      "Controllers": [
+        "Keypad"
+      ],
+      "Tooltip": "Filter wider",
+      "UUID": "com.nereussdr.radio.controller.filter.wider",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "assets/icons/action.png"
+        }
+      ]
+    },
+    {
+      "Name": "Filter narrower",
+      "Icon": "assets/icons/action.png",
+      "PropertyInspectorPath": "property-inspector/slice.html",
+      "Controllers": [
+        "Keypad"
+      ],
+      "Tooltip": "Filter narrower",
+      "UUID": "com.nereussdr.radio.controller.filter.narrower",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "assets/icons/action.png"
+        }
+      ]
+    },
+    {
+      "Name": "Filter shift up",
+      "Icon": "assets/icons/action.png",
+      "PropertyInspectorPath": "property-inspector/slice.html",
+      "Controllers": [
+        "Keypad"
+      ],
+      "Tooltip": "Filter shift up",
+      "UUID": "com.nereussdr.radio.controller.filter.shift.up",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "assets/icons/action.png"
+        }
+      ]
+    },
+    {
+      "Name": "Filter shift down",
+      "Icon": "assets/icons/action.png",
+      "PropertyInspectorPath": "property-inspector/slice.html",
+      "Controllers": [
+        "Keypad"
+      ],
+      "Tooltip": "Filter shift down",
+      "UUID": "com.nereussdr.radio.controller.filter.shift.down",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "assets/icons/action.png"
+        }
+      ]
+    },
+    {
+      "Name": "Filter high edge up",
+      "Icon": "assets/icons/action.png",
+      "PropertyInspectorPath": "property-inspector/slice.html",
+      "Controllers": [
+        "Keypad"
+      ],
+      "Tooltip": "Filter high edge up",
+      "UUID": "com.nereussdr.radio.controller.filter.high.up",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "assets/icons/action.png"
+        }
+      ]
+    },
+    {
+      "Name": "Filter high edge down",
+      "Icon": "assets/icons/action.png",
+      "PropertyInspectorPath": "property-inspector/slice.html",
+      "Controllers": [
+        "Keypad"
+      ],
+      "Tooltip": "Filter high edge down",
+      "UUID": "com.nereussdr.radio.controller.filter.high.down",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "assets/icons/action.png"
+        }
+      ]
+    },
+    {
+      "Name": "Filter low edge up",
+      "Icon": "assets/icons/action.png",
+      "PropertyInspectorPath": "property-inspector/slice.html",
+      "Controllers": [
+        "Keypad"
+      ],
+      "Tooltip": "Filter low edge up",
+      "UUID": "com.nereussdr.radio.controller.filter.low.up",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "assets/icons/action.png"
+        }
+      ]
+    },
+    {
+      "Name": "Filter low edge down",
+      "Icon": "assets/icons/action.png",
+      "PropertyInspectorPath": "property-inspector/slice.html",
+      "Controllers": [
+        "Keypad"
+      ],
+      "Tooltip": "Filter low edge down",
+      "UUID": "com.nereussdr.radio.controller.filter.low.down",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "assets/icons/action.png"
+        }
+      ]
+    },
+    {
       "Name": "Volume up",
       "Icon": "assets/icons/action.png",
       "PropertyInspectorPath": "property-inspector/slice.html",
@@ -400,6 +528,38 @@
       ]
     },
     {
+      "Name": "Mode CWL",
+      "Icon": "assets/icons/action.png",
+      "PropertyInspectorPath": "property-inspector/slice.html",
+      "Controllers": [
+        "Keypad"
+      ],
+      "Tooltip": "Mode CWL",
+      "UUID": "com.nereussdr.radio.controller.mode.cwl",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "assets/icons/action.png"
+        }
+      ]
+    },
+    {
+      "Name": "Mode CWU",
+      "Icon": "assets/icons/action.png",
+      "PropertyInspectorPath": "property-inspector/slice.html",
+      "Controllers": [
+        "Keypad"
+      ],
+      "Tooltip": "Mode CWU",
+      "UUID": "com.nereussdr.radio.controller.mode.cwu",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "assets/icons/action.png"
+        }
+      ]
+    },
+    {
       "Name": "Zoom in",
       "Icon": "assets/icons/action.png",
       "PropertyInspectorPath": "property-inspector/slice.html",
@@ -504,6 +664,230 @@
       ],
       "Tooltip": "XIT on or off",
       "UUID": "com.nereussdr.radio.controller.xit.toggle",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "assets/icons/action.png"
+        }
+      ]
+    },
+    {
+      "Name": "RIT up",
+      "Icon": "assets/icons/action.png",
+      "PropertyInspectorPath": "property-inspector/slice.html",
+      "Controllers": [
+        "Keypad"
+      ],
+      "Tooltip": "RIT up",
+      "UUID": "com.nereussdr.radio.controller.rit.up",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "assets/icons/action.png"
+        }
+      ]
+    },
+    {
+      "Name": "RIT down",
+      "Icon": "assets/icons/action.png",
+      "PropertyInspectorPath": "property-inspector/slice.html",
+      "Controllers": [
+        "Keypad"
+      ],
+      "Tooltip": "RIT down",
+      "UUID": "com.nereussdr.radio.controller.rit.down",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "assets/icons/action.png"
+        }
+      ]
+    },
+    {
+      "Name": "RIT clear",
+      "Icon": "assets/icons/action.png",
+      "PropertyInspectorPath": "property-inspector/slice.html",
+      "Controllers": [
+        "Keypad"
+      ],
+      "Tooltip": "RIT clear",
+      "UUID": "com.nereussdr.radio.controller.rit.clear",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "assets/icons/action.png"
+        }
+      ]
+    },
+    {
+      "Name": "XIT up",
+      "Icon": "assets/icons/action.png",
+      "PropertyInspectorPath": "property-inspector/slice.html",
+      "Controllers": [
+        "Keypad"
+      ],
+      "Tooltip": "XIT up",
+      "UUID": "com.nereussdr.radio.controller.xit.up",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "assets/icons/action.png"
+        }
+      ]
+    },
+    {
+      "Name": "XIT down",
+      "Icon": "assets/icons/action.png",
+      "PropertyInspectorPath": "property-inspector/slice.html",
+      "Controllers": [
+        "Keypad"
+      ],
+      "Tooltip": "XIT down",
+      "UUID": "com.nereussdr.radio.controller.xit.down",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "assets/icons/action.png"
+        }
+      ]
+    },
+    {
+      "Name": "XIT clear",
+      "Icon": "assets/icons/action.png",
+      "PropertyInspectorPath": "property-inspector/slice.html",
+      "Controllers": [
+        "Keypad"
+      ],
+      "Tooltip": "XIT clear",
+      "UUID": "com.nereussdr.radio.controller.xit.clear",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "assets/icons/action.png"
+        }
+      ]
+    },
+    {
+      "Name": "CW peak filter on or off",
+      "Icon": "assets/icons/action.png",
+      "PropertyInspectorPath": "property-inspector/slice.html",
+      "Controllers": [
+        "Keypad"
+      ],
+      "Tooltip": "CW peak filter on or off",
+      "UUID": "com.nereussdr.radio.controller.apf.toggle",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "assets/icons/action.png"
+        }
+      ]
+    },
+    {
+      "Name": "CW peak filter type",
+      "Icon": "assets/icons/action.png",
+      "PropertyInspectorPath": "property-inspector/slice.html",
+      "Controllers": [
+        "Keypad"
+      ],
+      "Tooltip": "CW peak filter type",
+      "UUID": "com.nereussdr.radio.controller.apf.type.next",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "assets/icons/action.png"
+        }
+      ]
+    },
+    {
+      "Name": "CW peak filter tune up",
+      "Icon": "assets/icons/action.png",
+      "PropertyInspectorPath": "property-inspector/slice.html",
+      "Controllers": [
+        "Keypad"
+      ],
+      "Tooltip": "CW peak filter tune up",
+      "UUID": "com.nereussdr.radio.controller.apf.tune.up",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "assets/icons/action.png"
+        }
+      ]
+    },
+    {
+      "Name": "CW peak filter tune down",
+      "Icon": "assets/icons/action.png",
+      "PropertyInspectorPath": "property-inspector/slice.html",
+      "Controllers": [
+        "Keypad"
+      ],
+      "Tooltip": "CW peak filter tune down",
+      "UUID": "com.nereussdr.radio.controller.apf.tune.down",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "assets/icons/action.png"
+        }
+      ]
+    },
+    {
+      "Name": "CW peak filter wider",
+      "Icon": "assets/icons/action.png",
+      "PropertyInspectorPath": "property-inspector/slice.html",
+      "Controllers": [
+        "Keypad"
+      ],
+      "Tooltip": "CW peak filter wider",
+      "UUID": "com.nereussdr.radio.controller.apf.width.up",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "assets/icons/action.png"
+        }
+      ]
+    },
+    {
+      "Name": "CW peak filter narrower",
+      "Icon": "assets/icons/action.png",
+      "PropertyInspectorPath": "property-inspector/slice.html",
+      "Controllers": [
+        "Keypad"
+      ],
+      "Tooltip": "CW peak filter narrower",
+      "UUID": "com.nereussdr.radio.controller.apf.width.down",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "assets/icons/action.png"
+        }
+      ]
+    },
+    {
+      "Name": "CW peak filter gain up",
+      "Icon": "assets/icons/action.png",
+      "PropertyInspectorPath": "property-inspector/slice.html",
+      "Controllers": [
+        "Keypad"
+      ],
+      "Tooltip": "CW peak filter gain up",
+      "UUID": "com.nereussdr.radio.controller.apf.gain.up",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "assets/icons/action.png"
+        }
+      ]
+    },
+    {
+      "Name": "CW peak filter gain down",
+      "Icon": "assets/icons/action.png",
+      "PropertyInspectorPath": "property-inspector/slice.html",
+      "Controllers": [
+        "Keypad"
+      ],
+      "Tooltip": "CW peak filter gain down",
+      "UUID": "com.nereussdr.radio.controller.apf.gain.down",
       "SupportedInMultiActions": false,
       "States": [
         {
@@ -776,6 +1160,70 @@
       ],
       "Tooltip": "CW straight key",
       "UUID": "com.nereussdr.radio.controller.cw.straight",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "assets/icons/action.png"
+        }
+      ]
+    },
+    {
+      "Name": "CW break-in off or semi",
+      "Icon": "assets/icons/action.png",
+      "PropertyInspectorPath": "property-inspector/slice.html",
+      "Controllers": [
+        "Keypad"
+      ],
+      "Tooltip": "CW break-in off or semi",
+      "UUID": "com.nereussdr.radio.controller.cw.breakin",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "assets/icons/action.png"
+        }
+      ]
+    },
+    {
+      "Name": "CW break-in semi or QSK",
+      "Icon": "assets/icons/action.png",
+      "PropertyInspectorPath": "property-inspector/slice.html",
+      "Controllers": [
+        "Keypad"
+      ],
+      "Tooltip": "CW break-in semi or QSK",
+      "UUID": "com.nereussdr.radio.controller.cw.qsk",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "assets/icons/action.png"
+        }
+      ]
+    },
+    {
+      "Name": "CW speed up",
+      "Icon": "assets/icons/action.png",
+      "PropertyInspectorPath": "property-inspector/slice.html",
+      "Controllers": [
+        "Keypad"
+      ],
+      "Tooltip": "CW speed up",
+      "UUID": "com.nereussdr.radio.controller.cw.speed.up",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "assets/icons/action.png"
+        }
+      ]
+    },
+    {
+      "Name": "CW speed down",
+      "Icon": "assets/icons/action.png",
+      "PropertyInspectorPath": "property-inspector/slice.html",
+      "Controllers": [
+        "Keypad"
+      ],
+      "Tooltip": "CW speed down",
+      "UUID": "com.nereussdr.radio.controller.cw.speed.down",
       "SupportedInMultiActions": false,
       "States": [
         {

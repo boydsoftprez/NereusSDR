@@ -51,6 +51,38 @@
       "Tooltip": "Filter previous"
     },
     {
+      "Name": "Filter wider",
+      "Tooltip": "Filter wider"
+    },
+    {
+      "Name": "Filter narrower",
+      "Tooltip": "Filter narrower"
+    },
+    {
+      "Name": "Filter shift up",
+      "Tooltip": "Filter shift up"
+    },
+    {
+      "Name": "Filter shift down",
+      "Tooltip": "Filter shift down"
+    },
+    {
+      "Name": "Filter high edge up",
+      "Tooltip": "Filter high edge up"
+    },
+    {
+      "Name": "Filter high edge down",
+      "Tooltip": "Filter high edge down"
+    },
+    {
+      "Name": "Filter low edge up",
+      "Tooltip": "Filter low edge up"
+    },
+    {
+      "Name": "Filter low edge down",
+      "Tooltip": "Filter low edge down"
+    },
+    {
       "Name": "Volume up",
       "Tooltip": "Volume up"
     },
@@ -95,6 +127,14 @@
       "Tooltip": "Mode previous"
     },
     {
+      "Name": "Mode CWL",
+      "Tooltip": "Mode CWL"
+    },
+    {
+      "Name": "Mode CWU",
+      "Tooltip": "Mode CWU"
+    },
+    {
       "Name": "Zoom in",
       "Tooltip": "Zoom in"
     },
@@ -121,6 +161,62 @@
     {
       "Name": "XIT on or off",
       "Tooltip": "XIT on or off"
+    },
+    {
+      "Name": "RIT up",
+      "Tooltip": "RIT up"
+    },
+    {
+      "Name": "RIT down",
+      "Tooltip": "RIT down"
+    },
+    {
+      "Name": "RIT clear",
+      "Tooltip": "RIT clear"
+    },
+    {
+      "Name": "XIT up",
+      "Tooltip": "XIT up"
+    },
+    {
+      "Name": "XIT down",
+      "Tooltip": "XIT down"
+    },
+    {
+      "Name": "XIT clear",
+      "Tooltip": "XIT clear"
+    },
+    {
+      "Name": "CW peak filter on or off",
+      "Tooltip": "CW peak filter on or off"
+    },
+    {
+      "Name": "CW peak filter type",
+      "Tooltip": "CW peak filter type"
+    },
+    {
+      "Name": "CW peak filter tune up",
+      "Tooltip": "CW peak filter tune up"
+    },
+    {
+      "Name": "CW peak filter tune down",
+      "Tooltip": "CW peak filter tune down"
+    },
+    {
+      "Name": "CW peak filter wider",
+      "Tooltip": "CW peak filter wider"
+    },
+    {
+      "Name": "CW peak filter narrower",
+      "Tooltip": "CW peak filter narrower"
+    },
+    {
+      "Name": "CW peak filter gain up",
+      "Tooltip": "CW peak filter gain up"
+    },
+    {
+      "Name": "CW peak filter gain down",
+      "Tooltip": "CW peak filter gain down"
     },
     {
       "Name": "Hold to talk",
@@ -189,6 +285,22 @@
     {
       "Name": "CW straight key",
       "Tooltip": "CW straight key"
+    },
+    {
+      "Name": "CW break-in off or semi",
+      "Tooltip": "CW break-in off or semi"
+    },
+    {
+      "Name": "CW break-in semi or QSK",
+      "Tooltip": "CW break-in semi or QSK"
+    },
+    {
+      "Name": "CW speed up",
+      "Tooltip": "CW speed up"
+    },
+    {
+      "Name": "CW speed down",
+      "Tooltip": "CW speed down"
     },
     {
       "Name": "Voice message 1",

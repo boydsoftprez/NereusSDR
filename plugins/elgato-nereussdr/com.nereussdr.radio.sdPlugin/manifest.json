@@ -261,6 +261,142 @@
       ]
     },
     {
+      "UUID": "com.nereussdr.radio.filter.wider",
+      "Name": "Filter wider",
+      "Category": "Filter",
+      "Icon": "imgs/plugin-icon",
+      "Tooltip": "Filter wider",
+      "Controllers": [
+        "Keypad"
+      ],
+      "PropertyInspectorPath": "pi/slice.html",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "imgs/plugin-icon"
+        }
+      ]
+    },
+    {
+      "UUID": "com.nereussdr.radio.filter.narrower",
+      "Name": "Filter narrower",
+      "Category": "Filter",
+      "Icon": "imgs/plugin-icon",
+      "Tooltip": "Filter narrower",
+      "Controllers": [
+        "Keypad"
+      ],
+      "PropertyInspectorPath": "pi/slice.html",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "imgs/plugin-icon"
+        }
+      ]
+    },
+    {
+      "UUID": "com.nereussdr.radio.filter.shift.up",
+      "Name": "Filter shift up",
+      "Category": "Filter",
+      "Icon": "imgs/plugin-icon",
+      "Tooltip": "Filter shift up",
+      "Controllers": [
+        "Keypad"
+      ],
+      "PropertyInspectorPath": "pi/slice.html",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "imgs/plugin-icon"
+        }
+      ]
+    },
+    {
+      "UUID": "com.nereussdr.radio.filter.shift.down",
+      "Name": "Filter shift down",
+      "Category": "Filter",
+      "Icon": "imgs/plugin-icon",
+      "Tooltip": "Filter shift down",
+      "Controllers": [
+        "Keypad"
+      ],
+      "PropertyInspectorPath": "pi/slice.html",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "imgs/plugin-icon"
+        }
+      ]
+    },
+    {
+      "UUID": "com.nereussdr.radio.filter.high.up",
+      "Name": "Filter high edge up",
+      "Category": "Filter",
+      "Icon": "imgs/plugin-icon",
+      "Tooltip": "Filter high edge up",
+      "Controllers": [
+        "Keypad"
+      ],
+      "PropertyInspectorPath": "pi/slice.html",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "imgs/plugin-icon"
+        }
+      ]
+    },
+    {
+      "UUID": "com.nereussdr.radio.filter.high.down",
+      "Name": "Filter high edge down",
+      "Category": "Filter",
+      "Icon": "imgs/plugin-icon",
+      "Tooltip": "Filter high edge down",
+      "Controllers": [
+        "Keypad"
+      ],
+      "PropertyInspectorPath": "pi/slice.html",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "imgs/plugin-icon"
+        }
+      ]
+    },
+    {
+      "UUID": "com.nereussdr.radio.filter.low.up",
+      "Name": "Filter low edge up",
+      "Category": "Filter",
+      "Icon": "imgs/plugin-icon",
+      "Tooltip": "Filter low edge up",
+      "Controllers": [
+        "Keypad"
+      ],
+      "PropertyInspectorPath": "pi/slice.html",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "imgs/plugin-icon"
+        }
+      ]
+    },
+    {
+      "UUID": "com.nereussdr.radio.filter.low.down",
+      "Name": "Filter low edge down",
+      "Category": "Filter",
+      "Icon": "imgs/plugin-icon",
+      "Tooltip": "Filter low edge down",
+      "Controllers": [
+        "Keypad"
+      ],
+      "PropertyInspectorPath": "pi/slice.html",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "imgs/plugin-icon"
+        }
+      ]
+    },
+    {
       "UUID": "com.nereussdr.radio.volume.up",
       "Name": "Volume up",
       "Category": "Audio",
@@ -462,6 +598,40 @@
       ]
     },
     {
+      "UUID": "com.nereussdr.radio.mode.cwl",
+      "Name": "Mode CWL",
+      "Category": "Band and mode",
+      "Icon": "imgs/plugin-icon",
+      "Tooltip": "Mode CWL",
+      "Controllers": [
+        "Keypad"
+      ],
+      "PropertyInspectorPath": "pi/slice.html",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "imgs/plugin-icon"
+        }
+      ]
+    },
+    {
+      "UUID": "com.nereussdr.radio.mode.cwu",
+      "Name": "Mode CWU",
+      "Category": "Band and mode",
+      "Icon": "imgs/plugin-icon",
+      "Tooltip": "Mode CWU",
+      "Controllers": [
+        "Keypad"
+      ],
+      "PropertyInspectorPath": "pi/slice.html",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "imgs/plugin-icon"
+        }
+      ]
+    },
+    {
       "UUID": "com.nereussdr.radio.zoom.in",
       "Name": "Zoom in",
       "Category": "Display",
@@ -569,6 +739,244 @@
       "Category": "DSP",
       "Icon": "imgs/plugin-icon",
       "Tooltip": "XIT on or off",
+      "Controllers": [
+        "Keypad"
+      ],
+      "PropertyInspectorPath": "pi/slice.html",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "imgs/plugin-icon"
+        }
+      ]
+    },
+    {
+      "UUID": "com.nereussdr.radio.rit.up",
+      "Name": "RIT up",
+      "Category": "DSP",
+      "Icon": "imgs/plugin-icon",
+      "Tooltip": "RIT up",
+      "Controllers": [
+        "Keypad"
+      ],
+      "PropertyInspectorPath": "pi/slice.html",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "imgs/plugin-icon"
+        }
+      ]
+    },
+    {
+      "UUID": "com.nereussdr.radio.rit.down",
+      "Name": "RIT down",
+      "Category": "DSP",
+      "Icon": "imgs/plugin-icon",
+      "Tooltip": "RIT down",
+      "Controllers": [
+        "Keypad"
+      ],
+      "PropertyInspectorPath": "pi/slice.html",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "imgs/plugin-icon"
+        }
+      ]
+    },
+    {
+      "UUID": "com.nereussdr.radio.rit.clear",
+      "Name": "RIT clear",
+      "Category": "DSP",
+      "Icon": "imgs/plugin-icon",
+      "Tooltip": "RIT clear",
+      "Controllers": [
+        "Keypad"
+      ],
+      "PropertyInspectorPath": "pi/slice.html",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "imgs/plugin-icon"
+        }
+      ]
+    },
+    {
+      "UUID": "com.nereussdr.radio.xit.up",
+      "Name": "XIT up",
+      "Category": "DSP",
+      "Icon": "imgs/plugin-icon",
+      "Tooltip": "XIT up",
+      "Controllers": [
+        "Keypad"
+      ],
+      "PropertyInspectorPath": "pi/slice.html",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "imgs/plugin-icon"
+        }
+      ]
+    },
+    {
+      "UUID": "com.nereussdr.radio.xit.down",
+      "Name": "XIT down",
+      "Category": "DSP",
+      "Icon": "imgs/plugin-icon",
+      "Tooltip": "XIT down",
+      "Controllers": [
+        "Keypad"
+      ],
+      "PropertyInspectorPath": "pi/slice.html",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "imgs/plugin-icon"
+        }
+      ]
+    },
+    {
+      "UUID": "com.nereussdr.radio.xit.clear",
+      "Name": "XIT clear",
+      "Category": "DSP",
+      "Icon": "imgs/plugin-icon",
+      "Tooltip": "XIT clear",
+      "Controllers": [
+        "Keypad"
+      ],
+      "PropertyInspectorPath": "pi/slice.html",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "imgs/plugin-icon"
+        }
+      ]
+    },
+    {
+      "UUID": "com.nereussdr.radio.apf.toggle",
+      "Name": "CW peak filter on or off",
+      "Category": "DSP",
+      "Icon": "imgs/plugin-icon",
+      "Tooltip": "CW peak filter on or off",
+      "Controllers": [
+        "Keypad"
+      ],
+      "PropertyInspectorPath": "pi/slice.html",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "imgs/plugin-icon"
+        }
+      ]
+    },
+    {
+      "UUID": "com.nereussdr.radio.apf.type.next",
+      "Name": "CW peak filter type",
+      "Category": "DSP",
+      "Icon": "imgs/plugin-icon",
+      "Tooltip": "CW peak filter type",
+      "Controllers": [
+        "Keypad"
+      ],
+      "PropertyInspectorPath": "pi/slice.html",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "imgs/plugin-icon"
+        }
+      ]
+    },
+    {
+      "UUID": "com.nereussdr.radio.apf.tune.up",
+      "Name": "CW peak filter tune up",
+      "Category": "DSP",
+      "Icon": "imgs/plugin-icon",
+      "Tooltip": "CW peak filter tune up",
+      "Controllers": [
+        "Keypad"
+      ],
+      "PropertyInspectorPath": "pi/slice.html",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "imgs/plugin-icon"
+        }
+      ]
+    },
+    {
+      "UUID": "com.nereussdr.radio.apf.tune.down",
+      "Name": "CW peak filter tune down",
+      "Category": "DSP",
+      "Icon": "imgs/plugin-icon",
+      "Tooltip": "CW peak filter tune down",
+      "Controllers": [
+        "Keypad"
+      ],
+      "PropertyInspectorPath": "pi/slice.html",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "imgs/plugin-icon"
+        }
+      ]
+    },
+    {
+      "UUID": "com.nereussdr.radio.apf.width.up",
+      "Name": "CW peak filter wider",
+      "Category": "DSP",
+      "Icon": "imgs/plugin-icon",
+      "Tooltip": "CW peak filter wider",
+      "Controllers": [
+        "Keypad"
+      ],
+      "PropertyInspectorPath": "pi/slice.html",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "imgs/plugin-icon"
+        }
+      ]
+    },
+    {
+      "UUID": "com.nereussdr.radio.apf.width.down",
+      "Name": "CW peak filter narrower",
+      "Category": "DSP",
+      "Icon": "imgs/plugin-icon",
+      "Tooltip": "CW peak filter narrower",
+      "Controllers": [
+        "Keypad"
+      ],
+      "PropertyInspectorPath": "pi/slice.html",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "imgs/plugin-icon"
+        }
+      ]
+    },
+    {
+      "UUID": "com.nereussdr.radio.apf.gain.up",
+      "Name": "CW peak filter gain up",
+      "Category": "DSP",
+      "Icon": "imgs/plugin-icon",
+      "Tooltip": "CW peak filter gain up",
+      "Controllers": [
+        "Keypad"
+      ],
+      "PropertyInspectorPath": "pi/slice.html",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "imgs/plugin-icon"
+        }
+      ]
+    },
+    {
+      "UUID": "com.nereussdr.radio.apf.gain.down",
+      "Name": "CW peak filter gain down",
+      "Category": "DSP",
+      "Icon": "imgs/plugin-icon",
+      "Tooltip": "CW peak filter gain down",
       "Controllers": [
         "Keypad"
       ],
@@ -858,6 +1266,74 @@
       "Category": "CW",
       "Icon": "imgs/plugin-icon",
       "Tooltip": "CW straight key",
+      "Controllers": [
+        "Keypad"
+      ],
+      "PropertyInspectorPath": "pi/slice.html",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "imgs/plugin-icon"
+        }
+      ]
+    },
+    {
+      "UUID": "com.nereussdr.radio.cw.breakin",
+      "Name": "CW break-in off or semi",
+      "Category": "CW",
+      "Icon": "imgs/plugin-icon",
+      "Tooltip": "CW break-in off or semi",
+      "Controllers": [
+        "Keypad"
+      ],
+      "PropertyInspectorPath": "pi/slice.html",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "imgs/plugin-icon"
+        }
+      ]
+    },
+    {
+      "UUID": "com.nereussdr.radio.cw.qsk",
+      "Name": "CW break-in semi or QSK",
+      "Category": "CW",
+      "Icon": "imgs/plugin-icon",
+      "Tooltip": "CW break-in semi or QSK",
+      "Controllers": [
+        "Keypad"
+      ],
+      "PropertyInspectorPath": "pi/slice.html",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "imgs/plugin-icon"
+        }
+      ]
+    },
+    {
+      "UUID": "com.nereussdr.radio.cw.speed.up",
+      "Name": "CW speed up",
+      "Category": "CW",
+      "Icon": "imgs/plugin-icon",
+      "Tooltip": "CW speed up",
+      "Controllers": [
+        "Keypad"
+      ],
+      "PropertyInspectorPath": "pi/slice.html",
+      "SupportedInMultiActions": false,
+      "States": [
+        {
+          "Image": "imgs/plugin-icon"
+        }
+      ]
+    },
+    {
+      "UUID": "com.nereussdr.radio.cw.speed.down",
+      "Name": "CW speed down",
+      "Category": "CW",
+      "Icon": "imgs/plugin-icon",
+      "Tooltip": "CW speed down",
       "Controllers": [
         "Keypad"
       ],

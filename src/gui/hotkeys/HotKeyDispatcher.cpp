@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Modification history (NereusSDR):
+//   2026-12-23 - The CW settings go to runWindowAction. Simo (IU3QEZ), AI-
+//                assisted via Anthropic Claude Code.
 //   2026-11-05 - J.J. Boyd (KG4VCF), hot keys plan Task 2.
 //                AI-assisted implementation via Anthropic Claude Code.
 //   2026-11-07 - J.J. Boyd (KG4VCF), hot keys: VOX on or off (vox.toggle).
@@ -374,6 +376,8 @@ void HotKeyDispatcher::execute(const HotKeyAction& action, SliceModel* slice)
         // VOX is a transmit button too, the TX applet's.
         if (action.id.startsWith(QLatin1String("tx.")) || action.id == QLatin1String("vox.toggle")) {
             m_targets->runTransmitAction(action.id);
+        } else if (HotKeyActionList::isCwSetting(action.id)) {
+            m_targets->runWindowAction(action.id);
         } else if (action.id.startsWith(QLatin1String("cw."))) {
             m_targets->runCwMessage(action.id);
         } else if (action.id.startsWith(QLatin1String("voice.")) || action.id.startsWith(QLatin1String("msg."))) {

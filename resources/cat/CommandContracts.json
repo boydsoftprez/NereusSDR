@@ -764,14 +764,14 @@
   },
   {
     "code": "ZZAB",
-    "outcome": "Unavailable",
+    "outcome": "Adapted",
     "family": "APF gain / bandwidth / type",
     "suffixKind": "Numeric",
     "precedence": "SetFirst"
   },
   {
     "code": "ZZAA",
-    "outcome": "Unavailable",
+    "outcome": "Adapted",
     "family": "APF gain / bandwidth / type",
     "suffixKind": "Numeric",
     "precedence": "SetFirst"
@@ -1303,7 +1303,7 @@
   },
   {
     "code": "ZZCM",
-    "outcome": "Unavailable",
+    "outcome": "Adapted",
     "family": "CW keyer/display",
     "suffixKind": "Numeric",
     "precedence": "SetFirst"
@@ -2150,7 +2150,7 @@
   },
   {
     "code": "ZZAY",
-    "outcome": "Unavailable",
+    "outcome": "Adapted",
     "family": "APF gain / bandwidth / type",
     "suffixKind": "Numeric",
     "precedence": "SetFirst"

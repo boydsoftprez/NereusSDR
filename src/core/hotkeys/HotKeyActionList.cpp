@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Modification history (NereusSDR):
+//   2026-12-23 - Break-in, QSK, CW speed, APF, RIT, XIT, filter and CW mode
+//                actions; isCwSetting. Simo (IU3QEZ), AI-assisted via Anthropic
+//                Claude Code.
 //   2026-11-05 - J.J. Boyd (KG4VCF), hot keys plan Task 1.
 //                AI-assisted implementation via Anthropic Claude Code.
 //   2026-11-07 - J.J. Boyd (KG4VCF), hot keys: VOX on or off (vox.toggle).
@@ -68,6 +71,16 @@ QList<HotKeyAction> buildActions()
 
     add(QStringLiteral("filter.next"), QStringLiteral("Filter next"), filter, G::Press, false, S::Slice, {QStringLiteral("B")});
     add(QStringLiteral("filter.previous"), QStringLiteral("Filter previous"), filter, G::Press, false, S::Slice, {QStringLiteral("V")});
+    // From here on, the actions Thetis's MIDI list has and this one lacked
+    // (Midi2Cat.Data/CatCmdDb.cs [v2.10.3.15]) have no default key.
+    add(QStringLiteral("filter.wider"), QStringLiteral("Filter wider"), filter, G::Press, false, S::Slice, {});
+    add(QStringLiteral("filter.narrower"), QStringLiteral("Filter narrower"), filter, G::Press, false, S::Slice, {});
+    add(QStringLiteral("filter.shift.up"), QStringLiteral("Filter shift up"), filter, G::Press, false, S::Slice, {});
+    add(QStringLiteral("filter.shift.down"), QStringLiteral("Filter shift down"), filter, G::Press, false, S::Slice, {});
+    add(QStringLiteral("filter.high.up"), QStringLiteral("Filter high edge up"), filter, G::Press, false, S::Slice, {});
+    add(QStringLiteral("filter.high.down"), QStringLiteral("Filter high edge down"), filter, G::Press, false, S::Slice, {});
+    add(QStringLiteral("filter.low.up"), QStringLiteral("Filter low edge up"), filter, G::Press, false, S::Slice, {});
+    add(QStringLiteral("filter.low.down"), QStringLiteral("Filter low edge down"), filter, G::Press, false, S::Slice, {});
 
     add(QStringLiteral("volume.up"), QStringLiteral("Volume up"), audio, G::Turn, false, S::Slice, {QStringLiteral("Up"), QStringLiteral("Num++")});
     add(QStringLiteral("volume.down"), QStringLiteral("Volume down"), audio, G::Turn, false, S::Slice, {QStringLiteral("Down"), QStringLiteral("Num+-")});
@@ -81,6 +94,8 @@ QList<HotKeyAction> buildActions()
     add(QStringLiteral("bandstack.panel"), QStringLiteral("Open band stack panel"), bandMode, G::Press, false, S::Window, {QStringLiteral("Shift+N")});
     add(QStringLiteral("mode.next"), QStringLiteral("Mode next"), bandMode, G::Press, false, S::Slice, {QStringLiteral("X")});
     add(QStringLiteral("mode.previous"), QStringLiteral("Mode previous"), bandMode, G::Press, false, S::Slice, {QStringLiteral("Z")});
+    add(QStringLiteral("mode.cwl"), QStringLiteral("Mode CWL"), bandMode, G::Press, false, S::Slice, {});
+    add(QStringLiteral("mode.cwu"), QStringLiteral("Mode CWU"), bandMode, G::Press, false, S::Slice, {});
 
     add(QStringLiteral("zoom.in"), QStringLiteral("Zoom in"), display, G::Press, false, S::Pan, {QStringLiteral("=")});
     add(QStringLiteral("zoom.out"), QStringLiteral("Zoom out"), display, G::Press, false, S::Pan, {QStringLiteral("-")});
@@ -90,6 +105,20 @@ QList<HotKeyAction> buildActions()
     add(QStringLiteral("anf.toggle"), QStringLiteral("Auto notch"), dsp, G::Press, false, S::Slice, {QStringLiteral("A")});
     add(QStringLiteral("rit.toggle"), QStringLiteral("RIT on or off"), dsp, G::Press, false, S::Slice, {QStringLiteral("I")});
     add(QStringLiteral("xit.toggle"), QStringLiteral("XIT on or off"), dsp, G::Press, false, S::Slice, {QStringLiteral("O")});
+    add(QStringLiteral("rit.up"), QStringLiteral("RIT up"), dsp, G::Press, false, S::Slice, {});
+    add(QStringLiteral("rit.down"), QStringLiteral("RIT down"), dsp, G::Press, false, S::Slice, {});
+    add(QStringLiteral("rit.clear"), QStringLiteral("RIT clear"), dsp, G::Press, false, S::Slice, {});
+    add(QStringLiteral("xit.up"), QStringLiteral("XIT up"), dsp, G::Press, false, S::Slice, {});
+    add(QStringLiteral("xit.down"), QStringLiteral("XIT down"), dsp, G::Press, false, S::Slice, {});
+    add(QStringLiteral("xit.clear"), QStringLiteral("XIT clear"), dsp, G::Press, false, S::Slice, {});
+    add(QStringLiteral("apf.toggle"), QStringLiteral("CW peak filter on or off"), dsp, G::Press, false, S::Slice, {});
+    add(QStringLiteral("apf.type.next"), QStringLiteral("CW peak filter type"), dsp, G::Press, false, S::Slice, {});
+    add(QStringLiteral("apf.tune.up"), QStringLiteral("CW peak filter tune up"), dsp, G::Press, false, S::Slice, {});
+    add(QStringLiteral("apf.tune.down"), QStringLiteral("CW peak filter tune down"), dsp, G::Press, false, S::Slice, {});
+    add(QStringLiteral("apf.width.up"), QStringLiteral("CW peak filter wider"), dsp, G::Press, false, S::Slice, {});
+    add(QStringLiteral("apf.width.down"), QStringLiteral("CW peak filter narrower"), dsp, G::Press, false, S::Slice, {});
+    add(QStringLiteral("apf.gain.up"), QStringLiteral("CW peak filter gain up"), dsp, G::Press, false, S::Slice, {});
+    add(QStringLiteral("apf.gain.down"), QStringLiteral("CW peak filter gain down"), dsp, G::Press, false, S::Slice, {});
 
     add(QStringLiteral("tx.hold"), QStringLiteral("Hold to talk"), transmit, G::Hold, true, S::TransmitSlice, {QStringLiteral("Space")});
     add(QStringLiteral("tx.mox"), QStringLiteral("MOX"), transmit, G::Press, true, S::TransmitSlice, {QStringLiteral("Ctrl+Shift+M")});
@@ -115,6 +144,12 @@ QList<HotKeyAction> buildActions()
     add(QStringLiteral("cw.dot"), QStringLiteral("CW dot"), cw, G::Hold, true, S::TransmitSlice, {QStringLiteral(",")});
     add(QStringLiteral("cw.dash"), QStringLiteral("CW dash"), cw, G::Hold, true, S::TransmitSlice, {QStringLiteral(".")});
     add(QStringLiteral("cw.straight"), QStringLiteral("CW straight key"), cw, G::Hold, true, S::TransmitSlice, {QStringLiteral("/")});
+    // Break-in lets the paddle key the radio, so it takes the transmit rules, as
+    // VOX does: a button, never a knob.
+    add(QStringLiteral("cw.breakin"), QStringLiteral("CW break-in off or semi"), cw, G::Press, true, S::TransmitSlice, {});
+    add(QStringLiteral("cw.qsk"), QStringLiteral("CW break-in semi or QSK"), cw, G::Press, true, S::TransmitSlice, {});
+    add(QStringLiteral("cw.speed.up"), QStringLiteral("CW speed up"), cw, G::Press, false, S::TransmitSlice, {});
+    add(QStringLiteral("cw.speed.down"), QStringLiteral("CW speed down"), cw, G::Press, false, S::TransmitSlice, {});
 
     // Design V8: M1 to M8. Ctrl+Shift+F5 is not the VoiceOver key (Cmd+F5), so
     // the Mac exception above does not reach it.
@@ -156,6 +191,12 @@ const HotKeyAction* HotKeyActionList::find(const QString& id)
         return byId;
     }();
     return kById.value(id, nullptr);
+}
+
+bool HotKeyActionList::isCwSetting(const QString& id)
+{
+    return id == QLatin1String("cw.breakin") || id == QLatin1String("cw.qsk")
+        || id.startsWith(QLatin1String("cw.speed."));
 }
 
 } // namespace NereusSDR

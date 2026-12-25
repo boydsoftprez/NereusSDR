@@ -183,6 +183,10 @@ inline constexpr int kApfBandwidthDefaultHz = 150;
 inline constexpr int kApfGainMin = 0;
 inline constexpr int kApfGainMax = 100;
 inline constexpr int kApfGainDefault = 0;
+// One step of a hot key or a knob (NereusSDR's own; Thetis's knobs are absolute).
+inline constexpr int kApfTuneStepHz = 10;
+inline constexpr int kApfBandwidthStepHz = 5;
+inline constexpr int kApfGainStep = 5;
 /// The linear gain WDSP takes for slider value `gain`.
 // From Thetis Project Files/Source/Console/setup.cs:17088 [v2.10.3.15]
 //   RXAPFGain = Math.Pow(10.0, (double)tbDSPAudRX1APFGain.Value / 200.0);

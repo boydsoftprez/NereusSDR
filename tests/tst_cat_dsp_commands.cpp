@@ -93,7 +93,7 @@ class TstCatDspCommands : public QObject {
  }
  QJsonObject snapshot(RadioModel& model) {
   QJsonObject state; state["masterVolume"]=model.audioEngine()->volume();
-  const QList<QByteArray> properties{"agcMode","nbMode","activeNr","anfEnabled","snbEnabled","apfEnabled","binauralEnabled","muted","autoAgcEnabled","agcThreshold","apfTuneHz","afGain","audioPan","nr4Reduction","nb1Threshold","diglOffsetHz","diguOffsetHz","ssqlEnabled","fmsqEnabled","amsqEnabled","amsqThresh","ssqlThresh","fmsqThresh","diversityPhaseDeg","locked"};
+  const QList<QByteArray> properties{"agcMode","nbMode","activeNr","anfEnabled","snbEnabled","apfEnabled","binauralEnabled","muted","autoAgcEnabled","agcThreshold","apfTuneHz","apfGain","apfBandwidthHz","apfType","afGain","audioPan","nr4Reduction","nb1Threshold","diglOffsetHz","diguOffsetHz","ssqlEnabled","fmsqEnabled","amsqEnabled","amsqThresh","ssqlThresh","fmsqThresh","diversityPhaseDeg","locked"};
   for (int id : {0,2}) {
    SliceModel* slice=model.sliceById(id); const QString prefix=id==0 ? "primary." : "secondary.";
    for (const QByteArray& property : properties) { state[prefix+QString::fromLatin1(property)]=QJsonValue::fromVariant(slice->property(property)); }
@@ -133,6 +133,10 @@ private slots:
   model.sliceById(0)->setAutoAgcEnabled(true); QCOMPARE(service.processFrame(id,"ZZAR+120;"),QByteArray()); QVERIFY(model.sliceById(0)->autoAgcEnabled());
   QCOMPARE(service.processFrame(id,"ZZAR-999;"),QByteArray()); QCOMPARE(model.sliceById(0)->agcThreshold(),-20); QVERIFY(!model.sliceById(0)->autoAgcEnabled());
   QCOMPARE(service.processFrame(id,"ZZAT-999;"),QByteArray()); QCOMPARE(model.sliceById(0)->apfTuneHz(),-250); QCOMPARE(service.processFrame(id,"ZZAT;"),QByteArray("ZZAT-250;"));
+  QCOMPARE(service.processFrame(id,"ZZAB+050;"),QByteArray()); QCOMPARE(model.sliceById(0)->apfBandwidthHz(),50); QCOMPARE(service.processFrame(id,"ZZAB;"),QByteArray("ZZAB+050;"));
+  QCOMPARE(service.processFrame(id,"ZZAB+999;"),QByteArray()); QCOMPARE(model.sliceById(0)->apfBandwidthHz(),150);
+  QCOMPARE(service.processFrame(id,"ZZAA+060;"),QByteArray()); QCOMPARE(model.sliceById(0)->apfGain(),60); QCOMPARE(service.processFrame(id,"ZZAA;"),QByteArray("ZZAA+060;"));
+  QCOMPARE(service.processFrame(id,"ZZAY1;"),QByteArray()); QCOMPARE(model.sliceById(0)->apfType(),1); QCOMPARE(service.processFrame(id,"ZZAY9;"),QByteArray()); QCOMPARE(service.processFrame(id,"ZZAY;"),QByteArray("ZZAY3;"));
   QCOMPARE(service.processFrame(id,"ZZNG075;"),QByteArray()); QCOMPARE(model.sliceById(0)->nr4Reduction(),15.0);
   QCOMPARE(service.processFrame(id,"ZZOL9999;"),QByteArray()); QCOMPARE(model.sliceById(0)->diglOffsetHz(),5000);
  }

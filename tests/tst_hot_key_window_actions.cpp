@@ -22,6 +22,7 @@
 #include <memory>
 
 #include "UnusedLoopbackPort.h"
+#include "core/ControlRanges.h"
 #include "core/CwxSender.h"
 #include "core/AppSettings.h"
 #include "core/NbFamily.h"
@@ -36,14 +37,17 @@
 #include "gui/PanadapterStack.h"
 #include "gui/SpectrumWidget.h"
 #include "gui/hotkeys/HotKeyDispatcher.h"
+#include "gui/hotkeys/HotKeyStateFeed.h"
 #include "gui/hotkeys/MainWindowHotKeyTargets.h"
 #include "gui/widgets/StatusToast.h"
 #include "gui/widgets/VfoWidget.h"
 #include "models/BandDefaults.h"
 #include "models/BandGrid.h"
+#include "models/CwKeyerController.h"
 #include "models/FilterPresetStore.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
+#include "models/TransmitModel.h"
 #include "models/recordings/RecordingsAccess.h"
 
 using namespace NereusSDR;
@@ -277,6 +281,128 @@ private slots:
         QVERIFY(w.a->locked());
         w.press("slice.lock");
         QVERIFY(!w.a->locked());
+    }
+
+    // Break-in and QSK go round as Thetis's MIDI buttons do over ZZCB and
+    // ZZQK, light the feed, and refuse in words what the radio can't do.
+    void breakInAndQskSwitch()
+    {
+        LocalWindow w;
+        w.openA();
+        TransmitModel& tx = w.model->transmitModel();
+        HotKeyStateFeed* const feed = w.window.hotKeyStateFeed();
+        QVERIFY(feed);
+        const QString breakIn = QStringLiteral("cw.breakin");
+        tx.setCwBreakInMode(static_cast<int>(CwBreakInMode::Off));
+        QVERIFY(!feed->isOn(breakIn));
+        const CwKeyerController* const keyer = w.model->cwKeyerController();
+        QVERIFY(keyer);
+        if (keyer->semiAvailable()) {
+            w.press("cw.breakin");
+            QCOMPARE(tx.cwBreakInMode(), static_cast<int>(CwBreakInMode::Semi));
+            QVERIFY(feed->isOn(breakIn));
+        }
+        tx.setCwBreakInMode(static_cast<int>(CwBreakInMode::Semi));
+        w.press("cw.breakin");
+        QCOMPARE(tx.cwBreakInMode(), static_cast<int>(CwBreakInMode::Off));
+        QVERIFY(!feed->isOn(breakIn));
+        w.press("cw.qsk");
+        if (keyer->qskAvailable()) {
+            QCOMPARE(tx.cwBreakInMode(), static_cast<int>(CwBreakInMode::Qsk));
+            QVERIFY(feed->isOn(QStringLiteral("cw.qsk")));
+            w.press("cw.qsk");
+            QCOMPARE(tx.cwBreakInMode(), static_cast<int>(CwBreakInMode::Semi));
+        } else {
+            QCOMPARE(tx.cwBreakInMode(), static_cast<int>(CwBreakInMode::Off));
+            QVERIFY(toastShown(w.window, keyer->qskUnavailableReason()));
+        }
+        QVERIFY(!w.model->isTransmitting());
+    }
+
+    void cwSpeedStepsAndStopsAtItsLimits()
+    {
+        LocalWindow w;
+        w.openA();
+        TransmitModel& tx = w.model->transmitModel();
+        tx.setCwKeyerSpeed(25);
+        w.press("cw.speed.up");
+        QCOMPARE(tx.cwKeyerSpeed(), 26);
+        w.keys->turn(QStringLiteral("cw.speed.up"), QStringLiteral("cw.speed.down"), -4, kKeyboard);
+        QCOMPARE(tx.cwKeyerSpeed(), 22);
+        w.keys->turn(QStringLiteral("cw.speed.up"), QStringLiteral("cw.speed.down"), 99, kKeyboard);
+        QCOMPARE(tx.cwKeyerSpeed(), 60);
+    }
+
+    // A knob never switches break-in, as it never keys.
+    void aKnobCannotSwitchBreakIn()
+    {
+        LocalWindow w;
+        w.openA();
+        TransmitModel& tx = w.model->transmitModel();
+        const int before = tx.cwBreakInMode();
+        w.keys->turn(QStringLiteral("cw.breakin"), QString(), 1, kKeyboard);
+        QCOMPARE(tx.cwBreakInMode(), before);
+    }
+
+    void apfRitXitAndFilterStep()
+    {
+        LocalWindow w;
+        w.openA();
+        w.press("mode.cwu");
+        QCOMPARE(w.a->dspMode(), DSPMode::CWU);
+        w.press("apf.toggle");
+        QVERIFY(w.a->apfEnabled());
+        w.press("apf.type.next");
+        QCOMPARE(w.a->apfType(), ControlRanges::kApfTypeBiQuad);
+        w.press("apf.type.next");
+        QCOMPARE(w.a->apfType(), ControlRanges::kApfTypeDoublePole);
+        w.press("apf.tune.down");
+        QCOMPARE(w.a->apfTuneHz(), -10);
+        w.press("apf.width.up");
+        QCOMPARE(w.a->apfBandwidthHz(), 150);
+        w.press("apf.width.down");
+        QCOMPARE(w.a->apfBandwidthHz(), 145);
+        w.press("apf.gain.up");
+        QCOMPARE(w.a->apfGain(), 5);
+        w.press("rit.up");
+        w.press("rit.up");
+        QCOMPARE(w.a->ritHz(), 20);
+        w.press("rit.clear");
+        QCOMPARE(w.a->ritHz(), 0);
+        w.press("xit.down");
+        QCOMPARE(w.a->xitHz(), -10);
+        w.press("xit.clear");
+        QCOMPARE(w.a->xitHz(), 0);
+
+        // CW keeps the filter's centre; its edges and shift move 20 Hz.
+        w.a->setFilter(400, 800);
+        w.press("filter.wider");
+        QCOMPARE(w.a->filterLow(), 375);
+        QCOMPARE(w.a->filterHigh(), 825);
+        w.press("filter.narrower");
+        QCOMPARE(w.a->filterLow(), 400);
+        QCOMPARE(w.a->filterHigh(), 800);
+        w.press("filter.shift.up");
+        QCOMPARE(w.a->filterLow(), 420);
+        QCOMPARE(w.a->filterHigh(), 820);
+        w.press("filter.high.down");
+        QCOMPARE(w.a->filterHigh(), 800);
+        w.press("filter.low.up");
+        QCOMPARE(w.a->filterLow(), 440);
+        for (int i = 0; i < 20; ++i) { w.press("filter.narrower"); }
+        QVERIFY(w.a->filterHigh() > w.a->filterLow());
+
+        // USB and LSB keep the inner edge.
+        w.a->setDspMode(DSPMode::USB);
+        w.a->setFilter(100, 2900);
+        w.press("filter.narrower");
+        QCOMPARE(w.a->filterLow(), 100);
+        QCOMPARE(w.a->filterHigh(), 2850);
+        w.a->setDspMode(DSPMode::LSB);
+        w.a->setFilter(-2900, -100);
+        w.press("filter.wider");
+        QCOMPARE(w.a->filterLow(), -2950);
+        QCOMPARE(w.a->filterHigh(), -100);
     }
 
     void nrAndNbCycleAsTheContainerButtonsDo()

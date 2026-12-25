@@ -64,6 +64,7 @@ public:
     bool keyHold(bool down) override;
     void runTransmitAction(const QString& id) override;
     void runCwMessage(const QString& id) override;
+    void runCwSetting(const QString& id);   // cw.breakin, cw.qsk, cw.speed.up, cw.speed.down
     // voice.msgN sends Mn and voice.stop stops this window's message (Escape
     // with nothing going out says nothing). msg.N is CW message N in CW and
     // voice message N in a voice mode.

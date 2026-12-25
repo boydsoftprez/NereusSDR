@@ -61,6 +61,12 @@
 
 ### Radio control
 
+- **Switch CW break-in and QSK, and set the CW speed**, from a key, a MIDI
+  controller or a deck. New actions also cover the peak filter, RIT, XIT, the
+  filter's width, shift and edges, and CWL and CWU. None has a default key.
+  Thanks to Simo (IU3QEZ).
+- **CAT** answers `ZZAA`, `ZZAB` and `ZZAY` (peak filter gain, bandwidth and
+  type) and `ZZCM` (the radio's sidetone). Thanks to Simo (IU3QEZ).
 - The wait between keying up and RF is now a steady 30 ms. On Windows the
   coarse system clock could make it shorter or longer. Thanks to Joe Torrey
   (WD5Y).

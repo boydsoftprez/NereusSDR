@@ -3756,11 +3756,11 @@
     "form": "Get",
     "request": "ZZAB;",
     "source": "CATCommands.cs:1073-1109 [v2.10.3.15]",
-    "outcome": "Unavailable",
+    "outcome": "Adapted",
     "precondition": "Task6 production RadioModel fixture: connected local OrionMKII model, real codec planner and controller-bound frontend; primary0/secondary2 station-owned fixed incarnations. Explicit baseline properties in tst_cat_dsp_commands.cpp; no physical radio.",
-    "expectedReply": "?;",
+    "expectedReply": "ZZAB+150;",
     "expectedMutation": "none",
-    "fixtureStatus": "materialized-rejection",
+    "fixtureStatus": "materialized-production-model",
     "executionStatus": "executed-task-6",
     "expectedState": {},
     "productionCoverageStatus": "executed-task-7-production"
@@ -3771,13 +3771,15 @@
     "form": "Set",
     "request": "ZZAB0000;",
     "source": "CATCommands.cs:1073-1109 [v2.10.3.15]",
-    "outcome": "Unavailable",
+    "outcome": "Adapted",
     "precondition": "Task6 production RadioModel fixture: connected local OrionMKII model, real codec planner and controller-bound frontend; primary0/secondary2 station-owned fixed incarnations. Explicit baseline properties in tst_cat_dsp_commands.cpp; no physical radio.",
-    "expectedReply": "?;",
-    "expectedMutation": "none",
-    "fixtureStatus": "materialized-rejection",
+    "expectedReply": "",
+    "expectedMutation": "native-model-or-source-inert",
+    "fixtureStatus": "materialized-production-model",
     "executionStatus": "executed-task-6",
-    "expectedState": {},
+    "expectedState": {
+      "primary.apfBandwidthHz": 10
+    },
     "productionCoverageStatus": "executed-task-7-production"
   },
   {
@@ -3786,11 +3788,11 @@
     "form": "Get",
     "request": "ZZAA;",
     "source": "CATCommands.cs:1038-1073 [v2.10.3.15]",
-    "outcome": "Unavailable",
+    "outcome": "Adapted",
     "precondition": "Task6 production RadioModel fixture: connected local OrionMKII model, real codec planner and controller-bound frontend; primary0/secondary2 station-owned fixed incarnations. Explicit baseline properties in tst_cat_dsp_commands.cpp; no physical radio.",
-    "expectedReply": "?;",
+    "expectedReply": "ZZAA+000;",
     "expectedMutation": "none",
-    "fixtureStatus": "materialized-rejection",
+    "fixtureStatus": "materialized-production-model",
     "executionStatus": "executed-task-6",
     "expectedState": {},
     "productionCoverageStatus": "executed-task-7-production"
@@ -3801,13 +3803,15 @@
     "form": "Set",
     "request": "ZZAA0000;",
     "source": "CATCommands.cs:1038-1073 [v2.10.3.15]",
-    "outcome": "Unavailable",
+    "outcome": "Adapted",
     "precondition": "Task6 production RadioModel fixture: connected local OrionMKII model, real codec planner and controller-bound frontend; primary0/secondary2 station-owned fixed incarnations. Explicit baseline properties in tst_cat_dsp_commands.cpp; no physical radio.",
-    "expectedReply": "?;",
-    "expectedMutation": "none",
-    "fixtureStatus": "materialized-rejection",
+    "expectedReply": "",
+    "expectedMutation": "native-model-or-source-inert",
+    "fixtureStatus": "materialized-production-model",
     "executionStatus": "executed-task-6",
-    "expectedState": {},
+    "expectedState": {
+      "primary.apfGain": 0
+    },
     "productionCoverageStatus": "executed-task-7-production"
   },
   {
@@ -6715,9 +6719,9 @@
     "form": "Get",
     "request": "ZZCM;",
     "source": "Thetis CAT/CATCommands.cs:1776-1798 [v2.10.3.15]",
-    "outcome": "Unavailable",
+    "outcome": "Adapted",
     "precondition": "Task7 explicit production setup: connected local OrionMKII, primary0/secondary2 fixed incarnations and station ownership; bound actual ADC frontend; TX power50/mic-6/filter100..2900/MON and VOX off/monitor0.5/CPDR2/EQ10 zero gains; actual loaded Default profile; configured AI permission/TS-2000/serial1234-5678. Tester cannot arm TX. No physical radio.",
-    "expectedReply": "?;",
+    "expectedReply": "ZZCM0;",
     "expectedMutation": "none",
     "fixtureStatus": "materialized-production-model",
     "executionStatus": "executed-task-7",
@@ -6733,16 +6737,18 @@
     "form": "Set",
     "request": "ZZCM0;",
     "source": "Thetis CAT/CATCommands.cs:1776-1798 [v2.10.3.15]",
-    "outcome": "Unavailable",
+    "outcome": "Adapted",
     "precondition": "Task7 explicit production setup: connected local OrionMKII, primary0/secondary2 fixed incarnations and station ownership; bound actual ADC frontend; TX power50/mic-6/filter100..2900/MON and VOX off/monitor0.5/CPDR2/EQ10 zero gains; actual loaded Default profile; configured AI permission/TS-2000/serial1234-5678. Tester cannot arm TX. No physical radio.",
-    "expectedReply": "?;",
-    "expectedMutation": "none",
+    "expectedReply": "",
+    "expectedMutation": "radio sidetone on",
     "fixtureStatus": "materialized-production-model",
     "executionStatus": "executed-task-7",
     "familyModelSetup": {
       "baseline": "task7-connected-orionmkII-station-primary0-secondary2-tester"
     },
-    "expectedState": {},
+    "expectedState": {
+      "tx.cwRadioSidetone": true
+    },
     "productionCoverageStatus": "executed-task-7-production"
   },
   {
@@ -11781,11 +11787,11 @@
     "form": "Get",
     "request": "ZZAY;",
     "source": "CATCommands.cs:1400-1430 [v2.10.3.15]",
-    "outcome": "Unavailable",
+    "outcome": "Adapted",
     "precondition": "Task6 production RadioModel fixture: connected local OrionMKII model, real codec planner and controller-bound frontend; primary0/secondary2 station-owned fixed incarnations. Explicit baseline properties in tst_cat_dsp_commands.cpp; no physical radio.",
-    "expectedReply": "?;",
+    "expectedReply": "ZZAY2;",
     "expectedMutation": "none",
-    "fixtureStatus": "materialized-rejection",
+    "fixtureStatus": "materialized-production-model",
     "executionStatus": "executed-task-6",
     "expectedState": {},
     "productionCoverageStatus": "executed-task-7-production"
@@ -11796,13 +11802,15 @@
     "form": "Set",
     "request": "ZZAY0;",
     "source": "CATCommands.cs:1400-1430 [v2.10.3.15]",
-    "outcome": "Unavailable",
+    "outcome": "Adapted",
     "precondition": "Task6 production RadioModel fixture: connected local OrionMKII model, real codec planner and controller-bound frontend; primary0/secondary2 station-owned fixed incarnations. Explicit baseline properties in tst_cat_dsp_commands.cpp; no physical radio.",
-    "expectedReply": "?;",
-    "expectedMutation": "none",
-    "fixtureStatus": "materialized-rejection",
+    "expectedReply": "",
+    "expectedMutation": "native-model-or-source-inert",
+    "fixtureStatus": "materialized-production-model",
     "executionStatus": "executed-task-6",
-    "expectedState": {},
+    "expectedState": {
+      "primary.apfType": 0
+    },
     "productionCoverageStatus": "executed-task-7-production"
   },
   {

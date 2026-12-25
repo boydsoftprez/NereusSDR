@@ -30,7 +30,7 @@ class HotKeyStateSource {
 public:
     virtual ~HotKeyStateSource() = default;
     virtual SliceModel* windowSlice() const = 0;
-    virtual bool transmitOn(const QString& id) const = 0;   // tx.mox, tx.tune, tx.twotone, tx.hold, vox.toggle
+    virtual bool transmitOn(const QString& id) const = 0;   // tx.mox, tx.tune, tx.twotone, tx.hold, vox.toggle, cw.breakin, cw.qsk
     virtual bool muted(const SliceModel* slice) const = 0;  // a listened slice has this device's own mute
     virtual bool radioConnected() const = 0;
     virtual bool radioTransmitting() const = 0;     // the radio's own state, whatever keyed it

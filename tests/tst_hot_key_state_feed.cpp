@@ -146,7 +146,8 @@ private slots:
     {
         const QStringList ids = HotKeyStateFeed::actionIds();
         for (const char* id : {"tx.mox", "tx.tune", "tx.twotone", "tx.hold", "vox.toggle", "mute", "slice.lock",
-                               "rit.toggle", "xit.toggle", "nr.toggle", "nb.toggle", "anf.toggle"}) {
+                               "rit.toggle", "xit.toggle", "nr.toggle", "nb.toggle", "anf.toggle",
+                               "cw.breakin", "cw.qsk", "apf.toggle"}) {
             QVERIFY2(ids.contains(QLatin1String(id)), id);
         }
     }
@@ -171,6 +172,8 @@ private slots:
         expectOnly("xit.toggle", true);
         m_a->setAnfEnabled(true);
         expectOnly("anf.toggle", true);
+        m_a->setApfEnabled(true);
+        expectOnly("apf.toggle", true);
         m_a->setActiveNr(NrSlot::NR2);
         expectOnly("nr.toggle", true);
         m_a->setNbMode(NbMode::NB2);
