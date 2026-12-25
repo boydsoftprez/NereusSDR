@@ -335,7 +335,7 @@ The RX applet's input controls can affect the ADC feeding several slices,
 which makes them different from per-slice AF and AGC. The label may read
 **ATT**, **S-ATT** or **A-ATT**, depending on stepped and automatic attenuation
 state. The available range and preamp choices come from the connected radio.
-A slice using the other ADC can have that ADC's own settings. NereusSDR
+A slice using the other ADC can have that ADC's own settings. On the ANAN-7000DLE, ANAN-8000DLE and Anvelina PRO III the **RX1 preamp** checkbox is grayed out, because the radio has no switchable RX1 preamp; use the step attenuator for RX1. NereusSDR
 remembers the attenuator and preamp settings and sends them to the radio when
 it connects, so check them after connecting to a radio you last used at a
 different station. A desktop Core also keeps the changes that signed-in windows
@@ -370,7 +370,7 @@ SNB and noise reduction on that slice until you leave the mode.
 | **NR4** | Spectral baseline noise reduction. Right-click opens its parameter popup. |
 | **DFNR** | DeepFilter noise reduction when offered by the Core/build. |
 | **MNR** | macOS noise reduction when available. |
-| **NNR** | Neural noise reduction with its settings/model choices. An amber indicator reports measured processing trouble while your selected model keeps running. Open the controls to choose Standard or turn NNR off; an older Core's applied limit is shown separately. |
+| **NNR** | Neural noise reduction with a choice of [Voice or CW models](13-receiver-dsp.md#choose-voice-or-cw-noise-reduction) and its own settings. An amber indicator reports measured processing trouble while your selected model keeps running. Open the controls to choose Standard or turn NNR off; an older Core's applied limit is shown separately. |
 | **ANF** | Automatic notch filtering for suitable unwanted tones. |
 | **SNB** | Spectral noise blanker, independently switchable from NB/NB2. Right-click opens NB/SNB setup. |
 | **APF** | CW audio peak filter, with its frequency adjustment where applicable. |
