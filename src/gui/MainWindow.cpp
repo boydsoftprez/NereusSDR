@@ -1423,6 +1423,8 @@
 //                answering what it is, instead of taking it for a Hermes
 //                Lite. Found by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - A remote window's TX badge lights while its Core transmits.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 /*  MeterManager.cs
@@ -18333,8 +18335,14 @@ void MainWindow::buildStatusBar()
     connect(m_txHeld, &TxHeldIndicator::changed, this, &MainWindow::refreshTxStatusBadge);
 
     // Wire TX badge to MoxController. MoxController lives on m_radioModel;
-    // both are created before buildStatusBar() runs.
-    if (MoxController* mox = m_radioModel->moxController()) {
+    // both are created before buildStatusBar() runs. A remote window's own
+    // MoxController never keys: its badge follows the Core's transmit state,
+    // whichever device on that Core transmits.
+    if (m_radioModel->role() == RadioModel::Role::Remote) {
+        m_txHeld->setKeyed(m_radioModel->isTransmitting());
+        connect(m_radioModel, &RadioModel::transmittingChanged,
+                m_txHeld, &TxHeldIndicator::setKeyed);
+    } else if (MoxController* mox = m_radioModel->moxController()) {
         m_txHeld->setKeyed(mox->isMox());
         // Qt::UniqueConnection is not supported for lambda connects — this
         // connect runs once at construction so no deduplication is needed.
@@ -18790,7 +18798,9 @@ void MainWindow::setTxInhibited(bool inhibited)
         m_txInhibitToast->close();
         m_txInhibitToast = nullptr;
     }
-    const bool tx = m_radioModel && m_radioModel->moxController()
+    const bool remote = m_radioModel && m_radioModel->role() == RadioModel::Role::Remote;
+    const bool tx = remote ? m_radioModel->isTransmitting()
+        : m_radioModel && m_radioModel->moxController()
                     && m_radioModel->moxController()->isMox();
     if (m_txHeld) { m_txHeld->setKeyed(tx); }
     refreshTxStatusBadge();

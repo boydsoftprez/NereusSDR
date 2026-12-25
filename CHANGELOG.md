@@ -151,6 +151,12 @@
   controls. It looked the same as a live one.
 - A **drop-down you cannot use** is gray too, everywhere in the app.
 
+### Remote operation
+
+- The **TX** mark at the bottom right of a remote window lights while the Core
+  transmits, and reads **Held** while the Core holds the power off. It stayed
+  gray. It also lights when another device on that Core transmits.
+
 ## [2026.12.2] - 2026-12-19
 
 Update the desktop and Core together. See the
