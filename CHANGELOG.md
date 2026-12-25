@@ -68,6 +68,10 @@
   what it is before it connects, from the Connect button or by itself at
   startup. Radios saved this way before are put right the same way. If the
   radio does not answer, a message says so. Thanks to Joe Torrey (WD5Y).
+- If your radio is still starting up when NereusSDR opens, auto-connect
+  keeps trying for 60 seconds and says it is waiting. It used to give up
+  after one try. **Stop waiting**, **Disconnect** or connecting to something
+  else ends it. Thanks to Joe Torrey (WD5Y).
 
 ### Panadapter and containers
 

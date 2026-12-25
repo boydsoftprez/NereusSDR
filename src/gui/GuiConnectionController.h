@@ -79,6 +79,7 @@ private:
     void scan();
     void queueConnect(const QString& key);
     void cancelSelectorDismissal();
+    void stopStartupRadioWait();
     void armSelectorDismissal(const QString& localRadioMac = {});
     void reconnectFromSelector();
     void connectTarget(const QString& key);

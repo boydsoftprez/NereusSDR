@@ -6,6 +6,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - Tells a different radio from no answer. Idea by Joe
+//                 Torrey (WD5Y). J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-12-25 - Implemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code. Joe
 //                 Torrey (WD5Y) found the fault it fixes.
@@ -116,10 +119,16 @@ void RadioIdentityCheck::onRadio(const RadioInfo& reported)
     }
     if (m_saved.address.isEqual(reported.address)) {
         finish();
-        emit failed(tr("A different radio (%1) answered at %2. Edit this radio and correct "
-                       "its MAC address or its IP address.")
-                        .arg(reported.macAddress, m_saved.address.toString()));
+        m_differentRadio = true;
+        emit failed(differentRadioReason(m_saved, reported));
     }
+}
+
+QString RadioIdentityCheck::differentRadioReason(const RadioInfo& saved, const RadioInfo& reported)
+{
+    return tr("A different radio (%1) answered at %2. Edit this radio and correct "
+              "its MAC address or its IP address.")
+        .arg(reported.macAddress, saved.address.toString());
 }
 
 void RadioIdentityCheck::onNoAnswer()

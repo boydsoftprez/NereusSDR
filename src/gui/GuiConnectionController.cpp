@@ -18,6 +18,9 @@
 // 2026-10-22: A saved paired Core's race (first connect and every retry)
 // also dials the addresses it announces on this network, matched by its
 // identity key. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-25: Says when startup waits for a radio. Idea by Joe Torrey
+//             (WD5Y). J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
+//             Code.
 // 2026-12-25: A radio saved without ever answering is asked what it is before
 // it is connected to. Found by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF),
 // AI-assisted via Anthropic Claude Code.
@@ -284,6 +287,7 @@ void GuiConnectionController::attachWindow(MainWindow* window)
     m_windowConnections.append(connect(model, &RadioModel::connectionStateChanged, this, update));
     m_windowConnections.append(connect(model, &RadioModel::infoChanged, this, update));
     m_windowConnections.append(connect(model, &RadioModel::stationLinkStateChanged, this, update));
+    m_windowConnections.append(connect(window, &MainWindow::startupRadioWaitChanged, this, update));
     m_windowConnections.append(connect(window, &MainWindow::setupDialogCreated, this,
         [this, generation](SetupDialog* dialog) {
             if (!m_shuttingDown && m_coreSettings && generation == m_sessions.generation()) { m_coreSettings->bindDialog(dialog); }
@@ -533,6 +537,8 @@ void GuiConnectionController::refresh()
     if (m_remoteControls) {
         m_selector->setCurrentConnection(m_remoteControls->statusText(), m_remoteControls->detailText(),
             m_remoteControls->canDisconnect(), m_remoteControls->state() == ConnectionState::LinkLost);
+    } else if (const QString waiting = window->startupRadioWaitText(); !waiting.isEmpty()) {
+        m_selector->setCurrentConnection(waiting, {}, true, true);
     } else {
         const bool active = model->connectionState() != ConnectionState::Disconnected;
         m_selector->setCurrentConnection(model->isConnected() ? tr("Connected using this computer's Core")
@@ -783,6 +789,7 @@ void GuiConnectionController::scan()
 void GuiConnectionController::queueConnect(const QString& key)
 {
     cancelSelectorDismissal();
+    stopStartupRadioWait();
     const quint64 request = ++m_request;
     m_selectorConnectRequest = request;
     m_pendingConnectionIdentity.clear();
@@ -808,6 +815,11 @@ void GuiConnectionController::queueConnect(const QString& key)
             refresh();
         }
     });
+}
+
+void GuiConnectionController::stopStartupRadioWait()
+{
+    if (MainWindow* window = m_sessions.window()) { window->stopStartupRadioWait(); }
 }
 
 void GuiConnectionController::cancelSelectorDismissal()
@@ -1076,6 +1088,7 @@ void GuiConnectionController::editCore(const QString& id)
 
 void GuiConnectionController::editRadio(const QString& mac)
 {
+    stopStartupRadioWait();
     // Owned by ScopedChildWidget: freed once even if the parent dies in exec().
     ScopedChildWidget<AddCustomRadioDialog> editorOwner(m_selector.get());
     AddCustomRadioDialog& editor = *editorOwner.get();
@@ -1107,6 +1120,7 @@ void GuiConnectionController::forgetTarget(const QString& key)
         if (!m_store.remove(key.mid(6), &error)) { m_selector->setNotice(error); return; }
     } else if (key.startsWith(QLatin1String("radio:"))) {
         const QString mac = key.mid(6);
+        stopStartupRadioWait();
         AppSettings::instance().forgetRadio(mac);
         if (!AppSettings::instance().save()) { m_selector->setNotice(tr("The updated radio list could not be saved.")); return; }
         m_radios.remove(mac);

@@ -9,6 +9,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - operatorActed() ends the startup wait for a radio.
+//                 Idea by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -120,6 +123,11 @@ public:
     // Update the connection status display.
     void setStatusText(const QString& text);
 
+signals:
+    // Connect, Disconnect, Add, Edit or Forget was chosen.
+    void operatorActed();
+
+public:
     // Test seam: true makes the constructor skip starting discovery, so an
     // offscreen test or the visual preview can build and show the panel
     // without a network scan. Process-wide; tests set it back to false.

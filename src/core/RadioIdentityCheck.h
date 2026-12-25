@@ -6,6 +6,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - Tells a different radio from no answer
+//                 (differentRadioAnswered). Idea by Joe Torrey (WD5Y). J.J.
+//                 Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - Implemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code. Joe
 //                 Torrey (WD5Y) found that a radio typed in with the model
@@ -58,6 +61,12 @@ public:
 
     void start();
 
+    // Inside failed(): another radio answered at the address, as opposed to
+    // nothing answering.
+    bool differentRadioAnswered() const { return m_differentRadio; }
+    // What failed() says then.
+    static QString differentRadioReason(const RadioInfo& saved, const RadioInfo& reported);
+
 signals:
     void answered(const NereusSDR::RadioInfo& info);
     // `reason` is one plain sentence or two for the operator.
@@ -73,6 +82,7 @@ private:
     RadioInfo m_saved;
     QTimer m_backstop;
     bool m_done{false};
+    bool m_differentRadio{false};
 };
 
 } // namespace NereusSDR

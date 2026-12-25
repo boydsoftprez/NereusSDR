@@ -9,6 +9,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - Auto-connect keeps trying a radio that is still booting
+//                (StartupRadioWait). Idea by Joe Torrey (WD5Y). J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - The DSP > NR menu lists the four NNR models. Idea by Joe
 //                Torrey (WD5Y). J.J. Boyd (KG4VCF), AI-assisted via
 //                Anthropic Claude Code.
@@ -404,6 +407,11 @@ class QDialog;
 
 namespace NereusSDR {
 
+struct RadioInfo;
+struct SavedRadio;
+class StartupRadioWait;
+class StatusToast;
+
 /// Defined in gui/widgets/StatusToast.h. Forward-declared with its fixed
 /// underlying type so this header keeps to Qt includes only.
 enum class ToastSeverity : int;
@@ -549,6 +557,11 @@ public:
     // Only the coordinator uses retirement; ordinary Close still quits.
     void startInitialConnection();
     void retireForSessionSwitch();
+    // Auto-connect at startup keeps trying a radio that does not answer yet.
+    // The text says so while it waits, and is empty otherwise.
+    QString startupRadioWaitText() const { return m_startupWaitText; }
+    // Any operator action on the connection ends it.
+    void stopStartupRadioWait();
     void setConnectionPickerManaged(bool managed);
     /// Present Settings for a saved Core without changing the window's session.
     void openCoreSettings(const QString& targetId);
@@ -666,6 +679,7 @@ signals:
     /// with no slice or ownership signal to say so.
     void desktopHostingChanged();
     void connectionsRequested();
+    void startupRadioWaitChanged();
     void hostedInitialConnectionRequested();
     void setupDialogCreated(NereusSDR::SetupDialog* dialog);
     /// One of the station's FFT settings took a new value through this
@@ -1570,6 +1584,13 @@ private:
     void buildStatusBar();
     void applyDarkTheme();
     void tryAutoReconnect();
+    void beginStartupRadioWait(const SavedRadio& saved);
+    void endStartupRadioWait();
+    void setStartupRadioWaitText(const QString& text);
+    void connectStartupRadio(const RadioInfo& info);
+    // An attempt got no answer: try again, or stop with `message`.
+    void startupRadioDidNotAnswer(const QString& message);
+    void showStartupRadioFailure(const QString& message);
     void wireSliceToSpectrum();
 
     /// R1 Task 4 fix round 1 (reviewer Finding 2): the one place that sets
@@ -2308,6 +2329,12 @@ private:
     // Task 17: auto-reconnect guard — prevents the background attempt from
     // interfering with a subsequent user-initiated Start Discovery.
     bool m_autoReconnectInProgress{false};
+    // From the start of auto-connect until it connects, fails or is stopped.
+    StartupRadioWait* m_startupWait{nullptr};
+    QString m_startupWaitKey;        // the saved entry it looks for
+    QString m_startupWaitFailure;    // what to say if it never answers
+    QString m_startupWaitText;
+    QPointer<StatusToast> m_startupWaitToast;
 
     // Set true at the top of closeEvent (and aboutToQuit). Gates the
     // "auto-open ConnectionPanel on Disconnect" slot — without this,

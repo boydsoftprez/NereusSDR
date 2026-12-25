@@ -57,6 +57,8 @@
 #include "gui/GuiSessionCoordinator.h"
 #include "gui/MainWindow.h"
 #include "gui/RemoteConnectionController.h"
+#include "core/StartupRadioWait.h"
+#include "gui/styles/AppTheme.h"
 #include "models/RadioModel.h"
 #include "fakes/MainWindowTestSettings.h"
 #include "fakes/UpgradedCoreToken.h"
@@ -183,6 +185,9 @@ private slots:
     void typedInRadioIsConnectedAsWhatItReports();
     void typedInRadioThatIsOffIsNotGuessed_data();
     void typedInRadioThatIsOffIsNotGuessed();
+    void startupWaitsForARadioThatIsStillBooting();
+    void theOperatorEndsTheStartupWait_data();
+    void theOperatorEndsTheStartupWait();
     void staleAttemptCannotDismissSelector_data();
     void staleAttemptCannotDismissSelector();
     void pendingAndTransportFailureKeepSelectorOpen();
@@ -582,6 +587,11 @@ void TestGuiConnectionController::typedInRadioThatIsOffIsNotGuessed()
     settings.saveRadio(typed, false, automatic);
     QVERIFY(settings.save());
 
+    // Auto-connect looks for it for a short while here, then gives up.
+    StartupRadioWait::setTimingForTest(300, 20);
+    const auto timing = qScopeGuard([] {
+        StartupRadioWait::setTimingForTest(StartupRadioWait::kWaitMs, StartupRadioWait::kPauseMs);
+    });
     GuiConnectionController controller;
     keepRadioTrafficOnLoopback(controller);
     bool dialled = false;
@@ -598,7 +608,8 @@ void TestGuiConnectionController::typedInRadioThatIsOffIsNotGuessed()
     auto* notice = controller.selector()->findChild<QLabel*>(
         QStringLiteral("connectionSelectorNotice"));
     QVERIFY(notice);
-    QTRY_VERIFY(controller.selector()->isVisible());
+    QTRY_VERIFY_WITH_TIMEOUT(controller.selector()->isVisible(), 15000);
+    QVERIFY(controller.sessions()->window()->startupRadioWaitText().isEmpty());
     if (!automatic) {
         controller.selector()->connectRequested(QStringLiteral("radio:") + typed.macAddress);
         QTRY_VERIFY(notice->text().contains(QStringLiteral("did not answer")));
@@ -610,6 +621,93 @@ void TestGuiConnectionController::typedInRadioThatIsOffIsNotGuessed()
     QVERIFY(saved.has_value());
     QCOMPARE(saved->info.boardType, HPSDRHW::Unknown);
     QCOMPARE(saved->autoConnect, automatic);
+    controller.shutdown();
+}
+
+void TestGuiConnectionController::startupWaitsForARadioThatIsStillBooting()
+{
+    Test::P1FakeRadio fake;
+    fake.setBoardByte(0x04);
+    fake.start();
+    fake.goSilent();
+    const RadioInfo typed = typedInRadio(fake, false);
+    AppSettings& settings = AppSettings::instance();
+    settings.saveRadio(typed, false, true);
+    QVERIFY(settings.save());
+
+    GuiConnectionController controller;
+    keepRadioTrafficOnLoopback(controller);
+    controller.start({});
+    MainWindow* window = controller.sessions()->window();
+    QTRY_VERIFY_WITH_TIMEOUT(!window->startupRadioWaitText().isEmpty(), 10000);
+    QVERIFY(window->startupRadioWaitText().contains(typed.name));
+    QVERIFY2(OperatorWording::isPlain(window->startupRadioWaitText()),
+             qPrintable(window->startupRadioWaitText()));
+    // Connections says so too, and opening it does not end the wait.
+    controller.showConnections();
+    const auto* summary = controller.selector()->findChild<QLabel*>(
+        QStringLiteral("connectionSelectorCurrentSummary"));
+    QVERIFY(summary);
+    QTRY_COMPARE(summary->text(), window->startupRadioWaitText());
+    if (const QString folder = qEnvironmentVariable("NEREUS_DSP_UI_CAPTURE_DIR"); !folder.isEmpty()) {
+        applyDarkPalette(*qApp);
+        applyAppBaselineQss(*qApp);
+        applyWorkspacePalette(*qApp);
+        window->resize(1400, 850);
+        QTest::qWait(300);
+        QVERIFY(window->grab().save(folder + QStringLiteral("/startup-wait-window.png")));
+        QVERIFY(controller.selector()->grab().save(folder + QStringLiteral("/startup-wait-connections.png")));
+    }
+
+    fake.resume();
+    QTRY_COMPARE_WITH_TIMEOUT(window->radioModel()->connectionState(),
+                              ConnectionState::Connected, 20000);
+    QVERIFY(window->startupRadioWaitText().isEmpty());
+    controller.shutdown();
+}
+
+void TestGuiConnectionController::theOperatorEndsTheStartupWait_data()
+{
+    QTest::addColumn<QString>("how");
+    QTest::newRow("Cancel retry") << QStringLiteral("cancel");
+    QTest::newRow("Connect to something else") << QStringLiteral("connect");
+    QTest::newRow("Stop waiting") << QStringLiteral("stop");
+}
+
+void TestGuiConnectionController::theOperatorEndsTheStartupWait()
+{
+    QFETCH(QString, how);
+    Test::P1FakeRadio fake;
+    fake.start();
+    fake.goSilent();
+    const RadioInfo typed = typedInRadio(fake, false);
+    AppSettings& settings = AppSettings::instance();
+    settings.saveRadio(typed, false, true);
+    QVERIFY(settings.save());
+
+    GuiConnectionController controller;
+    keepRadioTrafficOnLoopback(controller);
+    controller.start({});
+    QPointer<MainWindow> window = controller.sessions()->window();
+    QTRY_VERIFY_WITH_TIMEOUT(!window->startupRadioWaitText().isEmpty(), 10000);
+    controller.showConnections();
+    if (how == QLatin1String("cancel")) {
+        auto* disconnect = button(controller.selector(), QStringLiteral("connectionSelectorDisconnect"));
+        QVERIFY(disconnect && disconnect->isEnabled());
+        QCOMPARE(disconnect->text(), QStringLiteral("Cancel retry"));
+        disconnect->click();
+    } else if (how == QLatin1String("connect")) {
+        controller.selector()->connectRequested(QStringLiteral("saved:missing"));
+    } else {
+        window->stopStartupRadioWait();
+    }
+    QTRY_VERIFY(!window || window->startupRadioWaitText().isEmpty());
+    // The radio comes up; nothing connects to it.
+    fake.resume();
+    QTest::qWait(StartupRadioWait::kPauseMs + 1000);
+    MainWindow* now = controller.sessions()->window();
+    QCOMPARE(now->radioModel()->connectionState(), ConnectionState::Disconnected);
+    QVERIFY(now->startupRadioWaitText().isEmpty());
     controller.shutdown();
 }
 
@@ -1369,7 +1467,9 @@ int main(int argc, char** argv)
            QStringLiteral("verifiedPathWinnerIsKeptWithoutAnotherSnapshot")}},
          {QStringLiteral("typedradio"),
           {QStringLiteral("typedInRadioIsConnectedAsWhatItReports"),
-           QStringLiteral("typedInRadioThatIsOffIsNotGuessed")}}});
+           QStringLiteral("typedInRadioThatIsOffIsNotGuessed"),
+           QStringLiteral("startupWaitsForARadioThatIsStillBooting"),
+           QStringLiteral("theOperatorEndsTheStartupWait")}}});
     return arguments ? QTest::qExec(&test, *arguments) : 1;
 }
 

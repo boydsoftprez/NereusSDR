@@ -8,6 +8,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - operatorActed() ends the startup wait for a radio.
+//                 Idea by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -1190,6 +1193,7 @@ void ConnectionPanel::onConnectClicked()
     if (info.macAddress.isEmpty()) {
         return;
     }
+    emit operatorActed();
 
     // Saved without ever answering, with no model chosen: the dropdown's
     // entry is only a default, so ask the radio before connecting.
@@ -1252,6 +1256,7 @@ void ConnectionPanel::connectTo(const RadioInfo& info)
 
 void ConnectionPanel::onDisconnectClicked()
 {
+    emit operatorActed();
     setStatusText(QStringLiteral("Disconnecting..."));
     m_radioModel->disconnectFromRadio();
 }
@@ -1261,6 +1266,7 @@ void ConnectionPanel::onDisconnectClicked()
 // On OK: saves to AppSettings, adds a row to the table immediately.
 void ConnectionPanel::onAddManuallyClicked()
 {
+    emit operatorActed();
     // Owned by ScopedChildWidget: freed once even if the parent dies in exec().
     ScopedChildWidget<AddCustomRadioDialog> dlgOwner(this);
     AddCustomRadioDialog& dlg = *dlgOwner.get();
@@ -1318,6 +1324,7 @@ void ConnectionPanel::onAddManuallyClicked()
 // existing entry is overwritten in place (no duplicate row).
 void ConnectionPanel::onEditClicked()
 {
+    emit operatorActed();
     const RadioInfo current = selectedRadio();
     if (current.macAddress.isEmpty()) {
         return;
@@ -1378,6 +1385,7 @@ void ConnectionPanel::onEditClicked()
 // Removes the radio from the persistent saved-radio list and from the table.
 void ConnectionPanel::onForgetClicked()
 {
+    emit operatorActed();
     int row = m_radioTable->currentRow();
     if (row < 0) {
         return;
