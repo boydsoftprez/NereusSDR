@@ -86,12 +86,16 @@ struct ApfShapeRows: View {
             model.setApfBandwidth($0)
         }
         .accessibilityIdentifier("modesApfBandwidth")
+        .spokenAsGreyed(model.apfShapeReason, label: "APF bandwidth",
+                        value: model.apfBandwidthHz.map { "\(Int($0.rounded())) Hz" } ?? "", id: "modesApfBandwidth")
         PanelSliderRow(label: "APF gain", value: model.apfGain, range: ModesTabModel.apfGainRange,
                        accessibility: "APF gain", format: { String(format: "%.1f dB", $0 / 10) },
                        greyed: model.apfShapeReason != nil, notConfirmed: model.isUnconfirmed("apfGain")) {
             model.setApfGain($0)
         }
         .accessibilityIdentifier("modesApfGain")
+        .spokenAsGreyed(model.apfShapeReason, label: "APF gain",
+                        value: model.apfGain.map { String(format: "%.1f dB", $0 / 10) } ?? "", id: "modesApfGain")
         if let reason = model.apfShapeReason {
             ModesChrome.note("APF type, bandwidth and gain: \(reason)")
         }

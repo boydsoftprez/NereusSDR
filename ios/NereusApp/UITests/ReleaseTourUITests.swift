@@ -38,6 +38,11 @@ final class ReleaseTourUITests: XCTestCase {
         nnr.tap()
         show(app.buttons["modesNnrModel3"], app, "the fourth NNR model")
         shoot("modes-nnr-models")
+        let mnr = app.buttons["modesMNRSettings"]
+        show(mnr, app, "MNR settings", up: true)
+        mnr.tap()
+        XCTAssertTrue(item(app, "modesMNRSettingsGroup").waitForExistence(timeout: 5), "MNR's settings did not open")
+        shoot("modes-mnr-labels")
         let anf = app.buttons["modesANFSettings"]
         show(anf, app, "ANF settings")
         XCTAssertTrue(anf.isEnabled)
@@ -125,7 +130,7 @@ final class ReleaseTourUITests: XCTestCase {
         setup(app, "PA", "Watt Meter")
         let first = item(app, "wattMeterCorrection.160m")
         show(first, app, "the 160m correction", up: true)
-        assertGreyed(first, app)
+        XCTAssertFalse(first.isEnabled)
         XCTAssertTrue(says(app, "Connect to a radio to change this."))
         shoot("setup-watt-meter-no-radio")
     }
@@ -139,6 +144,8 @@ final class ReleaseTourUITests: XCTestCase {
         show(type, app, "APF type")
         XCTAssertFalse(type.isEnabled)
         show(item(app, "modesApfGain"), app, "APF gain")
+        XCTAssertFalse(item(app, "modesApfGain").isEnabled)
+        XCTAssertFalse(item(app, "modesApfBandwidth").isEnabled)
         XCTAssertTrue(says(app, "This Core does not have these CW peak filter settings."))
         shoot("modes-cw-peak-filter-older-core")
         let anf = app.buttons["modesANFSettings"]
@@ -171,7 +178,7 @@ final class ReleaseTourUITests: XCTestCase {
         setup(app, "PA", "Watt Meter")
         let first = item(app, "wattMeterCorrection.160m")
         show(first, app, "the 160m correction", up: true)
-        assertGreyed(first, app)
+        XCTAssertFalse(first.isEnabled)
         XCTAssertEqual(first.value as? String, "1.00")
         XCTAssertTrue(says(app, "This Core does not have a watt meter correction for each band."))
         shoot("setup-watt-meter-older-core")
@@ -238,14 +245,6 @@ final class ReleaseTourUITests: XCTestCase {
         }
         XCTAssertTrue(item(app, "txPanelDrawer").waitForExistence(timeout: 10), "no TX panel")
         wait(0.7)
-    }
-
-    /// A greyed watt meter row: a tap on its number opens no pad. (The row
-    /// is one element for VoiceOver, which does not carry that it is greyed.)
-    @MainActor
-    private func assertGreyed(_ row: XCUIElement, _ app: XCUIApplication) {
-        row.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -145, dy: 0)).tap()
-        XCTAssertFalse(item(app, "valuePad").waitForExistence(timeout: 1), "a greyed row opened the pad")
     }
 
     /// The Tools list, back out of the page the app kept from last time.

@@ -57,6 +57,10 @@ struct WattMeterCorrectionSection: View {
                               unsetText: shown == nil ? WattMeterCorrectionModel.defaultText : nil) {
             model.set(band, $0)
         }
+        .spokenAsGreyed(model.reason, label: band,
+                        value: shown.map { SetupNumberRow.text($0, decimals: WattMeterCorrectionModel.decimals, unit: "") }
+                            ?? WattMeterCorrectionModel.defaultText,
+                        id: "wattMeterCorrection.\(band)")
     }
 
     private func small(_ text: String, id: String) -> some View {
