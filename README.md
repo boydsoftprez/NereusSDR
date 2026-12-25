@@ -46,8 +46,15 @@ for bug reports and feature requests that need tracking.
   Standard or Premium, and ANF has its own settings on every receiver.
 - **Shape the CW peak filter.** Choose its type, bandwidth and gain, and
   switch break-in, keyer speed and more from a key or controller.
-- **Set up your PA.** Calibrate PA gain into a dummy load, or correct the
-  watts shown band by band.
+- **Set up your PA.** Calibrate PA gain into a dummy load (not yet run on a
+  real radio), correct the watts shown band by band, and cap the power on
+  each band.
+- **Accessories.** Work a Palstar HF-Auto's buttons (not yet tried on a real
+  tuner), and key with a foot switch on a CAT serial port.
+- **WaveNode over USB.** Read a WaveNode meter directly. Not yet tried on a
+  real meter, and the watts are not checked.
+- **Small comforts.** Tune one digit with the wheel, hold a docked panel's
+  width, and watch each transmit audio stage.
 - **Transmit audio controls that reach the air.** The VAX **TX** slider sets
   your level, and the **DEXP** noise gate lowers background noise. Read the
   [upgrade checklist](docs/guides/upgrading-to-2026.12.3.md) before you
