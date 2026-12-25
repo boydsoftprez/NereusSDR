@@ -11,6 +11,8 @@
 // Modification history (NereusSDR):
 //   2026-12-25: PA gain calibration run by the Core for this window.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25: Power limits for each band, set on the Core.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - The watt meter correction for each band: declares
 //                wattMeterCorrection. J.J. Boyd (KG4VCF), AI-assisted via
 //                Anthropic Claude Code.
@@ -1157,6 +1159,9 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
     // Setup > PA > PA Gain starts and answers the Core's PA gain
     // calibration (paGainCalibrationVersion 1).
     m_declaredFeatures.insert(QByteArrayLiteral("paGainCalibration"), 1);
+    // The RF Power and Tune sliders and Setup > Transmit > Power show and
+    // set the Core's limit for each band (powerLimitsVersion 1).
+    m_declaredFeatures.insert(QByteArrayLiteral("powerLimits"), 1);
     m_declaredFeatures.insert(QByteArrayLiteral("hfAuto"), 1);
     if (auto* input = radioModel ? radioModel->findChild<HfAutoMonitor*>() : nullptr) {
         connect(input, &HfAutoMonitor::readCore, this, [this, input] {
@@ -2507,6 +2512,7 @@ void StationClient::attachTransport(SessionTransport* transport, const QString& 
     m_capabilities.apfShapeVersion = 0;
     m_capabilities.wattMeterCorrectionVersion = 0;
     m_capabilities.paGainCalibrationVersion = 0;
+    m_capabilities.powerLimitsVersion = 0;
     if (m_radioModel) {
         m_radioModel->setStationRadeAutoEnabled(false);
         m_radioModel->setStationRadeV2Enabled(false);
@@ -2743,6 +2749,7 @@ void StationClient::endSession(const QString& reason, bool attemptReconnect,
     m_capabilities.apfShapeVersion = 0;
     m_capabilities.wattMeterCorrectionVersion = 0;
     m_capabilities.paGainCalibrationVersion = 0;
+    m_capabilities.powerLimitsVersion = 0;
     if (m_radioModel) {
         m_radioModel->setStationRadeAutoEnabled(false);
         m_radioModel->setStationRadeV2Enabled(false);
@@ -2968,6 +2975,7 @@ void StationClient::endSession(const QString& reason, bool attemptReconnect,
         m_radioModel->clearStationAlexLpf();
         m_radioModel->clearStationLevelCal();
         m_radioModel->clearStationPaGainCalibration();
+        m_radioModel->setStationPowerLimitsVersion(-1);
         m_radioModel->clearStationRadioSpeaker();
         m_radioModel->clearStationCoreSpeaker();
         for (SliceModel* slice : m_radioModel->slices()) {
@@ -7007,6 +7015,25 @@ StationClient::CommandOutcome StationClient::requestStartPaGainCalibration(const
     }
     return sendCommand("startPaGainCalibration", -1, { stringArgument("bands", bands) },
                        QStringLiteral("the PA gain calibration"));
+}
+
+bool StationClient::powerLimitsAvailable() const
+{
+    return stationLinkReady() && m_agreedMinor >= kRadioIdentitySessionProtocolMinor
+        && m_capabilities.powerLimitsVersion >= 1;
+}
+
+StationClient::CommandOutcome StationClient::requestPowerLimit(bool tune, const QString& band,
+                                                               int watts)
+{
+    if (!powerLimitsAvailable()) {
+        return IStationLink::requestPowerLimit(tune, band, watts);
+    }
+    return sendCommand("setPowerLimit", -1,
+                       { stringArgument("slider", tune ? QStringLiteral("tune")
+                                                       : QStringLiteral("rfPower")),
+                         stringArgument("band", band), intArgument("watts", watts) },
+                       QStringLiteral("the power limit"));
 }
 
 StationClient::CommandOutcome StationClient::requestPaGainCalibrationAction(const QString& action)

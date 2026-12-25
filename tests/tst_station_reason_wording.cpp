@@ -1417,6 +1417,9 @@ const QList<ReasonSource>& reasonSources()
           // and the run's, both scanned in their own entries.
           QStringLiteral("m_transmitAccess.paGainCalibration(m_requester, m_sessionOwner, "
                          "bands, action)"),
+          // setPowerLimit: RadioModel's own refusal, scanned in its entry.
+          QStringLiteral("m_radioModel->setPowerLimitForStation( tune, *band, watts, "
+                         "m_transmitSettingsOnAir)"),
           QStringLiteral("refusal"), QStringLiteral("facade->lastActionError()"),
           QStringLiteral("slice->nnrLastError()"), QStringLiteral("accepted ? QString() : reason"),
           // Recording plan Task 11: voiceKeyer.listen's at-once refusal from
@@ -2134,6 +2137,11 @@ const QList<ReasonSource>& reasonSources()
           QStringLiteral("setRfKitAddressForStation"),
           // R-R3-49 (parity Task 2): the Tune Power slider's command.
           QStringLiteral("setTunePowerForTxBandForStation"),
+          // Power limits: setPowerLimit's command, and the setter it shares
+          // with this window.
+          QStringLiteral("setPowerLimitForStation"),
+          QStringLiteral("requestPowerLimit"),
+          QStringLiteral("powerLimitUnavailableReason"),
           // R-R3-49 (parity Task 3): the TX profile commands and the RADE
           // vocoder reset.
           QStringLiteral("selectTxProfileForStation"),
@@ -2269,6 +2277,8 @@ const QList<ReasonSource>& reasonSources()
           // the words SliceAccessMirror::listenerReason made (scanned).
           QStringLiteral("slice->readOnlyListenerReason()"),
           QStringLiteral("diversityControlRefusal(requester, id, server)"),
+          // A function of this file scanned here, and IStationLink.h's words.
+          QStringLiteral("powerLimitUnavailableReason(tune)"),
           QStringLiteral("server->stationFreezeRefusal(id)"),
           QStringLiteral("frozen.text"), QStringLiteral("this->diversityEligibility(target, &code)"),
           QStringLiteral("diversityEligibility(sliceId)"),
@@ -2476,6 +2486,11 @@ const QList<AppSideReason>& appSideReasons()
         {"src/models/RadioModel.cpp", "paGainCalibrationUnavailableReason",
          "a window's own reason its PA gain calibration is disabled"},
         {"src/core/session/IStationLink.h", "paGainCalibrationUnavailableReason",
+         "a remote window's own reason when its Core cannot take the request"},
+        // The same for the power limits.
+        {"src/models/RadioModel.cpp", "powerLimitUnavailableReason",
+         "a window's own reason its power limits are disabled"},
+        {"src/core/session/IStationLink.h", "powerLimitsUnavailableReason",
          "a remote window's own reason when its Core cannot take the request"},
         // The same for the watt meter correction for each band.
         {"src/models/RadioModel.cpp", "wattMeterCorrectionUnavailableReason",

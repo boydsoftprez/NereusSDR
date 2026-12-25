@@ -11,6 +11,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - Max W and Use Max say where the power limits are.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25: PA gain calibration from a remote window. See the header.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - Watt Meter: the correction for each band and "Reset to
@@ -723,14 +725,16 @@ PaGainByBandPage::PaGainByBandPage(RadioModel* model, QWidget* parent)
         m_maxPowerSpins[n] = buildSpin(0.0, 1500.0, 0.1, 1, gainGroup);
         m_maxPowerSpins[n]->setFixedWidth(kMaxPowerSpinWidth);
         disableUnusedPowerCell(m_maxPowerSpins[n], QStringLiteral(
-            "Max W does not limit power on %1. The RF Power and Tune limits do.")
+            "Max W does not limit power on %1. To set a limit, use the menu of the RF Power or "
+            "Tune slider, or Setup > Transmit > Power.")
             .arg(bandLabel(band)));
         grid->addWidget(m_maxPowerSpins[n], row, kColMaxPower);
         wireMaxPowerSpin(m_maxPowerSpins[n], band);
 
         m_useMaxPowerChecks[n] = new QCheckBox(gainGroup);
         disableUnusedPowerCell(m_useMaxPowerChecks[n], QStringLiteral(
-            "Use Max does not limit power on %1. The RF Power and Tune limits do.")
+            "Use Max does not limit power on %1. To set a limit, use the menu of the RF Power or "
+            "Tune slider, or Setup > Transmit > Power.")
             .arg(bandLabel(band)));
         // Under its heading, however wide the column is.
         grid->addWidget(m_useMaxPowerChecks[n], row, kColUseMaxPower, Qt::AlignCenter);

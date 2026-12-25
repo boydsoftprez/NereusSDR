@@ -133,7 +133,8 @@ public:
 
     // R-R3-49 (parity Task 5): in a remote window every Core setting on the
     // page (Max Power, ATT on TX and its value, Force ATT, the Tune group's
-    // drive source and fixed power, SWR Protection, External TX Inhibit)
+    // drive source and fixed power, the power limits, SWR Protection,
+    // External TX Inhibit)
     // follows the transmit settings gate at version 5. The TX TUN Meter
     // combo and Disable HF PA write nothing the Core reads and are left as
     // they are.
@@ -150,6 +151,12 @@ private:
     // only while the settings gate is open.
     void applyFixedTuneSpinGate();
     void buildPowerGroup();         // H.4: Max Power slider + ATT-on-TX + Force-ATT
+    void buildPowerLimitsGroup();   // each band's RF Power and Tune limit
+    // The boxes show the limits in force, in the radio's own units.
+    void refreshPowerLimits();
+    // Open while the radio, or the Core, takes a limit; otherwise disabled
+    // with the reason.
+    void applyPowerLimitsGate();
     void buildTuneGroup();          // Issue #175 Task 8: grpPATune (Tune source + meter + fixed-mode pwr)
     void buildSwrProtectionGroup();
     void buildExternalTxInhibitGroup();
@@ -209,6 +216,10 @@ private:
     QButtonGroup*    m_tuneDriveButtons{nullptr};
     QComboBox*       m_comboTxTunMeter{nullptr};
     QDoubleSpinBox*  m_fixedTunePwrSpin{nullptr};
+
+    // Section: Power limits. One pair for each band in kPerBandStateBands.
+    QVector<QSpinBox*> m_rfPowerLimitSpins;
+    QVector<QSpinBox*> m_tuneLimitSpins;
 
     // Section: SWR Protection (Task 9)
     // grpSWRProtectionControl per setup.designer.cs:5793-5924 [v2.10.3.13]

@@ -438,6 +438,9 @@ QStringList expectedAfterCodecField(const QStringList& names)
     if (names.contains(QStringLiteral("paGainCalibrationVersion"))) {
         tail.insert(tail.indexOf(QStringLiteral("coreBuildInfo")), QStringLiteral("paGainCalibrationVersion"));
     }
+    if (names.contains(QStringLiteral("powerLimitsVersion"))) {
+        tail.insert(tail.indexOf(QStringLiteral("coreBuildInfo")), QStringLiteral("powerLimitsVersion"));
+    }
     return expected + tail;
 }
 

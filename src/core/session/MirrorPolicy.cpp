@@ -8,6 +8,9 @@
 // Modification history (NereusSDR):
 //   2026-12-25: PA gain calibration: radio's paGainCalibration.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25: Power limits: transmit's limitPowerByBandJson and
+//               limitTunePowerByBandJson.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25: The CW peak filter's type, bandwidth and gain gated on
 //               apfShape (apfShapeVersion 1). J.J. Boyd (KG4VCF), AI-assisted
 //               via Anthropic Claude Code.
@@ -725,6 +728,11 @@ const MirrorPolicy::Entry kEntries[] = {
     // alone (its keyer controller sets it); only to a peer that declared
     // cwSettings 1 (StationServer kPeerOnlyProperties).
     { "TransmitModel", "cwQskUnavailableReason", MirrorDirection::Outbound },
+    // Power limits (powerLimitsVersion 1): each band's RF Power and Tune
+    // limit; a window sets one with setPowerLimit. Only to a peer that
+    // declared powerLimits (StationServer kPeerOnlyProperties).
+    { "TransmitModel", "limitPowerByBandJson", MirrorDirection::Outbound },
+    { "TransmitModel", "limitTunePowerByBandJson", MirrorDirection::Outbound },
 
     // ---- TunerModel (21 entries) ----
     { "TunerModel", "relayC1", MirrorDirection::Outbound },
@@ -1538,6 +1546,10 @@ const QList<MirrorPolicy::FeatureGate>& MirrorPolicy::featureGates()
         // paGainCalibrationVersion 1: the Core's PA gain calibration, to a
         // peer that declared paGainCalibration 1.
         {"RadioModel", "paGainCalibration", "paGainCalibration", 1},
+        // powerLimitsVersion 1: each band's RF Power and Tune limit, to a
+        // peer that declared powerLimits 1.
+        {"TransmitModel", "limitPowerByBandJson", "powerLimits", 1},
+        {"TransmitModel", "limitTunePowerByBandJson", "powerLimits", 1},
         // Shared-input filters, ruling (d) (rxFilterLowPassVersion 1): the
         // receive low-pass reason and the slice holding it, to a peer that
         // declared rxFilterLowPass 1.

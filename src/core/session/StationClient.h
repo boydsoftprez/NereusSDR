@@ -1647,6 +1647,10 @@ public:
     bool paGainCalibrationAvailable() const override;
     CommandOutcome requestStartPaGainCalibration(const QString& bands) override;
     CommandOutcome requestPaGainCalibrationAction(const QString& action) override;
+    /// Power limits: the Core takes setPowerLimit (powerLimitsVersion 1,
+    /// sent only to a client that declared powerLimits).
+    bool powerLimitsAvailable() const override;
+    CommandOutcome requestPowerLimit(bool tune, const QString& band, int watts) override;
     /// Zero beat: the Core offers the zeroBeat verb (zeroBeatVersion 1, sent
     /// only to a window that declared zeroBeat).
     bool zeroBeatAvailable() const override;

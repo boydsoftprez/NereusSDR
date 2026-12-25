@@ -48,6 +48,8 @@
 // Modification history (NereusSDR):
 //   2026-12-25: PA gain calibration: its availability, start and answers.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25: Power limits: their availability and requestPowerLimit.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-07: Zero beat: zeroBeatAvailable and requestZeroBeat (zeroBeatVersion 1).
 //               Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
 //   2026-11-17: requestTxProfileImport. Brian Sutton (W4KZO), AI-assisted
@@ -903,6 +905,16 @@ public:
     { return { false, paGainCalibrationUnavailableReason() }; }
     virtual CommandOutcome requestPaGainCalibrationAction(const QString& /*action*/)
     { return { false, paGainCalibrationUnavailableReason() }; }
+    // Power limits (powerLimitsVersion 1), verb "setPowerLimit" (slider:
+    // "rfPower" or "tune", band: "20m", watts: 0 to 100, 100 off). The Core
+    // saves it and holds the drive to it; it comes back on the mirrored
+    // `transmit` object. The default refuses, and the window shows the
+    // limits disabled with the reason.
+    virtual bool powerLimitsAvailable() const { return false; }
+    static QString powerLimitsUnavailableReason()
+    { return QStringLiteral("This Core cannot set power limits for this app. Update the Core to use them."); }
+    virtual CommandOutcome requestPowerLimit(bool /*tune*/, const QString& /*band*/, int /*watts*/)
+    { return { false, powerLimitsUnavailableReason() }; }
     // Level Cal (radioHardwareVersion 12): the Core's stepAtt carries
     // rx2PreampMode, RX2's own preamp mode, which a slice on the other ADC
     // uses. The default says no, and the window shows that slice's preamp

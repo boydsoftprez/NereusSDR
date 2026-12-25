@@ -88,6 +88,8 @@
 // Modification history (NereusSDR):
 //   2026-12-25: startPaGainCalibration and paGainCalibration.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25: setPowerLimit.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-07  Simo / IU3QEZ       Zero beat: the zeroBeat verb
 //                                    (zeroBeatVersion 1), a slice verb.
 //                                    AI-assisted via Anthropic Claude Code.
@@ -713,6 +715,8 @@ private:
     // R-R3-49 (parity Task 2, transmitSettingsVersion 2): the TX applet's
     // Tune Power slider, through the Core's own TransmitModel.
     void handleTunePowerForTxBand(const NereusSDR::SessionMessage& invoke);
+    // Power limits (powerLimitsVersion 1): setPowerLimit.
+    void handleSetPowerLimit(const NereusSDR::SessionMessage& invoke);
     // R-IOS-27, R-IOS-06 (bandSelectVersion 1): the desktop's band button on
     // one slice, RadioModel::onBandButtonClicked(SliceModel*, Band).
     void handleSelectBand(const NereusSDR::SessionMessage& invoke);

@@ -75,6 +75,9 @@ public:
         return m_starter.deviceId == who.deviceId && m_starter.session == who.session;
     }
     bool isActive() const { return m_run->isActive(); }
+    // True while the run holds the tune power and Tune limit of the bands it
+    // visited: until they are put back, which can be after the run ended.
+    bool holdsTuneSettings() const;
     // Keys TUNE for a remote device: empty when keyed, else the reason.
     // StationServer installs it (RemoteKeying::tuneForCalibration).
     using RemoteKeyFn = std::function<QString(const KeyerIdentity& keyer)>;
@@ -125,6 +128,8 @@ public:
 
 signals:
     void stateChanged();
+    // The run has put the Tune settings back.
+    void tuneSettingsReleased();
 
 private:
     class ModelHost;

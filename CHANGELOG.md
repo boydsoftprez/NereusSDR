@@ -53,6 +53,12 @@
   transmit do not change. If you had already changed the calibration points on
   that page, every band stays at 1.00 until you change it or press **Reset to
   defaults**.
+- **Limit the power on each band.** Right-click the **RF Power** or **Tune**
+  slider and choose **Limit** to set the most it can send on the band you are
+  on. A red mark on the slider shows where the limit is. **Setup > Transmit >
+  Power** lists both limits for every band. A limit only lowers power, and
+  every band starts with none. A remote window sets the Core's limits; an
+  older Core needs an update first.
 - The **TX** gain slider on the VAX panel now sets the level of the audio you
   transmit from VAX. It did nothing before. If yours was saved below 100%,
   you will see less drive after this update. Raise the slider to get it
@@ -83,7 +89,8 @@
   The line that said PureSignal can re-tune the gain table is gone, because it
   never does.
 - **Max W** and **Use Max** on the same page are grayed out. They never
-  limited power. The RF Power and Tune limits do. Your saved values are kept.
+  limited power. The new RF Power and Tune limits do. Your saved values are
+  kept.
 
 ### Radio control
 
