@@ -34,9 +34,11 @@ enum UITestReleaseTour: String, Sendable {
 
     // MARK: What the Core sends
 
+    @MainActor
     var capabilities: [LinkMessage.PropertyEntry] {
         var versions: [(String, Int64)] = [(BandSlicesModel.remoteTxCapability, 1), ("propertyResultVersion", 1),
-                                           ("stationCatalogVersion", 1), ("setupDescriptionVersion", 31), ("transmitSettingsVersion", 9),
+                                           ("stationCatalogVersion", 1), ("setupDescriptionVersion", 31),
+                                           ("transmitSettingsVersion", 9),
                                            ("radioHardwareVersion", 12), ("paProfileVersion", 1),
                                            ("recordStreamVersion", 2)]
         if self != .older {

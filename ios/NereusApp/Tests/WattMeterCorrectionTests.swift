@@ -96,9 +96,10 @@ struct WattMeterCorrectionTests {
 
     /// The value the app wrote to `name`, once it reaches the Core.
     private func written(_ station: FakeStation, _ name: String) async -> String? {
+        let key = Self.base + name
         let message = await station.waitForMessage(within: .seconds(30)) {
             if case .settingsWrite(let write) = $0 {
-                return write.key == Self.base + name
+                return write.key == key
             }
             return false
         }
