@@ -159,8 +159,9 @@
 - **AM Mod Monitor** in a remote window says why it has no readings while you
   transmit in a mode other than AM, SAM or DSB. It said NO CARRIER.
 - **Starting with `--station`** connects to a Core you have not saved. The
-  window stayed disconnected and gave no reason. If the token or certificate
-  fingerprint is missing, it now says so.
+  window stayed disconnected and gave no reason. Without the certificate
+  fingerprint it still does not connect, but now says the connection failed,
+  with the reason in the connection details.
 - The bottom of a remote window says **No Core name** when the Core has none,
   and shows the name to a window signed in with a token too. Both said "Core
   name not reported".
