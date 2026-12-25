@@ -1423,7 +1423,8 @@
 //                answering what it is, instead of taking it for a Hermes
 //                Lite. Found by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
-//   2026-12-25 - A remote window's TX badge lights while its Core transmits.
+//   2026-12-25 - A remote window's TX badge lights while its Core transmits,
+//                and its banner names the Core for a token sign-in too.
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
@@ -6631,8 +6632,13 @@ void MainWindow::refreshRemoteConnectionUi()
     }
     if (m_stationBlock) {
         const CoreSettingsContext context = coreSettingsSnapshot();
-        const QString reported = context.authenticated ? context.coreName.trimmed() : QString();
+        // The name the connected Core sent, whichever way this window signed
+        // in. Only the label: the settings pages keep asking for a key.
+        const RemoteCoreDevicesInfo info = m_stationClient && m_stationClient->isHandshakeComplete()
+            ? m_stationClient->remoteDevices()->coreInfo() : RemoteCoreDevicesInfo{};
+        const QString reported = info.stationLabel.trimmed();
         const QString name = !reported.isEmpty() ? reported
+            : info.received ? tr("No Core name")
             : !m_savedCoreName.isEmpty() ? tr("%1 (last known)").arg(m_savedCoreName)
             : tr("Core name not reported");
         m_stationBlock->setRadioName(name);

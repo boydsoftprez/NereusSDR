@@ -161,6 +161,9 @@
 - **Starting with `--station`** connects to a Core you have not saved. The
   window stayed disconnected and gave no reason. If the token or certificate
   fingerprint is missing, it now says so.
+- The bottom of a remote window says **No Core name** when the Core has none,
+  and shows the name to a window signed in with a token too. Both said "Core
+  name not reported".
 
 ## [2026.12.2] - 2026-12-19
 

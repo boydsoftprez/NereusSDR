@@ -198,6 +198,7 @@
 #include "core/session/SessionMessages.h"
 #include "core/session/SliceAccessMirror.h"
 #include "core/session/SliceAccessSet.h"
+#include "core/session/StationDevicesFacade.h"
 #include "core/session/TransmitStateFacade.h"
 #include "gui/meters/MeterPoller.h"
 #include "gui/MainWindow.h"
@@ -3166,6 +3167,20 @@ private slots:
 
         mox->setMox(false);
         QTRY_COMPARE(mark->variant(), StatusBadge::Variant::Off);
+    }
+
+    // The banner names the Core for a window signed in with the token, and
+    // says so when the Core has no name.
+    void theBannerNamesTheCoreForATokenSignIn()
+    {
+        RemoteWindowHarness h;
+        QVERIFY(h.start());
+        h.startStartupConnection();
+        QTRY_VERIFY_WITH_TIMEOUT(h.client()->isHandshakeComplete(), 10000);
+        QVERIFY(!h.client()->signedInWithDeviceKey());
+        QTRY_COMPARE(h.stationBlock()->radioName(), QStringLiteral("No Core name"));
+        QVERIFY(h.server().devicesFacade()->rename(QStringLiteral("W1AW/Shack")).accepted);
+        QTRY_COMPARE(h.stationBlock()->radioName(), QStringLiteral("W1AW/Shack"));
     }
 
     // TX badge take fix round 1: a badge take does not outlive the link. A
