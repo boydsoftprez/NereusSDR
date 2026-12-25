@@ -344,6 +344,7 @@
 #include "models/RadioModel.h"
 #include "core/accessories/HfAutoMonitor.h"
 #include "core/accessories/UsbBcdOutput.h"
+#include "core/accessories/WaveNodeUsb.h"
 #include "models/RfKitModel.h"
 #include "models/SliceModel.h"
 #include "models/StationCatModel.h"
@@ -372,6 +373,16 @@ public:
     void close() override {}
     bool connected() override { return false; }
     bool write(quint8) override { return false; }
+};
+
+// A Core that can read a WaveNode, with none plugged in.
+class LinkWaveNodeFixture final : public WaveNodeInput {
+public:
+    Fault scan(QList<Device>*) override { return Fault::None; }
+    Fault open(const Device&) override { return Fault::Failed; }
+    bool read(QByteArray*) override { return false; }
+    void close() override {}
+    int pollMs() const override { return 1000; }
 };
 
 namespace {
@@ -662,6 +673,7 @@ std::optional<QList<QByteArray>> liveSessionWire(
     model->enableStationAccessoryIdentity();
     LinkAccessoryFixture::offerTuner(*model);
     UsbBcdOutput adapter(model.get(), std::make_unique<LinkAccessoryFixture>());
+    WaveNodeUsb waveNode(model.get(), std::make_unique<LinkWaveNodeFixture>());
     model->enableStationTci(QStringLiteral("127.0.0.1"));
     model->setStepAttController(stepAtt.get());
     model->setBoardForTest(alexBoard ? HPSDRHW::Hermes : HPSDRHW::HermesLite);
@@ -855,6 +867,12 @@ std::optional<QList<QByteArray>> liveSessionWire(
                                   // transmit's two limit maps.
                                   {"powerLimits", 1},
                                   {"hfAuto", 1}, {"audioTools", 1}, {"usbBcd", 1},
+                                  // The Core's WaveNode meter:
+                                  // waveNodeUsbVersion.
+                                  {"waveNodeUsb", 1},
+                                  // The Core's HF-Auto buttons:
+                                  // hfAutoControlVersion.
+                                  {"hfAutoControl", 1},
                                   {"nnrLoadWarning", 1},
                                   // NSDC v2: displayCodecVersion and the
                                   // start's declaration.
@@ -996,6 +1014,8 @@ QJsonArray captureCapabilities()
     caps.hfAutoVersion = 1;
     caps.audioToolsVersion = 1;
     caps.usbBcdVersion = 1;
+    caps.waveNodeUsbVersion = 1;
+    caps.hfAutoControlVersion = 1;
     caps.nnrLoadWarningVersion = 1;
     // NSDC v2: sent to a peer that declared displayCodec 2.
     caps.displayCodecVersion = 2;
@@ -1236,6 +1256,10 @@ QJsonArray captureCommands()
     featureCommand(QStringLiteral("audioTools.resetGuards"), QStringLiteral("audioToolsVersion"),
                    {arg(QStringLiteral("token"), QStringLiteral("utf8"))});
     featureCommand(QStringLiteral("usbBcd.adapter"), QStringLiteral("usbBcdVersion"),
+                   {arg(QStringLiteral("request"), QStringLiteral("utf8"))});
+    featureCommand(QStringLiteral("waveNode.meter"), QStringLiteral("waveNodeUsbVersion"),
+                   {arg(QStringLiteral("request"), QStringLiteral("utf8"))});
+    featureCommand(QStringLiteral("hfAuto.control"), QStringLiteral("hfAutoControlVersion"),
                    {arg(QStringLiteral("request"), QStringLiteral("utf8"))});
     return commands;
 }

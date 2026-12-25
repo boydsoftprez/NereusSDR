@@ -2,6 +2,7 @@
 // no-port-check: NereusSDR-original. The accessory bars remain in their own files.
 // 2026-12-12 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 #include "HfAutoPanel.h"
+#include "core/accessories/HfAutoControl.h"
 #include "core/accessories/HfAutoMonitor.h"
 #include "gui/applets/AccessoryReadouts.h"
 #include "gui/containers/ContainerContentRegistry.h"
@@ -9,13 +10,16 @@
 #include "gui/instruments/BarInstrument.h"
 
 #include <QComboBox>
+#include <QCheckBox>
 #include <QDialog>
 #include <QFileDialog>
+#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMenu>
 #include <QPointer>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -30,12 +34,13 @@ QString description(const HfAutoReport& report)
     switch (report.mode) {
     case Mode::Startup: return Q::tr("Starting up");
     case Mode::Setup: return Q::tr("Setup");
-    case Mode::Bypass: return Q::tr("Bypass · readings unavailable");
     case Mode::Unknown: return Q::tr("Unsupported tuner mode");
     case Mode::Auto:
-    case Mode::Manual: break;
+    case Mode::Manual:
+    case Mode::Bypass: break;
     }
-    const QString mode = report.mode == Mode::Auto ? Q::tr("Auto") : Q::tr("Manual");
+    const QString mode = report.mode == Mode::Auto ? Q::tr("Auto")
+        : report.mode == Mode::Manual ? Q::tr("Manual") : Q::tr("Bypass");
     const QString frequency = report.frequencyKhz > 0
         ? Q::tr("%1 MHz").arg(report.frequencyKhz / 1000.0, 0, 'f', 3) : QStringLiteral("–");
     const QString antenna = report.antenna > 0 ? Q::tr("ANT %1").arg(report.antenna) : QStringLiteral("–");
@@ -164,13 +169,92 @@ void addControls(QVBoxLayout* layout, QPointer<HfAutoMonitor> input, QTimer* tim
         if (guard && !path.isEmpty()) { guard->replayFile(path); }
     });
 }
+
+// The tuner's buttons. What the tuner did shows above, from its own reports.
+QWidget* controlBox(QPointer<HfAutoMonitor> input, QTimer* timer, QWidget* parent)
+{
+    using Command = HfAutoControl::Command;
+    auto* box = new QGroupBox(Q::tr("Tuner control"), parent);
+    auto* layout = new QVBoxLayout(box);
+    auto* allow = new QCheckBox(Q::tr("Allow control"), box);
+    allow->setObjectName(QStringLiteral("hfAutoAllow"));
+    layout->addWidget(allow);
+
+    auto* row = new QHBoxLayout;
+    QList<QPushButton*> buttons;
+    const auto add = [&](QBoxLayout* into, const QString& text, const QString& name, Command command) {
+        auto* button = new QPushButton(text, box);
+        button->setObjectName(name);
+        into->addWidget(button);
+        Q::connect(button, &QPushButton::clicked, box, [input, command] {
+            if (input) { input->control()->send(command); }
+        });
+        return button;
+    };
+    buttons << add(row, Q::tr("Auto"), QStringLiteral("hfAutoAuto"), Command::Auto)
+            << add(row, Q::tr("Bypass"), QStringLiteral("hfAutoBypass"), Command::Bypass)
+            << add(row, Q::tr("ANT 1"), QStringLiteral("hfAutoAnt1"), Command::Antenna1)
+            << add(row, Q::tr("ANT 2"), QStringLiteral("hfAutoAnt2"), Command::Antenna2)
+            << add(row, Q::tr("ANT 3"), QStringLiteral("hfAutoAnt3"), Command::Antenna3);
+    layout->addLayout(row);
+    auto* frequency = add(layout, Q::tr("Set to my transmit frequency"), QStringLiteral("hfAutoSetFrequency"),
+                          Command::SetFrequency);
+    auto* follow = new QCheckBox(Q::tr("Follow my transmit frequency"), box);
+    follow->setObjectName(QStringLiteral("hfAutoFollow"));
+    layout->addWidget(follow);
+    auto* status = new QLabel(box);
+    status->setObjectName(QStringLiteral("hfAutoControlStatus"));
+    status->setTextFormat(Qt::PlainText);
+    status->setWordWrap(true);
+    layout->addWidget(status);
+    auto* untried = new QLabel(Q::tr("These buttons have not been tried on a real tuner. Check the tuner's own "
+                                     "display. Only one program can use the tuner's cable at a time."), box);
+    untried->setObjectName(QStringLiteral("hfAutoUntried"));
+    untried->setWordWrap(true);
+    layout->addWidget(untried);
+
+    const auto draw = [=] {
+        if (!input) { return; }
+        const auto view = input->control()->view();
+        const auto usable = [](QWidget* control, const QString& refusal, const QString& tip) {
+            control->setEnabled(refusal.isEmpty());
+            control->setToolTip(refusal.isEmpty() ? tip : refusal);
+        };
+        const QSignalBlocker allowBlocker(allow);
+        const QSignalBlocker followBlocker(follow);
+        allow->setChecked(view.allowed);
+        usable(allow, view.allowRefusal,
+               Q::tr("Let NereusSDR send commands to this tuner. While off, it only reads."));
+        for (auto* button : buttons) { usable(button, view.refusal, {}); }
+        usable(frequency, view.frequencyRefusal, Q::tr("Send the frequency you transmit on, once."));
+        follow->setChecked(view.following);
+        usable(follow, !view.allowRefusal.isEmpty() ? view.allowRefusal
+                   : view.allowed ? QString() : Q::tr("Turn on Allow control first."),
+               Q::tr("Send your transmit frequency each time you stop tuning. Never sent while transmitting."));
+        // Say why the buttons are gray without a hover.
+        status->setText(!view.status.isEmpty() ? view.status : view.refusal);
+    };
+    Q::connect(allow, &QCheckBox::toggled, box, [=](bool on) {
+        if (input) { input->control()->setAllowed(on); }
+        draw();
+    });
+    Q::connect(follow, &QCheckBox::toggled, box, [=](bool on) {
+        if (input) { input->control()->setFollowing(on); }
+        draw();
+    });
+    Q::connect(timer, &QTimer::timeout, box, [=] {
+        if (box->isVisible()) { draw(); }
+    });
+    draw();
+    return box;
+}
 } // namespace
 
 QWidget* hfAutoPanel(HfAutoMonitor* monitor, bool controls, QWidget* parent)
 {
     auto* panel = new QWidget(parent);
     auto* layout = new QVBoxLayout(panel);
-    auto* heading = new QLabel(Q::tr("HF-Auto · read only"), panel);
+    auto* heading = new QLabel(Q::tr("HF-Auto"), panel);
     heading->setWordWrap(true);
     layout->addWidget(heading);
     auto* state = new QLabel(panel);
@@ -194,8 +278,13 @@ QWidget* hfAutoPanel(HfAutoMonitor* monitor, bool controls, QWidget* parent)
     layout->addWidget(power);
     layout->addWidget(swr);
     auto* note = new QLabel(panel);
+    note->setObjectName(QStringLiteral("hfAutoNote"));
     note->setWordWrap(true);
     note->setTextFormat(Qt::PlainText);
+    if (controls) {
+        // Room for a two line message, so it never squeezes the text below.
+        note->setMinimumHeight(2 * note->fontMetrics().lineSpacing() + 4);
+    }
     layout->addWidget(note);
     if (!monitor) {
         state->setText(Q::tr("Preview · no input"));
@@ -209,10 +298,12 @@ QWidget* hfAutoPanel(HfAutoMonitor* monitor, bool controls, QWidget* parent)
                                      "Power above 255 W and uncertain readings stay blank. Stop releases the input."), panel);
         help->setWordWrap(true);
         layout->addWidget(help);
+        layout->addWidget(controlBox(input, timer, panel));
     }
     const auto draw = [=] {
         if (!input || !panel->isVisible()) { return; }
         input->poll();
+        heading->setText(input->control()->view().allowed ? Q::tr("HF-Auto") : Q::tr("HF-Auto · read only"));
         const auto report = input->report();
         state->setText(statusText(*input));
         data->setText(report ? description(*report) : QStringLiteral("–"));
@@ -240,6 +331,8 @@ QWidget* hfAutoPanel(HfAutoMonitor* monitor, bool controls, QWidget* parent)
             } else if (!report->swr) {
                 detail = Q::tr("SWR field unavailable");
             }
+        } else if (detail.isEmpty() && report && report->mode == Mode::Bypass) {
+            detail = Q::tr("Power and SWR are not shown in bypass");
         }
         note->setText(detail);
     };

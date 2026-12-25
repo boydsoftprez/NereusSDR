@@ -16,9 +16,14 @@
 // while the Core's own key transmits on the window's slice, its XIT and TX
 // antenna writes wait (rulings 7.4 and 8.11) and the window shows the kept
 // values. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-25: The audio stage lights in the real window: live on a Core that
+// sends the readings, disabled with the reason on an older one, and a click
+// opens Audio Chain. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 #include <QtTest>
+#include <QAbstractButton>
 #include <QAction>
 #include <QComboBox>
+#include <QDialog>
 #include <QDir>
 #include <QFile>
 #include <QLabel>
@@ -33,8 +38,10 @@
 #include "core/settings/SettingsProxy.h"
 #include "gui/MainWindow.h"
 #include "gui/SetupDialog.h"
+#include "gui/applets/AudioToolsDialog.h"
 #include "gui/applets/TxApplet.h"
 #include "gui/applets/TxEqDialog.h"
+#include "gui/applets/TxStageLights.h"
 #include "gui/widgets/ScrollableLabel.h"
 #include "gui/widgets/VfoWidget.h"
 #include "core/MoxController.h"
@@ -185,6 +192,57 @@ private slots:
         QVERIFY(action && action->isEnabled());
         action->trigger();
         QVERIFY(window.findChild<TxEqDialog*>());
+    }
+    void stageLightsFollowTheCoreAndOpenAudioChain_data()
+    {
+        QTest::addColumn<bool>("older");
+        QTest::newRow("current Core") << false;
+        QTest::newRow("older Core") << true;
+    }
+    void stageLightsFollowTheCoreAndOpenAudioChain()
+    {
+        QFETCH(bool, older);
+        QTemporaryDir directory;
+        AppSettings stationSettings(directory.filePath(QStringLiteral("station.settings")));
+        stationSettings.setValue(QLatin1String(AppSettings::kDaemonProfileSeededKey),
+                                 QStringLiteral("True"));
+        RadioModel station;
+        station.setBoardForTest(HPSDRHW::Saturn);
+        station.configureStreamPool(5, 5, 192000);
+        station.setConnectionStateForTest(ConnectionState::Connected);
+        station.addSlice(QStringLiteral("pan-0"));
+        StationServer server(&station, stationSettings,
+                             NereusSDR::Test::seedUpgradedCoreToken(directory.path()));
+        SettingsProxy proxy;
+        BackendScope backend(&proxy);
+        MainWindow window({QStringLiteral("ws://127.0.0.1:1"), {}, {}, true}, nullptr,
+                          MainWindow::ConnectionStartup::Deferred);
+        auto* client = window.findChild<StationClient*>();
+        QVERIFY(client);
+        if (older) { client->withholdFeatureForTest(QByteArrayLiteral("audioTools")); }
+        auto* stationLink = new Test::LoopbackTransport(QStringLiteral("station"));
+        auto* clientLink = new Test::LoopbackTransport(QStringLiteral("client"));
+        stationLink->linkTo(clientLink);
+        client->startSession(clientLink, server.token());
+        server.acceptTransport(stationLink);
+        QTRY_VERIFY(client->isHandshakeComplete());
+        TxApplet* applet = window.findChild<TxApplet*>();
+        QVERIFY(applet);
+        QTRY_COMPARE(applet->stageLightsAction()->isEnabled(), !older);
+        if (older) {
+            QCOMPARE(applet->stageLightsAction()->toolTip(), TxApplet::stageLightsNeedNewerCoreText());
+            return;
+        }
+        const auto chains = [&window] {
+            return window.findChildren<QDialog*>(QLatin1String(kAudioChainDialogName)).size();
+        };
+        QCOMPARE(chains(), 0);
+        auto* light = applet->stageLights()->findChild<QAbstractButton*>();
+        QVERIFY(light);
+        light->click();
+        QCOMPARE(chains(), 1);
+        light->click();   // already open: brought to the front
+        QCOMPARE(chains(), 1);
     }
     // Transmit group fix wave 2 (the re-review's minor): the window-only
     // transmit controls that key nothing (MON, LEV, EQ, CFC, the TX profile,

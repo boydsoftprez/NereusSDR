@@ -1,6 +1,8 @@
-# Palstar HF-AUTO read-only meter
+# Palstar HF-AUTO meter and buttons
 
-The meter reads serial status from a local HF-Auto or a paired Core. We have tested simulated reports and serial capture and replay. Verify readings against the tuner display before relying on them. The reader never sends a command, tunes the radio, chooses an antenna or adjusts drive.
+The meter reads serial status from a local HF-Auto or a paired Core. We have tested simulated reports and serial capture and replay. Verify readings against the tuner display before relying on them. The reader never tunes the radio or adjusts drive, and sends nothing to the tuner unless you turn on **Allow control**.
+
+**The tuner buttons have not been tried on a real tuner.** Their bytes come from another project's published code, described under [Commands](#commands). Check the tuner's own display after each one.
 
 ## Use the meter
 
@@ -11,6 +13,21 @@ For hardware connected to this computer, use **Refresh**, choose **This computer
 A desktop can monitor a directly attached tuner even while using a remote radio. A **Core** source is a separate option. To share the tuner's display with paired devices, the Core owner sets `NEREUS_HF_AUTO_PORT` in the `nereusd` service environment to the exact Qt port name, such as `ttyUSB0` on Linux, without `/dev/`. This takes effect at daemon startup. Use the service account's normal serial access. Remove the variable and restart the daemon to disable sharing. Plan any restart while the station is idle. A failed open leaves the input unavailable and logs a warning. After a disconnect, correct the port and restart the daemon before reconnecting the desktop.
 
 Only a paired client declaring `hfAuto` version 1 can request a Core report. A visible meter requests one frame at a time. The Core returns only the last checksum-valid frame and its age, or an empty result if stale. The desktop includes the round-trip delay in its freshness check. An older Core, a token session, or a Core without a configured serial input offers no reading. A client cannot choose the Core's port or record on the Core. Demo data, replay files and local desktop serial traffic are never served to other clients.
+
+### Work the tuner
+
+**Tuner control** in **Tools → HF-Auto** is off until you turn on **Allow control**. NereusSDR remembers that for one serial port at a time. Until then the port is opened for reading only.
+
+- **Auto** and **Bypass** set the tuner's mode. Manual can only be set on the tuner's front panel, so there is no button for it.
+- **ANT 1**, **ANT 2** and **ANT 3** choose the antenna.
+- **Set to my transmit frequency** sends the frequency you transmit on, XIT included, once.
+- **Follow my transmit frequency** does the same each time you stop tuning for a second. It uses the slice that transmits, not the one you are looking at. It is off until you turn it on, and is remembered. Starting NereusSDR, connecting to a radio and closing send nothing.
+
+The panel shows only what the tuner reports. If its reports do not match within 3 seconds, the panel says **The tuner did not confirm.** Nothing is sent while the radio transmits. A frequency you tune to while transmitting goes out afterward if Follow is on. Nothing is sent either while the tuner is silent, starting up or in its setup menu.
+
+Only one program can use the tuner's cable at a time. Close any other tuner program before you click **Start**.
+
+In a window onto a remote Core, the **Core** source works the Core's tuner. The Core keeps **Allow control** and **Follow**, and uses its own transmit state. A device has to be paired. An older Core leaves the buttons grayed out.
 
 ### Device validation
 
@@ -25,7 +42,24 @@ Only a paired client declaring `hfAuto` version 1 can request a Core report. A v
 - For AUTO and MANUAL only, show the power in byte 8 when the low five bits of byte 7 are clear. [WB0Z’s earlier observations](https://github.com/gauthig/wb0z-ShackControl/blob/fb73ffe0b41ea32cc733455c39b8b30929c53b8c/server/services/tuner.js#L17-L21) place byte 7 near `0x13` at 5 W. The [later interpretation](https://github.com/gauthig/wb0z-ShackControl/blob/bce682936302d53508a8ae36fc2105f498df1955/server/services/tuner.js#L172-L196) would give at least 4,864 W for that byte. A missing reading can therefore occur even at low power. The same earlier observations show status bits in byte 9. Likewise show SWR from bytes 9 and 10 in hundredths only if the high byte is at most 3, the ratio is at least 1 and the power is known and positive. High-bit flags, counts above 255 W, component positions, held or peak selection and firmware-specific scaling need matched device captures.
 - The [Palstar manual, Bypass mode](https://www.palstar.com/en/product-manuals/manual_hf-auto.pdf#page=5) cautions about power and SWR accuracy in bypass. The [firmware history](https://www.palstar.com/en/hf-auto_firmware-rev.php) describes separate options to retain peak power and SWR after RF stops in V1.29. Bypass, startup, setup and unknown modes clear operating values. The UI reports the age of the serial frame, which is independent of the age of any retained value on the tuner.
 
-No third-party source code was imported. The reader, replay format and tests are native NereusSDR code.
+## Commands
+
+Every byte here is from [WB0Z ShackControl, tuner.js](https://github.com/gauthig/wb0z-ShackControl/blob/bce682936302d53508a8ae36fc2105f498df1955/server/services/tuner.js#L27-L39) at commit `bce6829`. None has been checked on a real tuner here.
+
+A command is `7A`, the command byte, a value of `00` and a checksum. As in the reports, the whole frame adds up to zero modulo 256.
+
+| Button | Bytes |
+| --- | --- |
+| Auto | `7A 61 00 25` |
+| Bypass | `7A 62 00 24` |
+| ANT 1 | `7A 31 00 55` |
+| ANT 2 | `7A 32 00 54` |
+| ANT 3 | `7A 33 00 53` |
+| Frequency | `7A 56 00 30`, then `7A 74 00 00`, five ASCII digits of kHz and a checksum, then `7A 56 00 30` |
+
+For 14200 kHz the middle frame is `7A 74 00 00 31 34 32 30 30 1B`. `56` is a "button off" command that goes before and after the frequency. The same source sends the first frequency after connecting twice, 400 ms apart, because the first can recall the wrong settings, and sends none at or above 60 MHz or while the tuner is starting up or in setup. NereusSDR does the same.
+
+No third-party source code was imported. The reader, the buttons, the replay format and the tests are native NereusSDR code.
 
 ## Capture format
 

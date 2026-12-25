@@ -9,6 +9,22 @@ namespace NereusSDR {
 class RadioModel;
 class ContainerContentRegistry;
 class SliceModel;
+class TransmitModel;
+
+// What the Audio Chain window and the transmit panel's stage lights share,
+// so both call a stage bypassed, stale or over by the same rule
+// (J.J. Boyd (KG4VCF), 2026-12-25, AI-assisted via Anthropic Claude Code).
+// The transmit channel's id and its readings, in AudioTools::audioFrame order.
+inline constexpr int kAudioChainTx = -1;
+enum class AudioChainTxReading { Microphone, Eq, Cfc, Compressor, Leveler, Alc };
+inline constexpr int kAudioChainTxReadings = 6;
+inline constexpr int kAudioChainPollMs = 100;
+inline constexpr int kAudioChainFreshMs = 400;
+inline constexpr double kAudioChainOverDb = 0.0;
+bool audioChainTxBypassed(const TransmitModel& tx, AudioChainTxReading reading);
+// The object names the lights' click finds the window and its menu item by.
+inline constexpr auto kAudioChainDialogName = "AudioChainDialog";
+inline constexpr auto kAudioChainActionName = "toolsAudioChain";
 
 // Resolve the window's RX once at open. Recheck the bound slice on each
 // operation, including replies that were in flight during a handoff.

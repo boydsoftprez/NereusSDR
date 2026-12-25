@@ -15,6 +15,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - The wheel over a digit of the frequency tunes that digit
+//                 (wheelTunesDigits, continueDigitTurn), off by default. Idea by
+//                 Joe Torrey (WD5Y). J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-12-23 - APF type, bandwidth and gain. Simo (IU3QEZ), AI-assisted via
 //                 Anthropic Claude Code.
 //   2026-11-15 - The RXL tag on the "You control" line: rxlTagForTest,
@@ -433,6 +437,7 @@ namespace NereusSDR {
 class VaxChannelSelector;  // forward declaration — full include in VfoWidget.cpp
 class RadioModel;          // forward declaration — Phase 3F closeout (AntennaPickerMenu wiring)
 class WidgetDevicePainter;
+class FlagFrequencyLabel;     // VfoWidget.cpp: the frequency, with one digit lit
 enum class HPSDRModel : int;  // forward declaration — Phase 3P-I-b T9
 
 // Floating VFO flag widget — AetherSDR pattern.
@@ -590,6 +595,23 @@ public:
     // frequencyChanged, and refuses a locked slice or one this window only
     // listens to. Returns whether the frequency changed.
     bool tuneFromDrag(double hz);
+    // Wheel over a digit (Setup > General > Options, off by default): the
+    // wheel over a digit of the frequency tunes by that digit's place, and
+    // the digit under the pointer is lit. This computer's setting, for every
+    // flag in the window; off, the wheel tunes by the step everywhere.
+    static constexpr const char* kWheelTunesDigitsKey = "WheelTunesFlagDigit";
+    static bool wheelTunesDigits();
+    static void setWheelTunesDigits(bool on);
+    // A flag slides along the pan as it tunes, so the wheel's next notch can
+    // land beside the digit, or on the pan. While the pointer stays where it
+    // is the turn keeps its digit: the pan offers its wheel events here first.
+    // True when this flag took the event.
+    bool continueDigitTurn(QWheelEvent* event);
+    // The place lit (0 = 1 Hz, 3 = 1 kHz), -1 for none, and a place's box in
+    // flag coordinates.
+    int litDigitPlaceForTest() const;
+    QRect digitBoxForTest(int place) const;
+
     // Opens the frequency for typing, as a double click on it does. The caller
     // decides whether this window may change the slice.
     void beginFrequencyEdit();
@@ -1403,6 +1425,19 @@ private:
     // True when pos (flag coordinates) lands on a ScrollableLabel.
     bool pressOnScrollableLabel(const QPoint& pos) const;
     WheelStepAccumulator m_wheelSteps;
+
+    // --- Wheel over a digit (2026-12-25) ---
+    FlagFrequencyLabel* m_digitLabel{nullptr};   // m_freqLabel, by its own type
+    QTimer* m_digitTurnTimer{nullptr};           // runs while a turn keeps its digit
+    int     m_digitTurnPlace{-1};
+    QPointF m_digitPointer;                      // where the pointer last was, global
+    bool    m_digitPointerLeft{true};
+    bool digitWheelActs() const;
+    // The place the wheel at this event tunes, or -1 for the step.
+    int  digitPlaceFor(const QWheelEvent& event) const;
+    void hoverDigit(const QPointF& labelPos, const QPointF& globalPos);
+    void leaveDigit();
+    void endDigitTurn();
 
     // --- Task 14a: slice access ---
     QLabel*     m_accessLine{nullptr};

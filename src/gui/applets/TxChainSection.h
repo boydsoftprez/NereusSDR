@@ -122,6 +122,10 @@ public:
     QPushButton* cfcButton() const { return m_cfcBtn; }
     QComboBox*   profileCombo() const { return m_profileCombo; }
 
+    // Puts `row` under the LEV, EQ and CFC buttons, above the TX profile:
+    // the transmit panel's audio stage lights (TxStageLights).
+    void insertUnderButtons(QWidget* row);
+
     // The row's parts, which a container copy hides and orders
     // (SectionParts::apply).  The applet's own row never applies a config.
     SectionParts& parts() { return m_parts; }

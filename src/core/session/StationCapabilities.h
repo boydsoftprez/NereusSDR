@@ -408,6 +408,18 @@ struct StationCapabilities {
     /// minor 11 whose hello declared `powerLimits` 1. 0 (absent): the
     /// controls are disabled.
     int powerLimitsVersion = 0;
+    /// The WaveNode meter: 1 means a paired window may pick the WaveNode
+    /// plugged into the Core and see its state (waveNode.meter). The readings
+    /// travel with audioTools.read, as every WaveNode source does. Sent after
+    /// powerLimitsVersion and before coreBuildInfo, only to a paired
+    /// peer whose hello declared `waveNodeUsb` 1. 0 (absent): the Core's meter
+    /// controls are disabled.
+    int waveNodeUsbVersion = 0;
+    /// The Core's HF-Auto buttons: 1 means a paired window may send
+    /// hfAuto.control. Sent after waveNodeUsbVersion and before coreBuildInfo,
+    /// with hfAutoVersion and only to a peer whose hello declared
+    /// `hfAutoControl` 1. 0 (absent): the Core's tuner can only be read.
+    int hfAutoControlVersion = 0;
     /// ProtocolVersion as an integer: 1 or 2. 0: not reported.
     int radioProtocol = 0;
     /// The radio's LAN address as the Core sees it. Empty: not reported.

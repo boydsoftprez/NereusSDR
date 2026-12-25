@@ -69,7 +69,7 @@ parser.add_argument('command', choices=['list', 'on', 'off', 'cut'])
 parser.add_argument('args', nargs='*')
 parser.add_argument('--page', type=Path, default=PAGE)
 opts = parser.parse_intermixed_args()
-page = opts.page.read_text()
+page = opts.page.read_text(encoding='utf-8')
 
 if opts.command == 'list':
     counts = {}
@@ -85,7 +85,7 @@ if opts.command in ('on', 'off'):
     if not prs or 'cut' in prs:
         sys.exit('Name the PR numbers; the cut blocks change only with `cut`')
     page = rewrite(page, lambda keys: bool(prs & set(keys)), unwrap=opts.command == 'on')
-    opts.page.write_text(page)
+    opts.page.write_text(page, encoding='utf-8')
     print(f'{opts.command} {" ".join(sorted(prs))}')
     sys.exit(0)
 
@@ -122,5 +122,5 @@ swap = lambda text: text.replace(old, version)
 page = swap(before) + new_history + swap(after)
 if f'v{version}/' not in page:
     sys.exit('No download link moved to the new version')
-opts.page.write_text(page)
+opts.page.write_text(page, encoding='utf-8')
 print(f'cut {old} -> {version}: {retired} retired block(s); now publish, then bake-release.py v{version}')

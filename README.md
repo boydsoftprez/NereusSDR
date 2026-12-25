@@ -19,6 +19,7 @@ you: a local desktop, another computer, or your phone or tablet.
 | What you want to do | Where to go |
 | --- | --- |
 | Install the desktop console and connect your radio | [Downloads](https://github.com/boydsoftprez/NereusSDR/releases) and [desktop setup](https://nereussdr.com/manual/01-desktop-connect.html) |
+| Upgrade from 2026.12.2 | [2026.12.3 upgrade checklist](docs/guides/upgrading-to-2026.12.3.md). Update both ends and check your transmit audio before your first contact. |
 | Upgrade from 2026.12.1 | [2026.12.2 upgrade checklist](docs/guides/upgrading-to-2026.12.2.md). Update both ends and check your RADE transmit choice. |
 | Upgrade from 2026.12.0 | [2026.12.1 upgrade checklist](docs/guides/upgrading-to-2026.12.1.md). Check your listening level and update the Core and desktop together. |
 | Upgrade from 2026.11.0 | [Release notes](CHANGELOG.md). Update the Core and desktop together. |
@@ -36,6 +37,27 @@ The [user guide](https://nereussdr.com/manual/) brings the operating instruction
 together, from the first connection to shared stations, digital modes and
 accessories. Join Discord for questions and discussion; use GitHub Issues
 for bug reports and feature requests that need tracking.
+
+## Coming in 2026.12.3
+
+2026.12.3 is not released yet. It adds:
+
+- **Voice and CW noise reduction.** NNR offers Voice and CW models, each
+  Standard or Premium, and ANF has its own settings on every receiver.
+- **Shape the CW peak filter.** Choose its type, bandwidth and gain, and
+  switch break-in, keyer speed and more from a key or controller.
+- **Set up your PA.** Calibrate PA gain into a dummy load, or correct the
+  watts shown band by band.
+- **Transmit audio controls that reach the air.** The VAX **TX** slider sets
+  your level, and the **DEXP** noise gate lowers background noise. Read the
+  [upgrade checklist](docs/guides/upgrading-to-2026.12.3.md) before you
+  transmit.
+- **Easier starts.** NereusSDR waits for a radio that is still starting up
+  and lists radios by their model.
+- **Diversity.** **Auto null broadband noise** finds the phase and gain that
+  cancel broadband noise, on radios with two synchronized antenna inputs.
+
+Thanks to Joe Torrey (WD5Y), Simo (IU3QEZ), Yurij (EU2AV) and Sigi (DH1KLM).
 
 ## What's new in 2026.12.2
 

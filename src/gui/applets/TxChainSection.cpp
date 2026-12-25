@@ -23,6 +23,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - insertUnderButtons, for the audio stage lights. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-25 - The row's parts (SectionParts), which a container copy
 //                 hides and orders from its entry config. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -217,6 +219,11 @@ void TxChainSection::buildUI(int rowSpacing)
     m_parts.add(QStringLiteral("eq"), QStringLiteral("EQ button"), 0, {m_eqBtn});
     m_parts.add(QStringLiteral("cfc"), QStringLiteral("CFC button"), 0, {m_cfcBtn});
     m_parts.add(QStringLiteral("profile"), QStringLiteral("TX profile"), -1, {m_profileCombo});
+}
+
+void TxChainSection::insertUnderButtons(QWidget* row)
+{
+    static_cast<QVBoxLayout*>(layout())->insertWidget(1, row);
 }
 
 } // namespace NereusSDR

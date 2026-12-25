@@ -15,6 +15,9 @@
 //   2026-12-25 - Power limits for each band: a Limit menu on the RF Power and
 //                 Tune sliders, their red marks and their numbers.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - The audio stage lights row and its panel menu switch, off by
+//                default. Idea by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-13 - Reversible compact dock layout by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-11-16 - VOICE in each keying row (recording plan Task 12): a
 //                 VoiceButton per row on the model's recordings access,
@@ -408,6 +411,7 @@
 #include "TxEqDialog.h"
 #include "TxCfcDialog.h"
 #include "TxChainSection.h"
+#include "TxStageLights.h"
 #include "TxProcessingSection.h"
 #include "TxFilterSection.h"
 #include "TxKeyingSection.h"
@@ -417,6 +421,8 @@
 #include "TxPowerSection.h"
 #include "TxVoxSection.h"
 #include "gui/HGauge.h"
+#include "gui/containers/ContainerContentRegistry.h"
+#include "core/AppSettings.h"
 #include "gui/StyleConstants.h"
 #include "gui/ComboStyle.h"
 #include "gui/containers/OwnedMenu.h"
@@ -447,6 +453,7 @@
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
 
+#include <QAction>
 #include <QComboBox>
 #include <QContextMenuEvent>
 #include <QEvent>
@@ -593,6 +600,43 @@ void TxApplet::setCompactDock(bool compact)
     }
 }
 
+void TxApplet::addStageLights()
+{
+    m_stageLights = new TxStageLights(m_model, m_chainSection);
+    m_chainSection->insertUnderButtons(m_stageLights);
+    connect(m_stageLights, &TxStageLights::clicked, this, &TxApplet::audioChainRequested);
+
+    m_stageLightsAction = new QAction(tr("Show audio stage lights"), this);
+    m_stageLightsAction->setObjectName(QStringLiteral("actTxStageLights"));
+    m_stageLightsAction->setCheckable(true);
+    m_stageLightsAction->setProperty(ContainerContentRegistry::kPanelMenuActionProperty, true);
+    const bool shown = AppSettings::instance()
+        .value(QLatin1String(kStageLightsKey), QStringLiteral("False")).toString() == QLatin1String("True");
+    m_stageLightsAction->setChecked(shown);
+    m_stageLights->setVisible(shown);
+    connect(m_stageLightsAction, &QAction::toggled, this, [this](bool on) {
+        AppSettings::instance().setValue(QLatin1String(kStageLightsKey),
+                                         on ? QStringLiteral("True") : QStringLiteral("False"));
+        m_stageLights->setVisible(on);
+    });
+    addAction(m_stageLightsAction);
+    setStageLightsAvailable(true);
+}
+
+void TxApplet::setStageLightsAvailable(bool available, const QString& reason)
+{
+    const QString why = available ? QString() : reason.isEmpty() ? stageLightsNeedNewerCoreText() : reason;
+    m_stageLightsAction->setEnabled(available);
+    m_stageLightsAction->setToolTip(available
+        ? tr("Shows five small lights for the leveler, EQ, CFC, compressor and ALC while you transmit.") : why);
+    m_stageLights->setUnavailableReason(why);
+}
+
+QString TxApplet::stageLightsNeedNewerCoreText()
+{
+    return tr("This Core does not send audio stage levels. Update the Core to use this.");
+}
+
 void TxApplet::buildUI()
 {
     // Outer layout: zero margins (title bar flush to edges)
@@ -694,6 +738,7 @@ void TxApplet::buildUI()
     // spacing so the rows inside it keep the same gap they had here.
     m_chainSection = new TxChainSection(body, vbox->spacing(), txRowMargins());
     vbox->addWidget(m_chainSection);
+    addStageLights();
 
     // ── 4f. The TX bandpass filter cutoff spinboxes and the filter status
     // label — all moved to TxFilterSection. The section is given this

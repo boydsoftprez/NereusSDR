@@ -46,6 +46,7 @@ Key with **MOX** or PTT while a recording plays on this device, and the recordin
 - It goes out from where it was playing, not from the start. It stops coming out of your speaker; you hear it through MON the way you hear your own voice.
 - The desktop label turns red with **ON AIR** and the Play ring turns red. The phone and iPad playing bar turns red and reads, for example, **ON AIR · 0:12 / 3:25**.
 - It goes out at a fixed level, whatever your mic gain is set to.
+- With **DEXP** on in a voice mode, it passes through the noise gate like your voice, including the gate's delay.
 - Unkey and it comes back to your speaker and keeps playing from the new spot.
 - If it ends while you are still keyed, your mic takes over. The radio stays keyed until you let go.
 - **TUNE**, VOX and CW do not send it. The recording keeps playing on your speaker.

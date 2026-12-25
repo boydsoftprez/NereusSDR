@@ -52,6 +52,11 @@ Added extended CAT commands for APF funtions - May 2017.
 
 // Ported from Thetis Project Files/Source/Console/CAT/SerialPortPTT.cs and CATCommands.cs
 // Modification history (NereusSDR):
+// 2026-12-25 - The Input PTT port's RTS and DTR lines are on while it is used,
+//              a release counts only once they settle, and with no slice
+//              chosen the switch keys the transmit slice. Joe Torrey (WD5Y)
+//              reported the switch box that did not key. J.J. Boyd (KG4VCF),
+//              AI-assisted via Anthropic Claude Code.
 // 2026-10-04 - Track scoped PTT restart continuation for nested preferences.
 //              J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // 2026-10-04 - Composite release-armed input PTT and requesting serial close by
@@ -87,6 +92,7 @@ Added extended CAT commands for APF funtions - May 2017.
 #include "CatSerialTransport.h"
 #include "CatPtyTransport.h"
 #include "CatReporter.h"
+#include <QElapsedTimer>
 #include <QObject>
 #include <QPointer>
 #include <QHash>
@@ -139,6 +145,7 @@ public:
     void applyPttSample(int channel, bool cts, bool dsr);
     QString pttState() const { return m_pttState; }
     CatSerialTransport* serialTransport(int channel) const;
+    void setPttLineSettleMsForTest(int ms) { m_pttLineSettleMs = ms; }
     bool setSerialTransportFactoryForTest(std::function<std::shared_ptr<CatSerialTransport>()> factory);
     CatReporter& reporter() { return *m_reporter; }
     CatTxCoordinator& txCoordinator() { return m_txCoordinator; }
@@ -179,6 +186,7 @@ private:
         bool armed{false}; bool asserted{false};
         std::shared_ptr<CatSerialTransport> transport;
         bool separate{false};
+        QElapsedTimer linesOn;   // since RTS and DTR came on
     };
     void startPtt();
     void stopPtt();
@@ -211,6 +219,9 @@ private:
     std::unique_ptr<CatReporter> m_reporter;
     std::shared_ptr<PttInput> m_ptt;
     QString m_pttState{"Stopped"};
+    // A port may be slow to report a line wired back to it. A release seen
+    // sooner than this after RTS and DTR come on does not count.
+    int m_pttLineSettleMs{250};
     std::function<std::shared_ptr<CatSerialTransport>()> m_serialFactory;
     quint64 m_nextSessionId{0};
     quint64 m_lifecycleGeneration{0};
