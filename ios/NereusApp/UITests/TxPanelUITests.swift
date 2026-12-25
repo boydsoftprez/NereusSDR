@@ -52,7 +52,8 @@ final class TxPanelUITests: XCTestCase {
         let filter = app.descendants(matching: .any)["modesTxFilterLow"]
         XCTAssertTrue(filter.waitForExistence(timeout: 10))
         XCTAssertTrue(filter.isHittable, "Settings focuses the Transmit section")
-        XCTAssertGreaterThanOrEqual(filter.frame.height, 44)
+        // 44 points; a frame read back through the window can come as 43.99999999999977.
+        XCTAssertGreaterThanOrEqual(filter.frame.height, 44 - 0.001)
         try save("native-txpanel-modes-transmit")
         app.buttons["modesBackToTx"].tap()
         XCTAssertTrue(settings.waitForExistence(timeout: 10))
@@ -99,7 +100,8 @@ final class TxPanelUITests: XCTestCase {
         let filter = app.descendants(matching: .any)["modesTxFilterLow"]
         XCTAssertTrue(filter.waitForExistence(timeout: 10))
         XCTAssertTrue(filter.isHittable)
-        XCTAssertGreaterThanOrEqual(filter.frame.height, 44)
+        // 44 points; a frame read back through the window can come as 43.99999999999977.
+        XCTAssertGreaterThanOrEqual(filter.frame.height, 44 - 0.001)
         try save("native-txpanel-ipad-modes-transmit")
         app.buttons["modesBackToTx"].tap()
         XCTAssertTrue(column.waitForExistence(timeout: 10))
