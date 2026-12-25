@@ -12,14 +12,18 @@
 #include "gui/widgets/VfoWidget.h"
 #include "gui/MainWindow.h"
 #include "OperatorWording.h"
+#include "core/session/IStationLink.h"
+#include "gui/styles/AppTheme.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
 
 #include <QComboBox>
+#include <QActionGroup>
 #include <QApplication>
 #include <QDir>
 #include <QDoubleSpinBox>
 #include <QLabel>
+#include <QMenu>
 #include <QPixmap>
 #include <QPushButton>
 #include <QSignalSpy>
@@ -84,6 +88,8 @@ private slots:
     void refusedNrChoiceSnapsBackAndSaysWhy();
     void refusedNrChoiceIsShownOnceWhereItWasAsked();
     void radeBypassFollowsTheSelectedReceiverInTheDspMenu();
+    void theDspMenuChoosesAmongAllFourModels();
+    void theDspMenuSaysWhyNnrCannotRun();
     void bindingStaysWithOpenerAndInvalidatesOnDestruction();
     void stationSessionChangeInvalidatesBinding();
     void diagnosticActionIsTemporaryAndRequiresReadyRuntime();
@@ -788,6 +794,144 @@ void TestNnrControls::compactAdvancedExpansionPersistsAsGuiPreference()
     } else {
         settings.remove(QString::fromLatin1(key));
     }
+}
+
+namespace {
+
+NnrDiagnostics readyNnr()
+{
+    NnrDiagnostics ready;
+    ready.available = true;
+    ready.modelAvailable = {true, true, true, true};
+    return ready;
+}
+
+// The DSP > NR menu as MainWindow builds it.
+void fillNrMenu(QMenu& menu, QActionGroup& group)
+{
+    menu.setToolTipsVisible(true);
+    for (const auto& entry : MainWindow::nrMenuEntries()) {
+        QAction* action = menu.addAction(entry.label);
+        action->setData(static_cast<int>(entry.slot));
+        if (entry.nnrModel >= 0) { action->setProperty(MainWindow::kNnrModelProperty, entry.nnrModel); }
+        action->setCheckable(true);
+        group.addAction(action);
+    }
+}
+
+QStringList checkedLabels(const QActionGroup& group)
+{
+    QStringList labels;
+    for (const QAction* action : group.actions()) {
+        if (action->isChecked()) { labels << action->text(); }
+    }
+    return labels;
+}
+
+QList<QAction*> nnrActions(const QActionGroup& group)
+{
+    QList<QAction*> found;
+    for (QAction* action : group.actions()) {
+        if (action->text().startsWith(QStringLiteral("NNR "))) { found << action; }
+    }
+    return found;
+}
+
+// A Core from before NNR.
+class CoreWithoutNnr final : public IStationLink {
+public:
+    bool stationLinkReady() const override { return true; }
+    CommandOutcome requestAddSlice(const QString&) override { return {}; }
+    CommandOutcome requestAddSliceOnPan(const QString&) override { return {}; }
+    CommandOutcome requestRemoveSlice(int) override { return {}; }
+    CommandOutcome requestActiveSlice(int) override { return {}; }
+    CommandOutcome requestSliceSampleRate(int, int) override { return {}; }
+};
+
+} // namespace
+
+void TestNnrControls::theDspMenuChoosesAmongAllFourModels()
+{
+    RadioModel radio;
+    radio.setConnectionStateForTest(ConnectionState::Connected);
+    SliceModel first(0);
+    SliceModel second(1);
+    first.updateNnrDiagnostics(readyNnr());
+    second.updateNnrDiagnostics(readyNnr());
+    QMenu menu;
+    QActionGroup group(nullptr);
+    group.setExclusive(true);
+    fillNrMenu(menu, group);
+    QAction anf(QStringLiteral("ANF"));
+    QAction snb(QStringLiteral("SNB"));
+
+    const QList<QAction*> nnr = nnrActions(group);
+    QCOMPARE(nnr.size(), 4);
+    // The names the flag and Setup use, in their order.
+    NnrControls controls(nullptr, &first, NnrControls::Presentation::Full);
+    const auto* model = control<QComboBox>(controls, "nnrModelCombo");
+    QCOMPARE(model->count(), 4);
+    for (int i = 0; i < 4; ++i) {
+        QCOMPARE(nnr.at(i)->text(), QStringLiteral("NNR ") + model->itemText(i));
+        QCOMPARE(nnr.at(i)->property(MainWindow::kNnrModelProperty).toInt(), model->itemData(i).toInt());
+        const int id = nnr.at(i)->property(MainWindow::kNnrModelProperty).toInt();
+        QVERIFY(MainWindow::applyNnrMenuChoice(&first, id).isEmpty());
+        QCOMPARE(first.activeNr(), NrSlot::NNR);
+        QCOMPARE(first.nnrModelSlot(), id);
+        MainWindow::refreshNoiseMenu(radio, &first, group, anf, snb);
+        QVERIFY(nnr.at(i)->isEnabled());
+        QCOMPARE(checkedLabels(group), QStringList{nnr.at(i)->text()});
+    }
+    // The menu follows the active slice.
+    MainWindow::refreshNoiseMenu(radio, &second, group, anf, snb);
+    QCOMPARE(checkedLabels(group), QStringList{QStringLiteral("&Off")});
+    MainWindow::refreshNoiseMenu(radio, &first, group, anf, snb);
+    if (!qEnvironmentVariableIsEmpty("NEREUS_DSP_UI_CAPTURE_DIR")) {
+        applyDarkPalette(*qApp);
+        applyAppBaselineQss(*qApp);
+        applyWorkspacePalette(*qApp);
+    }
+    QVERIFY2(captureIfRequested(menu, QStringLiteral("dsp-nr-menu.png"), QSize(1, 1)),
+             "Could not save the DSP menu capture");
+}
+
+void TestNnrControls::theDspMenuSaysWhyNnrCannotRun()
+{
+    QMenu menu;
+    QActionGroup group(nullptr);
+    fillNrMenu(menu, group);
+    QAction anf(QStringLiteral("ANF"));
+    QAction snb(QStringLiteral("SNB"));
+    const auto reasons = [&](const RadioModel& radio, const SliceModel& slice) {
+        MainWindow::refreshNoiseMenu(radio, &slice, group, anf, snb);
+        QStringList texts;
+        for (const QAction* action : nnrActions(group)) {
+            texts << (action->isEnabled() ? QString() : action->toolTip());
+        }
+        return texts;
+    };
+
+    SliceModel slice(0);
+    RadioModel radio;
+    const QString connectFirst = QStringLiteral("Connect to a radio to use NNR.");
+    QCOMPARE(reasons(radio, slice), (QStringList{connectFirst, connectFirst, connectFirst, connectFirst}));
+
+    // One model missing: only that one is off.
+    radio.setConnectionStateForTest(ConnectionState::Connected);
+    NnrDiagnostics some = readyNnr();
+    some.modelAvailable[3] = false;
+    slice.updateNnrDiagnostics(some);
+    const QStringList oneMissing = reasons(radio, slice);
+    QCOMPARE(oneMissing.count(QString()), 3);
+    QCOMPARE(oneMissing.filter(QStringLiteral("could not be loaded")).size(), 1);
+
+    // A remote window on an older Core.
+    CoreWithoutNnr link;
+    RadioModel remote(RadioModel::Role::Remote);
+    remote.attachStation(&link);
+    remote.setConnectionStateForTest(ConnectionState::Connected);
+    const QString update = QStringLiteral("This Core does not have NNR. Update the Core to use it.");
+    QCOMPARE(reasons(remote, slice), (QStringList{update, update, update, update}));
 }
 
 QTEST_MAIN(TestNnrControls)

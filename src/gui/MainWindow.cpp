@@ -1410,6 +1410,9 @@
 //   2026-12-05 - J.J. Boyd (KG4VCF), rotor other-programs plan Task 1: the window's
 //                PstRotatorListener, made at startup and handed to Setup > Rotor. AI-assisted
 //                implementation via Anthropic Claude Code (Opus 5.5).
+//   2026-12-25 - The DSP > NR menu lists the four NNR models, as the flag
+//                 and Setup do. Idea by Joe Torrey (WD5Y). J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - Auto-connect asks a radio that was saved without ever
 //                answering what it is, instead of taking it for a Hermes
 //                Lite. Found by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF),
@@ -4464,10 +4467,7 @@ void MainWindow::refreshActiveSlicePresentation()
         m_anfAction->setChecked(slice && slice->anfEnabled());
     }
     if (m_nrGroup) {
-        for (QAction* action : m_nrGroup->actions()) {
-            const QSignalBlocker block(action);
-            action->setChecked(slice && action->data().toInt() == int(slice->activeNr()));
-        }
+        syncNrMenuChecks(*m_nrGroup, slice);
     }
     if (m_nbGroup) {
         const NbMode order[] = {NbMode::Off, NbMode::NB, NbMode::NB2};
@@ -9439,19 +9439,56 @@ void MainWindow::onNotchRequestRefused(const QString& reason)
 // R-R3-49, Sub-epic C-1 (tx-followup-4): the DSP > NR menu's entries, in
 // order. BNR (NVIDIA) is not offered (operator, 2026-09-25); NrSlot::BNR
 // keeps its value 6 so no saved or sent selection moves.
-QList<std::pair<QString, NereusSDR::NrSlot>> MainWindow::nrMenuEntries()
+QList<MainWindow::NrMenuEntry> MainWindow::nrMenuEntries()
 {
     using Slot = NereusSDR::NrSlot;
-    return {
+    QList<NrMenuEntry> entries{
         { QStringLiteral("&Off"),  Slot::Off  },
         { QStringLiteral("NR&1"),  Slot::NR1  },
         { QStringLiteral("NR&2"),  Slot::NR2  },
         { QStringLiteral("NR&3"),  Slot::NR3  },
         { QStringLiteral("NR&4"),  Slot::NR4  },
         { QStringLiteral("&DFNR"), Slot::DFNR },
-        { QStringLiteral("&NNR"),  Slot::NNR  },
-        { QStringLiteral("&MNR"),  Slot::MNR  },
     };
+    for (const auto& model : ControlRanges::kNnrModels) {
+        entries.append({ QStringLiteral("NNR %1").arg(QLatin1String(model.label)), Slot::NNR,
+                         model.id });
+    }
+    entries.append({ QStringLiteral("&MNR"), Slot::MNR });
+    return entries;
+}
+
+QString MainWindow::nnrMenuUnavailableReason(const RadioModel& model, const SliceModel& slice,
+                                             int nnrModel)
+{
+    const bool remote = !model.ownsLocalDsp();
+    if (remote) {
+        const IStationLink* link = model.stationLink();
+        if (link && !link->nnrControlAvailable()) {
+            return tr("This Core does not have NNR. Update the Core to use it.");
+        }
+    }
+    if (slice.nnrModelAvailable(nnrModel) && slice.nnrAvailable()) {
+        return {};
+    }
+    if (model.connectionState() != ConnectionState::Connected) {
+        return tr("Connect to a radio to use NNR.");
+    }
+    if (!slice.nnrAvailable()) {
+        return tr("NNR is not ready on this receiver.");
+    }
+    return remote ? tr("This Core does not have this NNR model. Update the Core to use it.")
+                  : tr("This NNR model could not be loaded.");
+}
+
+void MainWindow::syncNrMenuChecks(QActionGroup& nr, const SliceModel* slice)
+{
+    for (QAction* action : nr.actions()) {
+        const QVariant model = action->property(kNnrModelProperty);
+        const QSignalBlocker blocker(action);
+        action->setChecked(slice && action->data().toInt() == static_cast<int>(slice->activeNr())
+                           && (!model.isValid() || model.toInt() == slice->nnrModelSlot()));
+    }
 }
 
 void MainWindow::refreshNoiseMenu(const RadioModel& model, const SliceModel* slice,
@@ -9461,15 +9498,22 @@ void MainWindow::refreshNoiseMenu(const RadioModel& model, const SliceModel* sli
     const QString reason = bypass
         ? tr("Bypassed during RADE to protect the modem signal. Your settings are saved.")
         : QString();
+    syncNrMenuChecks(nr, slice);
     for (QAction* action : nr.actions()) {
         const NrSlot slot = static_cast<NrSlot>(action->data().toInt());
+        const QVariant nnrModel = action->property(kNnrModelProperty);
         const bool clearSaved = bypass && slot == NrSlot::Off && slice->activeNr() != NrSlot::Off
             && !slice->isReadOnlyListener();
-        const QString cannot = bypass && !clearSaved ? reason : model.nrCannotRunReason(slot);
+        QString cannot = bypass && !clearSaved ? reason : model.nrCannotRunReason(slot);
+        if (cannot.isEmpty() && slice && slot == NrSlot::NNR) {
+            cannot = nnrMenuUnavailableReason(model, *slice, nnrModel.isValid() ? nnrModel.toInt()
+                                                                                : slice->nnrModelSlot());
+        }
         const QSignalBlocker blocker(action);
-        action->setChecked(slice && (bypass ? NrSlot::Off : slice->activeNr()) == slot);
-        action->setEnabled(slice && cannot.isEmpty()
-                           && (slot != NrSlot::NNR || slice->nnrAvailable()));
+        if (bypass) {
+            action->setChecked(slot == NrSlot::Off);
+        }
+        action->setEnabled(slice && cannot.isEmpty());
         action->setToolTip(clearSaved ? tr("Clear saved noise reduction. It will stay off after RADE.")
                                      : cannot.isEmpty() ? action->text().remove(QLatin1Char('&')) : cannot);
     }
@@ -9497,6 +9541,23 @@ QString MainWindow::applyNrMenuChoice(SliceModel* slice, NereusSDR::NrSlot slot)
         return {};
     }
     return OperatorReasonText::forDisplay(slice->nnrLastError());
+}
+
+// The model is set before NNR goes on, so NNR never starts with the one it
+// replaces. While the Core holds this receiver back, choosing a model again
+// asks for it again (SliceModel::setNnrModelSlot).
+QString MainWindow::applyNnrMenuChoice(SliceModel* slice, int nnrModel)
+{
+    if (!slice) {
+        return {};
+    }
+    slice->setNnrModelSlot(nnrModel);
+    if (slice->nnrModelSlot() != nnrModel) {
+        // A slice this window only listens to says so itself.
+        return slice->isReadOnlyListener() ? QString()
+                                           : OperatorReasonText::forDisplay(slice->nnrLastError());
+    }
+    return applyNrMenuChoice(slice, NereusSDR::NrSlot::NNR);
 }
 
 // Repaint the status-bar TNF light. Both halves of what it shows can move
@@ -16259,26 +16320,23 @@ void MainWindow::buildMenuBar()
 
         using Slot = NereusSDR::NrSlot;
         for (const auto& nr : nrMenuEntries()) {
-            Slot slot = nr.second;
-            QAction* a = nrMenu->addAction(nr.first,
-                this, [this, slot]() {
+            const Slot slot = nr.slot;
+            const int nnrModel = nr.nnrModel;
+            QAction* a = nrMenu->addAction(nr.label,
+                this, [this, slot, nnrModel]() {
                     SliceModel* slice = activeSliceForWindow();
                     if (!slice) { return; }
-                    const QString refused = applyNrMenuChoice(slice, slot);
+                    const QString refused = nnrModel < 0 ? applyNrMenuChoice(slice, slot)
+                                                         : applyNnrMenuChoice(slice, nnrModel);
                     // Fix wave I3: a refused choice leaves the check on the
                     // reducer the receiver still runs.
-                    if (slice->activeNr() != slot) {
-                        for (QAction* action : m_nrGroup->actions()) {
-                            QSignalBlocker blocker(action);
-                            action->setChecked(action->data().toInt()
-                                               == static_cast<int>(slice->activeNr()));
-                        }
-                    }
+                    syncNrMenuChecks(*m_nrGroup, slice);
                     if (!refused.isEmpty()) {
                         showToast(refused, ToastSeverity::Warning, 3000);
                     }
                 });
             a->setData(static_cast<int>(slot));
+            if (nnrModel >= 0) { a->setProperty(kNnrModelProperty, nnrModel); }
             a->setCheckable(true);
             m_nrGroup->addAction(a);
         }
@@ -16450,14 +16508,10 @@ void MainWindow::buildMenuBar()
         if (!slice) { return; }
 
         // Each action carries its stable enum; menu ordering is presentation only.
-        auto syncNr = [this](NereusSDR::NrSlot slot) {
-            for (QAction* action : m_nrGroup->actions()) {
-                QSignalBlocker blocker(action);
-                action->setChecked(action->data().toInt() == static_cast<int>(slot));
-            }
-        };
-        syncNr(slice->activeNr());
+        auto syncNr = [this] { syncNrMenuChecks(*m_nrGroup, activeSliceForWindow()); };
+        syncNr();
         connect(slice, &SliceModel::activeNrChanged, this, syncNr);
+        connect(slice, &SliceModel::nnrModelSlotChanged, this, syncNr);
 
         // NB submenu sync — three actions in m_nbGroup: Off, NB, NB2.
         const NereusSDR::NbMode nbOrder[] = {

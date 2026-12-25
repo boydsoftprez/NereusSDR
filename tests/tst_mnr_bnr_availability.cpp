@@ -137,18 +137,18 @@ private slots:
         // The DSP > NR menu is built from these entries in local and remote
         // windows alike.
         const auto entries = MainWindow::nrMenuEntries();
-        QCOMPARE(entries.size(), 8);
+        QCOMPARE(entries.size(), 11);
         for (const auto& entry : entries) {
-            QVERIFY(entry.second != NrSlot::BNR);
-            QVERIFY(!QString(entry.first).remove(QLatin1Char('&')).contains(QStringLiteral("BNR")));
+            QVERIFY(entry.slot != NrSlot::BNR);
+            QVERIFY(!QString(entry.label).remove(QLatin1Char('&')).contains(QStringLiteral("BNR")));
         }
         // DFNR and MNR stay listed (shown disabled with the reason while
         // they cannot run).
         bool dfnr = false;
         bool mnr = false;
         for (const auto& entry : entries) {
-            dfnr = dfnr || entry.second == NrSlot::DFNR;
-            mnr = mnr || entry.second == NrSlot::MNR;
+            dfnr = dfnr || entry.slot == NrSlot::DFNR;
+            mnr = mnr || entry.slot == NrSlot::MNR;
         }
         QVERIFY(dfnr);
         QVERIFY(mnr);

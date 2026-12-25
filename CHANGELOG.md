@@ -30,6 +30,9 @@
 - In Setup → DSP → NR/ANF, the number beside each slider follows a change
   you make somewhere else, such as the slice flag. Only the slider moved
   before.
+- **DSP → NR** lists all four NNR choices: Voice Standard, Voice Premium, CW
+  Standard and CW Premium. They follow the active slice. One you cannot use
+  is grayed out and says why. Thanks to Joe Torrey (WD5Y).
 
 ### Transmit
 
