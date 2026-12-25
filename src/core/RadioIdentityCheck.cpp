@@ -144,7 +144,7 @@ void RadioIdentityCheck::onNoAnswer()
 {
     if (m_done) { return; }
     finish();
-    emit failed(tr("The radio at %1 did not answer, so its model is not known yet. Check that "
+    emit failed(tr("The radio at %1 did not answer, so its model is not known. Check that "
                    "it is on and that the address is right, or edit it and choose its model.")
                     .arg(m_saved.address.toString()));
 }

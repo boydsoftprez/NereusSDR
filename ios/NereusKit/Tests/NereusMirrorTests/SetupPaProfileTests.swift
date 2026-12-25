@@ -85,7 +85,7 @@ import Testing
             // Max W and Use Max are kept but limit nothing: disabled, with the reason.
             #expect(grid.columns.filter { $0.availability?.enabled == false }.map(\.id) == ["maxPower", "useMax"])
             #expect(grid.column("maxPower")?.availability?.reason
-                    == "Max W does not limit power yet. The RF Power and Tune limits do.")
+                    == "Max W does not limit power. The RF Power and Tune limits do.")
             #expect(grid.columns.filter { $0.kind == .decimal }.allSatisfy { $0.decimals == 1 })
             #expect(rows.last?.gate?.offAir == (version < 20 ? true : nil))
             guard case .paProfile(let copy)? = rows[2].binding else { Issue.record("Missing Copy binding"); return }

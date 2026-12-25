@@ -505,7 +505,7 @@ void GuiConnectionController::refresh()
             RadioRows::shownName(radio, chosenModel), tr("This computer's Core"),
             radio.address.toString(), state, !connected, true,
             AppSettings::instance().savedRadio(it.key()).has_value(), false,
-            modelKnown ? QString::fromLatin1(displayName(effectiveModel)) : tr("Not known yet")});
+            modelKnown ? QString::fromLatin1(displayName(effectiveModel)) : tr("Unknown")});
     }
     for (const SavedCoreTarget& target : m_store.targets()) {
         const bool selected = current.savedId == target.id;

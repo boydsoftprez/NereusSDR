@@ -751,7 +751,7 @@ void TestGuiConnectionController::aRadioTypedInAndFoundIsOneRow()
         }
         return QString();
     };
-    QTRY_COMPARE(typedModel(), QStringLiteral("Not known yet"));
+    QTRY_COMPARE(typedModel(), QStringLiteral("Unknown"));
     RadioDiscovery* discovery = controller.sessions()->window()->radioModel()->discovery();
     QSignalSpy heard(discovery, &RadioDiscovery::radioDiscovered);
     // Its own address and port are asked, then it is found again.

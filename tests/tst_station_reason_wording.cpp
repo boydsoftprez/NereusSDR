@@ -1807,6 +1807,10 @@ const QList<ReasonSource>& reasonSources()
         // Why the RX1 preamp cannot be switched: in the Core's catalogue and
         // its answer to a window's RX1 preamp write.
         {"src/core/BoardCapabilities.h", {QStringLiteral("rx1PreampUnavailableReason")}, {}, 1},
+        // Why a saved radio is not connected when another one answers at its
+        // address: the connect notices, here and while waiting at startup.
+        {"src/core/RadioIdentityCheck.cpp", {QStringLiteral("differentRadioReason")}, {}, 1,
+         {QStringLiteral("reported.macAddress, saved.address.toString()")}},
         // Roundtable plan Tasks 10 and 11: the roundtable.* refusals the
         // Core answers with, and the `roundtable` object's read-only reason
         // (StationServer forwards it).
