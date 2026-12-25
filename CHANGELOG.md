@@ -151,6 +151,26 @@
   controls. It looked the same as a live one.
 - A **drop-down you cannot use** is gray too, everywhere in the app.
 
+### iPhone and iPad app
+
+These reach phones and iPads with the app's next build. The new settings need
+an updated Core. With an older one they stay in place, grayed out, and say why.
+
+- **ANF settings.** The **Modes** tab has an **ANF** button beside the noise
+  reduction settings: Taps, Delay, Gain, Leak and Position for the active
+  slice. The same settings are in **Setup > DSP > NR/ANF**.
+- **The CW peak filter's type, bandwidth and gain** are on the **Modes** tab
+  below **APF tune**.
+- **Watt Meter Correction by Band** is in **Setup > PA > Watt Meter**, as on
+  the desktop. A band you have not set reads **Default**, the number the radio
+  starts with.
+- **RX1 preamp** on the **Modes** tab is grayed out and says why on a radio
+  that cannot switch it.
+- **FreeDV Reporter spots** can be turned on or off on the band from
+  **Tools > Spot Hub > FreeDV**.
+- **PA Gain Calibration** has its place in **Setup > PA > PA Gain**. The app
+  does not run it; the page says where to run it on a computer.
+
 ## [2026.12.2] - 2026-12-19
 
 Update the desktop and Core together. See the
