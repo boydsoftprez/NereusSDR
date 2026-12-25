@@ -2959,16 +2959,19 @@ void CwSetupPage::buildTransmitGroups(RadioModel* model)
 
     // ── Model to page ────────────────────────────────────────────────────────
     const auto show = [this]() { showFromModel(); };
-    for (auto signal : {&TransmitModel::cwKeyerModeChanged, &TransmitModel::cwKeyerWeightChanged,
-                        &TransmitModel::cwKeyerSpeedChanged, &TransmitModel::cwBreakInModeChanged,
-                        &TransmitModel::cwBreakInDelayMsChanged,
-                        &TransmitModel::cwKeyDownDelayMsChanged,
-                        &TransmitModel::cwKeyUpDelayMsChanged,
-                        &TransmitModel::cwSerialKeyLineChanged,
-                        &TransmitModel::cwSerialPttLineChanged,
-                        &TransmitModel::cwAutoModeReturnMsChanged}) {
-        connect(&tx, signal, this, show);
-    }
+    // One connect() each, not a loop over a list: MinGW keeps a list this
+    // long as constant data, whose signal addresses are not the Core
+    // library's, and on Windows no connection was made.
+    connect(&tx, &TransmitModel::cwKeyerModeChanged, this, show);
+    connect(&tx, &TransmitModel::cwKeyerWeightChanged, this, show);
+    connect(&tx, &TransmitModel::cwKeyerSpeedChanged, this, show);
+    connect(&tx, &TransmitModel::cwBreakInModeChanged, this, show);
+    connect(&tx, &TransmitModel::cwBreakInDelayMsChanged, this, show);
+    connect(&tx, &TransmitModel::cwKeyDownDelayMsChanged, this, show);
+    connect(&tx, &TransmitModel::cwKeyUpDelayMsChanged, this, show);
+    connect(&tx, &TransmitModel::cwSerialKeyLineChanged, this, show);
+    connect(&tx, &TransmitModel::cwSerialPttLineChanged, this, show);
+    connect(&tx, &TransmitModel::cwAutoModeReturnMsChanged, this, show);
     for (auto signal : {&TransmitModel::cwReversePaddlesChanged,
                         &TransmitModel::cwStrictSpacingChanged,
                         &TransmitModel::cwSidetoneChanged,
