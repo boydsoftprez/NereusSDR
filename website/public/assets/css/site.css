@@ -2933,6 +2933,7 @@ html:not(.js) .tabs {
 .desk-shot > a, .desk-shots .screen > a { border-radius: 8px; }
 .desk-shots { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 0 2rem; max-width: 920px; margin: 0.5rem auto 0; align-items: start; }
 .desk-shots__tall { grid-row: span 2; }
+.screen--flag { max-width: 252px; width: 100%; justify-self: center; }
 .capture-note { color: var(--text-3); font-size: 0.8rem; text-align: center; }
 .availability { display: flex; align-items: center; gap: 1rem; padding: 1rem 1.25rem; margin-top: 2rem; background: var(--accent-soft); border: 1px solid var(--border); border-radius: var(--radius); }
 .availability .tag { white-space: nowrap; flex-shrink: 0; }

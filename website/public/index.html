@@ -448,6 +448,13 @@
           <figure class="screen"><a href="/assets/img/desktop-rx-eq-spectrum.png" aria-label="Open the full receive equalizer screenshot"><img src="/assets/img/desktop-rx-eq-spectrum.png" width="2000" height="1440" alt="Ten-band parametric receive equalizer with Spectrum selected and RX after NR waiting for samples" loading="lazy"></a><figcaption><b>Receive EQ</b><span>Use the shared curve or adjust one slice. The spectrum is waiting for samples here.</span></figcaption></figure>
         </div>
         <p class="capture-note">Screenshots of the desktop program on macOS with simulated station data. Controls available depend on your radio and Core.</p>
+<template data-pending="cut">
+        <figure class="screen screen--wide desk-shot" data-reveal><a href="/assets/img/desktop-pa-gain.webp" aria-label="Open the full PA Gain screenshot"><img src="/assets/img/desktop-pa-gain.webp" width="1492" height="700" alt="The PA Gain page: a gain table for every band, and the PA Gain Calibration box with a tick for each band and Start, Go, Skip band and Stop buttons" loading="lazy"></a><figcaption><b>PA Gain Calibration.</b><span>Tick the bands, connect a dummy load and press Start.</span></figcaption></figure>
+        <div class="desk-shots" data-reveal>
+          <figure class="screen screen--flag"><a href="/assets/img/desktop-cw-peak-filter.webp" aria-label="Open the full CW peak filter screenshot"><img src="/assets/img/desktop-cw-peak-filter.webp" width="252" height="301" alt="A slice flag in CW with the peak filter on, showing its tune, type, bandwidth and gain" loading="lazy"></a><figcaption><b>CW peak filter</b><span>Type, bandwidth and gain on the slice flag.</span></figcaption></figure>
+          <figure class="screen"><a href="/assets/img/desktop-watt-meter.webp" aria-label="Open the full watt meter screenshot"><img src="/assets/img/desktop-watt-meter.webp" width="692" height="604" alt="The Watt Meter page with a correction number for each band from 160 to 6 meters" loading="lazy"></a><figcaption><b>Watt meter correction</b><span>One number for each band.</span></figcaption></figure>
+        </div>
+        <p class="capture-note">New screens shown with sample data.</p></template>
       </div>
     </section>
 
@@ -469,7 +476,11 @@
             <div class="titlebar"><h3>RX DSP</h3></div>
             <div class="applet__body">
               <h4>WDSP does the heavy lifting.</h4>
+<!-- cut:retire -->
               <p>WDSP 2.10 handles SSB, CW, AM, FM and digital modes. Choose conventional, spectral or neural noise reduction for each receiver. NNR offers Standard and Premium models, tuning controls and measured processing warnings. Your selected model keeps running until you choose Standard or turn NNR off. Right-click AUTO to open AGC/ALC setup. RXL evens out how loud each station on a net sounds, lifting only when a station shows above the noise.</p>
+<!-- /cut:retire -->
+<template data-pending="cut">
+              <p>WDSP 2.2.0 handles SSB, CW, AM, FM and digital modes. Choose conventional, spectral or neural noise reduction for each receiver. NNR offers Voice and CW models, each in Standard and Premium, with tuning controls and measured processing warnings. ANF has its own settings on each receiver. In CW, choose the peak filter's type, bandwidth and gain. Right-click AUTO to open AGC/ALC setup. RXL evens out how loud each station on a net sounds, lifting only when a station shows above the noise.</p></template>
               <ul class="chips">
                 <li class="is-blue">AGC</li><li>NB</li><li>NB2</li><li>SNB</li><li class="is-green">NR2</li><li>NR3</li><li>NR4</li><li>DFNR</li><li class="is-green">NNR</li><li>MNR</li><li>ANF</li><li>APF</li><li>SQL</li><li class="is-amber">RIT</li><li class="is-green">RXL</li>
               </ul>
@@ -480,7 +491,7 @@
             <div class="titlebar"><h3>TX</h3></div>
             <div class="applet__body">
               <h4>Voice transmit with a full speech chain.</h4>
-              <p>SSB, AM, SAM and DSB transmit, with equalization, leveler, ALC, CFC compression, CESSB and phase rotation. Select a microphone source, choose a transmit profile and keep your audio controls beside the receiver you are working. The SSB Mod Monitor shows peak and average level, crest factor and an OVER lamp while you transmit in USB or LSB. A dashed line on its trace marks the OVER level.</p>
+              <p>SSB, AM, SAM and DSB transmit, with equalization, leveler, ALC, CFC compression, CESSB and phase rotation. Select a microphone source, choose a transmit profile and keep your audio controls beside the receiver you are working. The SSB Mod Monitor shows peak and average level, crest factor and an OVER lamp while you transmit in USB or LSB. A dashed line on its trace marks the OVER level.<template data-pending="cut"> DEXP lowers the background noise you transmit between words.</template></p>
               <ul class="chips">
                 <li class="is-green">EQ</li><li>LEV</li><li>ALC</li><li>CFC</li><li>CPDR</li><li>CESSB</li><li>VOX</li><li>DEXP</li><li class="is-blue">PS-A</li><li>2-Tone</li><li>SSB monitor</li>
               </ul>
@@ -583,7 +594,7 @@
             <div class="titlebar"><h3>Keys and controllers</h3></div>
             <div class="applet__body">
               <h4>Run the station without the mouse.</h4>
-              <p>Keyboard shortcuts work from the first launch, and you can change any of them. MIDI controllers, USB knobs and plugins for the Stream Deck app, Ulanzi Studio and StreamController use the same list of actions. Controller support is new and marked Untested until it has been tried with real devices.</p>
+              <p>Keyboard shortcuts work from the first launch, and you can change any of them. MIDI controllers, USB knobs and plugins for the Stream Deck app, Ulanzi Studio and StreamController use the same list of actions. Controller support is new and marked Untested until it has been tried with real devices.<template data-pending="cut"> Switch CW break-in and QSK, set the CW speed, pick a band or mode, and type to search the action list.</template></p>
               <p>Select USB Andromeda or G2-V2 TCP for a front panel on a directly connected desktop. Physical panel verification is still pending.</p>
               <ul class="chips"><li class="is-blue">Keyboard</li><li>MIDI</li><li>USB knobs</li><li>Stream Deck</li><li>Ulanzi Studio</li><li>StreamController</li></ul>
             </div>
@@ -615,7 +626,8 @@
             <div class="applet__body">
               <h4>Two antenna paths. One signal.</h4>
               <p>Combine two synchronized antenna paths on supported two-ADC hardware. Adjust phase and gain from desktop or phone and watch the Core's live diversity pattern. Hardware limits and pauses for PureSignal are visible in the controls.</p>
-              <p>On the desktop, watch the signal rise or fade on the panadapter, waterfall and Max Bin meter as you adjust phase. <a href="/manual/18-puresignal-diversity.html#check-what-the-antenna-mix-is-doing">Check the antenna mix</a></p>
+              <p>On the desktop, watch the signal rise or fade on the panadapter, waterfall and Max Bin meter as you adjust phase. <a href="/manual/18-puresignal-diversity.html#check-what-the-antenna-mix-is-doing">Check the antenna mix</a></p><template data-pending="cut">
+              <p>With a synchronized pair running, <strong>Auto null broadband noise</strong> in Tools &gt; Diversity nulls it for you from the desktop.</p></template>
               <ul class="chips"><li class="is-blue">Phase</li><li>Gain</li><li>Live pattern</li><li>Core-owned</li><li>Two ADCs</li></ul>
             </div>
           </article>
@@ -624,10 +636,23 @@
             <div class="titlebar"><h3>PureSignal 3</h3></div>
             <div class="applet__body">
               <h4>Keep correction at the station.</h4>
-              <p>Manage predistortion on supported radio and feedback configurations, with calibration controls, feedback status and AmpView on desktop. From the native phone app, check status and control automatic calibration while the Core runs the correction.</p>
+              <p>Manage predistortion on supported radio and feedback configurations, with calibration controls, feedback status and AmpView on desktop. From the native phone app, check status and control automatic calibration while the Core runs the correction.<template data-pending="cut"> The applet and bench show when low transmit peaks are holding up recalibration.</template></p>
+<!-- cut:retire -->
               <ul class="chips"><li class="is-green">WDSP 2.10</li><li>PS3</li><li>Feedback</li><li>Calibration</li><li>AmpView</li></ul>
+<!-- /cut:retire -->
+<template data-pending="cut">
+              <ul class="chips"><li class="is-green">WDSP 2.2.0</li><li>PS3</li><li>Feedback</li><li>Calibration</li><li>AmpView</li></ul></template>
             </div>
           </article>
+<template data-pending="cut">
+          <article class="applet" data-reveal>
+            <div class="titlebar"><h3>PA setup</h3></div>
+            <div class="applet__body">
+              <h4>Set up your amplifier band by band.</h4>
+              <p><a href="/manual/17-hardware-antennas-calibration.html#configure-pa-drive-interpretation-and-read-telemetry">PA Gain Calibration</a> keys into your dummy load, sets the gain and drive steps of the bands you tick, and saves them in a new profile. It stops and unkeys on high SWR, too much power or no power. Watt meter correction lets each band's reading match a wattmeter you trust.</p>
+              <ul class="chips"><li class="is-blue">Calibration</li><li>Band by band</li><li>New profile</li><li>Local or remote</li><li>Watt correction</li></ul>
+            </div>
+          </article></template>
 
           <article class="applet" data-reveal>
             <div class="titlebar"><h3>TX EQ and CFC</h3></div>
@@ -680,12 +705,21 @@
           <p class="eyebrow">Status</p>
           <h2 id="status-title">A new chapter <strong>for your station.</strong></h2>
 
+<!-- cut:retire -->
           <p>In 2026.12.2, listen for either version of FreeDV RADE, follow a Roundtable conversation in its own window and set the recording level for your next voice keyer message.</p>
+<!-- /cut:retire -->
+<template data-pending="cut">
+          <p>In {{VERSION}}, calibrate your PA band by band, match the watt meter to one you trust and shape the CW peak filter your way.</p></template>
         </header>
 
         <div class="status">
           <ol class="releases" reversed data-reveal aria-label="Release history">
-
+<template data-pending="cut">
+            <li class="is-latest">
+              <div><span class="ver">v{{VERSION}}</span><time data-release-history datetime="">Pending</time></div>
+              <p>PA gain calibration and watt meter correction by band. CW peak filter choices, and CW controls for keys and controllers. A working DEXP noise gate and VAX transmit level. <a href="https://github.com/boydsoftprez/NereusSDR/releases/tag/v{{VERSION}}">Read the release notes →</a> · <a href="/guides/upgrading-to-{{VERSION}}.html">Upgrade guide</a></p>
+            </li>
+</template>
             <li class="is-latest">
               <div><span class="ver">v2026.12.2</span><time data-release-history datetime="2026-12-19T21:30:19Z">19 Dec 2026</time></div>
               <p>FreeDV RADE V2 and automatic receive. Roundtable chat in a separate window. Voice keyer recording level and tabs for docked controls. <a href="https://github.com/boydsoftprez/NereusSDR/releases/tag/v2026.12.2">Read the release notes →</a> · <a href="/guides/upgrading-to-2026.12.2.html">Upgrade guide</a></p>
@@ -749,6 +783,7 @@
 
           <div data-reveal>
 
+<!-- cut:retire -->
             <div class="next">
               <div class="titlebar"><h3>New in 2026.12.2</h3></div>
               <div class="next__body"><ol>
@@ -761,6 +796,24 @@
               </ol></div>
             </div>
             <p class="capture-note">Update the Core and desktop together while the station is idle. The iPhone and iPad app updates separately. <a href="/guides/upgrading-to-2026.12.2.html">Read the upgrade guide →</a></p>
+<!-- /cut:retire -->
+<template data-pending="cut">
+            <div class="next">
+              <div class="titlebar"><h3>New in {{VERSION}}</h3></div>
+              <div class="next__body"><ol>
+                <li><b>Calibrate your PA</b><span><a href="/manual/17-hardware-antennas-calibration.html#configure-pa-drive-interpretation-and-read-telemetry">PA Gain Calibration</a> sets your gain band by band into a dummy load and saves it in a new profile. Run it at the radio or from a remote window that may transmit. Thanks to Simo (IU3QEZ).</span></li>
+                <li><b>Trust your watt meter</b><span>Correct the watts shown on each band. An Anvelina PRO III starts with values from Yurij (EU2AV).<template data-pending="power-limits"> Set a power limit for each band too, with a red mark on the RF Power and Tune sliders.</template></span></li>
+                <li><b>Shape your CW</b><span><a href="/manual/13-receiver-dsp.html#apf-for-cw-reception">Choose the peak filter's</a> type, bandwidth and gain. It now starts as Gaussian at 150 Hz, which cuts nearby signals harder than before. Thanks to Simo (IU3QEZ).</span></li>
+                <li><b>Run it from your controller</b><span>Switch break-in and QSK or set the CW speed from a key, <a href="/manual/10-customize.html#midi-knobs-and-deck-plugins">MIDI controller or deck</a>, and search the action lists by name.<template data-pending="serial-ptt"> Key with a switch wired to a CAT serial port.</template><template data-pending="pulsed-tune"> Turn on Pulsed tune and TUNE sends pulses in place of a steady carrier.</template></span></li>
+                <li><b>Check your transmit audio</b><span>The DEXP noise gate now lowers background noise between words. The VAX <b>TX</b> slider now sets your transmit level, so expect less drive if yours was below 100%. Thanks to Joe Torrey (WD5Y).<template data-pending="tx-audio-check"> Hear your processed audio without transmitting, and see your live transmit spectrum in the CFC window.</template><template data-pending="stage-lights"> Turn on stage lights to watch LEV, EQ, CFC, COMP and ALC on the transmit panel.</template></span></li>
+                <li><b>Dig out a signal</b><span>Pick a <a href="/manual/13-receiver-dsp.html#select-or-repair-an-nnr-model">Voice or CW noise reduction model</a> and give ANF its own settings on each receiver. With two ADCs, Auto null broadband noise works through diversity.<template data-pending="digit-wheel"> Or turn on wheel tuning, one digit at a time, on the slice flag.</template></span></li>
+                <li><b>Connect with less fuss</b><span>Radio lists show the model, one row for each radio. If your radio is still starting, NereusSDR keeps trying for 60 seconds. Thanks to Joe Torrey (WD5Y).</span></li>
+                <li><b>Run your station gear</b><span>Hermes Lite 2 output pins you set yourself now stay set with the N2ADR filter off.<template data-pending="amp-button"> An AMP button switches the output pins you mark for your amplifier.</template><template data-pending="dx-out"> On the Anvelina PRO III, DX OUT 7 to 10 can follow the band.</template><template data-pending="wavenode"> Read a WaveNode meter directly over USB.</template><template data-pending="hfauto"> Press Auto, Bypass or an antenna on your HF-Auto tuner from NereusSDR. These buttons have not been tried on a real tuner.</template></span></li>
+                <li><b>Tidy your panels</b><span>A Filter Display in its own container updates by itself and fills it. Add Text and Text box items. Keep FreeDV Reporter spots off the panadapter.<template data-pending="panel-width"> Keep a docked panel's width while the window resizes.</template></span></li>
+              </ol></div>
+            </div>
+            <p class="capture-note">Update the Core and desktop together while the station is idle. Check your VAX transmit level and, if you ever ticked the old Auto-Calibrate box, your PA gain table. The iPhone and iPad app updates separately. <a href="/guides/upgrading-to-{{VERSION}}.html">Read the upgrade guide →</a></p>
+</template>
 
           </div>
         </div>
