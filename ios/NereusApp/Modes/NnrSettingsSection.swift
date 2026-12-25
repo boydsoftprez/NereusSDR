@@ -12,7 +12,8 @@ import SwiftUI
 /// controls as the Core's catalogue describes them (`noiseReduction`: the
 /// desktop flag's popups, their ranges, readouts and Reset). NNR takes the
 /// catalogue's ranges too where the Core sends them, else the ones the Core
-/// accepts. A slot a Core does not describe is greyed with its reason.
+/// accepts. ANF's settings follow in the same way. A slot a Core does not
+/// describe is greyed with its reason.
 struct NnrSettingsSection: View {
     /// One NNR setting on the slice.
     struct Setting: Identifiable, Equatable {
@@ -59,6 +60,8 @@ struct NnrSettingsSection: View {
     /// Their catalogue keys, in the same order.
     static let undescribedSlots = ["nr1", "nr2", "nr3", "nr4", "dfnr", "mnr"]
     static let nnrSlot = "nnr"
+    /// The automatic notch's settings, in the catalogue beside the reducers'.
+    static let anfSlot = "anf"
     static let undescribedText =
         "This Core does not describe these settings to a phone. A desktop connected to the Core changes them."
     /// Fallback for older Cores without a model catalogue.
@@ -94,15 +97,26 @@ struct NnrSettingsSection: View {
                 .accessibilityHint(model.noiseReduction?[slot] == nil ? Self.undescribedText : "")
                 .accessibilityIdentifier("modes\(name)Settings")
             }
+            PanelButton(label: "ANF", lit: open == Self.anfSlot, style: .blue,
+                        disabled: model.anfSettingsReason != nil || !described(Self.anfSlot)) {
+                toggle(Self.anfSlot)
+            }
+            .accessibilityLabel("ANF settings")
+            .accessibilityHint(model.anfSettingsReason ?? "")
+            .accessibilityIdentifier("modesANFSettings")
         }
         let missing = Self.undescribed.enumerated().filter { model.noiseReduction?[Self.undescribedSlots[$0.offset]] == nil }
             .map(\.element)
         if !missing.isEmpty {
             ModesChrome.note(Self.namesText(missing) + " settings: " + Self.undescribedText)
         }
+        if let reason = model.anfSettingsReason {
+            ModesChrome.note("ANF settings: \(reason)")
+        }
         if open == Self.nnrSlot, let nnr = rx.nnr {
             nnrGroup(nnr)
-        } else if let slot = open, let controls = model.noiseReduction?[slot], model.slice != nil {
+        } else if let slot = open, let controls = model.noiseReduction?[slot], model.slice != nil,
+                  slot != Self.anfSlot || model.anfSettingsReason == nil {
             slotGroup(slot, controls: controls)
         }
     }

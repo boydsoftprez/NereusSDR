@@ -15,6 +15,8 @@
 //   J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // 2026-11-16: the app declares recordings 1 (recording plan Task 15).
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-25: the app declares anfTuning 1, apfShape 1 and
+//   wattMeterCorrection 1. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 /// The `features` object of the app's `hello` (link document section 6.1):
 /// what the Core must know about this app before it sends capabilities.
@@ -270,6 +272,22 @@
 /// `recordings.playback`; a Core that sends none leaves every recording
 /// control greyed with "This Core needs an update for recordings.".
 ///
+/// `anfTuning` 1: the app shows the automatic notch's settings (the Modes
+/// tab and Setup > DSP > NR/ANF). The Core then sends `anfTuningVersion`
+/// and each slice's `anfTaps`, `anfDelay`, `anfGain`, `anfLeakage` and
+/// `anfPosition`; a Core that sends none leaves them greyed with the reason.
+///
+/// `apfShape` 1: the app sets the CW peak filter's type, bandwidth and gain.
+/// The Core then sends `apfShapeVersion` and each slice's `apfType`,
+/// `apfBandwidthHz` and `apfGain`; a Core that sends none leaves them greyed.
+///
+/// `wattMeterCorrection` 1: the app's Watt Meter page sets the correction
+/// for each band, which are the Core's settings. The Core then sends
+/// `wattMeterCorrectionVersion`; without it the page's boxes stay greyed.
+///
+/// The app does not declare `paGainCalibration`: it does not run the PA gain
+/// calibration, and PA Gain says where to run it.
+///
 /// The PA readings need no declaration: the Core sends its telemetry to
 /// every peer at `stationTelemetryVersion` 4 or later.
 public enum LinkFeatures {
@@ -289,5 +307,6 @@ public enum LinkFeatures {
                                             "spectrumPicture": 1, "firmwareBeta": 1,
                                             "tuneDriveSource": 1, "displayCodec": 2,
                                             "roundtable": 2, "remoteCw": 2, "cwSettings": 1, "nnrLoadWarning": 1,
-                                            "bandStack": 1, "recordings": 1]
+                                            "bandStack": 1, "recordings": 1,
+                                            "anfTuning": 1, "apfShape": 1, "wattMeterCorrection": 1]
 }

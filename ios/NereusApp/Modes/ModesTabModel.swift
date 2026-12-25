@@ -84,6 +84,9 @@ final class ModesTabModel: ObservableObject {
         static let xitEnabled = "xitEnabled"
         static let xitHz = "xitHz"
         static let apfTuneHz = "apfTuneHz"
+        static let apfType = "apfType"
+        static let apfBandwidthHz = "apfBandwidthHz"
+        static let apfGain = "apfGain"
         static let diglOffsetHz = "diglOffsetHz"
         static let diguOffsetHz = "diguOffsetHz"
         static let rttyMarkHz = "rttyMarkHz"
@@ -185,6 +188,11 @@ final class ModesTabModel: ObservableObject {
     /// Core takes any whole number; these are the flag's own limits.
     static let offsetRange: ClosedRange<Int64> = -10_000...10_000
     static let apfTuneRange = StationCatalog.Range(min: -250, max: 250, step: 1)
+    /// The CW peak filter's types in the Core's order (`apfType` 0 to 3),
+    /// and its bandwidth and gain. The Core keeps the gain in tenths of a dB.
+    static let apfTypeNames = ["Double Pole", "Matched", "Gaussian", "Bi-Quad"]
+    static let apfBandwidthRange = StationCatalog.Range(min: 10, max: 150, step: 1)
+    static let apfGainRange = StationCatalog.Range(min: 0, max: 100, step: 1)
     static let digStepHz: Int64 = 10
     static let rttyMarkRange: ClosedRange<Int64> = 1_000...3_500
     static let rttyMarkStepHz: Int64 = 25
@@ -244,6 +252,13 @@ final class ModesTabModel: ObservableObject {
     static let frontEndNotReadyText = "The Core has no attenuator settings ready."
     static let noAntennaListText = "The Core does not list this radio's antennas."
     static let apfTuneText = "APF tune works in CW with APF on."
+    /// A Core without the peak filter's type, bandwidth and gain
+    /// (`apfShapeVersion`), and one without ANF's settings
+    /// (`anfTuningVersion`), in the desktop's words.
+    static let apfShapeOlderCoreText =
+        "This Core does not have these CW peak filter settings. Update the Core to use them."
+    static let anfSettingsOlderCoreText =
+        "This Core does not have these ANF settings. Update the Core to use them."
     /// RXL levels voice: the Core passes CW, FM and digital audio as it is.
     static let rxlVoiceOnlyText = "RXL levels voice modes (LSB, USB, DSB, AM, SAM). In this mode the audio is left as it is."
     static let rxlCustomText = "These settings apply when the mode is Custom."
@@ -261,7 +276,8 @@ final class ModesTabModel: ObservableObject {
     static let rttyText = "Mark and shift work in DIGL."
     static let attOffText = "The step attenuator is off: choose S-ATT or A-ATT to use it."
     static let preampWithStepAttText = "The preamp choices apply with the step attenuator off (ATT)."
-    static let rx1PreampOlderCoreText = CatalogFeed.needsNewerCoreText
+    /// A Core from before it said whether the radio can switch the preamp.
+    static let rx1PreampOlderCoreText = "Update the Core to change this."
     /// A slice on the other input on a Core that does not send RX2's own
     /// preamp (the desktop's IStationLink::rx2PreampModeUnavailableReason).
     static let rx2PreampOlderCoreText =
@@ -331,6 +347,12 @@ final class ModesTabModel: ObservableObject {
     @Published private(set) var apfTuneHz: Double?
     /// Why APF tune cannot move: it works in CW with APF on.
     @Published private(set) var apfTuneReason: String?
+    /// The CW peak filter's type, bandwidth and gain, and why they cannot
+    /// change: a Core without them.
+    @Published private(set) var apfType: Int64?
+    @Published private(set) var apfBandwidthHz: Double?
+    @Published private(set) var apfGain: Double?
+    @Published private(set) var apfShapeReason: String?
     /// RXL: the slice's mode, why it cannot change, a note when the slice's
     /// mode is one RXL leaves alone, the Core's live gain while on
     /// (``rxlGain``), and the five Custom settings with their catalogue ranges.
@@ -387,6 +409,8 @@ final class ModesTabModel: ObservableObject {
     /// The noise reductions' settings as the Core describes them (the
     /// catalogue's `noiseReduction`); nil from a Core that does not.
     @Published private(set) var noiseReduction: StationCatalog.NoiseReduction?
+    /// Why ANF's settings cannot open: a Core that does not send them.
+    @Published private(set) var anfSettingsReason: String?
     /// The active slice's values of those settings, by property; one the
     /// slice does not carry is absent.
     @Published private(set) var nrValues: [String: MirrorValue] = [:]
@@ -802,12 +826,36 @@ final class ModesTabModel: ObservableObject {
         writeSlice(setting.property, .int(Int64(RxPanelModel.snapped(value, to: range).rounded())))
     }
 
-    /// The APF tune slider, -500 to 500 Hz.
+    /// The APF tune slider, -250 to 250 Hz.
     func setApfTune(_ value: Double) {
         guard apfTuneReason == nil else {
             return
         }
         writeSlice(Property.apfTuneHz, .int(Int64(RxPanelModel.snapped(value, to: Self.apfTuneRange).rounded())))
+    }
+
+    /// The CW peak filter's type, by its place in ``apfTypeNames``.
+    func selectApfType(_ type: Int) {
+        guard apfShapeReason == nil, apfType != nil, Self.apfTypeNames.indices.contains(type) else {
+            return
+        }
+        writeSlice(Property.apfType, .int(Int64(type)))
+    }
+
+    /// The CW peak filter's bandwidth slider, 10 to 150 Hz.
+    func setApfBandwidth(_ value: Double) {
+        guard apfShapeReason == nil, apfBandwidthHz != nil else {
+            return
+        }
+        writeSlice(Property.apfBandwidthHz, .int(Int64(RxPanelModel.snapped(value, to: Self.apfBandwidthRange).rounded())))
+    }
+
+    /// The CW peak filter's gain slider, 0 to 100 tenths of a dB.
+    func setApfGain(_ value: Double) {
+        guard apfShapeReason == nil, apfGain != nil else {
+            return
+        }
+        writeSlice(Property.apfGain, .int(Int64(RxPanelModel.snapped(value, to: Self.apfGainRange).rounded())))
     }
 
     /// The DIG offset's arrows, 10 Hz a step, for the slice's DIGL or DIGU.
@@ -1223,12 +1271,16 @@ final class ModesTabModel: ObservableObject {
         }
         set(\.preampReason, preampReasonText)
         // The second ADC's preamp and RX bypass on transmit (on the Core's
-        // Alex antennas): hidden on a radio without them.
+        // Alex antennas): hidden on a radio without them. A radio that shows
+        // the preamp and cannot switch it says why in the Core's words; a
+        // Core that sends no such reason is from before it, and its switch
+        // changed nothing at the radio.
         set(\.rx1PreampPresent, board?.rx1Preamp ?? true)
         set(\.bypassPresent, board?.relays?.rxOutOnTx ?? true)
         set(\.rx1Preamp, rx1PreampPresent ? RxPanelModel.flag(stepAtt?[FrontEnd.rx1Preamp]) : nil)
+        let rx1PreampOlder = (board.map { !$0.rx1PreampReasonSent } ?? false) || (stepAtt != nil && rx1Preamp == nil)
         set(\.rx1PreampReason, !rx1PreampPresent ? nil
-            : frontEndReason ?? (stepAtt != nil && rx1Preamp == nil ? Self.rx1PreampOlderCoreText : nil))
+            : board?.rx1PreampReason ?? frontEndReason ?? (rx1PreampOlder ? Self.rx1PreampOlderCoreText : nil))
         set(\.bypass, bypassPresent ? RxPanelModel.flag(alex?[Bypass.property]) : nil)
         set(\.bypassReason, bypassPresent ? bypassUnavailableReason(alex) : nil)
 
@@ -1257,6 +1309,13 @@ final class ModesTabModel: ObservableObject {
         } else {
             set(\.apfTuneReason, cw && apf == true ? nil : Self.apfTuneText)
         }
+        // Its type, bandwidth and gain: any time the Core has them, as in
+        // the desktop's Setup.
+        set(\.apfType, Self.whole(object?[Property.apfType]))
+        set(\.apfBandwidthHz, RxPanelModel.number(object?[Property.apfBandwidthHz]))
+        set(\.apfGain, RxPanelModel.number(object?[Property.apfGain]))
+        set(\.apfShapeReason, object != nil && (apfType == nil || apfBandwidthHz == nil || apfGain == nil)
+            ? Self.apfShapeOlderCoreText : nil)
 
         // RXL: the switch and mode, the live gain while on, and the Custom
         // settings, greyed unless the mode is Custom.
@@ -1340,6 +1399,11 @@ final class ModesTabModel: ObservableObject {
             }
         }
         set(\.nrValues, values)
+        // ANF's settings came later than the others': a Core without them
+        // sends neither the values nor, before its catalogue had them, the ranges.
+        let anf = reductions?[NnrSettingsSection.anfSlot] ?? []
+        set(\.anfSettingsReason, object != nil && catalog != nil && (anf.isEmpty || anf.contains { values[$0.property] == nil })
+            ? Self.anfSettingsOlderCoreText : nil)
 
         // Transmit.
         func transmitValue(_ property: String) -> MirrorValue? {

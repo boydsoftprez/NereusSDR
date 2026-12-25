@@ -1374,6 +1374,94 @@ struct ModesTabBindingTests {
         await dual.disconnect()
     }
 
+    @Test("RX1 preamp on a radio that cannot switch it says why in the Core's words, and on an older Core asks for an update")
+    func rx1PreampThatCannotSwitch() async throws {
+        let words = "This radio has no switchable RX1 preamp. Use the step attenuator instead."
+        let (model, station) = try await connected(catalogue: Self.anan, frontEnd: true,
+                                                   board: ["rx1Preamp": true, "rx1PreampReason": words])
+        let modes = model.main.modes
+        #expect(await settle { modes.rx1PreampPresent && modes.rx1PreampReason == words })
+        var before = station.messages.count
+        modes.toggleRx1Preamp()
+        await idle()
+        #expect(station.messages.count == before)
+        await model.disconnect()
+
+        let (old, oldStation) = try await connected(catalogue: Self.anan, frontEnd: true, board: ["rx1Preamp": true],
+                                                    removingFromBoard: ["rx1PreampReason"])
+        let oldModes = old.main.modes
+        #expect(await settle { oldModes.rx1PreampPresent && oldModes.rx1PreampReason == ModesTabModel.rx1PreampOlderCoreText })
+        before = oldStation.messages.count
+        oldModes.toggleRx1Preamp()
+        await idle()
+        #expect(oldStation.messages.count == before)
+        await old.disconnect()
+    }
+
+    @Test("the CW peak filter's type, bandwidth and gain write the slice within their limits")
+    func apfShape() async throws {
+        let (model, station) = try await connected(catalogue: Self.anan, frontEnd: false)
+        let modes = model.main.modes
+        await station.deliver(.delta(LinkMessage.Delta(key: "slice:0", properties: [
+            .init(ordinal: 173, name: "apfType", value: .i64(3)),
+            .init(ordinal: 174, name: "apfBandwidthHz", value: .i64(150)),
+            .init(ordinal: 175, name: "apfGain", value: .i64(0)),
+        ])))
+        #expect(await settle { modes.apfType == 3 && modes.apfBandwidthHz == 150 && modes.apfGain == 0 })
+        #expect(modes.apfShapeReason == nil)
+        modes.selectApfType(2)
+        #expect(await answer(station, key: "slice:0", "apfType") == .i64(2))
+        #expect(await settle { modes.apfType == 2 })
+        modes.setApfBandwidth(4)
+        #expect(await answer(station, key: "slice:0", "apfBandwidthHz") == .i64(10))
+        modes.setApfGain(250)
+        #expect(await answer(station, key: "slice:0", "apfGain") == .i64(100))
+        let before = station.messages.count
+        modes.selectApfType(4)
+        await idle()
+        #expect(station.messages.count == before)
+        await model.disconnect()
+    }
+
+    @Test("ANF's settings write the slice as the Core describes them")
+    func anfSettings() async throws {
+        let (model, station) = try await connected(catalogue: Self.anan, frontEnd: false)
+        let modes = model.main.modes
+        await station.deliver(.delta(Self.anfValues))
+        #expect(await settle { modes.anfSettingsReason == nil && modes.nrValues["anfTaps"] != nil })
+        let controls = try #require(modes.noiseReduction?[NnrSettingsSection.anfSlot])
+        #expect(controls.map(\.property) == ["anfTaps", "anfDelay", "anfGain", "anfLeakage", "anfPosition"])
+        modes.setNrControl(controls[0], 256)
+        #expect(await answer(station, key: "slice:0", "anfTaps") == .i64(256))
+        modes.setNrControl(controls[2], 200)
+        guard case .f64(let gain)? = await answer(station, key: "slice:0", "anfGain") else {
+            Issue.record("ANF gain was not written as a number")
+            return
+        }
+        #expect(abs(gain - 0.0002) < 1e-12)
+        modes.setNrControl(controls[4], 1)
+        #expect(await answer(station, key: "slice:0", "anfPosition") == .enumeration(1))
+        await model.disconnect()
+    }
+
+    @Test("a Core without the CW peak filter's and ANF's settings leaves them greyed with the reason, sending nothing")
+    func olderCoreHasNoApfShapeOrAnfSettings() async throws {
+        let (model, station) = try await connected(catalogue: Self.anan, frontEnd: false)
+        let modes = model.main.modes
+        #expect(await settle { modes.apfShapeReason == ModesTabModel.apfShapeOlderCoreText
+                && modes.anfSettingsReason == ModesTabModel.anfSettingsOlderCoreText })
+        #expect(modes.apfType == nil && modes.apfBandwidthHz == nil && modes.apfGain == nil)
+        let taps = try #require(modes.noiseReduction?[NnrSettingsSection.anfSlot]?.first)
+        let before = station.messages.count
+        modes.selectApfType(1)
+        modes.setApfBandwidth(100)
+        modes.setApfGain(50)
+        modes.setNrControl(taps, 256)
+        await idle()
+        #expect(station.messages.count == before)
+        await model.disconnect()
+    }
+
     @Test("RIT and XIT stay within -10000 to 10000 Hz, clear with 0 and take a typed offset (I7)")
     func ritXitClampClearAndType() async throws {
         let (model, station) = try await connected(catalogue: Self.anan, frontEnd: false)
@@ -1976,7 +2064,10 @@ struct ModesTabBindingTests {
     func noiseReductionSettingsFromTheCatalogue() async throws {
         let (model, station) = try await connected(catalogue: Self.anan, frontEnd: false)
         let modes = model.main.modes
-        #expect(await settle { modes.noiseReduction != nil && modes.nrValues["nr1Taps"] != nil })
+        await station.deliver(.delta(Self.anfValues))
+        #expect(await settle {
+            modes.noiseReduction != nil && modes.nrValues["nr1Taps"] != nil && modes.nrValues["anfTaps"] != nil
+        })
         let nr = try #require(modes.noiseReduction)
         for slot in StationCatalog.NoiseReduction.slotKeys {
             let controls = try #require(nr[slot], "\(slot)")
@@ -2209,6 +2300,15 @@ struct ModesTabBindingTests {
     }
 
     // MARK: Inside
+
+    /// The automatic notch's settings on slice A, as a Core with `anfTuning` sends them.
+    static let anfValues = LinkMessage.Delta(key: "slice:0", properties: [
+        .init(ordinal: 168, name: "anfTaps", value: .i64(64)),
+        .init(ordinal: 169, name: "anfDelay", value: .i64(16)),
+        .init(ordinal: 170, name: "anfGain", value: .f64(0.0001)),
+        .init(ordinal: 171, name: "anfLeakage", value: .f64(0.1)),
+        .init(ordinal: 172, name: "anfPosition", value: .enumeration(0)),
+    ])
 
     /// A model connected to a fake Core with the suite's `catalogue`; with
     /// `frontEnd`, the Core adds its step attenuator and Alex antennas at

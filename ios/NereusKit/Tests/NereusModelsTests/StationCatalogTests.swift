@@ -305,6 +305,7 @@ import Testing
             let raw = try Self.object(try Self.catalogueJson(fixture))
             let current = try #require(StationCatalog.parse(json: try Self.text(raw)), "\(fixture)")
             #expect(current.display != nil, "\(fixture)")
+            #expect(current.board.rx1PreampReasonSent, "\(fixture)")
             var withoutDisplay = raw
             withoutDisplay.removeValue(forKey: "display")
             let noDisplay = try #require(StationCatalog.parse(json: try Self.text(withoutDisplay)), "\(fixture)")
@@ -324,7 +325,7 @@ import Testing
             #expect(read.noiseReduction == nil && read.board.transmit == nil, "\(fixture)")
             #expect(read.audio.opusProfiles == nil, "\(fixture)")
             #expect(read.board.rx1Preamp == nil && read.board.relays == nil, "\(fixture)")
-            #expect(read.board.rx1PreampReason == nil, "\(fixture)")
+            #expect(read.board.rx1PreampReason == nil && !read.board.rx1PreampReasonSent, "\(fixture)")
             #expect(read.board.rx2Attenuator == nil && read.board.rx2PreampItems == nil
                 && read.board.rx2AttenuatorReason == nil, "\(fixture)")
             #expect(read.board.radioMic == nil && read.board.radioMicNote == nil, "\(fixture)")
