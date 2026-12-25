@@ -143,6 +143,33 @@ private slots:
         QCOMPARE(item->swapLine(kWidgetW, kWidgetH).text, QStringLiteral("TRANSMIT"));
     }
 
+    // The background fills the item's whole box however tall it is, not a
+    // band as high as a tenth of the width.
+    void swapPanelFillsTheWholeBox()
+    {
+        const QColor panel(10, 20, 200);
+        auto item = swapItem();
+        item->setRect(0.25f, 0.1f, 0.5f, 0.8f);
+        item->setText1(QString());
+        item->setShowBackPanel(true);
+        item->setPanelBackColour1(panel);
+        item->setPanelBackColour2(panel);
+        const QRect box(100, 20, 200, 160);
+        QCOMPARE(item->swapPanelRect(kWidgetW, kWidgetH), box);
+
+        QImage image(kWidgetW, kWidgetH, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::black);
+        {
+            QPainter p(&image);
+            item->paint(p, kWidgetW, kWidgetH);
+        }
+        for (const QPoint& corner : {box.topLeft(), box.topRight(), box.bottomLeft(),
+                                     box.bottomRight(), box.center()}) {
+            QCOMPARE(image.pixelColor(corner), panel);
+        }
+        QCOMPARE(image.pixelColor(box.bottomRight() + QPoint(2, 2)), QColor(Qt::black));
+    }
+
     void showRxAndShowTxGateTheText()
     {
         auto item = swapItem();
