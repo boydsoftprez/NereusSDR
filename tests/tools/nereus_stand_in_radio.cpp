@@ -49,6 +49,7 @@
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFileInfo>
 #include <QMap>
 #include <QStringList>
 #include <QTime>
@@ -852,14 +853,19 @@ int main(int argc, char* argv[])
     qint64 controlRead = control.fileName().isEmpty() ? 0 : control.size();
     QTimer controlTimer;
     QObject::connect(&controlTimer, &QTimer::timeout, &radio, [&] {
-        if (control.size() < controlRead) { controlRead = 0; }
-        if (control.size() == controlRead || !control.open(QIODevice::ReadOnly)) { return; }
+        // Asked afresh: a closed QFile keeps the size it saw first.
+        const qint64 size = QFileInfo(control.fileName()).size();
+        if (size < controlRead) { controlRead = 0; }
+        if (size == controlRead || !control.open(QIODevice::ReadOnly)) { return; }
         control.seek(controlRead);
-        while (control.canReadLine()) {
-            radio.command(QString::fromUtf8(control.readLine()).trimmed());
-        }
-        controlRead = control.pos();
+        const QByteArray added = control.readAll();
         control.close();
+        // A line still being written waits for its end.
+        const qsizetype whole = added.lastIndexOf('\n') + 1;
+        controlRead += whole;
+        for (const QByteArray& line : added.left(whole).split('\n')) {
+            radio.command(QString::fromUtf8(line).trimmed());
+        }
     });
     if (!control.fileName().isEmpty()) { controlTimer.start(200); }
 
