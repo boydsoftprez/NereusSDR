@@ -1161,6 +1161,13 @@ The readings need no declaration of their own: they are one more source in
 `audioTools.read` on channel -2. The station does not declare it; the
 desktop's remote window does.
 
+**`hfAutoControl` 1** (the HF-Auto's buttons): the client works the Palstar
+HF-Auto on the Core's serial port. A paired peer at agreed minor 11 that
+declares it with `hfAuto`, on a Core with that port open, is sent
+`hfAutoControlVersion` (section 6.3) and may send `hfAuto.control`
+(section 9). The station does not declare it; the desktop's remote window
+does.
+
 **`roundtable` 1** (Roundtable plan Task 11): the client shows the Core's
 Roundtable. A peer at agreed minor 11 that declares it, on a Core that runs
 Roundtable, is sent `stationRoundtableVersion` (section 6.3), the
@@ -1385,6 +1392,7 @@ table.
 | `wattMeterCorrectionVersion` | 1 |
 | `paGainCalibrationVersion` | 1 |
 | `waveNodeUsbVersion` | 1 |
+| `hfAutoControlVersion` | 1 |
 
 <!-- /surface -->
 
@@ -2669,6 +2677,14 @@ absent) and before `coreBuildInfo`. At 1 the Core takes `waveNode.meter`
 controls disabled with "Update the Core to read a WaveNode plugged into
 it.".
 
+**The HF-Auto buttons.** A paired client at agreed minor 11 that declared
+`hfAutoControl` 1 and `hfAuto` 1 is sent `hfAutoControlVersion`, an `i64`, 1,
+whenever it is sent `hfAutoVersion`. It comes after `waveNodeUsbVersion` (or
+after the last entry before it when that is absent) and before
+`coreBuildInfo`. At 1 the Core takes `hfAuto.control` (section 9) from that
+client. With no entry a window shows the buttons disabled with "Update the
+Core to control its tuner.".
+
 **The display codec.** A client at agreed minor 11 that declared
 `displayCodec` 2 is sent `displayCodecVersion`, an `i64`, 2, while media is
 available and the Core's `RemoteDisplayCodecV2` setting is on, after
@@ -2747,6 +2763,8 @@ available on a Core that is not itself a remote client;
 `paGainCalibration`;
 `waveNodeUsbVersion` only for a paired peer that declared `waveNodeUsb`, on a
 Core that can read USB meters;
+`hfAutoControlVersion` only beside `hfAutoVersion`, for a paired peer that
+declared `hfAutoControl`;
 `displayCodecVersion` only for a peer that declared `displayCodec` 2 while
 media is available and the Core's `RemoteDisplayCodecV2` setting is on;
 `stationRoundtableVersion` only for a peer that declared `roundtable` on a
@@ -2971,7 +2989,8 @@ older window sees only the values it was built for.
 | 130 | `wattMeterCorrectionVersion` | `i64` |
 | 131 | `paGainCalibrationVersion` | `i64` |
 | 132 | `waveNodeUsbVersion` | `i64` |
-| 133 | `coreBuildInfo` | `utf8` |
+| 133 | `hfAutoControlVersion` | `i64` |
+| 134 | `coreBuildInfo` | `utf8` |
 
 <!-- /surface -->
 
@@ -7076,6 +7095,7 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
 | `audioTools.resetGuards` | `token` utf8 | `audioToolsVersion` | 1 | 11 |
 | `usbBcd.adapter` | `request` utf8 | `usbBcdVersion` | 1 | 11 |
 | `waveNode.meter` | `request` utf8 | `waveNodeUsbVersion` | 1 | 11 |
+| `hfAuto.control` | `request` utf8 | `hfAutoControlVersion` | 1 | 11 |
 
 <!-- /surface -->
 
@@ -7670,6 +7690,20 @@ These command groups need a sentence beyond the table:
   the operator. Only a paired device may send it, at any time: the meter is
   only ever read, never written to, so nothing here waits for transmit. A
   refusal says "The WaveNode meter is unavailable on this Core.".
+- **HF-Auto buttons** (`hfAutoControlVersion` 1). `hfAuto.control`
+  (`request` utf8, compact JSON) works the tuner on the Core's serial port:
+  `{"action":"read"}`, `{"action":"allow","on":true}` (the operator's Allow
+  control, kept by the Core for that port), `{"action":"follow","on":true}`
+  (Follow my transmit frequency, kept by the Core) or
+  `{"action":"send","command":"auto"}`, where `command` is `auto`, `bypass`,
+  `antenna1`, `antenna2`, `antenna3` or `frequency`. The result's `tuner`
+  (utf8) is `{"allowed":...,"following":...,"refusal":"...",
+  "frequencyRefusal":"...","status":"..."}`: why the buttons cannot be used
+  now (empty when they can), the same for the frequency button, and what the
+  last command is waiting for. Only a paired device may send it. The Core
+  sends nothing to the tuner while its radio is on the air, whatever is asked,
+  and what the tuner then did is read with `hfAuto.read`. A refusal says "The
+  Core's tuner cannot be controlled now.".
 - **Zero beat** (`zeroBeatVersion` 1). `zeroBeat` (`sliceId` i64, the slice,
   -1 for the Core's active slice) runs Thetis's `btnZeroBeat_Click`
   (console.cs:36095-36182 [v2.10.3.15]) on the Core: it takes one spectrum

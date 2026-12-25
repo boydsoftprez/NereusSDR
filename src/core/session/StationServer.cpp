@@ -1360,6 +1360,7 @@
 #include "core/AudioEngine.h"
 #include "models/RadioModel.h"
 #include "core/accessories/HfAutoMonitor.h"
+#include "core/accessories/HfAutoControl.h"
 #include "models/AudioTools.h"
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
@@ -6825,6 +6826,23 @@ void StationServer::onTransportText(SessionTransport* transport, const QByteArra
             send(transport, SessionMessages::commandResult(message.commandVerb, message.commandId,
                 ok, ok ? QString() : QStringLiteral("USB band output unavailable. Refresh and try again."), {},
                 {{0, "adapter", MirrorWireKind::Utf8, reply}}));
+            break;
+        }
+        if (message.commandVerb == "hfAuto.control") {
+            // The Core's tuner and its transmit state decide. The same
+            // permission as the USB band adapter: a paired device.
+            const auto& args = message.arguments;
+            const bool permitted = it->snapshotComplete && peerSeesPairingCode(transport)
+                && peerGetsHfAuto(transport)
+                && peerGetsFeatureProperties(transport, QByteArrayLiteral("hfAutoControl"))
+                && args.size() == 1 && args.front().name == "request" && args.front().ordinal == 0
+                && args.front().kind == MirrorWireKind::Utf8;
+            auto* tuner = permitted ? m_radioModel->findChild<HfAutoMonitor*>() : nullptr;
+            const QString reply = tuner ? tuner->control()->answer(args.front().value.toString()) : QString();
+            const bool ok = !reply.isEmpty();
+            send(transport, SessionMessages::commandResult(message.commandVerb, message.commandId,
+                ok, ok ? QString() : QStringLiteral("The Core's tuner cannot be controlled now."), {},
+                {{0, "tuner", MirrorWireKind::Utf8, reply}}));
             break;
         }
         if (message.commandVerb == "waveNode.meter") {
@@ -16189,6 +16207,8 @@ StationCapabilities StationServer::buildCapabilitiesFor(SessionTransport* transp
             if (peerGetsHfAuto(transport)) {
                 const auto* input = m_radioModel->findChild<HfAutoMonitor*>();
                 caps.hfAutoVersion = input && input->serving() ? 1 : 0;
+                caps.hfAutoControlVersion = caps.hfAutoVersion && peerSeesPairingCode(transport)
+                    && peerGetsFeatureProperties(transport, QByteArrayLiteral("hfAutoControl")) ? 1 : 0;
             }
             caps.audioToolsVersion =
                 peerGetsFeatureProperties(transport, QByteArrayLiteral("audioTools")) ? 1 : 0;

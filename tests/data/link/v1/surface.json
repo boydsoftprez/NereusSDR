@@ -660,6 +660,11 @@
             "value": 1
         },
         {
+            "kind": "i64",
+            "name": "hfAutoControlVersion",
+            "value": 1
+        },
+        {
             "kind": "utf8",
             "name": "coreBuildInfo",
             "value": "{\"productVersion\":\"0.5.2\",\"sourceTag\":\"link-surface@fixture\"}"
@@ -4682,6 +4687,19 @@
             "capabilityVersion": 1,
             "minMinor": 11,
             "verb": "waveNode.meter"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "request",
+                    "optional": false
+                }
+            ],
+            "capability": "hfAutoControlVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "hfAuto.control"
         }
     ],
     "limits": {

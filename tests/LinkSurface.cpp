@@ -867,6 +867,9 @@ std::optional<QList<QByteArray>> liveSessionWire(
                                   // The Core's WaveNode meter:
                                   // waveNodeUsbVersion.
                                   {"waveNodeUsb", 1},
+                                  // The Core's HF-Auto buttons:
+                                  // hfAutoControlVersion.
+                                  {"hfAutoControl", 1},
                                   {"nnrLoadWarning", 1},
                                   // NSDC v2: displayCodecVersion and the
                                   // start's declaration.
@@ -1007,6 +1010,7 @@ QJsonArray captureCapabilities()
     caps.audioToolsVersion = 1;
     caps.usbBcdVersion = 1;
     caps.waveNodeUsbVersion = 1;
+    caps.hfAutoControlVersion = 1;
     caps.nnrLoadWarningVersion = 1;
     // NSDC v2: sent to a peer that declared displayCodec 2.
     caps.displayCodecVersion = 2;
@@ -1249,6 +1253,8 @@ QJsonArray captureCommands()
     featureCommand(QStringLiteral("usbBcd.adapter"), QStringLiteral("usbBcdVersion"),
                    {arg(QStringLiteral("request"), QStringLiteral("utf8"))});
     featureCommand(QStringLiteral("waveNode.meter"), QStringLiteral("waveNodeUsbVersion"),
+                   {arg(QStringLiteral("request"), QStringLiteral("utf8"))});
+    featureCommand(QStringLiteral("hfAuto.control"), QStringLiteral("hfAutoControlVersion"),
                    {arg(QStringLiteral("request"), QStringLiteral("utf8"))});
     return commands;
 }

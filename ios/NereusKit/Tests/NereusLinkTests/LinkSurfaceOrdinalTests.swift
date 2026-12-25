@@ -138,7 +138,8 @@ import Testing
             (129, "wattMeterCorrectionVersion", "i64"),
             (130, "paGainCalibrationVersion", "i64"),
             (131, "waveNodeUsbVersion", "i64"),
-            (132, "coreBuildInfo", "utf8"),
+            (132, "hfAutoControlVersion", "i64"),
+            (133, "coreBuildInfo", "utf8"),
         ]
         // Core trunk b26112687: sliceAccessVersion reads 3 (the Core's own
         // slice can be taken); nothing moved.

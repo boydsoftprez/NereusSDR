@@ -138,8 +138,9 @@ import Testing
         // audio tools commands and USB BCD before generic command dispatch.
         // SessionCommandDispatcher.cpp:1145-1147 adds the station TCI v3 spot click.
         // Diversity v2 adds automatic nulling and keeps the v1 target command.
-        // The WaveNode meter adds waveNode.meter.
-        #expect(commands.count == 247)
+        // The WaveNode meter adds waveNode.meter, and the HF-Auto buttons
+        // hfAuto.control.
+        #expect(commands.count == 248)
         #expect(Set(commands.compactMap { $0["verb"] as? String }).count == commands.count)
         let expected: [(verb: String, capability: String, version: Int, names: [String], kinds: [String])] = [
             ("diversity.setAutoNull", "diversityControlVersion", 2,
@@ -187,6 +188,7 @@ import Testing
             ("audioTools.resetGuards", "audioToolsVersion", 1, ["token"], ["utf8"]),
             ("usbBcd.adapter", "usbBcdVersion", 1, ["request"], ["utf8"]),
             ("waveNode.meter", "waveNodeUsbVersion", 1, ["request"], ["utf8"]),
+            ("hfAuto.control", "hfAutoControlVersion", 1, ["request"], ["utf8"]),
             ("notifyStationSpotClick", "stationTciVersion", 3,
              ["sliceId", "spotIndex", "call", "hz"], ["i64", "i64", "utf8", "f64"]),
         ]

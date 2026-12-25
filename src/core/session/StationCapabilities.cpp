@@ -731,6 +731,9 @@ QList<MirrorUpdate> StationCapabilities::toUpdates() const
     if (waveNodeUsbVersion > 0) {
         updates.append(intEntry("waveNodeUsbVersion", waveNodeUsbVersion));
     }
+    if (hfAutoControlVersion > 0) {
+        updates.append(intEntry("hfAutoControlVersion", hfAutoControlVersion));
+    }
     if (coreBuildInfo) {
         const QByteArray json = coreBuildInfo->toJson();
         if (!json.isEmpty()) updates.append(stringEntry("coreBuildInfo", QString::fromUtf8(json)));
@@ -762,6 +765,7 @@ StationCapabilities StationCapabilities::fromUpdates(const QList<MirrorUpdate>& 
     int wattMeterCorrectionEntries = 0;
     int paGainCalibrationEntries = 0;
     int waveNodeUsbEntries = 0;
+    int hfAutoControlEntries = 0;
     int nnrLoadWarningEntries = 0;
     int usbBcdEntries = 0;
     int displayCodecEntries = 0;
@@ -889,6 +893,10 @@ StationCapabilities StationCapabilities::fromUpdates(const QList<MirrorUpdate>& 
                 caps.wattMeterCorrectionVersion = version > 0 && version <= 65535
                     ? static_cast<int>(version) : 0;
             }
+        } else if (u.name == "hfAutoControlVersion") {
+            caps.hfAutoControlVersion = ++hfAutoControlEntries == 1 && u.ordinal == 0
+                && u.kind == MirrorWireKind::Int64 && u.value.typeId() == QMetaType::LongLong
+                && u.value.toLongLong() == 1 ? 1 : 0;
         } else if (u.name == "waveNodeUsbVersion") {
             caps.waveNodeUsbVersion = ++waveNodeUsbEntries == 1 && u.ordinal == 0
                 && u.kind == MirrorWireKind::Int64 && u.value.typeId() == QMetaType::LongLong
