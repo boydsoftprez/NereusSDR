@@ -11,6 +11,10 @@ The desktop and Core are at **2026.12.2**. See the
 [release summary](../MASTER-PLAN.md), [upgrade checklist](../guides/upgrading-to-2026.12.2.md)
 and [release notes](../../CHANGELOG.md). iPhone and iPad builds ship separately.
 
+2026.12.3 is being prepared and is not released. See its
+[upgrade checklist](../guides/upgrading-to-2026.12.3.md) and the unreleased
+part of the [release notes](../../CHANGELOG.md).
+
 ## Historical status before 2026.12.0
 
 2026.11.1 is the current desktop and Core release; the first table below lists what it adds
