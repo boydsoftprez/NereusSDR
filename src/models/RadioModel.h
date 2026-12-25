@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - anfTuningUnavailableReason: whether the Core a window is on
+//                has the automatic notch settings (issue 785).
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-17 - Bound RADE mic capture and drain to one PTT interval.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Expose the active response tap count to the mini graph.
@@ -2294,6 +2297,10 @@ public:
     // The Core's dspInfoVersion as a remote window last heard it (0 on a
     // local model, or before the Core says).
     int stationDspInfoVersion() const { return m_stationDspInfoVersion; }
+    // Why the automatic notch's Taps, Delay, Gain, Leak and Position cannot
+    // be changed here, or empty when they can: a remote window needs a Core
+    // with anfTuningVersion 1.
+    QString anfTuningUnavailableReason() const;
     // Remote-window parity Task 30: the Core's txDisplayVersion as a remote
     // window last heard it (0 on a local model, or before the Core says).
     // At 2 the Core applies Setup > Display > TX Display's analyzer
@@ -2362,6 +2369,7 @@ public:
                                      double startHz, double stepHz, const QString& json);
     // Remote window: capabilities or the link changed.
     void setStationDspInfoVersion(int version);
+    void setStationAnfTuningVersion(int version);
     void setStationDspAssetVersion(int version);
     // Remote window: the link closed with a curve request unanswered.
     void failStationFilterResponse();
@@ -7317,6 +7325,8 @@ signals:
     // Remote-window parity Task 16: stationDspInfoVersion() changed (the
     // filter curve's availability follows it).
     void stationDspInfoVersionChanged();
+    // anfTuningUnavailableReason() changed.
+    void anfTuningAvailabilityChanged();
     // Remote-window parity Task 30: stationTxDisplayVersion() changed.
     void stationTxDisplayVersionChanged();
     // nrCannotRunReason may have changed for a reason DspAssetService's own
@@ -10488,6 +10498,8 @@ private:
     // dspAssetVersion as a remote window last heard them; the last DSP
     // Options apply time; the filter curve.
     int m_stationDspInfoVersion{0};
+    // The Core's anfTuningVersion; -1 until a Core has said.
+    int m_stationAnfTuningVersion{-1};
     // Remote-window parity Task 30: the Core's txDisplayVersion.
     int m_stationTxDisplayVersion{0};
     // Remote-window parity Task 33: the Core's txReadingsVersion and the

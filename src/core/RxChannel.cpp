@@ -13,6 +13,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - The automatic notch's tuning, live and across a channel
+//                rebuild (issue 785). J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-12-17 - Preserve requested SNB across a channel rebuild in RADE.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Display-only complex response of the RX passband, isolated
@@ -1284,6 +1287,76 @@ void RxChannel::setAnrPosition(NrPosition p)
     runKeyed(laneParameter("setAnrPosition"), 0, [=, this]() {
         // From Thetis setup.cs:8723 [v2.10.3.13]
         SetRXAANRPosition(m_channelId, static_cast<int>(p));
+    });
+#endif
+}
+
+// ---------------------------------------------------------------------------
+// ANF tuning (issue 785), the same shape as NR1's above.
+// From Thetis Project Files/Source/Console/radio.cs:730-749 [v2.10.3.15]:
+// SetANFVals() hands WDSP.SetRXAANFVals(id, taps, delay, gain, leak) values
+// setup.cs has already scaled (1e-6 x gain, 1e-3 x leak). Thetis's
+// RXANFPosition (radio.cs:1608-1624 [v2.10.3.15]) is set together with every
+// noise reduction's; here only ANF moves.
+// ---------------------------------------------------------------------------
+
+void RxChannel::setAnfTuning(const AnfTuning& t)
+{
+    m_anfTuning = t;
+#ifdef HAVE_WDSP
+    runKeyed(laneParameter("setAnfTuning"), 0, [=, this]() {
+        SetRXAANFVals(m_channelId, t.taps, t.delay, t.gain, t.leakage);
+        SetRXAANFPosition(m_channelId, static_cast<int>(t.position));
+    });
+#endif
+}
+
+void RxChannel::setAnfTaps(int taps)
+{
+    m_anfTuning.taps = taps;
+#ifdef HAVE_WDSP
+    runKeyed(laneParameter("setAnfTaps"), 0, [=, this]() {
+        SetRXAANFTaps(m_channelId, taps);
+    });
+#endif
+}
+
+void RxChannel::setAnfDelay(int delay)
+{
+    m_anfTuning.delay = delay;
+#ifdef HAVE_WDSP
+    runKeyed(laneParameter("setAnfDelay"), 0, [=, this]() {
+        SetRXAANFDelay(m_channelId, delay);
+    });
+#endif
+}
+
+void RxChannel::setAnfGain(double gain)
+{
+    m_anfTuning.gain = gain;
+#ifdef HAVE_WDSP
+    runKeyed(laneParameter("setAnfGain"), 0, [=, this]() {
+        SetRXAANFGain(m_channelId, gain);
+    });
+#endif
+}
+
+void RxChannel::setAnfLeakage(double leakage)
+{
+    m_anfTuning.leakage = leakage;
+#ifdef HAVE_WDSP
+    runKeyed(laneParameter("setAnfLeakage"), 0, [=, this]() {
+        SetRXAANFLeakage(m_channelId, leakage);
+    });
+#endif
+}
+
+void RxChannel::setAnfPosition(NrPosition p)
+{
+    m_anfTuning.position = p;
+#ifdef HAVE_WDSP
+    runKeyed(laneParameter("setAnfPosition"), 0, [=, this]() {
+        SetRXAANFPosition(m_channelId, static_cast<int>(p));
     });
 #endif
 }
@@ -3756,6 +3829,11 @@ RxChannelState RxChannel::captureState() const
     s.activeNr            = activeNr();
     s.nnrTuning           = nnrTuning();
     s.nnrLimit            = nnrLimit();
+    s.anfTaps             = m_anfTuning.taps;
+    s.anfDelay            = m_anfTuning.delay;
+    s.anfGain             = m_anfTuning.gain;
+    s.anfLeakage          = m_anfTuning.leakage;
+    s.anfPosition         = m_anfTuning.position;
     s.anfEnabled          = m_anfEnabled.load();
     s.snbEnabled          = snbEnabled();
 
@@ -3811,6 +3889,7 @@ void RxChannel::applyState(const RxChannelState& s)
     requestNnrLimit(s.nnrLimit);   // before the tuning, which applies it
     setNnrTuning(s.nnrTuning);
     setActiveNr(s.activeNr);
+    setAnfTuning({s.anfTaps, s.anfDelay, s.anfGain, s.anfLeakage, s.anfPosition});
     setAnfEnabled(s.anfEnabled);
     setSnbEnabled(s.snbEnabled);
 

@@ -635,6 +635,11 @@
             "value": true
         },
         {
+            "kind": "i64",
+            "name": "anfTuningVersion",
+            "value": 1
+        },
+        {
             "kind": "utf8",
             "name": "coreBuildInfo",
             "value": "{\"productVersion\":\"0.5.2\",\"sourceTag\":\"link-surface@fixture\"}"
@@ -9104,6 +9109,40 @@
                     "kind": "bool",
                     "name": "nnrModel3Available",
                     "ordinal": 167
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "anfTaps",
+                    "ordinal": 168
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "anfDelay",
+                    "ordinal": 169
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "f64",
+                    "name": "anfGain",
+                    "ordinal": 170
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "f64",
+                    "name": "anfLeakage",
+                    "ordinal": 171
+                },
+                {
+                    "direction": "bidirectional",
+                    "enumValues": [
+                        0,
+                        1
+                    ],
+                    "kind": "enum",
+                    "name": "anfPosition",
+                    "ordinal": 172
                 }
             ]
         },

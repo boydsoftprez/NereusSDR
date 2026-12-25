@@ -1804,6 +1804,9 @@ const QList<ReasonSource>& reasonSources()
         // StationServer and the dispatcher; a remote window shows the same
         // words when its Core is older than the rotor.
         {"src/core/session/IStationLink.h", {QStringLiteral("rotorUnavailableReason")}, {}, 1},
+        // Why the RX1 preamp cannot be switched: in the Core's catalogue and
+        // its answer to a window's RX1 preamp write.
+        {"src/core/BoardCapabilities.h", {QStringLiteral("rx1PreampUnavailableReason")}, {}, 1},
         // Roundtable plan Tasks 10 and 11: the roundtable.* refusals the
         // Core answers with, and the `roundtable` object's read-only reason
         // (StationServer forwards it).
@@ -2417,6 +2420,10 @@ const QList<AppSideReason>& appSideReasons()
          "stores a probe the Core installs, not text"},
         {"src/models/RadioModel.h", "otherDeviceHoldsRefusal",
          "returns what that probe says"},
+        // Issue 785: why the automatic notch's settings are disabled on a
+        // Core without them.
+        {"src/models/RadioModel.cpp", "anfTuningUnavailableReason",
+         "a remote window's own reason its ANF settings are disabled"},
         // transmitSettingsVersion 11: why Disable HF PA is disabled on a
         // radio without the switch, the window's own words.
         {"src/models/RadioModel.cpp", "hfPaSwitchUnavailableReason",

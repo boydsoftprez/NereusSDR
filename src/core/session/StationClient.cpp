@@ -9,6 +9,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - The automatic notch's tuning: declares anfTuning, and
+//                keeps it home on a Core without anfTuningVersion 1. J.J.
+//                Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-17 - Live FreeDV QSY requests. J.J. Boyd (KG4VCF), with OpenAI Codex.
 //   2026-12-07: Zero beat: declares zeroBeat; zeroBeatAvailable and
 //               requestZeroBeat (verb zeroBeat, zeroBeatVersion 1). Simo
@@ -1134,6 +1137,9 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
     // RX meter stamps: the window holds each slice's RX meter readings until
     // their audio plays, on the spectrum's map (rxMeterStampsVersion 1).
     m_declaredFeatures.insert(QByteArrayLiteral("rxMeterStamps"), 1);
+    // Setup > DSP > NR/ANF shows and sets each slice's automatic notch
+    // tuning (anfTuningVersion 1).
+    m_declaredFeatures.insert(QByteArrayLiteral("anfTuning"), 1);
     m_declaredFeatures.insert(QByteArrayLiteral("hfAuto"), 1);
     if (auto* input = radioModel ? radioModel->findChild<HfAutoMonitor*>() : nullptr) {
         connect(input, &HfAutoMonitor::readCore, this, [this, input] {
@@ -1450,6 +1456,13 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
                     slice != nullptr && slice->isReadOnlyListener()) {
                     return;
                 }
+                // An older Core has no automatic notch tuning to write.
+                const auto heldFromOlderCore = [this, &className](const QByteArray& name) {
+                    const MirrorPolicy::FeatureGate* gate =
+                        MirrorPolicy::featureGateFor(className, name);
+                    return gate != nullptr && qstrcmp(gate->feature, "anfTuning") == 0
+                        && m_capabilities.anfTuningVersion < gate->minVersion;
+                };
                 for (const MirrorUpdate& update : updates) {
                     // OUTBOUND is MirrorPolicy-gated: this is the exact
                     // direction that table describes, so a property the
@@ -1457,7 +1470,8 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
                     // sent and argued about.
                     if (!MirrorPolicy::inboundAllowed(className, update.name)
                         || (className == "SliceModel" && update.name == "radeReceivePolicy"
-                            && m_capabilities.radeStatusVersion < 3)) {
+                            && m_capabilities.radeStatusVersion < 3)
+                        || heldFromOlderCore(update.name)) {
                         continue;
                     }
                     m_outboundCoalescer.update(objectKey, update);
@@ -2466,6 +2480,7 @@ void StationClient::attachTransport(SessionTransport* transport, const QString& 
     m_capabilities.remotePs3DisplaySubscribed = false;
     m_capabilitiesThisSession = false;
     m_capabilities.radeStatusVersion = 0;
+    m_capabilities.anfTuningVersion = 0;
     if (m_radioModel) {
         m_radioModel->setStationRadeAutoEnabled(false);
         m_radioModel->setStationRadeV2Enabled(false);
@@ -2698,6 +2713,7 @@ void StationClient::endSession(const QString& reason, bool attemptReconnect,
     m_voiceKeyerSelfWireId.clear();
     m_capabilitiesThisSession = false;
     m_capabilities.radeStatusVersion = 0;
+    m_capabilities.anfTuningVersion = 0;
     if (m_radioModel) {
         m_radioModel->setStationRadeAutoEnabled(false);
         m_radioModel->setStationRadeV2Enabled(false);
@@ -4786,6 +4802,12 @@ void StationClient::compareSchema(const QByteArray& className,
                 && m_capabilities.radeStatusVersion < gate->minVersion) {
                 continue;
             }
+            // An older Core has no automatic notch tuning; the window
+            // disables the controls (anfTuningVersion).
+            if (gate != nullptr && qstrcmp(gate->feature, "anfTuning") == 0
+                && m_capabilities.anfTuningVersion < gate->minVersion) {
+                continue;
+            }
             // The Core speaker's properties come only from a Core that has
             // its own speaker (StationServer::peerGetsCoreSpeaker). A
             // desktop that hosts a station leaves them out for every
@@ -5043,6 +5065,17 @@ void StationClient::handleObjectCreate(const SessionMessage& message)
         if (m_capabilities.radeStatusVersion < 2) {
             slice->setRadeVersionHint({});
         }
+    }
+    // Likewise the automatic notch's tuning: an older Core runs the values
+    // WDSP starts with, so a reused slice shows those.
+    if (auto* slice = qobject_cast<SliceModel*>(target);
+        slice && m_capabilities.anfTuningVersion < 1) {
+        InboundGuard guard(m_applyingInbound);
+        slice->setAnfTaps(static_cast<int>(ControlRanges::kAnfTaps.defaultValue));
+        slice->setAnfDelay(static_cast<int>(ControlRanges::kAnfDelay.defaultValue));
+        slice->setAnfGain(ControlRanges::kAnfGain.defaultValue);
+        slice->setAnfLeakage(ControlRanges::kAnfLeak.defaultValue);
+        slice->setAnfPosition(static_cast<NrPosition>(ControlRanges::kAnfPositionDefault));
     }
     applyUpdates(target, message.objectKey, message.updates);
 }

@@ -822,6 +822,19 @@ void SetRXAANRPosition(int channel, int position);  // 0=pre-AGC, 1=post-AGC
 
 void SetRXAANFRun(int channel, int setit);
 
+// Tuning, third_party/wdsp/src/anf.c.
+void SetRXAANFVals(int channel, int taps, int delay, double gain, double leakage);
+
+void SetRXAANFTaps(int channel, int taps);
+
+void SetRXAANFDelay(int channel, int delay);
+
+void SetRXAANFGain(int channel, double gain);
+
+void SetRXAANFLeakage(int channel, double leakage);
+
+void SetRXAANFPosition(int channel, int position);  // 0=pre-AGC, 1=post-AGC
+
 // =====================================================================
 // NR2 — EMNR (WDSP emnr.c, Warren Pratt NR0V).
 // From Thetis wdsp/emnr.h + setup.cs [v2.10.3.13].

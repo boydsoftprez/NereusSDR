@@ -9,6 +9,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - The automatic notch's tuning: saved, restored and copied
+//                with the slice (issue 785). J.J. Boyd (KG4VCF), AI-assisted
+//                via Anthropic Claude Code.
 //   2026-12-17 - Accept bare RADE2 as upper sideband, like RADE.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Persist the latest gain until AGC-T arrives.
@@ -2630,6 +2633,11 @@ void SliceModel::copyNoiseReductionFrom(const SliceModel& source)
     setMnrBias(source.mnrBias());
     setMnrGsmooth(source.mnrGsmooth());
     setSnbEnabled(source.snbEnabled());
+    setAnfTaps(source.anfTaps());
+    setAnfDelay(source.anfDelay());
+    setAnfGain(source.anfGain());
+    setAnfLeakage(source.anfLeakage());
+    setAnfPosition(source.anfPosition());
     setAnfEnabled(source.anfEnabled());
     NnrSettings copied = source.nnrSettings();
     copied.modelSlot = usesCwNnrPreference() ? source.m_nnrCwSlot : source.m_nnrVoiceSlot;
@@ -2962,6 +2970,43 @@ void SliceModel::setAnfEnabled(bool v)
         m_anfEnabled = v;
         emit anfEnabledChanged(v);
     }
+}
+
+// ANF tuning
+void SliceModel::setAnfTaps(int v)
+{
+    if (holdsListenerWrite(anfTaps(), v)) { return; }
+    if (m_anfTaps == v) { return; }
+    m_anfTaps = v;
+    emit anfTapsChanged(v);
+}
+void SliceModel::setAnfDelay(int v)
+{
+    if (holdsListenerWrite(anfDelay(), v)) { return; }
+    if (m_anfDelay == v) { return; }
+    m_anfDelay = v;
+    emit anfDelayChanged(v);
+}
+void SliceModel::setAnfGain(double v)
+{
+    if (holdsListenerWrite(anfGain(), v)) { return; }
+    if (qFuzzyCompare(m_anfGain, v)) { return; }
+    m_anfGain = v;
+    emit anfGainChanged(v);
+}
+void SliceModel::setAnfLeakage(double v)
+{
+    if (holdsListenerWrite(anfLeakage(), v)) { return; }
+    if (qFuzzyCompare(m_anfLeakage, v)) { return; }
+    m_anfLeakage = v;
+    emit anfLeakageChanged(v);
+}
+void SliceModel::setAnfPosition(NereusSDR::NrPosition p)
+{
+    if (holdsListenerWrite(anfPosition(), p)) { return; }
+    if (m_anfPosition == p) { return; }
+    m_anfPosition = p;
+    emit anfPositionChanged(p);
 }
 
 // ── NB1 / NB2 / SNB detailed tuning ─────────────────────────────────────────
@@ -4076,6 +4121,11 @@ void SliceModel::saveToSettings(Band band)
     s.setValue(sp + QStringLiteral("MnrGsmooth"),      m_mnrGsmooth);
 
     s.setValue(sp + QStringLiteral("SnbEnabled"), boolStr(m_snbEnabled));
+    s.setValue(sp + QStringLiteral("AnfTaps"),     m_anfTaps);
+    s.setValue(sp + QStringLiteral("AnfDelay"),    m_anfDelay);
+    s.setValue(sp + QStringLiteral("AnfGain"),     m_anfGain);
+    s.setValue(sp + QStringLiteral("AnfLeakage"),  m_anfLeakage);
+    s.setValue(sp + QStringLiteral("AnfPosition"), static_cast<int>(m_anfPosition));
     s.setValue(sp + QStringLiteral("AnfEnabled"), boolStr(m_anfEnabled));
     // Receive leveler, per receiver. Absent keys keep the off default.
     s.setValue(sp + QStringLiteral("RxLevelerMode"), static_cast<int>(m_rxLevelerMode));
@@ -4503,6 +4553,22 @@ void SliceModel::restoreFromSettings(Band band, bool restoreTuning)
 
     if (s.contains(sp + QStringLiteral("SnbEnabled"))) {
         setSnbEnabled(s.value(sp + QStringLiteral("SnbEnabled")).toString() == QLatin1String("True"));
+    }
+    // ANF's tuning before its switch, the order a channel is seeded in.
+    if (s.contains(sp + QStringLiteral("AnfTaps"))) {
+        setAnfTaps(s.value(sp + QStringLiteral("AnfTaps")).toInt());
+    }
+    if (s.contains(sp + QStringLiteral("AnfDelay"))) {
+        setAnfDelay(s.value(sp + QStringLiteral("AnfDelay")).toInt());
+    }
+    if (s.contains(sp + QStringLiteral("AnfGain"))) {
+        setAnfGain(s.value(sp + QStringLiteral("AnfGain")).toDouble());
+    }
+    if (s.contains(sp + QStringLiteral("AnfLeakage"))) {
+        setAnfLeakage(s.value(sp + QStringLiteral("AnfLeakage")).toDouble());
+    }
+    if (s.contains(sp + QStringLiteral("AnfPosition"))) {
+        setAnfPosition(static_cast<NereusSDR::NrPosition>(s.value(sp + QStringLiteral("AnfPosition")).toInt()));
     }
     if (s.contains(sp + QStringLiteral("AnfEnabled"))) {
         setAnfEnabled(s.value(sp + QStringLiteral("AnfEnabled")).toString() == QLatin1String("True"));

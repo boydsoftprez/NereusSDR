@@ -1,6 +1,9 @@
 // 2026-09-27: validate transmit-region writes and shared confirmations.
 // J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // Modification history (NereusSDR):
+//   2026-12-25 - The automatic notch's tuning, for a peer that declared
+//                anfTuning (anfTuningVersion 1). J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-18 - Explain unavailable RADE receive selection. J.J. Boyd (KG4VCF), with OpenAI Codex.
 //   2026-12-17 - Live FreeDV QSY requests. J.J. Boyd (KG4VCF), with OpenAI Codex.
 //   2026-12-07: Zero beat: zeroBeatVersion 1 and the zeroBeat gate
@@ -1899,6 +1902,12 @@ constexpr PeerOnlyProperty kPeerOnlyProperties[] = {
     {"SliceModel", "slice:", true, "radeReason", "radeReason"},
     // When each slice's RX meter readings were measured (rxMeterStampsVersion 1).
     {"SliceModel", "slice:", true, "meterReadingNs", "rxMeterStamps"},
+    // The automatic notch's tuning (anfTuningVersion 1).
+    {"SliceModel", "slice:", true, "anfTaps", "anfTuning"},
+    {"SliceModel", "slice:", true, "anfDelay", "anfTuning"},
+    {"SliceModel", "slice:", true, "anfGain", "anfTuning"},
+    {"SliceModel", "slice:", true, "anfLeakage", "anfTuning"},
+    {"SliceModel", "slice:", true, "anfPosition", "anfTuning"},
     // The Alex-1 low-pass in use, for the Alex tab's lamps (alexLpf 1,
     // radioHardwareVersion 10).
     {"RadioModel", "radio", false, "alexLpfBits", "alexLpf"},
@@ -9156,6 +9165,15 @@ void StationServer::handlePropertyWrite(SessionTransport* transport,
                         || !peerDeclares(transport, QByteArrayLiteral("radeStatus"), 3))) {
                     refusal = QStringLiteral("This connection does not support choosing how to receive RADE. Update the app and Core.");
                 }
+                if (refusal.isEmpty()
+                    && !peerGetsFeatureProperties(transport, QByteArrayLiteral("anfTuning"))
+                    && std::any_of(message.updates.cbegin(), message.updates.cend(), [](const MirrorUpdate& u) {
+                        const MirrorPolicy::FeatureGate* gate =
+                            MirrorPolicy::featureGateFor("SliceModel", u.name);
+                        return gate != nullptr && qstrcmp(gate->feature, "anfTuning") == 0;
+                    })) {
+                    refusal = QStringLiteral("Update this app to change the ANF settings on this Core.");
+                }
                 // Fix wave I2 (ruling 8.11): the transmit slice is frozen
                 // while the station device keys it.
                 if (refusal.isEmpty()) {
@@ -15968,6 +15986,8 @@ StationCapabilities StationServer::buildCapabilitiesFor(SessionTransport* transp
             }
             caps.audioToolsVersion =
                 peerGetsFeatureProperties(transport, QByteArrayLiteral("audioTools")) ? 1 : 0;
+            caps.anfTuningVersion =
+                peerGetsFeatureProperties(transport, QByteArrayLiteral("anfTuning")) ? 1 : 0;
             caps.rxMeterStampsVersion =
                 peerGetsFeatureProperties(transport, QByteArrayLiteral("rxMeterStamps")) ? 1 : 0;
             caps.usbBcdVersion = peerGetsFeatureProperties(transport, QByteArrayLiteral("usbBcd"))

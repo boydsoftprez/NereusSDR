@@ -6,6 +6,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25: The automatic notch: SliceModel anfTaps, anfDelay, anfGain,
+//               anfLeakage and anfPosition Bidirectional, gated on anfTuning
+//               (anfTuningVersion 1). J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
 //   2026-11-22: Receive leveler: rxLevelerMaxCutDb in place of the pause
 //               hold, and rxLevelerGainDb Outbound (the live gain). J.J.
 //               Boyd (KG4VCF), AI-assisted via Claude Code.
@@ -457,6 +461,11 @@ const MirrorPolicy::Entry kEntries[] = {
     { "SliceModel", "mnrGsmooth", MirrorDirection::Bidirectional },
     { "SliceModel", "snbEnabled", MirrorDirection::Bidirectional },
     { "SliceModel", "anfEnabled", MirrorDirection::Bidirectional },
+    { "SliceModel", "anfTaps", MirrorDirection::Bidirectional },
+    { "SliceModel", "anfDelay", MirrorDirection::Bidirectional },
+    { "SliceModel", "anfGain", MirrorDirection::Bidirectional },
+    { "SliceModel", "anfLeakage", MirrorDirection::Bidirectional },
+    { "SliceModel", "anfPosition", MirrorDirection::Bidirectional },
     { "SliceModel", "rxLevelerMode", MirrorDirection::Bidirectional },
     { "SliceModel", "rxLevelerTargetDb", MirrorDirection::Bidirectional },
     { "SliceModel", "rxLevelerMaxBoostDb", MirrorDirection::Bidirectional },
@@ -1491,6 +1500,13 @@ const QList<MirrorPolicy::FeatureGate>& MirrorPolicy::featureGates()
         // meter readings were measured, to a peer that declared
         // rxMeterStamps 1 (StationServer::fitPeerOnlyProperties).
         {"SliceModel", "meterReadingNs", "rxMeterStamps", 1},
+        // The automatic notch's tuning (anfTuningVersion 1), to a peer that
+        // declared anfTuning 1 (StationServer::fitPeerOnlyProperties).
+        {"SliceModel", "anfTaps", "anfTuning", 1},
+        {"SliceModel", "anfDelay", "anfTuning", 1},
+        {"SliceModel", "anfGain", "anfTuning", 1},
+        {"SliceModel", "anfLeakage", "anfTuning", 1},
+        {"SliceModel", "anfPosition", "anfTuning", 1},
         // radioHardwareVersion 10: radio's Alex-1 low-pass in use, to a peer
         // that declared alexLpf 1 (StationServer::fitPeerOnlyProperties).
         {"RadioModel", "alexLpfBits", "alexLpf", 1},

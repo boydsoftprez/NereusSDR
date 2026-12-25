@@ -13,6 +13,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - The automatic notch's Taps, Delay, Gain, Leak and Position
+//                (issue 785). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                Claude Code.
 //   2026-12-12 - Track the pending WDSP gain source.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Track a Max Gain edit awaiting its threshold.
@@ -872,6 +875,14 @@ private:
     // Append so existing mirror ordinals stay stable.
     Q_PROPERTY(bool nnrModel2Available READ nnrModel2Available NOTIFY nnrDiagnosticsChanged)
     Q_PROPERTY(bool nnrModel3Available READ nnrModel3Available NOTIFY nnrDiagnosticsChanged)
+    // The automatic notch's tuning (issue 785), in WDSP's units like NR1's.
+    // Appended so existing mirror ordinals stay stable; they go only to a
+    // peer that declared anfTuning (anfTuningVersion 1).
+    Q_PROPERTY(int    anfTaps     READ anfTaps     WRITE setAnfTaps     NOTIFY anfTapsChanged)
+    Q_PROPERTY(int    anfDelay    READ anfDelay    WRITE setAnfDelay    NOTIFY anfDelayChanged)
+    Q_PROPERTY(double anfGain     READ anfGain     WRITE setAnfGain     NOTIFY anfGainChanged)
+    Q_PROPERTY(double anfLeakage  READ anfLeakage  WRITE setAnfLeakage  NOTIFY anfLeakageChanged)
+    Q_PROPERTY(NereusSDR::NrPosition anfPosition READ anfPosition WRITE setAnfPosition NOTIFY anfPositionChanged)
 
 public:
     // Receive-layout admission bounds: general receive defaults, not a
@@ -1565,6 +1576,18 @@ public:
 
     bool   anfEnabled()      const { return m_anfEnabled; }
     void   setAnfEnabled(bool v);
+    // The automatic notch's tuning, per slice. Gain and leakage are raw
+    // WDSP values (ControlRanges::kAnfGain and kAnfLeak scale the controls).
+    int    anfTaps()    const { return m_anfTaps; }
+    void   setAnfTaps(int v);
+    int    anfDelay()   const { return m_anfDelay; }
+    void   setAnfDelay(int v);
+    double anfGain()    const { return m_anfGain; }
+    void   setAnfGain(double v);
+    double anfLeakage() const { return m_anfLeakage; }
+    void   setAnfLeakage(double v);
+    NereusSDR::NrPosition anfPosition() const { return m_anfPosition; }
+    void   setAnfPosition(NereusSDR::NrPosition p);
 
     // NB1 / NB2 tuning: per-slice storage, stream-shared behaviour (mirrored
     // by RadioModel across slicesOnStream). SNB tuning: genuinely per slice.
@@ -2040,6 +2063,11 @@ signals:
     void mnrGsmoothChanged(double v);
     void snbEnabledChanged(bool v);
     void anfEnabledChanged(bool v);
+    void anfTapsChanged(int v);
+    void anfDelayChanged(int v);
+    void anfGainChanged(double v);
+    void anfLeakageChanged(double v);
+    void anfPositionChanged(NereusSDR::NrPosition v);
     void nb1ThresholdChanged(int v);
     void nb1TransitionMsChanged(double v);
     void nb1LeadMsChanged(double v);
@@ -2318,6 +2346,13 @@ private:
 
     bool   m_snbEnabled{false};       // Neutral default — feature off at start
     bool   m_anfEnabled{false};       // Neutral default, feature off at start
+    // What WDSP creates the notch with (RXA.c create_anf).
+    int    m_anfTaps    = static_cast<int>(ControlRanges::kAnfTaps.defaultValue);
+    int    m_anfDelay   = static_cast<int>(ControlRanges::kAnfDelay.defaultValue);
+    double m_anfGain    = ControlRanges::kAnfGain.defaultValue;
+    double m_anfLeakage = ControlRanges::kAnfLeak.defaultValue;
+    NereusSDR::NrPosition m_anfPosition =
+        static_cast<NereusSDR::NrPosition>(ControlRanges::kAnfPositionDefault);
     // NB1 / NB2 / SNB detailed tuning. Defaults are Thetis's own widget
     // defaults, carried over verbatim from the radio-global AppSettings keys
     // the NB/SNB setup page used to write: udDSPNB=30, udDSPNBTransition /

@@ -838,6 +838,9 @@ std::optional<QList<QByteArray>> liveSessionWire(
                                   // RX meter stamps: rxMeterStampsVersion
                                   // and each slice's meterReadingNs.
                                   {"rxMeterStamps", 1},
+                                  // The automatic notch's tuning:
+                                  // anfTuningVersion and each slice's five.
+                                  {"anfTuning", 1},
                                   {"hfAuto", 1}, {"audioTools", 1}, {"usbBcd", 1},
                                   {"nnrLoadWarning", 1},
                                   // NSDC v2: displayCodecVersion and the
@@ -964,6 +967,8 @@ QJsonArray captureCapabilities()
     caps.manualRadioModel = true;
     // RX meter stamps: sent to a peer that declared rxMeterStamps.
     caps.rxMeterStampsVersion = 1;
+    // The automatic notch's tuning: sent to a peer that declared anfTuning.
+    caps.anfTuningVersion = 1;
     // Capture the maximum negotiated surface. An individual Core can
     // omit the optional providers in its StationServer capabilities.
     caps.hfAutoVersion = 1;

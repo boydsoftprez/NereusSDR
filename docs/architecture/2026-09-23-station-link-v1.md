@@ -1120,6 +1120,15 @@ sees exactly the wire it was built for, with no `meterReadingNs`, and a
 change to it alone sends that peer no slice delta. The station does not
 declare it; the desktop's remote window does. The phone app does not.
 
+**`anfTuning` 1** (the automatic notch's settings): the client shows and sets
+each slice's automatic notch (ANF) Taps, Delay, Gain, Leak and Position. A
+peer at agreed minor 11 that declares it is sent `anfTuningVersion` (section
+6.3) and each slice's `anfTaps`, `anfDelay`, `anfGain`, `anfLeakage` and
+`anfPosition` (section 7). A peer that does not sees exactly the wire it was
+built for, and a write of any of the five from it is refused with "Update
+this app to change the ANF settings on this Core.". The station does not
+declare it; the desktop's remote window does.
+
 **`roundtable` 1** (Roundtable plan Task 11): the client shows the Core's
 Roundtable. A peer at agreed minor 11 that declares it, on a Core that runs
 Roundtable, is sent `stationRoundtableVersion` (section 6.3), the
@@ -1339,6 +1348,7 @@ table.
 | `hfAutoVersion` | 1 |
 | `audioToolsVersion` | 1 |
 | `usbBcdVersion` | 1 |
+| `anfTuningVersion` | 1 |
 
 <!-- /surface -->
 
@@ -2576,6 +2586,16 @@ last entry before it when that is absent) and before `coreBuildInfo`. At 1
 each `slice:<id>` object carries `meterReadingNs` (section 7). A peer that
 did not declare the feature is sent no entry and no `meterReadingNs`.
 
+**The automatic notch's settings.** A client at agreed minor 11 that declared
+`anfTuning` 1 is sent `anfTuningVersion`, an `i64`, 1, after
+`manualRadioModel` (or after the last entry before it when that is absent)
+and before `coreBuildInfo`. At 1 each `slice:<id>` object carries `anfTaps`,
+`anfDelay`, `anfGain`, `anfLeakage` and `anfPosition`, and the Core takes
+writes of them from that client. With no entry a window shows the five
+controls disabled with "This Core does not have these ANF settings. Update
+the Core to use them.", sends no write of them, and holds the values an older
+Core runs: the defaults in section 7.4.
+
 **The display codec.** A client at agreed minor 11 that declared
 `displayCodec` 2 is sent `displayCodecVersion`, an `i64`, 2, while media is
 available and the Core's `RemoteDisplayCodecV2` setting is on, after
@@ -2646,6 +2666,7 @@ for a peer that declared `spectrumPicture` while media is available;
 `waveformVersion` only for a peer that declared `waveform` while media is
 available on a Core that is not itself a remote client;
 `rxMeterStampsVersion` only for a peer that declared `rxMeterStamps`;
+`anfTuningVersion` only for a peer that declared `anfTuning`;
 `displayCodecVersion` only for a peer that declared `displayCodec` 2 while
 media is available and the Core's `RemoteDisplayCodecV2` setting is on;
 `stationRoundtableVersion` only for a peer that declared `roundtable` on a
@@ -2865,7 +2886,8 @@ older window sees only the values it was built for.
 | 125 | `audioToolsVersion` | `i64` |
 | 126 | `usbBcdVersion` | `i64` |
 | 127 | `manualRadioModel` | `bool` |
-| 128 | `coreBuildInfo` | `utf8` |
+| 128 | `anfTuningVersion` | `i64` |
+| 129 | `coreBuildInfo` | `utf8` |
 
 <!-- /surface -->
 
@@ -3309,7 +3331,7 @@ resume below 250 ms remains independent of warning presentation.
 | 12 | `streamIndex` | `i64` | outbound |  |
 | 13 | `psPaused` | `bool` | outbound |  |
 
-**SliceModel** (168 properties)
+**SliceModel** (173 properties)
 
 | Ordinal | Property | Wire kind | Direction | Enum values |
 | --- | --- | --- | --- | --- |
@@ -3481,6 +3503,11 @@ resume below 250 ms remains independent of warning presentation.
 | 165 | `radeDetectedMode` | `utf8` | outbound |  |
 | 166 | `nnrModel2Available` | `bool` | outbound |  |
 | 167 | `nnrModel3Available` | `bool` | outbound |  |
+| 168 | `anfTaps` | `i64` | bidirectional |  |
+| 169 | `anfDelay` | `i64` | bidirectional |  |
+| 170 | `anfGain` | `f64` | bidirectional |  |
+| 171 | `anfLeakage` | `f64` | bidirectional |  |
+| 172 | `anfPosition` | `enum` | bidirectional | 0, 1 |
 
 **SpotSourceHost** (13 properties)
 
@@ -4060,6 +4087,14 @@ Notes on the keys:
   WRITE, declared last in `SliceModel`; `rxMeterStampsVersion` 1) is when
   the Core measured the slice's RX meter readings, below ("The RX meter
   stamps"). Sent only to a peer that declared `rxMeterStamps` 1.
+- **`slice:<id>` automatic notch settings.** `anfTaps` (i64), `anfDelay`
+  (i64), `anfGain` (f64), `anfLeakage` (f64) and `anfPosition` (enum
+  `NrPosition`: 0 Pre-AGC, 1 Post-AGC), bidirectional, declared last in
+  `SliceModel`; `anfTuningVersion` 1. `anfGain` and `anfLeakage` are the
+  values WDSP takes: the control's number x 1e-6 and x 1e-3 (section 7.4,
+  `noiseReduction.anf`). `anfPosition` moves the automatic notch alone; each
+  noise reduction keeps its own position. Sent only to a peer that declared
+  `anfTuning` 1.
 - **Max Bin is measured by the client, not sent.** The S-meter's Max Bin
   mode (and a container meter bound to Max Bin) reads the strongest point
   of the slice's passband on the slice's own panadapter, from the trace as
@@ -6037,7 +6072,7 @@ Tx`), `null` where the radio has none; `rxOutOverride` is whether it has
 the RX out override. An ANAN-G2 has Ext 1 and Ext 2 on TX only; a Hermes
 Lite 2 has none of them.
 
-`noiseReduction`: `{nr1, nr2, nr3, nr4, dfnr, mnr, nnr}`, each a list of
+`noiseReduction`: `{anf, nr1, nr2, nr3, nr4, dfnr, mnr, nnr}`, each a list of
 the slot's quick controls in the VFO flag's order, from the one table the
 popups, NNR's controls and a new slice's values read (`ControlRanges.h`),
 so they cannot differ. It is the same on every radio. Each entry names the
@@ -6053,11 +6088,16 @@ the control's `label`, and by `kind`:
 - `choice`: `options: [{id, label}]`, `id` the property's value; `default`
   the default `id`; `reset` the `id` Reset restores, or `null`.
 
-The Core refuses none of the NR1 to NR4, DFNR and MNR values; NNR's values
+`anf` is the automatic notch, not a noise reduction slot: the desktop has its
+controls on Setup > DSP > NR/ANF, not in a VFO flag popup, and its properties
+need `anfTuningVersion` 1 (section 6.3). A Core before that has no `anf` key.
+
+The Core refuses none of the ANF, NR1 to NR4, DFNR and MNR values; NNR's values
 outside their range are refused.
 
 | Slot | Controls |
 | --- | --- |
+| `anf` | Taps 1 to 1024 (64), Delay 1 to 1023 (16), Gain 1 to 1000 x 1e-6 (100), Leak 1 to 1000 x 1e-3 (100): Thetis's ANF spinboxes and conversion; Position Pre-AGC or Post-AGC (Pre-AGC) |
 | `nr1` | Taps 1 to 1024 (64), Delay 1 to 1023 (16), Gain 1 to 1000 x 1e-6 (100), Leak 1 to 1000 x 1e-3 (100): Thetis's NR spinboxes and conversion; Position Pre-AGC or Post-AGC (Post-AGC) |
 | `nr2` | Gain Method Linear, Log, Gamma, Trained (Gamma); NPE Method OSMS, MMSE, NSTAT (OSMS); AE Filter (on); Noise post proc (off); Factor 0 to 100 in 0.1 steps (15); Rate 0 to 100 in 0.1 steps (5) |
 | `nr3` | Position (Post-AGC); Use fixed gain for input samples (on) |

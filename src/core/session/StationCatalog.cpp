@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25: J.J. Boyd (KG4VCF), the automatic notch's controls as
+//                `noiseReduction.anf`; AI-assisted via Anthropic Claude Code.
 //   2026-11-14 — J.J. Boyd (KG4VCF), the receive leveler's Custom ranges in
 //                `agc`; AI-assisted via Anthropic Claude Code.
 //   2026-10-12 — J.J. Boyd (KG4VCF), gate experimental RADE V2 opt-in;
@@ -558,6 +560,12 @@ QJsonObject noiseReductionObject()
         }
         sections.insert(QString::fromLatin1(slot.key), controls);
     }
+    // The automatic notch, beside the noise reductions (not a slot).
+    QJsonArray anf;
+    for (const ControlRanges::NrControl& control : ControlRanges::kAnfControls) {
+        anf.append(noiseReductionControl(control));
+    }
+    sections.insert(QStringLiteral("anf"), anf);
     return sections;
 }
 

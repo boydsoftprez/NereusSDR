@@ -9441,6 +9441,23 @@ nereus_add_test(tst_remote_dsp_info
     EXTRA_LABELS session)
 target_compile_definitions(tst_remote_dsp_info PRIVATE NEREUS_BUILD_TESTS)
 
+# Issue 785: the automatic notch's Taps, Delay, Gain, Leak and Position: the
+# defaults are what WDSP creates it with, Setup > DSP > NR/ANF's numbers
+# reach WDSP scaled and per slice, they are saved, copied and kept over a
+# channel rebuild, and a remote window sets them on the Core or shows them
+# disabled with the reason. A fake radio and loopback only, no RF.
+if(TARGET wdsp_static)
+    nereus_add_test(tst_anf_tuning
+        WdspAnfProbe.c
+        fakes/P1FakeRadio.cpp
+        fakes/ConnectableRadioModel.cpp
+        fakes/LoopbackTransport.cpp
+        EXTRA_LABELS core session gui)
+    set_source_files_properties(WdspAnfProbe.c PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+    target_include_directories(tst_anf_tuning PRIVATE ${FFTW3_INCLUDE_DIRS})
+    target_compile_definitions(tst_anf_tuning PRIVATE NEREUS_BUILD_TESTS WDSP_STATIC_BUILD)
+endif()
+
 # Remote Daemon R2, Task 13: AppSettings mutator funnel. Before this task
 # only setValue()/remove()/clear() touched the m_settings map directly;
 # everything else (setHardwareValue/hardwareValue/hardwareValues/

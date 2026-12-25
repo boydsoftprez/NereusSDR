@@ -11488,6 +11488,8 @@ void RadioModel::applyStationCapabilities(const NereusSDR::StationCapabilities& 
     // R-R3-49 (parity Task 16): whether the Core sends its filter curve,
     // and (trunk merge) whether it says which noise reduction it runs.
     setStationDspInfoVersion(caps.dspInfoVersion);
+    // Whether the Core has the ANF settings (issue 785).
+    setStationAnfTuningVersion(caps.anfTuningVersion);
     setStationRadeAutoEnabled(caps.radeStatusVersion >= 3);
     // Parity Task 30: whether the Core applies TX Display's settings.
     setStationTxDisplayVersion(caps.txDisplayVersion);
@@ -11720,6 +11722,25 @@ QString RadioModel::noiseReductionNotSaidReason()
 {
     return QStringLiteral("This Core does not say which noise reduction it can run. "
                           "Updating the Core may help.");
+}
+
+void RadioModel::setStationAnfTuningVersion(int version)
+{
+    if (m_role != Role::Remote || m_stationAnfTuningVersion == version) {
+        return;
+    }
+    m_stationAnfTuningVersion = version;
+    emit anfTuningAvailabilityChanged();
+}
+
+QString RadioModel::anfTuningUnavailableReason() const
+{
+    if (m_role != Role::Remote || m_stationAnfTuningVersion >= 1) {
+        return {};
+    }
+    return m_stationAnfTuningVersion < 0
+        ? QStringLiteral("Connect to a Core to change this.")
+        : QStringLiteral("This Core does not have these ANF settings. Update the Core to use them.");
 }
 
 void RadioModel::setStationDspInfoVersion(int version)
@@ -13617,6 +13638,14 @@ bool RadioModel::pushSliceStateToChannel(SliceModel* slice, RxChannel* rxCh, boo
     }
 
     rxCh->setSnbEnabled(slice->snbEnabled());
+    // The automatic notch's tuning before its switch, as NR1's above.
+    RxChannel::AnfTuning anf;
+    anf.taps     = slice->anfTaps();
+    anf.delay    = slice->anfDelay();
+    anf.gain     = slice->anfGain();
+    anf.leakage  = slice->anfLeakage();
+    anf.position = slice->anfPosition();
+    rxCh->setAnfTuning(anf);
     // ANF had a live push only (the anfEnabledChanged handler in
     // wireSliceSignals) and was in no initial push, so a restored ANF
     // showed on and was off in the DSP, on slice A too (2026-10-11). The
@@ -28201,6 +28230,33 @@ void RadioModel::wireSliceSignals(SliceModel* slice)
         if (rxCh) {
             rxCh->setAnfEnabled(on);
         }
+        scheduleSettingsSave(slice);
+    });
+
+    // ANF tuning, 5 knobs, the same route as NR1's.
+    connect(slice, &SliceModel::anfTapsChanged, this, [this, slice](int v) {
+        RxChannel* rxCh = m_wdspEngine->rxChannel(slice->sliceIndex());
+        if (rxCh) { rxCh->setAnfTaps(v); }
+        scheduleSettingsSave(slice);
+    });
+    connect(slice, &SliceModel::anfDelayChanged, this, [this, slice](int v) {
+        RxChannel* rxCh = m_wdspEngine->rxChannel(slice->sliceIndex());
+        if (rxCh) { rxCh->setAnfDelay(v); }
+        scheduleSettingsSave(slice);
+    });
+    connect(slice, &SliceModel::anfGainChanged, this, [this, slice](double v) {
+        RxChannel* rxCh = m_wdspEngine->rxChannel(slice->sliceIndex());
+        if (rxCh) { rxCh->setAnfGain(v); }
+        scheduleSettingsSave(slice);
+    });
+    connect(slice, &SliceModel::anfLeakageChanged, this, [this, slice](double v) {
+        RxChannel* rxCh = m_wdspEngine->rxChannel(slice->sliceIndex());
+        if (rxCh) { rxCh->setAnfLeakage(v); }
+        scheduleSettingsSave(slice);
+    });
+    connect(slice, &SliceModel::anfPositionChanged, this, [this, slice](NereusSDR::NrPosition p) {
+        RxChannel* rxCh = m_wdspEngine->rxChannel(slice->sliceIndex());
+        if (rxCh) { rxCh->setAnfPosition(p); }
         scheduleSettingsSave(slice);
     });
 

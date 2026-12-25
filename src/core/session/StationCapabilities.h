@@ -371,6 +371,12 @@ struct StationCapabilities {
     HPSDRModel hpsdrModel = HPSDRModel::FIRST;
     // True only for an explicitly selected, currently connected model.
     bool manualRadioModel = false;
+    /// The automatic notch's tuning: 1 means every slice carries anfTaps,
+    /// anfDelay, anfGain, anfLeakage and anfPosition and takes writes of
+    /// them. Sent after manualRadioModel and before coreBuildInfo, only to a
+    /// peer at minor 11 whose hello declared `anfTuning` 1. 0 (absent): the
+    /// controls are disabled.
+    int anfTuningVersion = 0;
     /// ProtocolVersion as an integer: 1 or 2. 0: not reported.
     int radioProtocol = 0;
     /// The radio's LAN address as the Core sees it. Empty: not reported.

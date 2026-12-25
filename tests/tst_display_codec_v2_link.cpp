@@ -426,6 +426,9 @@ QStringList expectedAfterCodecField(const QStringList& names)
         tail.insert(tail.indexOf(QStringLiteral("coreBuildInfo")), QStringLiteral("zeroBeatVersion"));
     }
     tail.insert(tail.indexOf(QStringLiteral("coreBuildInfo")), QStringLiteral("audioToolsVersion"));
+    if (names.contains(QStringLiteral("anfTuningVersion"))) {
+        tail.insert(tail.indexOf(QStringLiteral("coreBuildInfo")), QStringLiteral("anfTuningVersion"));
+    }
     return expected + tail;
 }
 

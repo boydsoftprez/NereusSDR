@@ -8,6 +8,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25: The ANF tab's Taps, Delay, Gain, Leak and Position (issue
+//               785). J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
+//               Code.
 //   2026-11-14: RX Leveler section (Brian Sutton, W4KZO, AI-assisted via
 //               xAI Grok): maximum cut in
 //               place of pause hold, new ranges, and the live gain read
@@ -1976,8 +1979,6 @@ void NrAnfSetupPage::rebuildForActiveSlice()
     }
 
     // From Thetis setup.designer.cs — chkDSPANFEnable [v2.10.3.13].
-    // Advanced ANF tuning (Taps/Delay/Gain/Leakage) is not yet in SliceModel;
-    // deferred to a future phase. This tab wires the Enable toggle only.
     {
         auto [tabPage, tabLay] = makeTab(tabs, "ANF");
         Q_UNUSED(tabPage)
@@ -2012,6 +2013,116 @@ void NrAnfSetupPage::rebuildForActiveSlice()
             });
         }
         grpLay->addWidget(anfEnableChk);
+
+        // Taps, Delay, Gain, Leak and Position (issue 785), built as the NR1
+        // tab's rows are, from ControlRanges.h.
+        // Tooltips from Thetis setup.designer.cs:43633-43781 [v2.10.3.15].
+        // Position is ANF's own: Thetis's one Pre-AGC / Post-AGC choice
+        // moves ANF and every noise reduction together (setup.cs:8747-8763
+        // [v2.10.3.15]).
+        using namespace ControlRanges;
+        const auto anfRow = [&](const NrControl& control, double current,
+                                const QString& tooltip, const char* setupId) {
+            const auto row = addSliderRow(grpLay, QString::fromUtf8(control.label),
+                                          static_cast<int>(control.min),
+                                          static_cast<int>(control.max),
+                                          nrSliderFromValue(control, current), tooltip);
+            row.first->setProperty("nereusSetupId", setupId);
+            return row;
+        };
+        const QString tapsTip = tr("Determines the length of the computed notch filter.");
+        const QString delayTip = tr("Determines how far back you look in the signal before you "
+                                    "begin to compute a cancellation filter.");
+        const QString rateTip = tr("Determines the adaptation rate of the filter.");
+        const auto [taps, tapsVal] = anfRow(kAnfTaps, slice ? slice->anfTaps() : kAnfTaps.defaultValue,
+                                          tapsTip, "dsp.nrAnf.anfTaps");
+        const auto [delay, delayVal] = anfRow(kAnfDelay, slice ? slice->anfDelay() : kAnfDelay.defaultValue,
+                                delayTip, "dsp.nrAnf.anfDelay");
+        const auto [gain, gainVal] = anfRow(kAnfGain, slice ? slice->anfGain() : kAnfGain.defaultValue,
+                               rateTip, "dsp.nrAnf.anfGain");
+        gain->setProperty("nereusSetupScale", 1000000.0);
+        const auto [leak, leakVal] = anfRow(kAnfLeak, slice ? slice->anfLeakage() : kAnfLeak.defaultValue,
+                               rateTip, "dsp.nrAnf.anfLeakage");
+        leak->setProperty("nereusSetupScale", 1000.0);
+
+        auto [preRdo, postRdo] = addPositionRow(grpLay);
+        auto* choice = new QButtonGroup(grpLay->parentWidget());
+        choice->setProperty("nereusSetupId", "dsp.nrAnf.anfPosition");
+        choice->addButton(preRdo, 0);
+        choice->addButton(postRdo, 1);
+        const bool isPost = slice && slice->anfPosition() == NrPosition::PostAgc;
+        preRdo->setChecked(!isPost);
+        postRdo->setChecked(isPost);
+
+        // A Core without these settings leaves them disabled with the reason.
+        const auto showAvailable = [model, taps = taps, delay = delay, gain = gain,
+                                    leak = leak, tapsTip, delayTip, rateTip,
+                                    preRdo = preRdo, postRdo = postRdo] {
+            const QString reason = model ? model->anfTuningUnavailableReason() : QString();
+            const auto show = [&reason](QWidget* w, const QString& tip) {
+                w->setEnabled(reason.isEmpty());
+                w->setToolTip(reason.isEmpty() ? tip : reason);
+            };
+            show(taps, tapsTip);
+            show(delay, delayTip);
+            show(gain, rateTip);
+            show(leak, rateTip);
+            show(preRdo, QString());
+            show(postRdo, QString());
+        };
+        showAvailable();
+        if (model) {
+            connect(model, &RadioModel::anfTuningAvailabilityChanged, taps, showAvailable);
+        }
+
+        if (slice) {
+            connect(taps, &QSlider::valueChanged, slice, &SliceModel::setAnfTaps);
+            connect(delay, &QSlider::valueChanged, slice, &SliceModel::setAnfDelay);
+            connect(gain, &QSlider::valueChanged, slice, [slice](int v) {
+                // Slider x 1e-6 to the WDSP domain, as Thetis converts it.
+                slice->setAnfGain(ControlRanges::nrValueFromSlider(ControlRanges::kAnfGain, v));
+            });
+            connect(leak, &QSlider::valueChanged, slice, [slice](int v) {
+                // Slider x 1e-3 to the WDSP domain, as Thetis converts it.
+                slice->setAnfLeakage(ControlRanges::nrValueFromSlider(ControlRanges::kAnfLeak, v));
+            });
+            connect(preRdo, &QRadioButton::toggled, slice, [slice](bool checked) {
+                if (checked) { slice->setAnfPosition(NrPosition::PreAgc); }
+            });
+            connect(postRdo, &QRadioButton::toggled, slice, [slice](bool checked) {
+                if (checked) { slice->setAnfPosition(NrPosition::PostAgc); }
+            });
+
+            // Model to page: the slider is blocked so nothing is written back,
+            // and its number is set beside it.
+            const auto follow = [](QSlider* slider, QLabel* value, int position) {
+                QSignalBlocker block(slider);
+                slider->setValue(position);
+                value->setText(QString::number(slider->value()));
+            };
+            connect(slice, &SliceModel::anfTapsChanged, taps,
+                    [follow, taps = taps, tapsVal = tapsVal](int v) {
+                follow(taps, tapsVal, v);
+            });
+            connect(slice, &SliceModel::anfDelayChanged, delay,
+                    [follow, delay = delay, delayVal = delayVal](int v) {
+                follow(delay, delayVal, v);
+            });
+            connect(slice, &SliceModel::anfGainChanged, gain,
+                    [follow, gain = gain, gainVal = gainVal](double v) {
+                follow(gain, gainVal, ControlRanges::nrSliderFromValue(ControlRanges::kAnfGain, v));
+            });
+            connect(slice, &SliceModel::anfLeakageChanged, leak,
+                    [follow, leak = leak, leakVal = leakVal](double v) {
+                follow(leak, leakVal, ControlRanges::nrSliderFromValue(ControlRanges::kAnfLeak, v));
+            });
+            connect(slice, &SliceModel::anfPositionChanged, preRdo,
+                    [preRdo = preRdo, postRdo = postRdo](NrPosition p) {
+                QSignalBlocker b1(preRdo), b2(postRdo);
+                preRdo->setChecked(p == NrPosition::PreAgc);
+                postRdo->setChecked(p == NrPosition::PostAgc);
+            });
+        }
 
         tabLay->addStretch(1);
     }

@@ -13,6 +13,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - AnfTuning: the automatic notch's Taps, Delay, Gain, Leak
+//                and Position (issue 785). J.J. Boyd (KG4VCF), AI-assisted
+//                via Anthropic Claude Code.
 //   2026-12-12 - Display-only complex response of the RX passband, isolated
 //                from WDSP's shared impulse cache. J.J. Boyd (KG4VCF),
 //                AI-assisted via OpenAI Codex.
@@ -618,6 +621,18 @@ public:
         NrPosition position = static_cast<NrPosition>(ControlRanges::kNrPositionDefault);
     };
 
+    // ANF, the automatic notch (Thetis: WDSP anf.c, Warren Pratt NR0V).
+    // Raw WDSP-domain values like Nr1Tuning's, scaled by the UI layer
+    // (ControlRanges.h). The defaults are what WDSP creates the notch with
+    // (RXA.c create_anf: 64, 16, 0.0001, 0.1, pre-AGC).
+    struct AnfTuning {
+        int        taps     = static_cast<int>(ControlRanges::kAnfTaps.defaultValue);
+        int        delay    = static_cast<int>(ControlRanges::kAnfDelay.defaultValue);
+        double     gain     = ControlRanges::kAnfGain.defaultValue;
+        double     leakage  = ControlRanges::kAnfLeak.defaultValue;
+        NrPosition position = static_cast<NrPosition>(ControlRanges::kAnfPositionDefault);
+    };
+
     // NR2 — EMNR (Enhanced Multiband NR, Warren Pratt NR0V)
     // All post2 values are raw passthrough to WDSP (no scaling at setter boundary).
     // From Thetis radio.cs:2062-2213, setup.cs:34711-34748 [v2.10.3.13]
@@ -660,6 +675,8 @@ public:
 
     // Struct-level setters — push full tuning state through multiple WDSP calls.
     void setAnrTuning  (const Nr1Tuning& t);
+    void setAnfTuning  (const AnfTuning& t);
+    const AnfTuning& anfTuning() const { return m_anfTuning; }
     void setEmnrTuning (const Nr2Tuning& t);
     void setRnnrTuning (const Nr3Tuning& t);
     void setSbnrTuning (const Nr4Tuning& t);
@@ -716,6 +733,14 @@ public:
     void setAnrGain    (double gain);        // raw WDSP domain; SetRXAANRGain
     void setAnrLeakage (double leakage);     // raw WDSP domain; SetRXAANRLeakage
     void setAnrPosition(NrPosition p);
+
+    // ANF per-knob setters, as the NR1 ones above: gain and leakage are raw
+    // WDSP-domain values. The position moves ANF alone (ControlRanges.h).
+    void setAnfTaps    (int taps);
+    void setAnfDelay   (int delay);
+    void setAnfGain    (double gain);
+    void setAnfLeakage (double leakage);
+    void setAnfPosition(NrPosition p);
 
     // EMNR per-knob setters not in the legacy API.
     // From Thetis setup.cs NR2 group [v2.10.3.13]
@@ -1608,6 +1633,7 @@ private:
     // (struct setters copy by value; WDSP setters are the authoritative state
     // for the audio thread).
     Nr1Tuning m_nr1Tuning;
+    AnfTuning m_anfTuning;
     Nr2Tuning m_nr2Tuning;
     Nr3Tuning m_nr3Tuning;
     Nr4Tuning m_nr4Tuning;

@@ -1645,6 +1645,112 @@
                 }
               },
               "applies": "live"
+            },
+            {
+              "id": "dsp.nrAnf.anfTaps",
+              "label": "Taps",
+              "tooltip": "Determines the length of the computed notch filter.",
+              "kind": "slider",
+              "binding": {
+                "property": {
+                  "object": "slice:active",
+                  "name": "anfTaps"
+                }
+              },
+              "applies": "live",
+              "requiresDescriptionVersion": 15,
+              "gate": {
+                "capability": "anfTuningVersion",
+                "min": 1
+              },
+              "min": 1,
+              "max": 1024,
+              "step": 1
+            },
+            {
+              "id": "dsp.nrAnf.anfDelay",
+              "label": "Delay",
+              "tooltip": "Determines how far back you look in the signal before you begin to compute a cancellation filter.",
+              "kind": "slider",
+              "binding": {
+                "property": {
+                  "object": "slice:active",
+                  "name": "anfDelay"
+                }
+              },
+              "applies": "live",
+              "requiresDescriptionVersion": 15,
+              "gate": {
+                "capability": "anfTuningVersion",
+                "min": 1
+              },
+              "min": 1,
+              "max": 1023,
+              "step": 1
+            },
+            {
+              "id": "dsp.nrAnf.anfGain",
+              "label": "Gain",
+              "tooltip": "Determines the adaptation rate of the filter.",
+              "kind": "decimal",
+              "binding": {
+                "property": {
+                  "object": "slice:active",
+                  "name": "anfGain"
+                }
+              },
+              "applies": "live",
+              "requiresDescriptionVersion": 15,
+              "gate": {
+                "capability": "anfTuningVersion",
+                "min": 1
+              },
+              "min": 1e-06,
+              "max": 0.001,
+              "step": 1e-06
+            },
+            {
+              "id": "dsp.nrAnf.anfLeakage",
+              "label": "Leak",
+              "tooltip": "Determines the adaptation rate of the filter.",
+              "kind": "decimal",
+              "binding": {
+                "property": {
+                  "object": "slice:active",
+                  "name": "anfLeakage"
+                }
+              },
+              "applies": "live",
+              "requiresDescriptionVersion": 15,
+              "gate": {
+                "capability": "anfTuningVersion",
+                "min": 1
+              },
+              "min": 0.001,
+              "max": 1,
+              "step": 0.001
+            },
+            {
+              "id": "dsp.nrAnf.anfPosition",
+              "label": "Position",
+              "tooltip": "",
+              "kind": "choice",
+              "binding": {
+                "property": {
+                  "object": "slice:active",
+                  "name": "anfPosition"
+                }
+              },
+              "applies": "live",
+              "requiresDescriptionVersion": 15,
+              "gate": {
+                "capability": "anfTuningVersion",
+                "min": 1
+              },
+              "choices": [
+                "Pre-AGC",
+                "Post-AGC"
+              ]
             }
           ]
         }

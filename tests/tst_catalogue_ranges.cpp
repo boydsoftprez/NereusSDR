@@ -601,7 +601,7 @@ private slots:
         QCOMPARE(nr, catalogueFor(HPSDRModel::HERMESLITE)
                          .value(QStringLiteral("noiseReduction")).toObject());
         QCOMPARE(nr.keys(),
-                 (QStringList{QStringLiteral("dfnr"), QStringLiteral("mnr"),
+                 (QStringList{QStringLiteral("anf"), QStringLiteral("dfnr"), QStringLiteral("mnr"),
                               QStringLiteral("nnr"), QStringLiteral("nr1"), QStringLiteral("nr2"),
                               QStringLiteral("nr3"), QStringLiteral("nr4")}));
         const SliceModel fresh;
@@ -639,7 +639,7 @@ private slots:
                 }
             }
         }
-        QCOMPARE(count, 5 + 6 + 2 + 6 + 2 + 6 + 9);
+        QCOMPARE(count, 5 + 5 + 6 + 2 + 6 + 2 + 6 + 9);
 
         // The corrected values: NR1 is Thetis's NR spinboxes, MNR's Reset
         // restores MacNRFilter's DEF_*.

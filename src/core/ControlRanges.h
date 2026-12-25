@@ -19,6 +19,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25: The automatic notch's (ANF) Taps, Delay, Gain, Leak and
+//               Position (issue 785). J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
 //   2026-12-05: Issue #813: Decimation documented as Thetis's pixel
 //               decimation; the bin width is rate / FFT size. J.J. Boyd
 //               (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -854,6 +857,47 @@ inline constexpr NrControl kNr1Position =
     nrChoice("nr1Position", "Position", kNrPositions, kNrPositionDefault);
 inline constexpr std::array<NrControl, 5> kNr1Controls{
     kNr1Taps, kNr1Delay, kNr1Gain, kNr1Leak, kNr1Position,
+};
+
+// The automatic notch (WDSP ANF). Thetis's ANF spinboxes, in their own units:
+// From Thetis Project Files/Source/Console/setup.designer.cs:43633-43781 [v2.10.3.15]
+//   this.udLMSANFLeak.Maximum = 1000;   this.udLMSANFLeak.Minimum = 1;   Value = 100
+//   this.udLMSANFgain.Maximum = 1000;   this.udLMSANFgain.Minimum = 1;   Value = 100
+//   this.udLMSANFdelay.Maximum = 1023;  this.udLMSANFdelay.Minimum = 1;  Value = 16
+//   this.udLMSANFtaps.Maximum = 1024;   this.udLMSANFtaps.Minimum = 1;   Value = 64
+//   (each Increment = 1)
+// and what Thetis hands WDSP for them:
+// From Thetis Project Files/Source/Console/setup.cs:8717-8730 [v2.10.3.15]
+//   console.radio.GetDSPRX(0, 0).SetANFVals(
+//       (int)udLMSANFtaps.Value,
+//       (int)udLMSANFdelay.Value,
+//       1e-6 * (double)udLMSANFgain.Value,
+//       1e-3 * (double)udLMSANFLeak.Value);
+// These defaults, and Pre-AGC (radANFPreAGC starts checked), are also what
+// WDSP creates the notch with (third_party/wdsp/src/RXA.c, create_anf: 64,
+// 16, 0.0001, 0.1, position 0), so nothing changes until a control moves.
+//
+// Position differs from Thetis on purpose: Thetis's one Pre-AGC / Post-AGC
+// choice moves ANF and every noise reduction together
+// (radANFPreAGC_CheckedChanged). Here it is ANF's own, as each noise
+// reduction's Position already is.
+inline constexpr double kAnfGainScale = 1e-6;
+inline constexpr double kAnfLeakScale = 1e-3;
+inline constexpr int kAnfPositionDefault = 0;
+inline constexpr NrControl kAnfTaps =
+    nrSlider("anfTaps", "Taps", 1, 1024, 1, 1, 1, 0, "", 64);
+inline constexpr NrControl kAnfDelay =
+    nrSlider("anfDelay", "Delay", 1, 1023, 1, 1, 1, 0, "", 16);
+inline constexpr NrControl kAnfGain =
+    nrSlider("anfGain", "Gain", 1, 1000, 1, kAnfGainScale, 1, 0, "", 100 * kAnfGainScale);
+inline constexpr NrControl kAnfLeak =
+    nrSlider("anfLeakage", "Leak", 1, 1000, 1, kAnfLeakScale, 1, 0, "", 100 * kAnfLeakScale);
+inline constexpr NrControl kAnfPosition =
+    nrChoice("anfPosition", "Position", kNrPositions, kAnfPositionDefault);
+// Not in kNoiseReductionSlots: ANF is not a noise reduction slot. The
+// catalogue lists it beside them as `anf`.
+inline constexpr std::array<NrControl, 5> kAnfControls{
+    kAnfTaps, kAnfDelay, kAnfGain, kAnfLeak, kAnfPosition,
 };
 
 // NR2 (WDSP EMNR). The popup's labels and choices, and a new slice's
