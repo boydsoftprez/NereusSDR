@@ -81,7 +81,32 @@ The TX applet's **RF Power** slider sets transmit drive. **Tune Pwr** stores the
 
 Before a first transmission, move RF and Tune drive to a conservative setting appropriate to the radio, amplifier, and load. Watch forward power and SWR meters during a brief authorized test. A meter with no reading can mean no transmit, a radio/PA without that telemetry, an unavailable feedback path, or an incorrect output route; it is not proof of zero RF. Keep the Tune setting conservative because TUNE produces a continuous single-tone carrier while active.
 
-For a PA-scaled watts workflow, use **File > Settings... > PA > PA Gain** only when a supported PA profile is offered. Follow that page's bands and gain controls, or [calibrate them into a dummy load](17-hardware-antennas-calibration.md#calibrate-pa-gain-into-a-dummy-load). **Max W** and **Use Max** there are grayed out and do not limit power. The profile's maximum-watts setting is what permits a drive control to be interpreted on that scale; it is not a power measurement by itself. The [hardware chapter](17-hardware-antennas-calibration.md) covers **Watt Meter**, **PA Values**, and calibration controls. If no supported profile is active, keep describing RF Power and Tune Pwr as drive and use an independent station meter for actual watts.
+For a PA-scaled watts workflow, use **File > Settings... > PA > PA Gain** only when a supported PA profile is offered. Follow that page's bands and gain controls, or [calibrate them into a dummy load](17-hardware-antennas-calibration.md#calibrate-pa-gain-into-a-dummy-load). **Max W** and **Use Max** there are grayed out and do not limit power; to cap power, set a [limit on each band](#limit-the-power-on-each-band). The profile's maximum-watts setting is what permits a drive control to be interpreted on that scale; it is not a power measurement by itself. The [hardware chapter](17-hardware-antennas-calibration.md) covers **Watt Meter**, **PA Values**, and calibration controls. If no supported profile is active, keep describing RF Power and Tune Pwr as drive and use an independent station meter for actual watts.
+
+### Limit the power on each band
+
+You can set the most **RF Power** and **Tune Pwr** send on each band.
+Every band starts with no limit, and a limit can only lower power.
+
+1. Tune the transmit slice to the band.
+2. Right-click the **RF Power** or **Tune Pwr** slider and open
+   **Limit on 20m** (the menu names your transmit band).
+3. Choose **Off**, **At the slider's place** or a value from the list. On a
+   Hermes Lite 2 the values are in dB, as its sliders are.
+
+A red mark on the slider shows the limit. You can drag the slider past it,
+but the power sent stops at the mark, and the number shows what is sent. A
+new limit on the transmit band takes effect at once, on the air too.
+
+**File > Settings... > Transmit > Power** lists both limits for every band
+under **Power Limits**. In a remote window these are the Core's limits. A
+Core that has not been updated grays them out with the reason. There is no
+limit for a frequency outside the listed bands.
+
+Which limit applies to TUNE and 2-Tone follows their drive source. **Use
+Drive Slider** takes the RF Power limit, **Use Tune Slider** takes the Tune
+limit, and **Use Fixed Drive** takes neither. During a PA gain calibration
+the Tune limits cannot be set.
 
 ## Choose the TUNE drive source and transmit attenuation
 
@@ -249,3 +274,14 @@ link-loss event.
 [![TX applet in receive showing power controls, TUNE, MOX, monitoring, processing, profile and transmit filter](images/desktop-tx.jpg)](images/desktop-tx.jpg)
 
 Figure 4. The TX applet while receiving: **RF Power** (1), **Tune Pwr** (2), **TUNE** (3), **MOX** (4), monitor output and volume (5), processing (6), profile selector (7), and **TX BW** (8). Neither MOX nor TUNE is keyed in this capture. The displayed values are not recommended starting levels.
+
+**Show audio stage lights**, in the applet's **⋯** menu, adds a row of five
+lights under **LEV**, **EQ** and **CFC**: LEV, EQ, CFC, COMP and ALC. It is
+off by default, and each window keeps its own setting. While you transmit,
+each bar shows that stage's level from -50 to 0 dBFS. A dimmed name over a
+dashed outline means the stage is off. A full red bar with **!** after the
+name means 0 dBFS or more: too loud. Point at a light to read it in words, or
+click the row to open [Audio Chain](09-tools.md#trace-audio-levels-on-the-desktop).
+The lights only show; they change no audio or drive. They work in a remote
+window. A Core too old to send the levels grays the choice out with the
+reason. A **TX Chain** block you add to a container on its own has no lights.

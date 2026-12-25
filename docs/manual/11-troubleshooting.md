@@ -41,7 +41,7 @@ A profile folder that came from another computer, after a crash there or from a 
 ## An external meter is blank or the adapter is missing
 
 - For [HF-Auto](09-tools.md#try-the-hf-auto-meter-on-the-desktop), run **Demo** to check the display. A demo does not check the serial cable. Stop playback and select the tuner input. For a local tuner, close any other application holding its port. For a Core tuner, confirm the station owner configured the port and your connection is paired. A missing power or SWR value can mean the report was too old or ambiguous.
-- For [WaveNode](09-tools.md#compare-radio-and-wavenode-readings), match the provider and sensor number. On a local Core, check **Tools > Meter Data Sources (MMIO)… > Values received**. For a remote provider, check the source on the station computer. A missing or stale reading is different from zero watts.
+- For a [WaveNode on USB](09-tools.md#read-a-wavenode-over-usb), read the status line in **Tools > WaveNode…**: it names a missing driver or permission, or another program holding the meter. For a meter data source on [WaveNode](09-tools.md#compare-radio-and-wavenode-readings), match the provider and sensor number. On a local Core, check **Tools > Meter Data Sources (MMIO)… > Values received**. For a remote provider, check the source on the Core's computer. A missing or stale reading is different from zero watts.
 - For [USB band output](17-hardware-antennas-calibration.md#send-band-data-to-a-usb-adapter), check the board, adapter location, USB permissions and driver on the computer where the adapter is plugged in. **This computer** and **Core** keep separate selections. Leave external equipment disconnected while checking the output.
 
 ## The iPhone cannot reach its Core
