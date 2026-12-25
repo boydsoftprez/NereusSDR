@@ -72,6 +72,10 @@
   keeps trying for 60 seconds and says it is waiting. It used to give up
   after one try. **Stop waiting**, **Disconnect** or connecting to something
   else ends it. Thanks to Joe Torrey (WD5Y).
+- The radio lists show the **model you chose**, or the one the radio
+  reports, instead of the name of its board. A radio you added by address
+  and the same radio found on the network are one row, with your name and
+  settings. Thanks to Joe Torrey (WD5Y).
 
 ### Panadapter and containers
 

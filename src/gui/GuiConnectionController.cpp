@@ -18,9 +18,10 @@
 // 2026-10-22: A saved paired Core's race (first connect and every retry)
 // also dials the addresses it announces on this network, matched by its
 // identity key. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
-// 2026-12-25: Says when startup waits for a radio. Idea by Joe Torrey
-//             (WD5Y). J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
-//             Code.
+// 2026-12-25: The radio list names the model and shows a typed-in radio and
+//             the same radio on the network as one row, and says when startup
+//             waits for a radio. Ideas by Joe Torrey (WD5Y). J.J. Boyd
+//             (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-12-25: A radio saved without ever answering is asked what it is before
 // it is connected to. Found by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF),
 // AI-assisted via Anthropic Claude Code.
@@ -32,6 +33,7 @@
 #include "core/AppSettings.h"
 #include "core/HardwareProfile.h"
 #include "core/RadioIdentityCheck.h"
+#include "core/RadioRows.h"
 #include "core/security/ClientDeviceIdentity.h"
 #include "core/security/StationIdentity.h"
 #include "core/session/StationClient.h"
@@ -313,6 +315,9 @@ void GuiConnectionController::attachWindow(MainWindow* window)
             && RadioIdentityCheck::completeSavedRadios(radio)) {
             AppSettings::instance().saveInBackground();
         }
+        if (RadioRows::rememberReportedMac(radio)) {
+            AppSettings::instance().saveInBackground();
+        }
         refresh();
     };
     m_windowConnections.append(connect(m_discovery, &RadioDiscovery::radioDiscovered, this, found));
@@ -425,6 +430,22 @@ void GuiConnectionController::attachWindow(MainWindow* window)
     if (m_selector->isVisible()) { scan(); }
 }
 
+QMap<QString, RadioInfo> GuiConnectionController::shownRadios(QMap<QString, qint64>* seenAt) const
+{
+    const QList<SavedRadio> saved = AppSettings::instance().savedRadios();
+    QMap<QString, RadioInfo> radios;
+    for (const SavedRadio& entry : saved) { radios.insert(entry.info.macAddress, entry.info); }
+    for (auto it = m_radios.cbegin(); it != m_radios.cend(); ++it) {
+        const RadioInfo row = RadioRows::rowFor(saved, it.value());
+        const qint64 seen = m_seenAt.value(it.key());
+        // Gone from the network: its typed-in entry shows as saved.
+        if (row.macAddress != it.key() && seen == 0) { continue; }
+        radios.insert(row.macAddress, row);
+        if (seenAt && seen != 0) { seenAt->insert(row.macAddress, seen); }
+    }
+    return radios;
+}
+
 void GuiConnectionController::refresh()
 {
     if (m_shuttingDown) { return; }
@@ -456,10 +477,8 @@ void GuiConnectionController::refresh()
     if (!window) { return; }
     RadioModel* model = window->radioModel();
     const auto current = m_sessions.selection();
-    QMap<QString, RadioInfo> radios = m_radios;
-    for (const SavedRadio& saved : AppSettings::instance().savedRadios()) {
-        if (!radios.contains(saved.info.macAddress)) { radios.insert(saved.info.macAddress, saved.info); }
-    }
+    QMap<QString, qint64> seenAt;
+    const QMap<QString, RadioInfo> radios = shownRadios(&seenAt);
     QList<ConnectionTargetRow> rows;
     rows.append({QStringLiteral("local"), ConnectionTargetKind::LocalRadio,
         tr("This computer's Core"), tr("Choose a local radio"), tr("This computer"),
@@ -471,19 +490,22 @@ void GuiConnectionController::refresh()
             && model->currentRadioMac().compare(radio.macAddress, Qt::CaseInsensitive) == 0;
         QString state = tr("Saved / not seen");
         if (connected) { state = tr("Connected locally"); }
-        else if (ConnectionPanel::statePillForLastSeen(m_seenAt.value(it.key()), now)
+        else if (ConnectionPanel::statePillForLastSeen(seenAt.value(it.key()), now)
                  == ConnectionPanel::StatePill::Online) {
             state = radio.inUse ? tr("In use") : tr("Available");
         }
         auto configuredModel = AppSettings::instance().modelOverride(radio.macAddress);
         if (configuredModel == HPSDRModel::FIRST) { configuredModel = radio.modelOverride; }
+        const HPSDRModel chosenModel = connected ? model->hardwareProfile().model : configuredModel;
         if (configuredModel == HPSDRModel::FIRST) { configuredModel = defaultModelForBoard(radio.boardType); }
         const auto effectiveModel = connected ? model->hardwareProfile().model : configuredModel;
+        // A radio that has never answered is not guessed at.
+        const bool modelKnown = chosenModel != HPSDRModel::FIRST || !RadioIdentityCheck::needsAnswer(radio);
         rows.append({QStringLiteral("radio:") + it.key(), ConnectionTargetKind::LocalRadio,
-            radio.name.isEmpty() ? radio.displayName() : radio.name, tr("This computer's Core"),
+            RadioRows::shownName(radio, chosenModel), tr("This computer's Core"),
             radio.address.toString(), state, !connected, true,
             AppSettings::instance().savedRadio(it.key()).has_value(), false,
-            QString::fromLatin1(displayName(effectiveModel))});
+            modelKnown ? QString::fromLatin1(displayName(effectiveModel)) : tr("Not known yet")});
     }
     for (const SavedCoreTarget& target : m_store.targets()) {
         const bool selected = current.savedId == target.id;
@@ -970,8 +992,17 @@ void GuiConnectionController::connectTarget(const QString& key)
     } else if (key.startsWith(QLatin1String("radio:"))) {
         const QString mac = key.mid(6);
         const auto saved = AppSettings::instance().savedRadio(mac);
-        RadioInfo radio = m_radios.contains(mac) ? m_radios.value(mac)
-            : saved ? saved->info : RadioInfo{};
+        RadioInfo radio = shownRadios().value(mac);
+        if (saved) {
+            // Never connect another radio with this entry's settings.
+            for (auto it = m_radios.cbegin(); it != m_radios.cend(); ++it) {
+                if (m_seenAt.value(it.key()) != 0 && radio.address.isEqual(it.value().address)
+                    && RadioRows::isAnotherRadioAt(*saved, it.value())) {
+                    m_selector->setNotice(RadioIdentityCheck::differentRadioReason(saved->info, it.value()));
+                    return;
+                }
+            }
+        }
         if (radio.macAddress.isEmpty() || radio.address.isNull() || radio.port == 0) {
             m_selector->setNotice(tr("That radio has no usable address. Edit it or scan again."));
             return;
@@ -1094,9 +1125,12 @@ void GuiConnectionController::editRadio(const QString& mac)
     AddCustomRadioDialog& editor = *editorOwner.get();
     const auto saved = AppSettings::instance().savedRadio(mac);
     if (!mac.isEmpty()) {
-        RadioInfo info = m_radios.contains(mac) ? m_radios.value(mac)
-            : saved ? saved->info : RadioInfo{};
+        RadioInfo info = shownRadios().value(mac);
         if (info.macAddress.isEmpty()) { return; }
+        if (saved && !saved->reportedMac.isEmpty()) {
+            info.address = saved->info.address;   // the address that was typed
+            info.port = saved->info.port;
+        }
         if (saved) { info.modelOverride = saved->info.modelOverride; }
         editor.setEditTarget(info, saved ? saved->pinToMac : false, saved ? saved->autoConnect : false);
     }

@@ -8,6 +8,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - A typed-in radio remembers the MAC that
+//                 answered (reportedMac). Idea by Joe Torrey (WD5Y). J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-04-18 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -144,6 +147,8 @@ struct SavedRadio {
     bool      pinToMac{false};
     bool      autoConnect{false};
     QDateTime lastSeen;
+    // A radio typed in without a MAC: the MAC that answered at its address.
+    QString   reportedMac;
 };
 
 // XML-based application settings.
@@ -610,6 +615,9 @@ public:
     // direct connect to the saved address knows it. Returns true when the saved
     // value changed; an unsaved radio or a report of 0 changes nothing.
     bool refreshRadioReportedReceivers(const QString& macKey, int reportedReceivers);
+    // The MAC a radio reported from a typed-in entry's address (RadioRows).
+    // Saving the entry with another address or port drops it.
+    void setRadioReportedMac(const QString& macKey, const QString& reportedMac);
 
     // Remove the entry for macKey. No-op if not found.
     void forgetRadio(const QString& macKey);

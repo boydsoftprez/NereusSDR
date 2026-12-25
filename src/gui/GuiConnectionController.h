@@ -117,6 +117,10 @@ private:
     std::unique_ptr<StationPairingClient> m_pairing;
     QPointer<RadioDiscovery> m_discovery;
     QPointer<RemoteConnectionController> m_remoteControls;
+    // The radios to list, by row key: those found, each merged with its
+    // saved entry, and the other saved ones.
+    QMap<QString, RadioInfo> shownRadios(QMap<QString, qint64>* seenAt = nullptr) const;
+
     QMap<QString, RadioInfo> m_radios;
     QMap<QString, qint64> m_seenAt;
     QList<QMetaObject::Connection> m_windowConnections;

@@ -4620,6 +4620,9 @@ target_link_libraries(tst_pinned_radio_wait PRIVATE Qt6::Network)
 # Auto-connect at startup keeps looking for a radio that is still booting.
 nereus_add_test(tst_startup_radio_wait fakes/P1FakeRadio.cpp)
 target_link_libraries(tst_startup_radio_wait PRIVATE Qt6::Network)
+# The radio lists name the model and show a typed-in radio once.
+nereus_add_test(tst_radio_rows)
+target_link_libraries(tst_radio_rows PRIVATE Qt6::Network)
 nereus_add_test(tst_radio_identity_check fakes/P1FakeRadio.cpp)
 target_link_libraries(tst_radio_identity_check PRIVATE Qt6::Network)
 

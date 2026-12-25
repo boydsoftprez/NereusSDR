@@ -8,9 +8,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
-//   2026-12-25 - operatorActed() ends the startup wait for a radio.
-//                 Idea by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF),
-//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - The list names the model and shows a typed-in
+//                 radio once (RadioRows); operatorActed() ends the startup
+//                 wait. Idea by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF), AI-
+//                 assisted via Anthropic Claude Code.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -137,6 +138,7 @@ mw0lge@grange-lane.co.uk
 #include "core/BoardCapabilities.h"
 #include "core/HpsdrModel.h"
 #include "core/RadioIdentityCheck.h"
+#include "core/RadioRows.h"
 
 #include <QCheckBox>
 #include <QVBoxLayout>
@@ -904,7 +906,7 @@ void ConnectionPanel::applyRowColor(int row, const RadioInfo& info)
 // Populate a table row from a RadioInfo.
 // Column mapping per plan §5.2 and clsDiscoveredRadioPicker.cs (Phase 3Q Task 5):
 //   Col 0 ●  : state pill dot — "●" (U+25CF), colored by StatePill
-//   Col 1 Name: displayName() or BoardCapsTable fallback
+//   Col 1 Name: the operator's name, or the model (RadioRows::shownName)
 //             (clsDiscoveredRadioPicker.cs:112 "Hardware")
 //   Col 2 Board: HPSDRHW enum name
 //   Col 3 Protocol: "P1" / "P2"  (clsDiscoveredRadioPicker.cs:143 "Protocol")
@@ -918,17 +920,10 @@ void ConnectionPanel::populateRow(int row, const RadioInfo& info)
 {
     // Derive display strings — prefer the user-saved name when present
     // (matches what they typed in the Add Radio dialog or detail panel).
-    // Fall back to the board's canonical display name, then to displayName().
-    const QString& capDisplayName =
-        QString::fromUtf8(BoardCapsTable::forBoard(info.boardType).displayName);
-    QString name;
-    if (!info.name.isEmpty()) {
-        name = info.name;
-    } else if (!capDisplayName.isEmpty()) {
-        name = capDisplayName;
-    } else {
-        name = info.displayName();
-    }
+    // Fall back to the model it is, chosen or detected.
+    HPSDRModel chosen = AppSettings::instance().modelOverride(info.macAddress);
+    if (chosen == HPSDRModel::FIRST) { chosen = info.modelOverride; }
+    const QString name = RadioRows::shownName(info, chosen);
 
     // Board string — HPSDRHW enum to friendly name
     QString boardStr;
@@ -1059,20 +1054,18 @@ void ConnectionPanel::highlightMac(const QString& mac)
 
 void ConnectionPanel::onRadioDiscovered(const RadioInfo& info)
 {
-    // Don't add duplicates
-    if (rowForMac(info.macAddress) >= 0) {
-        onRadioUpdated(info);
-        return;
+    if (RadioRows::rememberReportedMac(info)) {
+        AppSettings::instance().saveInBackground();
     }
-
-    // Layer the user-saved name (if any) over the broadcast info — radios
+    // Layer the saved entry (if any) over the broadcast info — radios
     // don't carry a name in their discovery reply, so the saved entry's
-    // user-typed name is the authoritative label for the row.
-    RadioInfo merged = info;
-    if (auto saved = AppSettings::instance().savedRadio(info.macAddress)) {
-        if (!saved->info.name.isEmpty()) {
-            merged.name = saved->info.name;
-        }
+    // user-typed name is the authoritative label for the row. A radio typed
+    // in by address keeps its own row.
+    const RadioInfo merged = RadioRows::rowFor(AppSettings::instance().savedRadios(), info);
+    // Don't add duplicates
+    if (rowForMac(merged.macAddress) >= 0) {
+        showUpdatedRadio(merged);
+        return;
     }
 
     m_discoveredRadios.insert(merged.macAddress, merged);
@@ -1098,32 +1091,25 @@ void ConnectionPanel::onRadioDiscovered(const RadioInfo& info)
 
 void ConnectionPanel::onRadioUpdated(const RadioInfo& info)
 {
-    // Layer the user-saved name (if any) over broadcast info — same merge
-    // as onRadioDiscovered. Refresh-on-broadcast must not clobber the
-    // user-typed label.
-    RadioInfo merged = info;
-    if (auto saved = AppSettings::instance().savedRadio(info.macAddress)) {
-        if (!saved->info.name.isEmpty()) {
-            merged.name = saved->info.name;
-        }
-    }
+    // Same merge and same duplicate rule as a new one. Refresh-on-broadcast
+    // must not clobber the user-typed label.
+    onRadioDiscovered(info);
+}
 
+void ConnectionPanel::showUpdatedRadio(const RadioInfo& merged)
+{
     m_discoveredRadios.insert(merged.macAddress, merged);
     // Phase 3Q Task 5: refresh last-seen timestamp on update
     m_lastSeenMs.insert(merged.macAddress, QDateTime::currentMSecsSinceEpoch());
 
-    int row = rowForMac(merged.macAddress);
-    if (row < 0) {
-        onRadioDiscovered(merged);
-        return;
-    }
-
-    populateRow(row, merged);
+    populateRow(rowForMac(merged.macAddress), merged);
     updateButtonStates();
 }
 
-void ConnectionPanel::onRadioLost(const QString& macAddress)
+void ConnectionPanel::onRadioLost(const QString& reportedMac)
 {
+    const auto typedIn = RadioRows::typedInEntryFor(AppSettings::instance().savedRadios(), reportedMac);
+    const QString macAddress = typedIn ? typedIn->info.macAddress : reportedMac;
     m_discoveredRadios.remove(macAddress);
 
     int row = rowForMac(macAddress);

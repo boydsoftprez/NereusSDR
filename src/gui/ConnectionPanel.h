@@ -9,9 +9,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
-//   2026-12-25 - operatorActed() ends the startup wait for a radio.
-//                 Idea by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF),
-//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - operatorActed(); the list shows a typed-in
+//                 radio once (RadioRows). Idea by Joe Torrey (WD5Y). J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -159,7 +159,7 @@ public:
 public slots:
     void onRadioDiscovered(const NereusSDR::RadioInfo& info);
     void onRadioUpdated(const NereusSDR::RadioInfo& info);
-    void onRadioLost(const QString& macAddress);
+    void onRadioLost(const QString& reportedMac);
     void onConnectionStateChanged();
 
     // Phase 3Q Task 10: select the table row whose MAC matches `mac`.
@@ -188,6 +188,8 @@ private:
     void resetRadioTableBeforeRowChange();
     void updateButtonStates();
     void applyRowColor(int row, const RadioInfo& info);
+    // A radio already listed answered again; `merged` is its row.
+    void showUpdatedRadio(const NereusSDR::RadioInfo& merged);
     void populateRow(int row, const RadioInfo& info);
     // Insert a new row or update an existing row for `info`.
     // online=false renders the row with offline colour (manual adds start offline).

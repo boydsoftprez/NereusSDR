@@ -32,6 +32,8 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QTreeWidget>
+#include <QTreeWidgetItemIterator>
 #include <QWebSocketServer>
 #include <QWebSocket>
 
@@ -57,6 +59,8 @@
 #include "gui/GuiSessionCoordinator.h"
 #include "gui/MainWindow.h"
 #include "gui/RemoteConnectionController.h"
+#include "core/BoardCapabilities.h"
+#include "core/RadioIdentityCheck.h"
 #include "core/StartupRadioWait.h"
 #include "gui/styles/AppTheme.h"
 #include "models/RadioModel.h"
@@ -188,6 +192,7 @@ private slots:
     void startupWaitsForARadioThatIsStillBooting();
     void theOperatorEndsTheStartupWait_data();
     void theOperatorEndsTheStartupWait();
+    void aRadioTypedInAndFoundIsOneRow();
     void staleAttemptCannotDismissSelector_data();
     void staleAttemptCannotDismissSelector();
     void pendingAndTransportFailureKeepSelectorOpen();
@@ -708,6 +713,81 @@ void TestGuiConnectionController::theOperatorEndsTheStartupWait()
     MainWindow* now = controller.sessions()->window();
     QCOMPARE(now->radioModel()->connectionState(), ConnectionState::Disconnected);
     QVERIFY(now->startupRadioWaitText().isEmpty());
+    controller.shutdown();
+}
+
+void TestGuiConnectionController::aRadioTypedInAndFoundIsOneRow()
+{
+    Test::P1FakeRadio fake;
+    fake.start();
+    const RadioInfo typed = typedInRadio(fake, false);
+    AppSettings& settings = AppSettings::instance();
+    settings.saveRadio(typed, false, false);
+    // Another saved radio with no name of its own, and one with a chosen model.
+    RadioInfo g2;
+    g2.macAddress = QStringLiteral("02:00:00:00:00:02");
+    g2.address = QHostAddress(QStringLiteral("192.0.2.20"));
+    g2.boardType = HPSDRHW::Saturn;
+    g2.protocol = ProtocolVersion::Protocol2;
+    g2.firmwareVersion = 27;
+    g2.name = QString::fromLatin1(BoardCapsTable::forBoard(g2.boardType).displayName);
+    settings.saveRadio(g2, false, false);
+    RadioInfo anvelina = g2;
+    anvelina.macAddress = QStringLiteral("02:00:00:00:00:03");
+    anvelina.address = QHostAddress(QStringLiteral("192.0.2.21"));
+    anvelina.boardType = HPSDRHW::OrionMKII;
+    anvelina.name = QString::fromLatin1(BoardCapsTable::forBoard(anvelina.boardType).displayName);
+    anvelina.modelOverride = HPSDRModel::ANVELINAPRO3;
+    settings.saveRadio(anvelina, false, false);
+    QVERIFY(settings.save());
+
+    GuiConnectionController controller;
+    keepRadioTrafficOnLoopback(controller);
+    controller.start({});
+    controller.showConnections();
+    const auto typedModel = [&controller, &typed] {
+        for (QTreeWidgetItemIterator it(controller.selector()->findChild<QTreeWidget*>()); *it; ++it) {
+            if ((*it)->text(0) == typed.name) { return (*it)->text(4); }
+        }
+        return QString();
+    };
+    QTRY_COMPARE(typedModel(), QStringLiteral("Not known yet"));
+    RadioDiscovery* discovery = controller.sessions()->window()->radioModel()->discovery();
+    QSignalSpy heard(discovery, &RadioDiscovery::radioDiscovered);
+    // Its own address and port are asked, then it is found again.
+    RadioIdentityCheck check(discovery, typed);
+    QSignalSpy answered(&check, &RadioIdentityCheck::answered);
+    check.start();
+    QTRY_COMPARE_WITH_TIMEOUT(answered.count(), 1, 10000);
+    discovery->probeAddress(typed.address, typed.port, std::chrono::milliseconds(1500));
+    QTRY_VERIFY_WITH_TIMEOUT(heard.count() >= 2, 10000);
+    const QString mac = heard.first().at(0).value<RadioInfo>().macAddress;
+    QVERIFY(!mac.isEmpty());
+
+    auto* tree = controller.selector()->findChild<QTreeWidget*>(QStringLiteral("connectionSelectorTargets"));
+    QVERIFY(tree);
+    const auto names = [tree] {
+        QStringList found;
+        for (QTreeWidgetItemIterator it(tree); *it; ++it) { found << (*it)->text(0); }
+        return found;
+    };
+    QTRY_COMPARE(settings.savedRadio(typed.macAddress)->reportedMac, mac);
+    QTRY_COMPARE(names().filter(typed.name).size(), 1);
+    QTRY_COMPARE(typedModel(), QString::fromLatin1(displayName(HPSDRModel::HERMESLITE)));
+    const QStringList rows = names();
+    qInfo().noquote() << rows.join(QStringLiteral(" | "));
+    QCOMPARE(rows.filter(QStringLiteral("Hermes")).size(), 0);   // no second row for it
+    QVERIFY(rows.contains(QString::fromLatin1(displayName(HPSDRModel::ANAN_G2))));
+    QVERIFY(rows.contains(QString::fromLatin1(displayName(HPSDRModel::ANVELINAPRO3))));
+    QCOMPARE(settings.savedRadios().size(), 3);
+    if (const QString folder = qEnvironmentVariable("NEREUS_DSP_UI_CAPTURE_DIR"); !folder.isEmpty()) {
+        applyDarkPalette(*qApp);
+        applyAppBaselineQss(*qApp);
+        applyWorkspacePalette(*qApp);
+        controller.selector()->resize(900, 640);
+        QCoreApplication::processEvents();
+        QVERIFY(controller.selector()->grab().save(folder + QStringLiteral("/radio-list.png")));
+    }
     controller.shutdown();
 }
 
@@ -1469,7 +1549,8 @@ int main(int argc, char** argv)
           {QStringLiteral("typedInRadioIsConnectedAsWhatItReports"),
            QStringLiteral("typedInRadioThatIsOffIsNotGuessed"),
            QStringLiteral("startupWaitsForARadioThatIsStillBooting"),
-           QStringLiteral("theOperatorEndsTheStartupWait")}}});
+           QStringLiteral("theOperatorEndsTheStartupWait"),
+           QStringLiteral("aRadioTypedInAndFoundIsOneRow")}}});
     return arguments ? QTest::qExec(&test, *arguments) : 1;
 }
 

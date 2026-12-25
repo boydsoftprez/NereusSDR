@@ -8,6 +8,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - A typed-in radio remembers the MAC that
+//                 answered (reportedMac). Idea by Joe Torrey (WD5Y). J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-04-18 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -1542,6 +1545,13 @@ void AppSettings::saveRadio(const RadioInfo& info, bool pinToMac, bool autoConne
         : info.macAddress;
 
     const QString prefix = radioKeyPrefix(macKey);
+    // Another address is another radio until it answers there.
+    const QString reportedMacKey = prefix + QStringLiteral("reportedMac");
+    if (contains(reportedMacKey)
+        && (value(prefix + QStringLiteral("ipAddress")).toString() != info.address.toString()
+            || value(prefix + QStringLiteral("port")).toString() != QString::number(info.port))) {
+        remove(reportedMacKey);
+    }
     setValue(prefix + QStringLiteral("name"),            info.name);
     setValue(prefix + QStringLiteral("ipAddress"),       info.address.toString());
     setValue(prefix + QStringLiteral("port"),            QString::number(info.port));
@@ -1579,7 +1589,14 @@ void AppSettings::saveRadioOnConnect(const RadioInfo& info)
               .arg(info.port)
         : info.macAddress;
     const auto existing = savedRadio(macKey);
-    saveRadio(info, existing ? existing->pinToMac : false,
+    RadioInfo entry = info;
+    if (existing && !existing->reportedMac.isEmpty()) {
+        // Found on the network by its MAC, maybe at another address: the
+        // entry keeps the address the operator typed.
+        entry.address = existing->info.address;
+        entry.port = existing->info.port;
+    }
+    saveRadio(entry, existing ? existing->pinToMac : false,
               existing ? existing->autoConnect : true);
 }
 
@@ -1604,6 +1621,15 @@ bool AppSettings::refreshRadioReportedReceivers(const QString& macKey, int repor
     }
     setValue(key, QString::number(reportedReceivers));
     return true;
+}
+
+void AppSettings::setRadioReportedMac(const QString& macKey, const QString& reportedMac)
+{
+    const QString prefix = radioKeyPrefix(macKey);
+    if (!contains(prefix + QStringLiteral("name"))) {
+        return;  // not a saved radio
+    }
+    setValue(prefix + QStringLiteral("reportedMac"), reportedMac);
 }
 
 void AppSettings::forgetRadio(const QString& macKey)
@@ -1701,6 +1727,9 @@ std::optional<SavedRadio> AppSettings::savedRadio(const QString& macKey) const
     if (!lastSeenStr.isEmpty()) {
         sr.lastSeen = QDateTime::fromString(lastSeenStr, Qt::ISODate);
     }
+
+    // Absent until a radio answers a typed-in entry (2026-12-25).
+    sr.reportedMac = value(prefix + QStringLiteral("reportedMac")).toString();
 
     // Model override (Phase 3I-RP)
     const QString moStr = value(prefix + QStringLiteral("modelOverride"),

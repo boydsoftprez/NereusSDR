@@ -6,9 +6,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
-//   2026-12-25 - Tells a different radio from no answer. Idea by Joe
-//                 Torrey (WD5Y). J.J. Boyd (KG4VCF), AI-assisted via
-//                 Anthropic Claude Code.
+//   2026-12-25 - Tells a different radio from no answer; a
+//                 typed-in radio's remembered MAC counts. Idea by Joe Torrey
+//                 (WD5Y). J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
+//                 Code.
 //   2026-12-25 - Implemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code. Joe
 //                 Torrey (WD5Y) found the fault it fixes.
@@ -18,6 +19,7 @@
 
 #include "core/AppSettings.h"
 #include "core/LogCategories.h"
+#include "core/RadioRows.h"
 
 #include <QLoggingCategory>
 
@@ -50,6 +52,12 @@ bool RadioIdentityCheck::isAnswerFor(const RadioInfo& saved, const RadioInfo& re
 {
     if (hasMac(saved)) {
         return saved.macAddress.compare(reported.macAddress, Qt::CaseInsensitive) == 0;
+    }
+    if (const auto entry = AppSettings::instance().savedRadio(saved.macAddress)) {
+        if (!entry->reportedMac.isEmpty()
+            && entry->reportedMac.compare(reported.macAddress, Qt::CaseInsensitive) != 0) {
+            return false;   // the MAC that answered here before
+        }
     }
     return !saved.address.isNull() && saved.address.isEqual(reported.address);
 }
@@ -111,6 +119,7 @@ void RadioIdentityCheck::onRadio(const RadioInfo& reported)
     if (m_done) { return; }
     if (isAnswerFor(m_saved, reported)) {
         finish();
+        RadioRows::rememberAnswer(m_saved.macAddress, reported);
         qCInfo(lcConnection) << "Saved radio at" << m_saved.address.toString()
                              << "reports board" << static_cast<int>(reported.boardType)
                              << "protocol" << static_cast<int>(reported.protocol);
