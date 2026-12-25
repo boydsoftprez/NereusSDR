@@ -20,6 +20,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - Power limits for each band: requestPowerLimit,
+//                 powerLimitUnavailableReason, setPowerLimitForStation.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - The PA gain calibration ends with Stop All TX and with any
 //                key press. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                Claude Code.
@@ -8570,6 +8573,96 @@ bool RadioModel::setTunePowerForTxBandForStation(int watts, QString* reason, boo
     return true;
 }
 
+// ── Power limits (powerLimitsVersion 1) ──────────────────────────────────
+
+QString RadioModel::powerLimitUnavailableReason(bool tune) const
+{
+    if (m_role == Role::Remote) {
+        if (m_station == nullptr || m_stationPowerLimitsVersion < 0) {
+            return QStringLiteral("Connect to a Core to set power limits.");
+        }
+        if (m_stationPowerLimitsVersion < 1) {
+            return IStationLink::powerLimitsUnavailableReason();
+        }
+    }
+    // The calibration raises the Tune limit band by band and puts each one
+    // back when it ends (PaGainCalibrationService), so a change made in
+    // between would be lost.
+    if (tune && (paGainCalibrationStatus().isActive()
+                 || (m_paGainCalService && m_paGainCalService->holdsTuneSettings()))) {
+        return QStringLiteral(
+            "PA gain calibration is running. Set the Tune limit when it has finished.");
+    }
+    return {};
+}
+
+QString RadioModel::requestPowerLimit(bool tune, Band band, int watts)
+{
+    if (const QString reason = powerLimitUnavailableReason(tune); !reason.isEmpty()) {
+        return reason;
+    }
+    if (m_role == Role::Remote) {
+        const IStationLink::CommandOutcome outcome =
+            m_station->requestPowerLimit(tune, bandKeyName(band), watts);
+        if (!outcome.sent) {
+            return outcome.reason;
+        }
+        if (outcome.commandId != 0) {
+            m_powerLimitCommandIds.insert(outcome.commandId);
+        }
+        return {};
+    }
+    if (watts < 0 || watts > TransmitModel::kPowerLimitOff) {
+        return QStringLiteral("Choose a power limit from 0 to 100.");
+    }
+    if (tune) {
+        m_transmitModel.setLimitTunePowerForBand(band, watts);
+    } else {
+        m_transmitModel.setLimitPowerForBand(band, watts);
+    }
+    // Thetis's limit drag ends in the slider's scroll, so the drive takes
+    // the new limit at once, on the air too.
+    // From Thetis console.cs:28690-28692 [v2.10.3.15] ptbPWR_Scroll:
+    //   limitPower_by_band[(int)_tx_band] = lc.LimitValue; // store the adjusted limit level
+    //   int new_pwr = setPowerFromDriveSlider(out bool bUseConstrain, e != EventArgs.Empty);
+    // (ptbTune_Scroll, console.cs:46615, stores limitTunePower_by_band.)
+    if (m_txBandKnown && band == m_txBand) {
+        if (tune) {
+            m_transmitModel.setTunePowerLimit(watts);
+        } else {
+            m_transmitModel.setPowerLimit(watts);
+        }
+        drivePowerScroll();
+    }
+    return {};
+}
+
+QString RadioModel::setPowerLimitForStation(bool tune, Band band, int watts, bool takenOnAir)
+{
+    if (m_role != Role::Local) {
+        return QStringLiteral("The Core cannot change its transmit settings.");
+    }
+    QString reason;
+    if (!takenOnAir && stationOnAirRefusal(&reason)) {
+        return reason;
+    }
+    return requestPowerLimit(tune, band, watts);
+}
+
+void RadioModel::setStationPowerLimitsVersion(int version)
+{
+    if (m_role != Role::Remote || m_stationPowerLimitsVersion == version) {
+        return;
+    }
+    m_stationPowerLimitsVersion = version;
+    m_powerLimitCommandIds.clear();
+    if (version < 1) {
+        // Nothing of the last Core's stays on the sliders.
+        m_transmitModel.clearStationPowerLimits();
+    }
+    emit powerLimitAvailabilityChanged();
+}
+
 // ── R-R3-49 (parity Task 3): TX profiles and the RADE vocoder for a window ─
 //
 // NereusSDR-original. The Core runs a window's request through its own
@@ -11522,6 +11615,8 @@ void RadioModel::applyStationCapabilities(const NereusSDR::StationCapabilities& 
     // Setup > PA > Watt Meter's correction for each band.
     setStationWattMeterCorrectionVersion(caps.wattMeterCorrectionVersion);
     setStationPaGainCalibrationVersion(caps.paGainCalibrationVersion);
+    // The RF Power and Tune limits for each band.
+    setStationPowerLimitsVersion(caps.powerLimitsVersion);
     setStationRadeAutoEnabled(caps.radeStatusVersion >= 3);
     // Parity Task 30: whether the Core applies TX Display's settings.
     setStationTxDisplayVersion(caps.txDisplayVersion);
@@ -12712,6 +12807,16 @@ void RadioModel::reportStationCommandFinished(quint32 commandId, bool accepted,
         }
         if (!accepted) {
             emit paGainCalibrationRefused(reason);
+        }
+    }
+    // Power limits: every control shows the Core's limits again once the
+    // last request is answered; a refusal is told.
+    if (commandId != 0 && m_powerLimitCommandIds.remove(commandId)) {
+        if (m_powerLimitCommandIds.isEmpty()) {
+            emit powerLimitRequestsAnswered();
+        }
+        if (!accepted) {
+            emit powerLimitRefused(reason);
         }
     }
     // Level Cal: the Core refused the start this window sent.
@@ -22443,6 +22548,8 @@ PaGainCalibrationService* RadioModel::paGainCalibrationService()
         m_paGainCalService = std::make_unique<PaGainCalibrationService>(this);
         connect(m_paGainCalService.get(), &PaGainCalibrationService::stateChanged,
                 this, &RadioModel::paGainCalStateChanged);
+        connect(m_paGainCalService.get(), &PaGainCalibrationService::tuneSettingsReleased,
+                this, &RadioModel::powerLimitAvailabilityChanged);
         if (m_moxController) {
             m_moxController->setKeyIntercept([this]() {
                 return m_paGainCalService && m_paGainCalService->interceptKey();

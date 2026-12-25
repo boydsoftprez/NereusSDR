@@ -138,8 +138,9 @@ import Testing
         // audio tools commands and USB BCD before generic command dispatch.
         // SessionCommandDispatcher.cpp:1145-1147 adds the station TCI v3 spot click.
         // Diversity v2 adds automatic nulling and keeps the v1 target command.
-        // The PA gain calibration adds its start and its answers.
-        #expect(commands.count == 248)
+        // The PA gain calibration adds its start and its answers, and the
+        // power limits setPowerLimit.
+        #expect(commands.count == 249)
         #expect(Set(commands.compactMap { $0["verb"] as? String }).count == commands.count)
         let expected: [(verb: String, capability: String, version: Int, names: [String], kinds: [String])] = [
             ("diversity.setAutoNull", "diversityControlVersion", 2,
@@ -190,6 +191,7 @@ import Testing
              ["sliceId", "spotIndex", "call", "hz"], ["i64", "i64", "utf8", "f64"]),
             ("startPaGainCalibration", "paGainCalibrationVersion", 1, ["bands"], ["utf8"]),
             ("paGainCalibration", "paGainCalibrationVersion", 1, ["action"], ["utf8"]),
+            ("setPowerLimit", "powerLimitsVersion", 1, ["slider", "band", "watts"], ["utf8", "utf8", "i64"]),
         ]
         for entry in expected {
             let command = try #require(commands.first { $0["verb"] as? String == entry.verb })

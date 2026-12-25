@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - Power limits for each band: a Limit menu on the RF Power and
+//                 Tune sliders, their red marks and their numbers.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-13 - Reversible compact dock layout by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-11-16 - VOICE in each keying row (recording plan Task 12): a
 //                 VoiceButton per row on the model's recordings access,
@@ -416,6 +419,8 @@
 #include "gui/HGauge.h"
 #include "gui/StyleConstants.h"
 #include "gui/ComboStyle.h"
+#include "gui/containers/OwnedMenu.h"
+#include "gui/styles/PopupMenuStyle.h"
 #include "gui/styles/WorkspacePreview.h"
 #include "gui/widgets/DexpPeakMeter.h"
 #include "gui/widgets/InsetValueLabelFit.h"
@@ -447,6 +452,7 @@
 #include <QEvent>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMenu>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSlider>
@@ -457,6 +463,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 
 namespace NereusSDR {
 
@@ -737,6 +744,12 @@ void TxApplet::wireControls()
             this, [this](bool) { applyDriveSourceGate(); });
     connect(&tx, &TransmitModel::twoToneActiveChanged,
             this, [this](bool) { applyDriveSourceGate(); });
+
+    // The transmit band's power limits, wherever they were set.
+    connect(&tx, &TransmitModel::limitPowerByBandJsonChanged,
+            this, &TxApplet::refreshPowerLimits);
+    connect(&tx, &TransmitModel::limitTunePowerByBandJsonChanged,
+            this, &TxApplet::refreshPowerLimits);
 
     // ── K.2: MOX button tooltip override ← SliceModel::dspModeChanged ─────────
     // Phase 3M-1b K.2: update MOX button tooltip when DSP mode changes.
@@ -1330,8 +1343,8 @@ void TxApplet::applyDriveSourceGate()
 {
     const QList<TxPowerSection*> sections = allPowerSections();
     if (sections.isEmpty()) { return; }
-    const QString rfTooltip = QString::fromLatin1(kRfPowerTooltip);
-    const QString tuneTooltip = QString::fromLatin1(kTunePowerTooltip);
+    const QString rfTooltip = QString::fromLatin1(kRfPowerTooltip) + powerLimitTooltip(false);
+    const QString tuneTooltip = QString::fromLatin1(kTunePowerTooltip) + powerLimitTooltip(true);
     if (!m_model) {
         for (TxPowerSection* s : sections) {
             setDriveSourceEnabled(s->rfPowerSlider(), true, rfTooltip, QString());
@@ -1387,9 +1400,120 @@ void TxApplet::applyDriveSourceGate()
 
 void TxApplet::updatePowerSliderLabels()
 {
+    // The transmit band's limits first: the numbers stop at them.
+    int rfLimit = TransmitModel::kPowerLimitOff;
+    int tuneLimit = TransmitModel::kPowerLimitOff;
+    if (m_model) {
+        const TransmitModel& tx = m_model->transmitModel();
+        // Off while TUNE or the two-tone test drives a fixed power.
+        if (tx.powerSliderLimitEnabled()) { rfLimit = tx.limitPowerForBand(txBand()); }
+        tuneLimit = tx.limitTunePowerForBand(txBand());
+    }
     for (TxPowerSection* s : allPowerSections()) {
+        s->setPowerLimits(rfLimit, tuneLimit);
         s->updatePowerSliderLabels();
     }
+}
+
+// ── Power limits ─────────────────────────────────────────────────────────────
+
+void TxApplet::refreshPowerLimits()
+{
+    updatePowerSliderLabels();
+    applyDriveSourceGate();   // the tooltips name the limits
+}
+
+QString TxApplet::powerLimitText(bool tune, int limit) const
+{
+    const HPSDRModel model = m_model ? m_model->hardwareProfile().model : HPSDRModel::FIRST;
+    const double shown = tune ? tuneSliderShownFor(model, limit) : rfPowerShownFor(model, limit);
+    const QString number = QString::number(shown, 'f', powerSliderShownDecimalsFor(model));
+    const QString unit = QString::fromLatin1(powerSliderShownUnitFor(model));
+    return unit.isEmpty() ? number : number + QLatin1Char(' ') + unit;
+}
+
+QString TxApplet::powerLimitTooltip(bool tune) const
+{
+    if (!m_model) { return {}; }
+    const TransmitModel& tx = m_model->transmitModel();
+    const Band band = txBand();
+    const int limit = tune ? tx.limitTunePowerForBand(band) : tx.limitPowerForBand(band);
+    const HPSDRModel model = m_model->hardwareProfile().model;
+    const int top = tune ? tuneSliderMaxFor(model) : rfPowerSliderMaxFor(model);
+    if (limit >= top) {
+        return QStringLiteral("\n\n") + tr("Right-click to set a limit for this band.");
+    }
+    return QStringLiteral("\n\n")
+        + tr("Limited to %1 on %2. Right-click to change it.")
+              .arg(powerLimitText(tune, limit), bandLabel(band));
+}
+
+void TxApplet::fillPowerLimitMenu(QMenu& menu, bool tune)
+{
+    menu.setStyleSheet(WorkspacePreview::lookQss(QString::fromLatin1(kPopupMenu), &menu));
+    menu.setToolTipsVisible(true);
+    const Band band = txBand();
+    QMenu* limits = menu.addMenu(tr("Limit on %1").arg(bandLabel(band)));
+    limits->setToolTipsVisible(true);
+    if (!m_model || m_powerSection == nullptr) {
+        limits->setEnabled(false);
+        return;
+    }
+    QString reason = m_transmitChainSettingsPermitted ? m_model->powerLimitUnavailableReason(tune)
+                                                      : m_transmitChainSettingsReason;
+    if (reason.isEmpty() && !hasPerBandState(band)) {
+        reason = tr("There is no limit for %1. Tune the transmit slice to a ham band.")
+                     .arg(bandLabel(band));
+    }
+    if (!reason.isEmpty()) {
+        limits->menuAction()->setEnabled(false);
+        limits->menuAction()->setToolTip(reason);
+        return;
+    }
+    const TransmitModel& tx = m_model->transmitModel();
+    const HPSDRModel model = m_model->hardwareProfile().model;
+    const int top = tune ? tuneSliderMaxFor(model) : rfPowerSliderMaxFor(model);
+    const int step = tune ? tuneSliderStepFor(model) : rfPowerSliderStepFor(model);
+    const int current = tune ? tx.limitTunePowerForBand(band) : tx.limitPowerForBand(band);
+    const auto add = [this, limits, tune, band](const QString& text, int limit) {
+        return limits->addAction(text, this, [this, tune, band, limit] {
+            // Refused meanwhile: the mark still shows the limit in force.
+            m_model->requestPowerLimit(tune, band, limit);
+        });
+    };
+    QAction* off = add(tr("Off"), TransmitModel::kPowerLimitOff);
+    off->setCheckable(true);
+    off->setChecked(current >= top);
+    const QSlider* slider = tune ? m_powerSection->tunePowerSlider()
+                                 : m_powerSection->rfPowerSlider();
+    const int here = slider->value();
+    if (here < top) {
+        add(tr("At the slider's place (%1)").arg(powerLimitText(tune, here)), here);
+    }
+    limits->addSeparator();
+    // Tenths of the slider, on its own steps, and the limit in force.
+    QList<int> values;
+    constexpr int kTenths = 10;
+    for (int tenth = kTenths - 1; tenth >= 1; --tenth) {
+        values.append(qRound(double(top) * tenth / kTenths / step) * step);
+    }
+    if (current < top && !values.contains(current)) {
+        values.append(current);
+        std::sort(values.begin(), values.end(), std::greater<>());
+    }
+    for (const int value : std::as_const(values)) {
+        QAction* action = add(powerLimitText(tune, value), value);
+        action->setCheckable(true);
+        action->setChecked(value == current);
+    }
+}
+
+void TxApplet::showPowerLimitMenu(bool tune, const QPoint& globalPos)
+{
+    OwnedMenu owned(this);
+    QMenu& menu = owned.menu();
+    fillPowerLimitMenu(menu, tune);
+    menu.exec(globalPos);
 }
 
 // Canonical TX band — derived from the active slice's frequency (which
@@ -1452,8 +1576,8 @@ void TxApplet::setCurrentBand(Band band)
         // Issue #175 Task 7: HL2 dB / non-HL2 integer — replaces the
         // bare m_powerSection->tunePowerLabel()->setText(QString::number(tunePwr)) so HL2
         // operators see the dB-attenuator label rather than a raw 0..99
-        // slider integer.
-        updatePowerSliderLabels();
+        // slider integer. The band's limits come with it.
+        refreshPowerLimits();
         m_updatingFromModel = false;
     }
 
@@ -1575,7 +1699,11 @@ void TxApplet::followTransmitSlice()
         const Band band = bandFromFrequency(hz);
         m_txBand = band;
         m_txBandKnown = true;
-        if (band != m_currentBand) { setCurrentBand(band); }
+        if (band != m_currentBand) {
+            setCurrentBand(band);
+        } else {
+            refreshPowerLimits();
+        }
     });
     onMoxModeChanged(slice->dspMode());
     if (moved) {
@@ -2871,6 +2999,9 @@ void TxApplet::wirePowerSection(TxPowerSection* s)
     }
 
 
+    connectRow(s, s, &TxPowerSection::powerLimitMenuRequested,
+            [this](bool tune, const QPoint& globalPos) { showPowerLimitMenu(tune, globalPos); });
+
     // ── RF Power slider → TransmitModel::setPower(int) ──────────────────────
     // From Thetis chkMOX_CheckedChanged2 power flow [v2.10.3.13]:
     //   the RF Power slider maps 0–100 to TX drive level.
@@ -3945,8 +4076,9 @@ void TxApplet::reapplyGates()
     setTxProfilePermitted(m_txProfilePermitted, m_txProfileReason);
     setPureSignalArmingPermitted(m_psArmingPermitted, m_psArmingReason);
     // The power slider TUNE or the two-tone test is not using is grayed in a
-    // new copy too: the copy joins the list after it is wired.
-    applyDriveSourceGate();
+    // new copy too: the copy joins the list after it is wired. So do the
+    // power limits.
+    refreshPowerLimits();
 }
 
 } // namespace NereusSDR

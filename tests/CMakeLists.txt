@@ -4213,6 +4213,13 @@ nereus_add_test(tst_pa_gain_calibration_station
     fakes/LoopbackTransport.cpp
     EXTRA_LABELS session)
 
+# Power limits for each band: the drive, a band change, the sliders' marks and
+# menu, Setup's rows, a remote window, an older Core, and the PA gain
+# calibration that puts them back. A mock radio and loopback only, no RF.
+nereus_add_test(tst_power_limits
+    fakes/LoopbackTransport.cpp
+    EXTRA_LABELS core session gui)
+
 # Zero beat: the filter-origin bin, the peak search and the per-mode target
 # (Thetis btnZeroBeat_Click / FindPeakFreqInPassband) on synthetic frames.
 nereus_add_test(tst_zero_beat)

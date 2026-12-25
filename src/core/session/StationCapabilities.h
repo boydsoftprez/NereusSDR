@@ -61,6 +61,8 @@
 // Modification history (NereusSDR):
 //   2026-12-25: paGainCalibrationVersion.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25: powerLimitsVersion.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-07: Zero beat: zeroBeatVersion, for a peer that declared zeroBeat.
 //               Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
 //   2026-11-15: Recording plan Task 5: recordingsVersion, for a peer that declared recordings.
@@ -399,6 +401,13 @@ struct StationCapabilities {
     /// minor 11 whose hello declared `paGainCalibration` 1. 0 (absent): the
     /// controls are disabled.
     int paGainCalibrationVersion = 0;
+    /// Power limits: 1 means the Core sends each band's RF Power and Tune
+    /// limit as transmit's limitPowerByBandJson and
+    /// limitTunePowerByBandJson and takes setPowerLimit. Sent after
+    /// paGainCalibrationVersion and before coreBuildInfo, only to a peer at
+    /// minor 11 whose hello declared `powerLimits` 1. 0 (absent): the
+    /// controls are disabled.
+    int powerLimitsVersion = 0;
     /// ProtocolVersion as an integer: 1 or 2. 0: not reported.
     int radioProtocol = 0;
     /// The radio's LAN address as the Core sees it. Empty: not reported.

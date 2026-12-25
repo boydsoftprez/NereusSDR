@@ -15,6 +15,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - Power limits: each band's two limits announced and carried
+//                 to a window (limitPowerByBandJson, limitTunePowerByBandJson).
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-25 - pureSignalActive() reads the PS-A state
 //                (PureSignal::isAutoCalEnabled) for the power-change
 //                force-31 dB gate, as Thetis console.cs:46819-46826
@@ -929,6 +932,12 @@ bool TransmitModel::setTunePowerForTxBand(int watts)
     return true;
 }
 
+namespace {
+// Defined with the link's other JSON values below.
+bool bandWattsFromJson(const QString& json, int lo, int hi,
+                       std::vector<std::pair<Band, int>>& out);
+} // namespace
+
 bool TransmitModel::applyStationValue(const QByteArray& propertyName, const QVariant& value)
 {
     if (propertyName == "tunePowerForTxBand") {
@@ -955,6 +964,22 @@ bool TransmitModel::applyStationValue(const QByteArray& propertyName, const QVar
         if (json != m_txProfilesJson) {
             m_txProfilesJson = json;
             emit txProfilesJsonChanged(json);
+        }
+        return true;
+    }
+    // Power limits (powerLimitsVersion 1): the Core's, not saved here.
+    if (propertyName == "limitPowerByBandJson" || propertyName == "limitTunePowerByBandJson") {
+        std::vector<std::pair<Band, int>> named;
+        if (!bandWattsFromJson(value.toString(), 0, kPowerLimitOff, named)) { return false; }
+        const bool tune = propertyName == "limitTunePowerByBandJson";
+        auto& limits = tune ? m_limitTunePowerByBand : m_limitPowerByBand;
+        for (const auto& [band, watts] : named) {
+            limits[static_cast<std::size_t>(perBandStateSlot(band))] = watts;
+        }
+        if (tune) {
+            emit limitTunePowerByBandJsonChanged(limitTunePowerByBandJson());
+        } else {
+            emit limitPowerByBandJsonChanged(limitPowerByBandJson());
         }
         return true;
     }
@@ -1554,7 +1579,9 @@ void TransmitModel::setBandPowerSaveHeld(BandPowerSaveHolder holder, bool held)
 // change (console.cs:17539-17550 [v2.10.3.15]).  The limit is only changed
 // in Thetis by a right-drag on the slider (ptbPWR_Scroll, console.cs:28690
 // [v2.10.3.15]: limitPower_by_band[(int)_tx_band] = lc.LimitValue; // store
-// the adjusted limit level), which NereusSDR does not have.
+// the adjusted limit level).  NereusSDR sets it from the slider's
+// right-click menu and Setup > Transmit > Power instead (JJ, 2026-12-25: no
+// hidden gesture), for any band (RadioModel::requestPowerLimit).
 
 int TransmitModel::limitPowerForBand(Band band) const
 {
@@ -1580,6 +1607,9 @@ void TransmitModel::setLimitPowerForBand(Band band, int watts)
         writeForRadio(QStringLiteral("limitPowerByBand/%1").arg(bandKeyName(band)),
                       QString::number(clamped));
     }
+    if (changed) {
+        emit limitPowerByBandJsonChanged(limitPowerByBandJson());
+    }
 }
 
 int TransmitModel::limitTunePowerForBand(Band band) const
@@ -1604,6 +1634,27 @@ void TransmitModel::setLimitTunePowerForBand(Band band, int watts)
         writeForRadio(QStringLiteral("limitTunePowerByBand/%1").arg(bandKeyName(band)),
                       QString::number(clamped));
     }
+    if (changed) {
+        emit limitTunePowerByBandJsonChanged(limitTunePowerByBandJson());
+    }
+}
+
+QString TransmitModel::limitPowerByBandJson() const
+{
+    return bandWattsJson([this](Band band) { return limitPowerForBand(band); });
+}
+
+QString TransmitModel::limitTunePowerByBandJson() const
+{
+    return bandWattsJson([this](Band band) { return limitTunePowerForBand(band); });
+}
+
+void TransmitModel::clearStationPowerLimits()
+{
+    m_limitPowerByBand.fill(kPowerLimitOff);
+    m_limitTunePowerByBand.fill(kPowerLimitOff);
+    emit limitPowerByBandJsonChanged(limitPowerByBandJson());
+    emit limitTunePowerByBandJsonChanged(limitTunePowerByBandJson());
 }
 
 // PrettyTrackBar LimitValue setter (PrettyTrackBar.cs [v2.10.3.15]) clamps
@@ -2911,6 +2962,8 @@ void TransmitModel::loadFromSettings(const QString& mac)
             m_fmTxOffsetByBandMhz[slot] =
                 ok ? validFmTxOffsetMhz(band, fm) : defaultFmTxOffsetMhz(band);
         }
+        emit limitPowerByBandJsonChanged(limitPowerByBandJson());
+        emit limitTunePowerByBandJsonChanged(limitTunePowerByBandJson());
     }
 
     // 3 ATT-on-TX-on-power-change safety properties.

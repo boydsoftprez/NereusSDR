@@ -13903,6 +13903,9 @@ void MainWindow::buildUI()
     // as Thetis's btnZeroBeat_Click (console.cs:36095-36182 [v2.10.3.15]).
     connect(m_radioModel, &RadioModel::zeroBeatRefused, this,
             [this](const QString& reason) { showContainerButtonReason(reason); });
+    // Power limits: the same, for one set from a slider's menu or Setup.
+    connect(m_radioModel, &RadioModel::powerLimitRefused, this,
+            [this](const QString& reason) { showContainerButtonReason(reason); });
 
     // Phase 3F Sub-Epic I closeout, defect F4.
     //

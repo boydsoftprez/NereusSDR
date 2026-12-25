@@ -3,13 +3,17 @@
 #include "gui/StyleConstants.h"
 #include "gui/applets/AccessoryReadouts.h"
 #include "gui/instruments/BarInstrument.h"
+#include "gui/styles/WorkspacePreview.h"
 #include "core/ControlRanges.h"
 #include "core/HpsdrModel.h"
 #include "models/MainPowerMeter.h"
 
+#include <QContextMenuEvent>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QPainter>
 #include <QSlider>
+#include <QStyleOptionSlider>
 #include <QVBoxLayout>
 #include <QWidget>
 
@@ -26,6 +30,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - Power limits: a red mark on each slider and a right-click menu.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-14 - Avoid repainting blank power and SWR bars on receive.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-25 - The row's parts (SectionParts), which a container copy
@@ -151,7 +157,7 @@ QLabel* tuneLabel = nullptr;
 // ── 3. RF Power slider row ───────────────────────────────────────────────
 // Label fixedWidth 62, value fixedWidth 22  (AetherSDR TxApplet.cpp:87–104)
 {
-    auto* rfSlider = new QSlider(Qt::Horizontal, this);
+    auto* rfSlider = new PowerLimitSlider(Qt::Horizontal, this);
     rfSlider->setRange(0, 100);
     rfSlider->setValue(100);
     rfSlider->setAccessibleName(QStringLiteral("RF power"));
@@ -190,7 +196,7 @@ QLabel* tuneLabel = nullptr;
 // ── 4. Tune Power slider row ─────────────────────────────────────────────
 // Label fixedWidth 62, value fixedWidth 22  (AetherSDR TxApplet.cpp:107–128)
 {
-    auto* tunSlider = new QSlider(Qt::Horizontal, this);
+    auto* tunSlider = new PowerLimitSlider(Qt::Horizontal, this);
     tunSlider->setRange(0, 100);
     tunSlider->setValue(10);
     tunSlider->setAccessibleName(QStringLiteral("Tune power"));
@@ -392,8 +398,70 @@ void TxPowerSection::updatePowerSliderLabels()
     // tuneSliderShownFor: mi0bot's UpdateDriveLabel and UpdateTuneLabel),
     // which the Core's catalogue reads too.
     const int decimals = powerSliderShownDecimalsFor(model);
-    m_rfPowerValue->setText(QString::number(rfPowerShownFor(model, rfVal), 'f', decimals));
-    m_tunePwrValue->setText(QString::number(tuneSliderShownFor(model, tunVal), 'f', decimals));
+    // Past its limit a slider sends the limit, and the number says so.
+    // From Thetis console.cs:28640 [v2.10.3.15] UpdateDriveLabel and
+    // console.cs:46579 UpdateTuneLabel, which show ConstrainedValue.
+    const int rfSent = qMin(rfVal, m_rfPowerSlider->limit());
+    const int tuneSent = qMin(tunVal, m_tunePwrSlider->limit());
+    m_rfPowerValue->setText(QString::number(rfPowerShownFor(model, rfSent), 'f', decimals));
+    m_tunePwrValue->setText(QString::number(tuneSliderShownFor(model, tuneSent), 'f', decimals));
+}
+
+void TxPowerSection::setPowerLimits(int rfPower, int tune)
+{
+    if (!m_rfPowerSlider || !m_tunePwrSlider) { return; }
+    m_rfPowerSlider->setLimit(rfPower);
+    m_tunePwrSlider->setLimit(tune);
+}
+
+void TxPowerSection::contextMenuEvent(QContextMenuEvent* event)
+{
+    // A slider leaves the event to this row, so a grayed one answers too.
+    for (PowerLimitSlider* slider : {m_rfPowerSlider, m_tunePwrSlider}) {
+        if (slider && slider->isVisible()
+            && slider->rect().contains(slider->mapFromGlobal(event->globalPos()))) {
+            event->accept();
+            emit powerLimitMenuRequested(slider == m_tunePwrSlider, event->globalPos());
+            return;
+        }
+    }
+    QWidget::contextMenuEvent(event);
+}
+
+// ── PowerLimitSlider ─────────────────────────────────────────────────────────
+
+void PowerLimitSlider::setLimit(int limit)
+{
+    if (m_limit == limit) { return; }
+    m_limit = limit;
+    update();
+}
+
+QRect PowerLimitSlider::limitMarkRect() const
+{
+    if (!limitShown()) { return {}; }
+    QStyleOptionSlider option;
+    initStyleOption(&option);
+    const QRect groove = style()->subControlRect(QStyle::CC_Slider, &option,
+                                                 QStyle::SC_SliderGroove, this);
+    const QRect handle = style()->subControlRect(QStyle::CC_Slider, &option,
+                                                 QStyle::SC_SliderHandle, this);
+    // The mark is where the handle's middle stands at the limit.
+    const int along = QStyle::sliderPositionFromValue(minimum(), maximum(), m_limit,
+                                                      qMax(0, groove.width() - handle.width()),
+                                                      option.upsideDown);
+    constexpr int kMarkWidthPx = 2;
+    return QRect(groove.left() + along + handle.width() / 2 - kMarkWidthPx / 2, 0,
+                 kMarkWidthPx, height());
+}
+
+void PowerLimitSlider::paintEvent(QPaintEvent* event)
+{
+    QSlider::paintEvent(event);
+    const QRect mark = limitMarkRect();
+    if (mark.isEmpty()) { return; }
+    QPainter painter(this);
+    painter.fillRect(mark, WorkspacePreview::roleColour(QColor(Style::kRedBorder), "danger"));
 }
 
 } // namespace NereusSDR

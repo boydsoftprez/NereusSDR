@@ -8,6 +8,8 @@
 // NereusSDR-original. See PaGainCalibrationService.h.
 //
 // Modification history (NereusSDR):
+//   2026-12-25 - holdsTuneSettings: the Tune limit cannot be set meanwhile.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-08 - Written by Simo (IU3QEZ), with AI-assisted transformation
 //                via Anthropic Claude Code.
 //   2026-12-25 - See PaGainCalibrationService.h. J.J. Boyd (KG4VCF),
@@ -217,6 +219,9 @@ public:
             }
         }
         m_visited.clear();
+        if (m_onRestored) {
+            m_onRestored();
+        }
     }
 
     void endCopy(CopyOutcome outcome) override
@@ -294,6 +299,10 @@ public:
 
     bool ownKey() const { return m_ownKey; }
     bool restorePending() const { return m_restorePending; }
+
+    // Called when the radio is as it was before the run. A run that ended
+    // under a carrier restores after its last stateChanged.
+    void setOnRestored(std::function<void()> onRestored) { m_onRestored = std::move(onRestored); }
     void setTransmitStopped(bool stopped) { m_transmitStopped = stopped; }
 
     bool keyOn() const override
@@ -501,6 +510,7 @@ private:
     bool m_unkeyRequested = false;
     bool m_restoreAtOnce = false;
     bool m_restorePending = false;
+    std::function<void()> m_onRestored;
     int m_restoreWaitedMs = 0;
     // Owns the restore poll timers: they die with the host.
     std::unique_ptr<QObject> m_restoreTimerContext = std::make_unique<QObject>();
@@ -511,6 +521,7 @@ PaGainCalibrationService::PaGainCalibrationService(RadioModel* model, QObject* p
     , m_model(model)
     , m_modelHost(std::make_unique<ModelHost>(model, this))
 {
+    m_modelHost->setOnRestored([this]() { emit tuneSettingsReleased(); });
     rebuildRun();
 }
 
@@ -518,6 +529,7 @@ PaGainCalibrationService::~PaGainCalibrationService()
 {
     // The run's teardown unkeys and restores through the host, so it goes
     // first, and the model is going away, so the restore cannot wait.
+    m_modelHost->setOnRestored({});
     m_modelHost->setRestoreAtOnce(true);
     m_run.reset();
 }
@@ -722,6 +734,11 @@ void PaGainCalibrationService::abandon(const QString& reason)
     if (m_run->state() == PaGainCalibrationRun::State::AskKeep) {
         m_run->answerKeep(false);
     }
+}
+
+bool PaGainCalibrationService::holdsTuneSettings() const
+{
+    return m_run->isActive() || m_modelHost->restorePending();
 }
 
 bool PaGainCalibrationService::interceptKey()
