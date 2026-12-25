@@ -9852,6 +9852,16 @@ target_compile_definitions(tst_data_channel_transport PRIVATE
 # teardown, including one closed during that teardown, and nothing is left
 # for the next application (three applications in one process).
 nereus_add_test(tst_data_channel_linger_teardown EXTRA_LABELS session)
+# The stand-in radio (release checks in the real app): one fake radio on
+# 127.0.0.1 only, run until stopped. Built by name only, never part of the
+# default build or an installer.
+add_executable(nereus_stand_in_radio EXCLUDE_FROM_ALL
+    tools/nereus_stand_in_radio.cpp
+    fakes/P1FakeRadio.cpp
+    fakes/P2FakeRadio.cpp)
+target_include_directories(nereus_stand_in_radio PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(nereus_stand_in_radio PRIVATE NereusCore Qt6::Network)
+set_target_properties(nereus_stand_in_radio PROPERTIES AUTOMOC ON)
 # iPhone app plan Task 27: one end of a connection through the remote
 # access service, for the traversal harness below. Not linked with the test
 # sandbox: it reaches a service in another network namespace, which a
