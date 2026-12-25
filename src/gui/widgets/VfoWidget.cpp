@@ -14,6 +14,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - APF type, bandwidth and gain under the tune slider, in CW
+//                 with the APF on. Simo (IU3QEZ), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-12-19 - Follow ANF restored after a flag is bound (#904).
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-17 - Show FreeDV's all-band USB recommendation for RADE.
@@ -872,6 +875,17 @@ public:
 // Style:: on font-size (13px vs 10px), border colour (#304050 vs #205070),
 // or hover behaviour (border-change vs bg-change). Do NOT collapse into
 // canonical without re-auditing those visual properties first.
+
+// The flag's combo boxes (the mode and the APF type).
+static inline QString vfoComboStyle()
+{
+    return QStringLiteral("QComboBox { background: #1a2a3a; color: #c8d8e8;"
+                          "border: 1px solid #304050; border-radius: 3px;"
+                          "padding: 1px 4px; font-size: 11px; }"
+                          "QComboBox::drop-down { border: none; }"
+                          "QComboBox QAbstractItemView { background: #1a2a3a; color: #c8d8e8;"
+                          "selection-background-color: #0070c0; }");
+}
 
 // Transparent/borderless antenna-row buttons (11px, 1px 4px padding).
 // Diverges from buttonBaseStyle(): transparent bg, no border, larger font.
@@ -2412,7 +2426,7 @@ void VfoWidget::buildDspTab()
         m_apfLabel = nullptr;  // No longer needed — toggle replaces label widget.
 
         m_apfTuneSlider = new QSlider(Qt::Horizontal, dspWidget);
-        m_apfTuneSlider->setRange(-500, 500);
+        m_apfTuneSlider->setRange(ControlRanges::kApfTuneMinHz, ControlRanges::kApfTuneMaxHz);
         m_apfTuneSlider->setSingleStep(1);
         m_apfTuneSlider->setValue(0);
         // From Thetis console.resx:303 — ptbCWAPFFreq.ToolTip
@@ -2426,6 +2440,56 @@ void VfoWidget::buildDspTab()
         apfRow->addWidget(m_apfTuneLabel);
 
         dspLayout->addLayout(apfRow);
+
+        // Type, bandwidth and gain under the tune row, as Thetis's console
+        // CW panel keeps bandwidth and gain beside the tune.
+        m_apfParams = new QWidget(dspWidget);
+        auto* params = new QGridLayout(m_apfParams);
+        params->setContentsMargins(0, 0, 0, 0);
+        params->setSpacing(2);
+        params->setColumnStretch(1, 1);
+        const QString nameStyle =
+            QStringLiteral("color: %1; font-size: 11px;").arg(NereusSDR::Style::kLabelMid);
+        const auto name = [&](int row, const QString& text) {
+            auto* label = new QLabel(text, m_apfParams);
+            label->setStyleSheet(nameStyle);
+            params->addWidget(label, row, 0);
+        };
+        const auto slider = [&](int row, int low, int high, const QString& tip, QLabel*& value) {
+            auto* s = new QSlider(Qt::Horizontal, m_apfParams);
+            s->setRange(low, high);
+            s->setToolTip(tip);
+            params->addWidget(s, row, 1);
+            value = new QLabel(m_apfParams);
+            value->setStyleSheet(nameStyle);
+            value->setFixedWidth(44);
+            value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+            params->addWidget(value, row, 2);
+            return s;
+        };
+        name(0, QStringLiteral("Type"));
+        m_apfTypeCmb = new QComboBox(m_apfParams);
+        m_apfTypeCmb->setObjectName(QStringLiteral("apfFlagTypeCombo"));
+        for (const char* type : ControlRanges::kApfTypeNames) {
+            m_apfTypeCmb->addItem(QString::fromLatin1(type));
+        }
+        m_apfTypeCmb->setCurrentIndex(ControlRanges::kApfTypeDefault);
+        m_apfTypeCmb->setStyleSheet(vfoComboStyle());
+        m_apfTypeCmb->setToolTip(QStringLiteral("Shape of the CW audio peak filter"));
+        params->addWidget(m_apfTypeCmb, 0, 1, 1, 2);
+        name(1, QStringLiteral("BW"));
+        m_apfBwSlider = slider(1, ControlRanges::kApfBandwidthMinHz, ControlRanges::kApfBandwidthMaxHz,
+                               QStringLiteral("Width of the CW audio peak filter"), m_apfBwLabel);
+        m_apfBwSlider->setObjectName(QStringLiteral("apfFlagBandwidthSlider"));
+        m_apfBwSlider->setValue(ControlRanges::kApfBandwidthDefaultHz);
+        m_apfBwLabel->setText(QStringLiteral("%1 Hz").arg(m_apfBwSlider->value()));
+        name(2, QStringLiteral("Gain"));
+        m_apfGainSlider = slider(2, ControlRanges::kApfGainMin, ControlRanges::kApfGainMax,
+                                 QStringLiteral("Gain of Audio Peaking Filter"), m_apfGainLabel);
+        m_apfGainSlider->setObjectName(QStringLiteral("apfFlagGainSlider"));
+        m_apfGainSlider->setValue(ControlRanges::kApfGainDefault);
+        m_apfGainLabel->setText(QStringLiteral("%1 dB").arg(m_apfGainSlider->value() / 10.0, 0, 'f', 1));
+        dspLayout->addWidget(m_apfParams);
     }
 
     // Mode containers — embedded, hidden by default (S1.9 wires visibility)
@@ -2530,6 +2594,17 @@ void VfoWidget::buildDspTab()
         m_apfTuneLabel->setText(QString::number(hz) + QStringLiteral(" Hz"));
         if (!m_updatingFromModel) { emit apfTuneHzChanged(hz); }
     });
+    connect(m_apfTypeCmb, &QComboBox::currentIndexChanged, this, [this](int type) {
+        if (!m_updatingFromModel) { emit apfTypeChanged(type); }
+    });
+    connect(m_apfBwSlider, &QSlider::valueChanged, this, [this](int hz) {
+        m_apfBwLabel->setText(QStringLiteral("%1 Hz").arg(hz));
+        if (!m_updatingFromModel) { emit apfBandwidthHzChanged(hz); }
+    });
+    connect(m_apfGainSlider, &QSlider::valueChanged, this, [this](int gain) {
+        m_apfGainLabel->setText(QStringLiteral("%1 dB").arg(gain / 10.0, 0, 'f', 1));
+        if (!m_updatingFromModel) { emit apfGainChanged(gain); }
+    });
 
     // NYI badges — NB1, NB2, NR, ANF, NR2, SNB, APF, FM/DIG/RTTY containers are
     // all live-wired (no badge). Remaining controls with badges are below.
@@ -2570,13 +2645,7 @@ void VfoWidget::buildModeTab()
         });
         m_modeCmb->setCurrentText(QStringLiteral("USB"));
         refreshRadeV2Modes();
-        m_modeCmb->setStyleSheet(
-            QStringLiteral("QComboBox { background: #1a2a3a; color: #c8d8e8;"
-                            "border: 1px solid #304050; border-radius: 3px;"
-                            "padding: 1px 4px; font-size: 11px; }"
-                            "QComboBox::drop-down { border: none; }"
-                            "QComboBox QAbstractItemView { background: #1a2a3a; color: #c8d8e8;"
-                            "selection-background-color: #0070c0; }"));
+        m_modeCmb->setStyleSheet(vfoComboStyle());
         connect(m_modeCmb, &QComboBox::currentTextChanged,
                 this, [this](const QString&) {
             if (!m_updatingFromModel && m_modeCmb->currentIndex() >= 0) {
@@ -3680,6 +3749,33 @@ void VfoWidget::setApfTuneHz(int hz)
     }
 }
 
+void VfoWidget::setApfType(int type)
+{
+    if (m_apfTypeCmb && m_apfTypeCmb->currentIndex() != type) {
+        m_updatingFromModel = true;
+        m_apfTypeCmb->setCurrentIndex(type);
+        m_updatingFromModel = false;
+    }
+}
+
+void VfoWidget::setApfBandwidthHz(int hz)
+{
+    if (m_apfBwSlider && m_apfBwSlider->value() != hz) {
+        m_updatingFromModel = true;
+        m_apfBwSlider->setValue(hz);
+        m_updatingFromModel = false;
+    }
+}
+
+void VfoWidget::setApfGain(int gain)
+{
+    if (m_apfGainSlider && m_apfGainSlider->value() != gain) {
+        m_updatingFromModel = true;
+        m_apfGainSlider->setValue(gain);
+        m_updatingFromModel = false;
+    }
+}
+
 // ---- Mode container visibility (S1.9) ----
 
 void VfoWidget::applyModeVisibility(DSPMode mode)
@@ -3709,6 +3805,17 @@ void VfoWidget::applyModeVisibility(DSPMode mode)
     }
     if (m_apfTuneLabel) {
         m_apfTuneLabel->setVisible(apfVisible);
+    }
+    if (m_apfParams && m_apfParams->isVisibleTo(m_apfParams->parentWidget()) != apfVisible) {
+        m_apfParams->setVisible(apfVisible);
+        // The rows change the DSP tab's height, so the flag's too. The stack
+        // caches its page's size, so it is told as well (see
+        // rebuildFilterButtons).
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
+        m_tabStack->updateGeometry();
+        layout()->invalidate();
+        layout()->activate();
+        adjustSize();
     }
 }
 

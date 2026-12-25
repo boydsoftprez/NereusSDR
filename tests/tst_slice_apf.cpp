@@ -130,6 +130,31 @@ private slots:
         s.setApfTuneHz(100);  // same value — no signal
         QCOMPARE(spy.count(), 0);
     }
+
+    // ── apfType, apfBandwidthHz, apfGain ─────────────────────────────────────
+
+    void apfFilterDefaults() {
+        const SliceModel s;
+        QCOMPARE(s.apfType(), ControlRanges::kApfTypeGaussian);
+        QCOMPARE(s.apfBandwidthHz(), 150);
+        QCOMPARE(s.apfGain(), 0);
+    }
+
+    void apfValuesAreHeldToThetisRanges() {
+        SliceModel s;
+        s.setApfTuneHz(900);
+        QCOMPARE(s.apfTuneHz(), 250);
+        s.setApfBandwidthHz(600);
+        QCOMPARE(s.apfBandwidthHz(), 150);
+        s.setApfBandwidthHz(1);
+        QCOMPARE(s.apfBandwidthHz(), 10);
+        s.setApfType(9);
+        QCOMPARE(s.apfType(), 3);
+        s.setApfGain(-5);
+        QCOMPARE(s.apfGain(), 0);
+        s.setApfGain(500);
+        QCOMPARE(s.apfGain(), 100);
+    }
 };
 
 QTEST_MAIN(TestSliceApf)

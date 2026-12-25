@@ -111,6 +111,9 @@ public:
 // gets the operator functions on its transmit panel and CWX page instead, so
 // resources/setup/dsp.json describes only the APF rows of this page.
 const QStringList kDesktopOnlyCwIds{
+    QStringLiteral("dsp.cw.apfType"),
+    QStringLiteral("dsp.cw.apfBandwidth"),
+    QStringLiteral("dsp.cw.apfGain"),
     QStringLiteral("dsp.cw.keyer.pitch"),
     QStringLiteral("dsp.cw.keyer.speed"),
     QStringLiteral("dsp.cw.keyer.mode"),

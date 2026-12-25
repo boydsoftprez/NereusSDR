@@ -1808,7 +1808,7 @@
       "id": "dsp.cw",
       "title": "CW",
       "where": "station",
-      "coverage": "partial: CW keyer and timing are unbuilt; APF center uses a desktop pitch offset and bandwidth/gain are unbuilt",
+      "coverage": "partial: CW keyer and timing are unbuilt; APF center uses a desktop pitch offset; APF type, bandwidth and gain are on the desktop",
       "sections": [
         {
           "title": "APF",
@@ -1839,8 +1839,8 @@
               },
               "applies": "live",
               "requiresDescriptionVersion": 15,
-              "min": 100,
-              "max": 1100,
+              "min": 350,
+              "max": 850,
               "step": 1,
               "unit": "Hz",
               "valueOffset": 600
@@ -1848,7 +1848,7 @@
           ]
         }
       ],
-      "coverageV15": "partial: the CW keyer and timing and the APF bandwidth and gain are not built"
+      "coverageV15": "partial: the CW keyer and timing and the APF type, bandwidth and gain are on the desktop"
     },
     {
       "id": "dsp.amSam",

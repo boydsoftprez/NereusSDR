@@ -9,6 +9,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - APF type, bandwidth and gain, saved per slice; the tune is
+//                 held to Thetis's +-250 Hz. Simo (IU3QEZ), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-12-17 - Accept bare RADE2 as upper sideband, like RADE.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Persist the latest gain until AGC-T arrives.
@@ -2694,6 +2697,9 @@ void SliceModel::copyReceiverSettingsFrom(const SliceModel& source)
     setRttyMarkHz(source.rttyMarkHz());
     setRttyShiftHz(source.rttyShiftHz());
     setApfTuneHz(source.apfTuneHz());
+    setApfType(source.apfType());
+    setApfBandwidthHz(source.apfBandwidthHz());
+    setApfGain(source.apfGain());
     setApfEnabled(source.apfEnabled());
     setFmCtcssMode(source.fmCtcssMode());
     setFmCtcssValueHz(source.fmCtcssValueHz());
@@ -3071,9 +3077,40 @@ void SliceModel::setApfEnabled(bool v)
 void SliceModel::setApfTuneHz(int hz)
 {
     if (holdsListenerWrite(apfTuneHz(), hz)) { return; }
-    if (m_apfTuneHz != hz) {
-        m_apfTuneHz = hz;
-        emit apfTuneHzChanged(hz);
+    const int clamped = qBound(ControlRanges::kApfTuneMinHz, hz, ControlRanges::kApfTuneMaxHz);
+    if (m_apfTuneHz != clamped) {
+        m_apfTuneHz = clamped;
+        emit apfTuneHzChanged(clamped);
+    }
+}
+
+void SliceModel::setApfType(int type)
+{
+    if (holdsListenerWrite(apfType(), type)) { return; }
+    const int clamped = qBound(ControlRanges::kApfTypeDoublePole, type, ControlRanges::kApfTypeBiQuad);
+    if (m_apfType != clamped) {
+        m_apfType = clamped;
+        emit apfTypeChanged(clamped);
+    }
+}
+
+void SliceModel::setApfBandwidthHz(int hz)
+{
+    if (holdsListenerWrite(apfBandwidthHz(), hz)) { return; }
+    const int clamped = qBound(ControlRanges::kApfBandwidthMinHz, hz, ControlRanges::kApfBandwidthMaxHz);
+    if (m_apfBandwidthHz != clamped) {
+        m_apfBandwidthHz = clamped;
+        emit apfBandwidthHzChanged(clamped);
+    }
+}
+
+void SliceModel::setApfGain(int gain)
+{
+    if (holdsListenerWrite(apfGain(), gain)) { return; }
+    const int clamped = qBound(ControlRanges::kApfGainMin, gain, ControlRanges::kApfGainMax);
+    if (m_apfGain != clamped) {
+        m_apfGain = clamped;
+        emit apfGainChanged(clamped);
     }
 }
 
@@ -4146,6 +4183,9 @@ void SliceModel::saveToSettings(Band band)
     s.setValue(sp + QStringLiteral("FmsqThresh"),      m_fmsqThresh);
     s.setValue(sp + QStringLiteral("ApfEnabled"),      boolStr(m_apfEnabled));
     s.setValue(sp + QStringLiteral("ApfTuneHz"),       m_apfTuneHz);
+    s.setValue(sp + QStringLiteral("ApfType"),         m_apfType);
+    s.setValue(sp + QStringLiteral("ApfBandwidthHz"),  m_apfBandwidthHz);
+    s.setValue(sp + QStringLiteral("ApfGain"),         m_apfGain);
     s.setValue(sp + QStringLiteral("FmCtcssMode"),     m_fmCtcssMode);
     s.setValue(sp + QStringLiteral("FmCtcssValueHz"),  m_fmCtcssValueHz);
     s.setValue(sp + QStringLiteral("FmOffsetHz"),      m_fmOffsetHz);
@@ -4696,9 +4736,6 @@ void SliceModel::restoreFromSettings(Band band, bool restoreTuning)
     // Pan: src/gui/widgets/VfoWidget.cpp:1468 (slider -100..100, over 100).
     constexpr double kAudioPanMin = -1.0;
     constexpr double kAudioPanMax = 1.0;
-    // APF tune: src/gui/widgets/VfoWidget.cpp:1884 (slider -500..500 Hz).
-    constexpr int kApfTuneMinHz = -500;
-    constexpr int kApfTuneMaxHz = 500;
     // CTCSS mode: src/gui/widgets/VfoModeContainers.cpp:188-191 (Off,
     // Encode, Decode, Enc+Dec = 0..3).
     constexpr int kFmCtcssModeMin = 0;
@@ -4732,7 +4769,14 @@ void SliceModel::restoreFromSettings(Band band, bool restoreTuning)
     sliceDouble("FmsqThresh", ControlRanges::kFmsqThreshMinDb, ControlRanges::kFmsqThreshMaxDb,
                 [this](double v) { setFmsqThresh(v); });
     sliceBool("ApfEnabled",       [this](bool v) { setApfEnabled(v); });
-    sliceInt("ApfTuneHz", kApfTuneMinHz, kApfTuneMaxHz, [this](int v) { setApfTuneHz(v); });
+    sliceInt("ApfTuneHz", ControlRanges::kApfTuneMinHz, ControlRanges::kApfTuneMaxHz,
+             [this](int v) { setApfTuneHz(v); });
+    sliceInt("ApfType", ControlRanges::kApfTypeDoublePole, ControlRanges::kApfTypeBiQuad,
+             [this](int v) { setApfType(v); });
+    sliceInt("ApfBandwidthHz", ControlRanges::kApfBandwidthMinHz, ControlRanges::kApfBandwidthMaxHz,
+             [this](int v) { setApfBandwidthHz(v); });
+    sliceInt("ApfGain", ControlRanges::kApfGainMin, ControlRanges::kApfGainMax,
+             [this](int v) { setApfGain(v); });
     sliceInt("FmCtcssMode", kFmCtcssModeMin, kFmCtcssModeMax, [this](int v) { setFmCtcssMode(v); });
     sliceDouble("FmCtcssValueHz", kFmCtcssMinHz, kFmCtcssMaxHz,
                 [this](double v) { setFmCtcssValueHz(v); });

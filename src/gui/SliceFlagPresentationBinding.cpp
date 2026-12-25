@@ -7,6 +7,8 @@
 // multi-pan flag rehoming lifecycle exercised here (no port check applies).
 //
 // Modification history (NereusSDR):
+//   2026-12-23 - APF type, bandwidth and gain; a new flag shows the slice's
+//                 APF. Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
 //   2026-09-21 -- Extracted by J.J. Boyd (KG4VCF), with AI-assisted
 //                 implementation via OpenAI Codex.
 //   2026-09-23 -- Frequency, mode, filter, AGC, gain, step and
@@ -32,7 +34,7 @@ QList<QMetaObject::Connection> wireSliceFlagPresentation(
     }
 
     QList<QMetaObject::Connection> connections;
-    connections.reserve(14);
+    connections.reserve(17);
     connections.append(QObject::connect(slice, &SliceModel::ritEnabledChanged,
                                          flag, &VfoWidget::setRitEnabled));
     connections.append(QObject::connect(slice, &SliceModel::ritHzChanged,
@@ -47,6 +49,18 @@ QList<QMetaObject::Connection> wireSliceFlagPresentation(
                                          flag, &VfoWidget::setApfEnabled));
     connections.append(QObject::connect(slice, &SliceModel::apfTuneHzChanged,
                                          flag, &VfoWidget::setApfTuneHz));
+    connections.append(QObject::connect(slice, &SliceModel::apfTypeChanged,
+                                         flag, &VfoWidget::setApfType));
+    connections.append(QObject::connect(slice, &SliceModel::apfBandwidthHzChanged,
+                                         flag, &VfoWidget::setApfBandwidthHz));
+    connections.append(QObject::connect(slice, &SliceModel::apfGainChanged,
+                                         flag, &VfoWidget::setApfGain));
+    // A new flag shows the slice's peak filter before anything changes it.
+    flag->setApfTuneHz(slice->apfTuneHz());
+    flag->setApfType(slice->apfType());
+    flag->setApfBandwidthHz(slice->apfBandwidthHz());
+    flag->setApfGain(slice->apfGain());
+    flag->setApfEnabled(slice->apfEnabled());
     connections.append(QObject::connect(slice, &SliceModel::mutedChanged,
                                          flag, &VfoWidget::setMuted));
     connections.append(QObject::connect(slice, &SliceModel::audioPanChanged,
