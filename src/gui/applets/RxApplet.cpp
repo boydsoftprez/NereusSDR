@@ -554,7 +554,8 @@ void RxApplet::showRemoteStepAttValues()
     showPreampModeForSlice();
     if (m_rx1PreampToggle) {
         QSignalBlocker blk(m_rx1PreampToggle);
-        m_rx1PreampToggle->setChecked(stepAtt->rx1Preamp());
+        // A Core from before the check box was disabled may still hold it on.
+        m_rx1PreampToggle->setChecked(rx1PreampAvailable(nullptr) && stepAtt->rx1Preamp());
     }
     refreshAttForSlice();
 }
@@ -716,8 +717,7 @@ void RxApplet::applyRemoteStepAttAvailability()
     const bool available = stepAtt->windowAvailable();
     const QString tip = available ? QString() : stepAtt->windowUnavailableReason();
     for (QWidget* w : {static_cast<QWidget*>(m_attStack),
-                       static_cast<QWidget*>(m_attLabel),
-                       static_cast<QWidget*>(m_rx1PreampToggle)}) {
+                       static_cast<QWidget*>(m_attLabel)}) {
         if (w) {
             setAttControlState(w, available, tip);
         }
@@ -726,13 +726,46 @@ void RxApplet::applyRemoteStepAttAvailability()
         if (!section) { continue; }
         for (QWidget* w : {static_cast<QWidget*>(section->stack()),
                            static_cast<QWidget*>(section->label()),
-                           static_cast<QWidget*>(section->rx1Preamp()),
                            static_cast<QWidget*>(section->preampCombo()),
                            static_cast<QWidget*>(section->stepSpin())}) {
             if (w) { setAttControlState(w, available, tip); }
         }
     }
+    applyRx1PreampAvailability();
     showRemoteStepAttValues();
+}
+
+bool RxApplet::rx1PreampAvailable(QString* reason) const
+{
+    const BoardCapabilities caps = m_model ? m_model->boardCapabilities() : BoardCapabilities{};
+    QString why = caps.rx1PreampUnavailableReason();
+    bool available = caps.rx1PreampSwitchable;
+    if (available && m_model && !m_model->ownsLocalDsp()) {
+        if (const StepAttenuatorFacade* stepAtt = m_model->stepAttFacade()) {
+            available = stepAtt->windowAvailable();
+            why = available ? QString() : stepAtt->windowUnavailableReason();
+        }
+    }
+    if (reason) { *reason = why; }
+    return available;
+}
+
+void RxApplet::applyRx1PreampAvailability()
+{
+    QString reason;
+    const bool available = rx1PreampAvailable(&reason);
+    const auto apply = [&](QCheckBox* box) {
+        if (!box) { return; }
+        setAttControlState(box, available, reason);
+        if (!available) {
+            QSignalBlocker block(box);
+            box->setChecked(false);
+        }
+    };
+    apply(m_rx1PreampToggle);
+    for (const auto& section : m_attCopies) {
+        if (section) { apply(section->rx1Preamp()); }
+    }
 }
 
 // Phase 3P-B Task 10: the RX1 preamp toggle for dual-ADC boards, in the OVL
@@ -747,14 +780,17 @@ void RxApplet::ensureRx1PreampToggle()
     m_rx1PreampToggle->setObjectName(QStringLiteral("RxRx1PreampToggle"));
     m_rx1PreampToggle->setStyleSheet(QStringLiteral(
         "QCheckBox { color: %1; font-size: 10px; }"
-        "QCheckBox::indicator { width: 12px; height: 12px; }").arg(Style::kTitleText));
-    // Phase 3P-B Task 10: RX1 preamp wires to P2RadioConnection::setRx1Preamp
-    // which routes to CodecContext.p2Rx1Preamp → byte 1403 bit 1.
+        "QCheckBox:disabled { color: %2; }"
+        "QCheckBox::indicator { width: 12px; height: 12px; }")
+            .arg(Style::kTitleText, Style::kDisabledText));
+    // Phase 3P-B Task 10: RX1 preamp wires to P2RadioConnection::setPreamp,
+    // byte 1403 bit 0, where the radio acts on it.
     connect(m_rx1PreampToggle, &QCheckBox::toggled, this, [this](bool on) {
         onRx1PreampToggled(on);
         pushStateToCopies();
     });
     m_ovlRow->addWidget(m_rx1PreampToggle);
+    applyRx1PreampAvailability();
     // TX rulings (item 3): built while listening, it is held at once.
     holdForListening(m_rx1PreampToggle);
 }
@@ -2093,6 +2129,7 @@ void RxApplet::setBoardCapabilities(const BoardCapabilities& caps)
             section->parts().setDynamicVisible(section->rx1Preamp(), caps.p2PreampPerAdc);
         }
     }
+    applyRx1PreampAvailability();
 
     // R-R3-46: a remote window has no radio connection of its own, so
     // connectSlice()'s per-board rebuild below never runs there; the Core's
@@ -2727,6 +2764,7 @@ void RxApplet::onRx1PreampToggled(bool on)
 {
     if (m_updatingFromModel || !m_model) { return; }
     if (isListening()) { return; }  // TX rulings (item 3)
+    if (!rx1PreampAvailable(nullptr)) { return; }
     // R-R3-46: a remote window has no connection of its own;
     // the toggle writes the Core's `stepAtt` object instead.
     if (!m_model->ownsLocalDsp()) {
@@ -2738,10 +2776,10 @@ void RxApplet::onRx1PreampToggled(bool on)
     auto* conn = qobject_cast<P2RadioConnection*>(m_model->connection());
     if (!conn) { return; }
     // P2RadioConnection lives on m_connThread.  Dispatch onto its
-    // event loop so the m_rx[1].preamp mutation and the resulting
+    // event loop so the m_rx[0].preamp mutation and the resulting
     // sendCmdHighPriority() run on the connection thread, not the
     // GUI thread.  (Codex PR #94 review.)
-    QMetaObject::invokeMethod(conn, [conn, on] { conn->setRx1Preamp(on); },
+    QMetaObject::invokeMethod(conn, [conn, on] { conn->setPreamp(on); },
                               Qt::QueuedConnection);
 }
 
@@ -3252,6 +3290,9 @@ void RxApplet::syncCopy(RxAttenuatorSection* section)
             QSignalBlocker block(section->rx1Preamp());
             section->rx1Preamp()->setChecked(m_rx1PreampToggle->isChecked());
         }
+        QString reason;
+        const bool available = rx1PreampAvailable(&reason);
+        setAttControlState(section->rx1Preamp(), available, reason);
     }
 }
 

@@ -282,11 +282,13 @@ void StepAttenuatorFacade::setRx1Preamp(bool on)
         return;
     }
     if (StepAttenuatorController* c = m_controller.data()) {
-        // Only dual-ADC P2 boards have it (the RX applet's own test,
-        // BoardCapabilities::p2PreampPerAdc).
-        const bool offered = m_radio && m_radio->boardCapabilities().p2PreampPerAdc;
-        if (on && !offered) {
-            settle("rx1Preamp", QStringLiteral("This radio has no second preamp."));
+        // Refused where the radio does not act on it, whether or not the
+        // RX applet shows the check box there (BoardCapabilities::
+        // rx1PreampSwitchable).
+        const BoardCapabilities caps =
+            m_radio ? m_radio->boardCapabilities() : BoardCapabilities{};
+        if (on && !caps.rx1PreampSwitchable) {
+            settle("rx1Preamp", caps.rx1PreampUnavailableReason());
         } else {
             c->setRx1Preamp(on);
         }

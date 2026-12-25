@@ -20,6 +20,9 @@
 - The wait between keying up and RF is now a steady 30 ms. On Windows the
   coarse system clock could make it shorter or longer. Thanks to Joe Torrey
   (WD5Y).
+- The **RX1 preamp** checkbox is grayed out on radios that have no
+  switchable RX1 preamp. It switched RX2's input instead. Use the step
+  attenuator for RX1.
 
 ## [2026.12.2] - 2026-12-19
 

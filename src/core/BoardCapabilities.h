@@ -260,6 +260,7 @@ mw0lge@grange-lane.co.uk
 #include "HpsdrModel.h"
 #include "RadioDiscovery.h"  // for ProtocolVersion
 #include <QList>
+#include <QString>
 #include <array>
 #include <span>
 #include <vector>
@@ -645,10 +646,30 @@ struct BoardCapabilities {
     // Non-constexpr field — see BoardCapabilities.cpp for initialisation note.
     QList<SaturnBpf1Edge> p2SaturnBpf1Edges;
 
-    // p2PreampPerAdc: true for boards with independent per-ADC preamp control
-    // (OrionMKII family: ANAN-7000DLE / 8000DLE / AnvelinaPro3).
+    // p2PreampPerAdc: true for the boards whose RX applet shows the second
+    // ADC badge and the "RX1 preamp" check box (OrionMKII family:
+    // ANAN-7000DLE / 8000DLE / AnvelinaPro3). It says the control is shown,
+    // not that the radio acts on it: see rx1PreampSwitchable.
     // Saturn is single-ADC at the wire layer; set false.
     bool p2PreampPerAdc{false};
+
+    // Whether the radio acts on an RX1 preamp bit (byte 1403 bit 0). False
+    // on every board that shows the check box: Thetis sends the preamp bits
+    // to HPSDRModel.HPSDR alone (console.cs:19304, 19503 [v2.10.3.15]); the
+    // Anvelina gateware latches the byte (High_Priority_CC.v:253) and leaves
+    // the output unconnected (Orion.v:2320, n1gp/Anvelina_PROIII [@8e86a61]).
+    // The check box is then disabled with rx1PreampUnavailableReason().
+    bool rx1PreampSwitchable{false};
+
+    // Why the RX1 preamp cannot be switched, in operator words; empty when
+    // it can.
+    QString rx1PreampUnavailableReason() const
+    {
+        return rx1PreampSwitchable
+            ? QString()
+            : QStringLiteral("This radio has no switchable RX1 preamp. "
+                             "Use the step attenuator instead.");
+    }
 
     // ditherByDefault / randomByDefault: ADC dither and randomiser enable
     // per ADC index (0..2).  All boards default true (Thetis protocol2.cs).

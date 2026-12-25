@@ -786,8 +786,13 @@ QJsonObject boardObject(const StationCatalog::Inputs& inputs)
         {QStringLiteral("paRatingW"), paMaxWattsFor(inputs.model)},
         {QStringLiteral("micJack"), caps.hasMicJack},
         {QStringLiteral("transmit"), transmitObject(inputs)},
-        // The RX applet's RX1 preamp toggle: dual-ADC boards alone.
+        // The RX applet's RX1 preamp check box: where it is shown, and why
+        // it is disabled there.
         {QStringLiteral("rx1Preamp"), caps.p2PreampPerAdc},
+        {QStringLiteral("rx1PreampReason"),
+         caps.p2PreampPerAdc && !caps.rx1PreampSwitchable
+             ? QJsonValue(caps.rx1PreampUnavailableReason())
+             : QJsonValue(QJsonValue::Null)},
         {QStringLiteral("relays"), relaysObject(inputs, sku)},
         // Level Cal 2 (rx2AttenuatorVersion 1): RX2's own input control.
         {QStringLiteral("rx2Attenuator"), rx2Attenuator},

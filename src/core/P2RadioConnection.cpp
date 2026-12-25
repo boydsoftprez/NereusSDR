@@ -1629,13 +1629,14 @@ void P2RadioConnection::setPreamp(bool enabled)
     }
 }
 
-void P2RadioConnection::setRx1Preamp(bool enabled)
+void P2RadioConnection::setRx2Preamp(bool enabled)
 {
-    // Phase 3P-B Task 10: per-ADC RX1 preamp for OrionMKII family.
-    // Routes to byte 1403 bit 1 in CmdHighPriority via buildCodecContext():
-    //   ctx.p2Rx1Preamp = (m_rx[1].preamp != 0)
+    // Level Cal: Thetis SetRX2Preamp sets prn->rx[1].preamp, byte 1403
+    // bit 1 in CmdHighPriority, via buildCodecContext():
+    //   ctx.p2Rx2Preamp = (m_rx[1].preamp != 0)
     // P2CodecOrionMkII::composeCmdHighPriority:
-    //   buf[1403] = p2Rx1Preamp << 1 | rxPreamp[0]
+    //   buf[1403] = p2Rx2Preamp << 1 | rxPreamp[0]
+    // RX1's preamp is bit 0 (setPreamp).
     m_rx[1].preamp = enabled ? 1 : 0;
     if (m_running) {
         sendCmdHighPriority();
@@ -4547,7 +4548,7 @@ CodecContext P2RadioConnection::buildCodecContext() const
     // Per-RX preamp (index 0 = RX1 preamp at byte 1403 bit 0,
     // m_rx[1].preamp = RX2 preamp at byte 1403 bit 1)
     ctx.rxPreamp[0]  = (m_rx[0].preamp != 0);
-    ctx.p2Rx1Preamp  = (m_rx[1].preamp != 0);  // "Mercury Attenuator" byte bit 1
+    ctx.p2Rx2Preamp  = (m_rx[1].preamp != 0);  // "Mercury Attenuator" byte bit 1
 
     // RX per-DDC state (up to 7 DDCs)
     for (int i = 0; i < 7; ++i) {

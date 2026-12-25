@@ -293,8 +293,8 @@ import Testing
     /// The same for the board: the transmit ranges, the RX1 preamp, the
     /// relays, RX2's own input control (Level Cal 2) and the radio's mic
     /// input (the radio codec lane).
-    static let laterBoardMembers = ["transmit", "rx1Preamp", "relays", "rx2Attenuator", "rx2PreampItems",
-                                    "rx2AttenuatorReason", "radioMic", "radioMicNote"]
+    static let laterBoardMembers = ["transmit", "rx1Preamp", "rx1PreampReason", "relays", "rx2Attenuator",
+                                    "rx2PreampItems", "rx2AttenuatorReason", "radioMic", "radioMicNote"]
 
     /// A catalogue from a Core before the Display description, the
     /// noise-reduction controls and the board's transmit ranges and relays
@@ -324,6 +324,7 @@ import Testing
             #expect(read.noiseReduction == nil && read.board.transmit == nil, "\(fixture)")
             #expect(read.audio.opusProfiles == nil, "\(fixture)")
             #expect(read.board.rx1Preamp == nil && read.board.relays == nil, "\(fixture)")
+            #expect(read.board.rx1PreampReason == nil, "\(fixture)")
             #expect(read.board.rx2Attenuator == nil && read.board.rx2PreampItems == nil
                 && read.board.rx2AttenuatorReason == nil, "\(fixture)")
             #expect(read.board.radioMic == nil && read.board.radioMicNote == nil, "\(fixture)")
@@ -523,7 +524,9 @@ import Testing
             out["transmit"] = t
         }
         if let value = board.rx1Preamp {
+            // The two come together; the reason null where there is none.
             out["rx1Preamp"] = value
+            out["rx1PreampReason"] = board.rx1PreampReason as Any? ?? NSNull()
         }
         if let items = board.rx2PreampItems {
             // Level Cal 2: the three come together; null where the radio has none.

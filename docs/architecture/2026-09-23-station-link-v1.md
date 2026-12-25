@@ -5938,7 +5938,7 @@ The object has exactly these seventeen keys (a Core from before
 `radeV2Enabled` sends sixteen, one from before `noiseReduction` fifteen, and
 one from before `display` fourteen; an
 app detects each by its presence, as it does `board`'s `transmit`,
-`rx1Preamp` and `relays`):
+`rx1Preamp`, `rx1PreampReason` and `relays`):
 
 | Key | Holds |
 | --- | --- |
@@ -5985,7 +5985,8 @@ app detects each by its presence, as it does `board`'s `transmit`,
 | `paRatingW` | Its PA rating in watts |
 | `micJack` | Whether it has a microphone input of its own |
 | `transmit` | `{power, tunePowerForTxBand, tunePower, micGainDb}`: the transmit controls' ranges on this radio (below) |
-| `rx1Preamp` | Whether it has the RX applet's RX1 preamp toggle (the dual-ADC boards; `rx1Preamp` true is refused elsewhere) |
+| `rx1Preamp` | Whether it shows the RX applet's RX1 preamp toggle (the dual-ADC boards) |
+| `rx1PreampReason` | Why that toggle is disabled, in operator words, when `rx1Preamp` is true and the radio has no RX1 preamp it can switch (every radio today; `stepAtt`'s `rx1Preamp` true is refused with the same words); `null` otherwise. A Core from before it sends no key, and an app then leaves the toggle disabled |
 | `relays` | `{rxOutOnTx, ext1OutOnTx, ext2OutOnTx, rxOutOverride}`: the antenna relays it has (below) |
 | `rx2Attenuator` | `{min, max, step}` in dB for RX2's own input attenuator, 0 to 31 in 1 dB steps on the radios with a second ADC (ANAN-100D, 200D, OrionMKII, 7000D, 8000D, Anvelina Pro3, G2, G2 1K), or `null`. An app draws a slider and writes `stepAtt`'s `rx2AttenuationDb` with `rx2StepAttEnabled` true (`adcAttenuatorVersion` 1) |
 | `rx2PreampItems` | `[{id, label}]`: RX2's preamp choices where RX2's input has two states instead (the HPSDR's second Mercury: `0dB`, `-20dB`), `id` the `stepAtt` object's `rx2PreampMode`; empty elsewhere |

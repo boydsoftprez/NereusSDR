@@ -214,12 +214,12 @@ void StepAttenuatorController::setRx1Preamp(bool on)
         return;
     }
     m_rx1Preamp = on;
-    // Same route as the local RX applet's toggle (RxApplet.cpp, Phase 3P-B
-    // Task 10): P2RadioConnection::setRx1Preamp on the connection thread.
-    // Only P2 dual-ADC boards have it; any other connection ignores it.
+    // RX1's preamp bit (byte 1403 bit 0) on the connection thread, the same
+    // route as the local RX applet's check box. Callers check
+    // BoardCapabilities::rx1PreampSwitchable first; no board has it today.
     if (auto* conn = qobject_cast<P2RadioConnection*>(m_connection.get())) {
         QMetaObject::invokeMethod(conn, [conn, on]() {
-            conn->setRx1Preamp(on);
+            conn->setPreamp(on);
         });
     }
     emit rx1PreampChanged(on);

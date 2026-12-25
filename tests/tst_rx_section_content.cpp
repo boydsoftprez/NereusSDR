@@ -481,10 +481,9 @@ private slots:
         QVERIFY(own->isChecked());
     }
 
-    // A copy's RX1 preamp is the applet's own toggle: ticking it in the
-    // copy ticks the applet's box and reaches the radio, and a later
-    // refresh does not put the stale state back.
-    void theRx1PreampCopyIsTheAppletsToggle()
+    // A copy's RX1 preamp follows the applet's own: shown, disabled and
+    // unchecked with the reason, and nothing it does reaches the radio.
+    void theRx1PreampCopyIsDisabledLikeTheApplets()
     {
         P2RadioConnection connection;
         connection.setBoardForTest(HPSDRHW::OrionMKII);
@@ -510,26 +509,27 @@ private slots:
         QVERIFY(preamp);
         QVERIFY(!preamp->isChecked());
 
-        preamp->click();
-        QVERIFY(preamp->isChecked());
-        QVERIFY(own->isChecked());
-        QTRY_VERIFY(([&] {
-            quint8 packet[1444]{};
-            connection.composeCmdHighPriorityForTest(packet);
-            return (packet[1403] & 0x02) != 0;
-        })());
+        const QString reason = model.boardCapabilities().rx1PreampUnavailableReason();
+        QVERIFY(!reason.isEmpty());
+        for (QCheckBox* box : {own, preamp}) {
+            QVERIFY(box->isVisibleTo(box->parentWidget()));
+            QVERIFY(!box->isEnabled());
+            QCOMPARE(box->toolTip(), reason);
+        }
 
-        // Any later refresh of the copies keeps the shared state.
+        // Bypass widget disablement: the radio is sent nothing.
+        preamp->setChecked(true);
+        QCoreApplication::processEvents();
+        quint8 packet[1444]{};
+        connection.composeCmdHighPriorityForTest(packet);
+        QCOMPARE(int(packet[1403]), 0);
+
+        // A later refresh of the copies leaves it unchecked and disabled.
+        applet.setBoardCapabilities(model.boardCapabilities());
         slice.setSsqlEnabled(true);
-        QVERIFY(preamp->isChecked());
-
-        own->click();
         QVERIFY(!own->isChecked());
         QVERIFY(!preamp->isChecked());
-        QCoreApplication::processEvents();
-        quint8 after[1444]{};
-        connection.composeCmdHighPriorityForTest(after);
-        QCOMPARE(after[1403] & 0x02, 0);
+        QVERIFY(!preamp->isEnabled());
     }
 
     // A copy's step attenuator and preamp choice reach the Core through

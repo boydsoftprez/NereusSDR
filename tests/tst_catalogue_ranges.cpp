@@ -511,6 +511,14 @@ private slots:
             const QJsonObject board = boardOf(model);
             // RxApplet shows the RX1 preamp toggle on p2PreampPerAdc.
             QCOMPARE(board.value(QStringLiteral("rx1Preamp")).toBool(), caps.p2PreampPerAdc);
+            // Where it is shown and the radio cannot switch it, why not.
+            const QJsonValue preampReason = board.value(QStringLiteral("rx1PreampReason"));
+            QVERIFY(board.contains(QStringLiteral("rx1PreampReason")));
+            QCOMPARE(preampReason.isNull(), !caps.p2PreampPerAdc || caps.rx1PreampSwitchable);
+            if (!preampReason.isNull()) {
+                QCOMPARE(preampReason.toString(), caps.rx1PreampUnavailableReason());
+                QVERIFY(OperatorWording::isPlain(preampReason.toString()));
+            }
             const QJsonObject relays = board.value(QStringLiteral("relays")).toObject();
             // RX out on TX: the VFO flag's BYPS gate, the antenna popup's.
             QCOMPARE(relays.value(QStringLiteral("rxOutOnTx")).toBool(),
