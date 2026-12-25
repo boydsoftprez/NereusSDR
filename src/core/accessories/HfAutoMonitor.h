@@ -3,6 +3,7 @@
 // 2026-12-12 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 #pragma once
 
+#include "AccessoryRecorder.h"
 #include "core/NereusCoreExport.h"
 
 #include <QByteArray>
@@ -10,10 +11,8 @@
 #include <QObject>
 #include <QStringList>
 #include <QVector>
-#include <memory>
 #include <optional>
 
-class QSaveFile;
 class QSerialPort;
 
 namespace NereusSDR {
@@ -63,7 +62,7 @@ public:
     Source source() const { return m_source; }
     QString port() const { return m_port; }
     QString error() const { return m_error; }
-    bool capturing() const { return bool(m_capture); }
+    bool capturing() const { return m_capture.active(); }
     bool startCapture(const QString& path);
     bool finishCapture();
     bool replayFile(const QString& path);
@@ -90,14 +89,12 @@ private:
     friend class HfAutoTest;
     friend class HfAutoStationTest;
     friend class Test::LinkAccessoryFixture;
-    struct Chunk { qint64 atMs; QByteArray data; };
 #ifdef HAVE_SERIALPORT
     bool attachSerial(const QString& name);
 #endif
     bool replay(const QByteArray& file, Source source);
     void advance(qint64 now);
     void receive(const QByteArray& data);
-    void finishAtLimit();
 
     QElapsedTimer m_clock;
     Source m_source = Source::Idle;
@@ -105,9 +102,8 @@ private:
     QString m_error;
     HfAutoStream m_stream;
     [[maybe_unused]] QSerialPort* m_serial = nullptr;
-    std::unique_ptr<QSaveFile> m_capture;
-    qint64 m_captureStart = 0;
-    QVector<Chunk> m_replay;
+    AccessoryRecorder m_capture;
+    QVector<AccessoryChunk> m_replay;
     qsizetype m_next = 0;
     bool m_coreOffered = false;
     bool m_serveStation = false;

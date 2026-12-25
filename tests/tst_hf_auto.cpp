@@ -133,7 +133,7 @@ private slots:
             if (hitSizeLimit) {
                 input.receive(QByteArray(524288, 'a'));
             } else {
-                input.m_captureStart -= 600001;
+                input.m_capture.m_start -= 600001;
                 input.receive(m_manual);
             }
             QVERIFY(!input.capturing());

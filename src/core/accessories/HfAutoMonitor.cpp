@@ -4,8 +4,6 @@
 #include "HfAutoMonitor.h"
 
 #include <QFile>
-#include <QSaveFile>
-#include <QTimer>
 #include <utility>
 #ifdef HAVE_SERIALPORT
 #include <QSerialPort>
@@ -23,13 +21,10 @@ constexpr int kFrameSize = 12;
 constexpr int kBaud = 4800;
 #endif
 
-// NereusSDR capture and polling limits. Keep even malformed inputs bounded.
-constexpr qint64 kMaxFile = 1024 * 1024;
-constexpr qint64 kMaxDurationMs = 10 * 60 * 1000;
+// NereusSDR polling limits.
 constexpr qint64 kPollMs = 250;
 constexpr qint64 kRequestMs = 1000;
-constexpr char kSignature[] = "Nereus-HF-AUTO-1\n";
-constexpr qint64 kSignatureSize = sizeof(kSignature) - 1;
+const QByteArray kSignature = QByteArrayLiteral("Nereus-HF-AUTO-1\n");
 
 bool validHex(const QByteArray& text)
 {
@@ -199,60 +194,21 @@ void HfAutoMonitor::stop()
 
 bool HfAutoMonitor::startCapture(const QString& path)
 {
-    if (m_source != Source::Desktop || capturing()) {
-        return false;
-    }
-    m_error.clear();
-    auto file = std::make_unique<QSaveFile>(path);
-    if (!file->open(QIODevice::WriteOnly) || file->write(kSignature) != kSignatureSize) {
-        m_error = tr("Could not start capture. %1").arg(file->errorString());
-        return false;
-    }
-    m_capture = std::move(file);
-    m_captureStart = m_clock.elapsed();
-    // End a silent recording too. Finishing or cancelling destroys the
-    // context, so an old timeout cannot affect a later capture.
-    QTimer::singleShot(kMaxDurationMs, Qt::PreciseTimer, m_capture.get(), [this] { finishAtLimit(); });
-    return true;
+    return m_source == Source::Desktop && !capturing()
+        && m_capture.start(path, kSignature, m_clock.elapsed(),
+                           [this] { m_capture.finishAtLimit(&m_error); }, &m_error);
 }
 
 bool HfAutoMonitor::finishCapture()
 {
-    if (auto file = std::move(m_capture)) {
-        if (file->pos() <= kSignatureSize) {
-            m_error = tr("No bytes received. No capture saved.");
-            return false;
-        }
-        if (!file->commit()) {
-            m_error = tr("Could not save capture. %1").arg(file->errorString());
-            return false;
-        }
-    }
-    return true;
-}
-
-void HfAutoMonitor::finishAtLimit()
-{
-    if (finishCapture()) {
-        m_error = tr("Capture saved at the time or file size limit.");
-    }
+    return m_capture.finish(&m_error);
 }
 
 void HfAutoMonitor::receive(const QByteArray& data)
 {
     const qint64 now = m_clock.elapsed();
     m_stream.feed(data, now);
-    if (!capturing() || data.isEmpty()) {
-        return;
-    }
-    const qint64 elapsed = now - m_captureStart;
-    const QByteArray line = QByteArray::number(elapsed) + ' ' + data.toHex() + '\n';
-    if (elapsed > kMaxDurationMs || m_capture->pos() + line.size() > kMaxFile) {
-        finishAtLimit();
-    } else if (m_capture->write(line) != line.size()) {
-        m_error = tr("Could not write capture. %1").arg(m_capture->errorString());
-        m_capture.reset();
-    }
+    m_capture.append(now, data, &m_error);
 }
 
 bool HfAutoMonitor::replayFile(const QString& path)
@@ -262,35 +218,18 @@ bool HfAutoMonitor::replayFile(const QString& path)
         m_error = tr("Could not open capture. %1").arg(file.errorString());
         return false;
     }
-    return replay(file.read(kMaxFile + 1), Source::Replay);
+    return replay(file.read(AccessoryRecorder::kMaxFile + 1), Source::Replay);
 }
 
 bool HfAutoMonitor::replay(const QByteArray& file, Source source)
 {
-    m_error = tr("Invalid HF-Auto capture. Check its format, duration and file size.");
-    if (file.size() > kMaxFile || !file.startsWith(kSignature)) {
-        return false;
-    }
-    QVector<Chunk> chunks;
-    for (const auto& line : file.mid(kSignatureSize).split('\n')) {
-        if (line.isEmpty()) {
-            continue;
-        }
-        const qsizetype split = line.indexOf(' ');
-        bool ok = false;
-        const qint64 time = line.left(split).toLongLong(&ok);
-        const QByteArray hex = line.mid(split + 1);
-        if (split < 1 || !ok || time < 0 || time > kMaxDurationMs
-            || (!chunks.isEmpty() && time < chunks.last().atMs) || !validHex(hex)) {
-            return false;
-        }
-        chunks.append({time, QByteArray::fromHex(hex)});
-    }
-    if (chunks.isEmpty()) {
+    const auto chunks = AccessoryRecorder::read(file, kSignature);
+    if (!chunks) {
+        m_error = tr("Invalid HF-Auto capture. Check its format, duration and file size.");
         return false;
     }
     stop();
-    m_replay = std::move(chunks);
+    m_replay = *chunks;
     m_source = source;
     advance(0);
     return true;
@@ -313,7 +252,7 @@ void HfAutoMonitor::demo()
 void HfAutoMonitor::advance(qint64 now)
 {
     while (m_next < m_replay.size() && m_replay[m_next].atMs <= now) {
-        const Chunk& chunk = m_replay[m_next++];
+        const AccessoryChunk& chunk = m_replay[m_next++];
         m_stream.feed(chunk.data, chunk.atMs);
     }
     if (!m_replay.isEmpty() && m_next == m_replay.size() && now - m_replay.last().atMs >= HfAutoStream::kFreshMs) {

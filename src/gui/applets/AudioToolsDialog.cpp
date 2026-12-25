@@ -3,6 +3,8 @@
 // Read-only inspection and separate opt-in trims based on WD5Y 5b8117fb2.
 #include "AudioToolsDialog.h"
 #include "TxEqDialog.h"
+#include "WaveNodeUsbPanel.h"
+#include "core/accessories/WaveNodeUsb.h"
 #include "models/AudioTools.h"
 #include "models/MainPowerMeter.h"
 #include "models/RadioModel.h"
@@ -331,12 +333,14 @@ private:
         p.drawText(rect(), Qt::AlignHCenter | Qt::AlignBottom, accessibleName());
     }
 };
-QWidget* bridge(QWidget* owner, QPointer<RadioModel> model, bool live)
+constexpr int kUsbRole = Qt::UserRole + 1;
+QWidget* bridge(QWidget* owner, QPointer<RadioModel> model, bool live, bool compact)
 {
     auto* panel = new QWidget(owner);
     auto* layout = new QVBoxLayout(panel);
     auto* header = new QHBoxLayout();
     auto* devices = new QComboBox(panel);
+    devices->setPlaceholderText(Q::tr("No WaveNode"));
     auto* sensor = new QSpinBox(panel);
     sensor->setRange(1, 4);
     sensor->setPrefix(Q::tr("Sensor "));
@@ -347,9 +351,18 @@ QWidget* bridge(QWidget* owner, QPointer<RadioModel> model, bool live)
     layout->addLayout(header);
     auto* face = new BridgeFace(panel);
     layout->addWidget(face, 1);
-    auto* reading = new QLabel(Q::tr("Select a WaveNode MMIO source"), panel);
+    auto* reading = new QLabel(Q::tr("Choose a WaveNode"), panel);
     reading->setWordWrap(true);
     layout->addWidget(reading);
+    const QString caution = Q::tr("These watts have not been checked against a real WaveNode. "
+                                  "Compare them with a power you know.");
+    // One line in a container, where the dial needs the room.
+    auto* unchecked = new QLabel(compact ? Q::tr("Watts not checked on a real meter.") : caution, panel);
+    unchecked->setToolTip(compact ? caution : QString());
+    unchecked->setObjectName(QStringLiteral("waveNodeUnchecked"));
+    unchecked->setWordWrap(true);
+    unchecked->hide();
+    layout->addWidget(unchecked);
     if (!live || !model) { return panel; }
     Q::connect(round, &QCheckBox::toggled, face, &BridgeFace::setRound);
     // The meter editor accepts the station UUID even when the provider
@@ -365,7 +378,8 @@ QWidget* bridge(QWidget* owner, QPointer<RadioModel> model, bool live)
     // station / sensor under the new label, even for one refresh period.
     const auto clear = [=] {
         face->setMeasurement(-1, -1);
-        reading->setText(Q::tr("Waiting for a compatible MMIO source on the Core"));
+        reading->setText(Q::tr("Waiting for a WaveNode"));
+        unchecked->hide();
         if (model && model->mainPowerMeter()) { model->mainPowerMeter()->setWaveNodeReport(panel, {}); }
     };
     face->setOnHidden(clear);
@@ -374,7 +388,7 @@ QWidget* bridge(QWidget* owner, QPointer<RadioModel> model, bool live)
     const auto describe = [devices, copy, sensor] {
         const QUuid id(devices->currentData().toString());
         copy->setEnabled(!id.isNull());
-        devices->setToolTip(id.isNull() ? Q::tr("Waiting for a WaveNode provider")
+        devices->setToolTip(id.isNull() ? Q::tr("Waiting for a WaveNode. Set one up in Tools > WaveNode.")
             : Q::tr("Right-click to copy the MMIO source UUID. Use fwdpwr%1, refpwr%1 or swr%1 in a container meter.")
                 .arg(sensor->value()));
     };
@@ -392,18 +406,40 @@ QWidget* bridge(QWidget* owner, QPointer<RadioModel> model, bool live)
             const int index = devices->findData(guid);
             const auto name = sources.value(guid).toObject().value("name").toString();
             const QString label = name.isEmpty() ? guid : name;
-            if (index < 0) { devices->addItem(label, guid); }
+            if (index < 0) {
+                devices->addItem(label, guid);
+                if (devices->currentIndex() < 0) { devices->setCurrentIndex(0); }
+            }
             else if (devices->itemText(index) != label) { devices->setItemText(index, label); }
+            devices->setItemData(devices->findData(guid), sources.value(guid).toObject().value("usb").toBool(),
+                                 kUsbRole);
+        }
+        // A USB meter that was switched off, or a finished replay, leaves the
+        // list. An MMIO source can come back, so it stays.
+        for (int index = devices->count() - 1; index >= 0; --index) {
+            if (devices->itemData(index, kUsbRole).toBool()
+                && !sources.contains(devices->itemData(index).toString())) {
+                devices->removeItem(index);
+            }
         }
         const auto source = sources.value(devices->currentData().toString()).toObject();
         const double f = source.value("fwdpwr").toDouble(-1);
         const double r = source.value("refpwr").toDouble(-1);
         const double s = source.value("swr").toDouble(-1);
+        const double peak = source.value("peakpwr").toDouble(-1);
+        const QString note = source.value("note").toString();
+        const bool usb = source.value("usb").toBool();
+        const QString swr = s >= 1 ? QString::number(s, 'f', 2) : Q::tr("unavailable");
         face->setMeasurement(f, r);
-        reading->setText(source.isEmpty() ? Q::tr("Waiting for a compatible MMIO source on the Core") :
+        unchecked->setVisible(usb);
+        reading->setText(source.isEmpty() ? Q::tr("Waiting for a WaveNode") :
+            usb && !note.isEmpty() ? note :
+            usb && (f < 0 || r < 0) ? Q::tr("USB · no reading") :
+            usb ? Q::tr("USB · live   FWD %1 W   Peak %2 W   REF %3 W   SWR %4").arg(f, 0, 'f', 1)
+                .arg(peak, 0, 'f', 1).arg(r, 0, 'f', 1).arg(swr) :
             f < 0 || r < 0 ? Q::tr("MMIO · missing or stale forward / reflected power") :
             Q::tr("MMIO · live   FWD %1 W   REF %2 W   SWR %3").arg(f, 0, 'f', 1).arg(r, 0, 'f', 1)
-                .arg(s >= 1 ? QString::number(s, 'f', 2) : Q::tr("unavailable")));
+                .arg(swr));
         if (auto* meter = model->mainPowerMeter()) {
             const auto report = devices->currentIndex() < 0 ? QString()
                 : Q::tr("WaveNode · %1 · %2 · %3")
@@ -420,7 +456,7 @@ void registerWaveNode(ContainerContentRegistry& registry, RadioModel* radio)
     const QString type = QStringLiteral("meter.waveNodePanel");
     registry.registerWidgetFactory(type, {type, QStringLiteral("WaveNode"), false, true, {}},
         [radio](const ContentEntry&, QWidget* parent, ContentRenderMode mode) {
-            return bridge(parent, radio, mode == ContentRenderMode::Live);
+            return bridge(parent, radio, mode == ContentRenderMode::Live, true);
         });
 }
 void registerAudioTools(QMenu* menu, RadioModel* radio, QWidget* parent, AudioToolReceivers receivers)
@@ -457,8 +493,9 @@ void registerAudioTools(QMenu* menu, RadioModel* radio, QWidget* parent, AudioTo
     menu->addAction(Q::tr("WaveNode…"), parent, [=] {
         auto* dlg = window(parent, Q::tr("WaveNode"));
         auto* layout = new QVBoxLayout(dlg);
-        layout->addWidget(bridge(dlg, radio, true));
-        dlg->resize(470, 300);
+        layout->addWidget(bridge(dlg, radio, true, false), 1);
+        layout->addWidget(waveNodeUsbPanel(radio->findChild<WaveNodeUsb*>(), !radio->ownsLocalDsp(), dlg));
+        dlg->resize(520, 460);
         dlg->show();
     });
 }

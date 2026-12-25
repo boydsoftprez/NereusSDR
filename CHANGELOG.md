@@ -151,6 +151,17 @@
   controls. It looked the same as a live one.
 - A **drop-down you cannot use** is gray too, everywhere in the app.
 
+### Meters and tuners
+
+- **Read a WaveNode power meter directly over USB**, on Windows, macOS and
+  Linux, plugged into this computer or into the Core. Open **Tools > WaveNode…**
+  and pick the meter. It shows forward, peak and reflected power and SWR, in a
+  remote window too. NereusSDR only reads: it never sends anything to the
+  meter. **This has not been tried on a real meter, and the watts have not been
+  checked.** Compare them with a power you know. **Capture…** saves a
+  short recording you can send us. Thanks to Joe Torrey (WD5Y) for the
+  meter's USB details.
+
 ## [2026.12.2] - 2026-12-19
 
 Update the desktop and Core together. See the
