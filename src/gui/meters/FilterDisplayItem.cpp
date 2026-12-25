@@ -185,8 +185,7 @@ void FilterDisplayItem::applyNewItemDefaults()
 // setHighResolution() — Task 4.4
 // Toggle high-resolution FIR magnitude rendering on/off.
 // When on, paintFilterEdges() calls paintHighResolutionFilterCurve() instead
-// of the simplified box passband.  Calls update() so the host MeterWidget
-// repaints on the next frame.
+// of the simplified box passband, from the next presented frame.
 // ---------------------------------------------------------------------------
 void FilterDisplayItem::setHighResolution(bool h)
 {
@@ -194,9 +193,9 @@ void FilterDisplayItem::setHighResolution(bool h)
         return;
     }
     m_highResolution = h;
-    // MeterItem is not a QWidget — the host MeterWidget repaints on its own
-    // timer, so no explicit update() call is needed here.  The new mode takes
-    // effect on the next paint frame automatically.
+    // MeterItem is not a QWidget and asks for no repaint itself. The new
+    // mode shows with the next frame: MainWindow::presentMiniFrame asks the
+    // host MeterWidget to repaint after each one.
 }
 
 // ---------------------------------------------------------------------------

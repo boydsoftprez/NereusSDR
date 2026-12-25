@@ -24,6 +24,13 @@
   switchable RX1 preamp. It switched RX2's input instead. Use the step
   attenuator for RX1.
 
+### Panadapter and containers
+
+- A **Filter Display** in its own container updates by itself. It used to
+  wait for the mouse to move over it. It also fills the height of its
+  container and follows a resize.
+  ([#930](https://github.com/boydsoftprez/NereusSDR/issues/930))
+
 ## [2026.12.2] - 2026-12-19
 
 Update the desktop and Core together. See the

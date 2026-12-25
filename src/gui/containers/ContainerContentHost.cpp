@@ -191,6 +191,7 @@ Q_LOGGING_CATEGORY(lcFreeCanvas,"nereus.container.canvas")
 #include <QActionGroup>
 #include "gui/meters/presets/BarPresetItem.h"
 #include "gui/meters/presets/CompositePresetItem.h"
+#include "gui/meters/FilterDisplayItem.h"
 #include "gui/meters/WaveformMeterItem.h"
 #include "gui/styles/WorkspacePreview.h"
 #include "gui/styles/WorkspaceStyle.h"
@@ -278,6 +279,11 @@ bool isClockFace(const MeterItem* item)
 {
     const auto* face = qobject_cast<const CompositePresetItem*>(item);
     return face && face->typeId() == QLatin1String("meter.clock");
+}
+// A Filter Display takes the stack height the other rows leave.
+bool isFilterDisplay(const MeterItem* item)
+{
+    return qobject_cast<const FilterDisplayItem*>(item) != nullptr;
 }
 // A meter whose rows are all clock faces. Its face height is the size it
 // prefers; it may be shorter, so the container does not scroll to keep it.
@@ -1338,6 +1344,12 @@ void ContainerContentHost::projectStackRows()
     const int headerGap = entryHeaderReserve();
     const EntryRow* only = nullptr;
     int shown = 0;
+    // Filter Display rows start from their base height and share what the
+    // other rows leave. A row that already takes the leftover height keeps
+    // it, and an auto height container is fitted to its rows instead.
+    int filterRows = 0;
+    bool leftoverTaken = m_document.autoHeight;
+    double clockOnlyHeight = 0;
     // A dedicated room (including its optional controls) has its own
     // scrolling history. In mixed stacks retain the normal reading height.
     bool roomOnly = fit && !m_arrangeActive && !m_document.autoHeight;
@@ -1383,12 +1395,18 @@ void ContainerContentHost::projectStackRows()
         }
         if (!row.widget || !row.presentationVisible) { continue; }
         fixedHeight += headerGap;
+        if (isFilterDisplay(row.item)) { ++filterRows; }
+        if (!row.item) {
+            const int index = m_layout->indexOf(row.widget);
+            leftoverTaken = leftoverTaken || (index >= 0 && m_layout->stretch(index) > 0);
+        }
         if (row.item) {
             if (qobject_cast<BarPresetItem*>(row.item.data())) {
                 responsiveBaseHeight += row.baseHeight;
             } else if (auto* meter = qobject_cast<MeterWidget*>(row.widget.data()); meter && clockOnlyMeter(meter, m_rows)) {
                 // One pixel for the whole clock run: the face scales down
                 // into the container instead of forcing the body taller.
+                clockOnlyHeight += row.baseHeight;
                 if (!fixedWidgets.contains(row.widget)) {
                     fixedWidgets.insert(row.widget);
                     fixedHeight += 1;
@@ -1441,7 +1459,9 @@ void ContainerContentHost::projectStackRows()
         }
     }
     // Workspace preview: header slots still need placing without bar rows.
-    if (responsiveBaseHeight + clockBaseHeight <= 0 && headerGap == 0 && !fittedRow && !restoreClock) {
+    const bool nothingToFit = responsiveBaseHeight + clockBaseHeight <= 0 && headerGap == 0
+        && !fittedRow && !restoreClock;
+    if (nothingToFit && filterRows == 0) {
         m_body->setMinimumHeight(0);
         return;
     }
@@ -1476,6 +1496,13 @@ void ContainerContentHost::projectStackRows()
         scale = qMin(scale, cap);
         clockScale = qMin(1.0, cap);
     }
+    int filterLeftover = 0;
+    if (filterRows > 0 && !leftoverTaken) {
+        const int others = qRound(fixedHeight + clockOnlyHeight
+                                  + responsiveBaseHeight * scale + clockBaseHeight * clockScale);
+        filterLeftover = qMax(0, m_scroll->viewport()->height() - others);
+    }
+    const int filterHeightAdded = filterLeftover;
     // Carry fractional rounding across all runs, so their combined allocation
     // fits the available height without one rounding pixel per row/run causing
     // a scrollbar to appear, shrink the width, then disappear again.
@@ -1489,6 +1516,11 @@ void ContainerContentHost::projectStackRows()
             if (row.widget != meter || !row.item) { continue; }
             int height = row.baseHeight;
             if (&row == fittedRow) { height = fittedHeight; }
+            if (filterRows > 0 && row.presentationVisible && isFilterDisplay(row.item)) {
+                const int share = filterLeftover / filterRows--;
+                filterLeftover -= share;
+                height += share;
+            }
             const bool bar = qobject_cast<BarPresetItem*>(row.item.data()) != nullptr;
             if (bar || (fit && isClockFace(row.item) && !clockOnlyMeter(meter, m_rows))) {
                 responsiveOffset += row.baseHeight * (bar ? scale : clockScale);
@@ -1519,7 +1551,9 @@ void ContainerContentHost::projectStackRows()
     // QScrollArea otherwise chooses the layout's minimum, which can reduce a
     // borrowed Preferred widget or word-wrapped placeholder to zero height in
     // a scrolling body. Reserve their measured hints without changing the views.
-    m_body->setMinimumHeight(qRound(qMin(double(QWIDGETSIZE_MAX), fixedHeight + responsiveBottom)));
+    // Filter Display rows alone reserve nothing for the other rows.
+    m_body->setMinimumHeight(nothingToFit
+        ? 0 : qRound(qMin(double(QWIDGETSIZE_MAX), fixedHeight + filterHeightAdded + responsiveBottom)));
     updateGrips();
     const int preferred = preferredContentHeight();
     if (preferred != m_lastPreferredHeight) {
@@ -1588,10 +1622,12 @@ int ContainerContentHost::preferredContentHeight() const
         height += m_document.layout == ContentLayout::VerticalStack ? preferredWidgetHeight(row.widget, usableWidth)
             : qBound(row.widget->minimumHeight(), row.widget->sizeHint().height(), row.widget->maximumHeight());
     }
-    // Preserve the preferred size of fitted grids and dials for auto height.
+    // Preserve the preferred size of fitted grids, dials and Filter Displays
+    // for auto height.
     for (const auto& row : m_rows) {
         if (m_document.layout == ContentLayout::VerticalStack && row.widget && row.presentationVisible && row.item
-            && (row.item->property("containerStackGrid").toBool() || isDialOnlyAnan(row.item))) {
+            && (row.item->property("containerStackGrid").toBool() || isDialOnlyAnan(row.item)
+                || isFilterDisplay(row.item))) {
             height += row.baseHeight - row.height;
         }
     }

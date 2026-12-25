@@ -49,6 +49,12 @@ public:
         window.presentMiniFrame(slice->sliceIndex(), trace, {}, slice->frequency(),
                                 40000, true, !fresh, fresh);
     }
+    static void presentReceive(MainWindow& window, SliceModel* slice, const QVector<float>& trace,
+                               const QVector<float>& waterfall)
+    {
+        window.presentMiniFrame(slice->sliceIndex(), trace, waterfall, slice->frequency(),
+                                40000, false, true, true);
+    }
 };
 }
 
@@ -155,6 +161,17 @@ private slots:
         QCOMPARE(bItem->frameCentreHz(), b->frequency());
         QCOMPARE(aItem->tracePeakPixelForTest(), duplicateItem->tracePeakPixelForTest());
         QVERIFY(aItem->tracePeakPixelForTest() != bItem->tracePeakPixelForTest());
+
+        // Issue 930: each presented frame asks for one repaint, with no
+        // mouse event, and only of the meter that shows the slice.
+        const QVector<float> frame(FilterDisplayItem::kSpectrumPixels, -110.0f);
+        const quint64 aBefore = aMeter->readingInvalidationsForTest();
+        const quint64 bBefore = bMeter->readingInvalidationsForTest();
+        MiniDisplayTestAccess::presentReceive(window, a, frame, frame);
+        QCOMPARE(aMeter->readingInvalidationsForTest(), aBefore + 1);
+        MiniDisplayTestAccess::presentReceive(window, a, frame, frame);
+        QCOMPARE(aMeter->readingInvalidationsForTest(), aBefore + 2);
+        QCOMPARE(bMeter->readingInvalidationsForTest(), bBefore);
 
         // A header installed after the panel became container content must
         // participate in the same producer, and group hiding must retire its
