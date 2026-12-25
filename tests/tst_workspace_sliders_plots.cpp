@@ -43,6 +43,7 @@
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QFile>
 #include <QHash>
 #include <QImage>
@@ -527,6 +528,51 @@ private slots:
             QVERIFY(accentPixels(drawnSlider(host, s), hr) > 0);
         }
         QCOMPARE(drawnSlider(host, threshold).size(), threshold->size());
+    }
+
+    // A drop-down you cannot use is gray too: one with the Setup pages' own
+    // sheet, and one whose sheet grays only its text.
+    void disabledDropDownIsGrey()
+    {
+        WorkspaceApp look;
+        const QColor fill(QString::fromLatin1(Workspace::kDisabledBg));
+        const QColor text(QString::fromLatin1(Workspace::kDisabledText));
+        const QColor liveText(QString::fromLatin1(Workspace::kTextPrimary));
+        QWidget host;
+        host.resize(300, 160);
+        const QString setup = QString::fromLatin1(Style::kComboStyle);
+        const QStringList sheets = {setup, setup + QStringLiteral("QComboBox:disabled { color: #506070; }")};
+        for (int i = 0; i < sheets.size(); ++i) {
+            auto* combo = new QComboBox(&host);
+            combo->addItem(QStringLiteral("MMMMMMMM"));
+            combo->setStyleSheet(sheets.at(i));
+            combo->setGeometry(10, 10 + 40 * i, 200, 26);
+        }
+        WorkspacePreview::themeSubtree(&host);
+        const auto count = [](const QImage& img, const QColor& colour) {
+            int n = 0;
+            for (int y = 0; y < img.height(); ++y) {
+                for (int x = 0; x < img.width(); ++x) { n += img.pixelColor(x, y) == colour ? 1 : 0; }
+            }
+            return n;
+        };
+        for (QComboBox* combo : host.findChildren<QComboBox*>()) {
+            combo->ensurePolished();
+            const QImage live = combo->grab().toImage();
+            QVERIFY(count(live, liveText) > 0);
+            const QSize size = combo->sizeHint();
+            combo->setEnabled(false);
+            const QImage off = combo->grab().toImage();
+            QCOMPARE(count(off, liveText), 0);
+            QVERIFY(count(off, text) > 0);
+            QCOMPARE(off.pixelColor(off.width() - 30, off.height() / 2), fill);
+            QCOMPARE(combo->sizeHint(), size);
+            combo->setEnabled(true);
+            QVERIFY(count(combo->grab().toImage(), liveText) > 0);
+        }
+        // Translating a translated sheet changes nothing.
+        const QString once = WorkspacePreview::lookQss(setup);
+        QCOMPARE(WorkspacePreview::lookQss(once), once);
     }
 
     // D29 with D24: a filled speaker slider keeps its fill left of the

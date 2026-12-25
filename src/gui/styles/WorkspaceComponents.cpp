@@ -112,6 +112,9 @@
 //                 rim wider than 1 px keeps the selection rim all round;
 //                 progressChunkRules() for the live pass. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - A drop-down whose sheet says nothing about being disabled
+//                 is gray when it is. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 // =================================================================
 
 #include "WorkspaceComponents.h"
@@ -1038,6 +1041,13 @@ void disabledTreatment(Decls& d, int bg, const BorderInfo& b)
     }
 }
 
+// NereusSDR (2026-12-25): a disabled drop-down, the same as a disabled field.
+QString comboDisabledDecls()
+{
+    return QStringLiteral(" color: %1; background: %2; border-color: %3; ")
+        .arg(hex(kDisabledText), hex(kDisabledBg), hex(kDisabledBorder));
+}
+
 // ---- Slider ----
 
 void sliderGroove(Decls& d, int bg, const Target& t)
@@ -1905,6 +1915,8 @@ QString componentize(const QString& qss, const QWidget* owner)
     QStringList disabledHandleSelectors;
     QStringList grooveSelectors;
     QStringList disabledGrooveSelectors;
+    QStringList comboSelectors;
+    QStringList disabledComboSelectors;
     bool handleHover = false;
     bool handlePressed = false;
     QStringList indicatorSelectors;
@@ -1984,6 +1996,12 @@ QString componentize(const QString& qss, const QWidget* owner)
                 blockGrooves << s.trimmed();
             } else if (st.kind == Kind::Groove && st.state == State::Disabled) {
                 disabledGrooveSelectors << s.trimmed();
+            }
+            if (st.kind == Kind::Combo && st.state == State::Normal) {
+                comboSelectors << s.trimmed();
+            } else if (st.kind == Kind::Combo && st.state == State::Disabled
+                       && body.contains(QLatin1String("background"))) {
+                disabledComboSelectors << s.trimmed();
             }
             if (st.kind == Kind::Handle) {
                 if (st.state == State::Normal) {
@@ -2083,6 +2101,21 @@ QString componentize(const QString& qss, const QWidget* owner)
     disabledHandles.removeDuplicates();
     if (!disabledHandles.isEmpty()) {
         out += QStringLiteral("\n%1 {%2}").arg(disabledHandles.join(QStringLiteral(", ")), handleDisabledDecls());
+    }
+
+    // A disabled drop-down, when the sheet has no full rule for one: a
+    // drop-down's own sheet wins over its page's disabled rule, so it looked
+    // live.
+    QStringList disabledCombos;
+    for (const QString& s : comboSelectors) {
+        const QString ds = s + QStringLiteral(":disabled");
+        if (!disabledComboSelectors.contains(ds)) {
+            disabledCombos << ds;
+        }
+    }
+    disabledCombos.removeDuplicates();
+    if (!disabledCombos.isEmpty()) {
+        out += QStringLiteral("\n%1 {%2}").arg(disabledCombos.join(QStringLiteral(", ")), comboDisabledDecls());
     }
 
     // The default button's rim, once.

@@ -2476,10 +2476,7 @@ void VfoWidget::buildDspTab()
             m_apfTypeCmb->addItem(QString::fromLatin1(type));
         }
         m_apfTypeCmb->setCurrentIndex(ControlRanges::kApfTypeDefault);
-        // Disabled on an older Core, and it must look it.
-        m_apfTypeCmb->setStyleSheet(vfoComboStyle()
-                                    + QStringLiteral("QComboBox:disabled { color: %1; }")
-                                          .arg(QLatin1String(NereusSDR::Style::kDisabledText)));
+        m_apfTypeCmb->setStyleSheet(vfoComboStyle());
         m_apfTypeCmb->setToolTip(QStringLiteral("Shape of the CW audio peak filter"));
         params->addWidget(m_apfTypeCmb, 0, 1, 1, 2);
         name(1, QStringLiteral("BW"));

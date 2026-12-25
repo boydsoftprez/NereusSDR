@@ -124,6 +124,7 @@
   as text is now called **Text readout**. Thanks to Joe Torrey (WD5Y).
 - A **slider you cannot use** has a gray handle, like other grayed out
   controls. It looked the same as a live one.
+- A **drop-down you cannot use** is gray too, everywhere in the app.
 
 ## [2026.12.2] - 2026-12-19
 

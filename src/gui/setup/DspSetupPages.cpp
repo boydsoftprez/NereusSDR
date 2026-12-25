@@ -168,7 +168,6 @@
 //============================================================================================//
 
 #include "DspSetupPages.h"
-#include "gui/StyleConstants.h"
 #include "gui/setup/SetupFit.h"
 #include "gui/QtCocoaAccessibleTableCache.h"
 
@@ -2511,10 +2510,6 @@ CwSetupPage::CwSetupPage(RadioModel* model, QWidget* parent,
         "Gaussian: steep skirts, no ringing. Bi-Quad: a recursive filter, "
         "uneven around its center.");
     addLabeledCombo(apfLay, "Type", apfType);
-    // Disabled on an older Core, and it must look it.
-    apfType->setStyleSheet(QLatin1String(Style::kComboStyle)
-                           + QStringLiteral("QComboBox:disabled { color: %1; }")
-                                 .arg(QLatin1String(Style::kDisabledText)));
 
     auto* apfBw = new QSlider(Qt::Horizontal);
     apfBw->setRange(ControlRanges::kApfBandwidthMinHz, ControlRanges::kApfBandwidthMaxHz);
