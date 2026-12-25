@@ -25,6 +25,8 @@
 - The **speaker volume** starts at 50% the first time you run NereusSDR. It
   started at 100%. A volume you have already set is kept. Thanks to Joe
   Torrey (WD5Y).
+- The ANF tab in Setup → DSP → NR/ANF is headed **Automatic Notch Filter**.
+  It said Adaptive Noise Filter.
 
 ### Transmit
 

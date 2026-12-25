@@ -111,6 +111,8 @@
 //               AI-assisted via Anthropic Claude Code.
 //   2026-10-15 - The AGC Max Gain spinner follows the slice the same way.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - The ANF group is titled Automatic Notch Filter.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -1983,7 +1985,7 @@ void NrAnfSetupPage::rebuildForActiveSlice()
         auto [tabPage, tabLay] = makeTab(tabs, "ANF");
         Q_UNUSED(tabPage)
 
-        QVBoxLayout* grpLay = makeGroup(tabLay, "Adaptive Noise Filter");
+        QVBoxLayout* grpLay = makeGroup(tabLay, "Automatic Notch Filter");
 
         // Note: NrSlot::Off means ANF is included as part of the NR selector
         // but ANF itself doesn't have a dedicated NrSlot — in Thetis ANF is a

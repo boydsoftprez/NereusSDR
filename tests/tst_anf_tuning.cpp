@@ -17,6 +17,7 @@
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QDir>
+#include <QGroupBox>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
@@ -399,6 +400,17 @@ private slots:
         for (QWidget* w : rows.all()) { QVERIFY(w->isEnabled()); }
         QCOMPARE(rows.taps->toolTip(),
                  QStringLiteral("Determines the length of the computed notch filter."));
+    }
+
+    void theGroupIsCalledAutomaticNotchFilter()
+    {
+        RadioModel model;
+        model.addSlice();
+        NrAnfSetupPage page(&model);
+        QStringList titles;
+        for (const QGroupBox* group : page.findChildren<QGroupBox*>()) { titles << group->title(); }
+        QVERIFY(titles.contains(QStringLiteral("Automatic Notch Filter")));
+        QVERIFY(!titles.contains(QStringLiteral("Adaptive Noise Filter")));
     }
 
     void captures()

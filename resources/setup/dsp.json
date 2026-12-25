@@ -1631,7 +1631,7 @@
           ]
         },
         {
-          "title": "Adaptive Noise Filter",
+          "title": "Automatic Notch Filter",
           "controls": [
             {
               "id": "dsp.nrAnf.anfEnabled",
