@@ -74,6 +74,8 @@
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-15 - look-connected-tx, the look pair of baseline-connected-tx.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - Tooltips do not fade in, so scenes find them on Windows.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include <QApplication>
@@ -228,6 +230,11 @@ void applyAppTheme(QApplication& app)
     app.setApplicationVersion(QStringLiteral(NEREUSSDR_VERSION));
     app.setOrganizationName(QStringLiteral("NereusSDR"));
     app.setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
+    // Windows fades a tooltip in, and it does not count as visible until the
+    // fade ends, so a scene that looks right after a pointer move (the notch
+    // and spot cluster tooltips) found none. macOS and Linux do not fade.
+    QApplication::setEffectEnabled(Qt::UI_FadeTooltip, false);
+    QApplication::setEffectEnabled(Qt::UI_AnimateTooltip, false);
     applyDarkPalette(app);
     applyAppBaselineQss(app);
     if (WorkspacePreview::enabled()) {
