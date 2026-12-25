@@ -1,0 +1,95 @@
+// =================================================================
+// src/core/PaGainCalibrationService.h  (NereusSDR)
+// =================================================================
+//
+// no-port-check: NereusSDR-original; Thetis files are cited only for facts
+// (the copy's model and name rules, the max_pwr table), no logic is ported.
+//
+// NereusSDR-original. Runs a PaGainCalibrationRun on the Core's radio:
+// keying through RadioModel's TUNE, the TX slice, the per-band tune power,
+// the PA profile copy, PureSignal and the PA meter. Thetis facts it uses
+// are cited where they appear.
+//
+// Modification history (NereusSDR):
+//   2026-12-08 - Written by Simo (IU3QEZ), with AI-assisted transformation
+//                via Anthropic Claude Code.
+// =================================================================
+
+#pragma once
+
+#include "core/HpsdrModel.h"
+#include "core/PaGainCalibrationRun.h"
+#include "models/Band.h"
+
+#include <QObject>
+#include <QString>
+#include <QStringList>
+#include <QVector>
+
+#include <memory>
+#include <optional>
+
+namespace NereusSDR {
+
+class RadioModel;
+
+class PaGainCalibrationService : public QObject {
+    Q_OBJECT
+public:
+    explicit PaGainCalibrationService(RadioModel* model, QObject* parent = nullptr);
+    ~PaGainCalibrationService() override;
+
+    // Empty when `model`'s radio and Core can run a calibration now,
+    // otherwise the reason it cannot.
+    static QString availabilityRefusal(const RadioModel& model);
+    // Empty when `model` is a local, transmit-capable radio other than the
+    // HL2, otherwise the reason it is not. Board flags and the connection
+    // are not checked.
+    static QString radioRefusal(const RadioModel& model);
+
+    // Starts a run over `bands`. Empty when it started, otherwise the
+    // reason it did not.
+    QString start(const QVector<Band>& bands);
+    void go();
+    void skip();
+    void stop();
+    void answerKeep(bool keep);
+    // The radio is going away: stop the run, put the radio back and, when
+    // the run was waiting for keep or revert, revert, all while the
+    // connection still exists.
+    void radioDisconnected();
+
+    const PaGainCalibrationRun& run() const { return *m_run; }
+
+    // Max Power for a band when the profile holds none (0.0 is the
+    // profile's default). Thetis console.cs:10283 [v2.10.3.15] uses
+    // max_pwr = { 100 x 8, 75, 75, 75 }; NereusSDR keeps the PA page's
+    // values: 75 W on 6 m only, 200 W HF on the ANAN-8000D. The run caps
+    // every band at 100 W, the tune slider's top, as Thetis's table does.
+    static double defaultMaxPowerWatts(HPSDRModel model, Band band);
+    // The copy's name for `source` on `date` (yyyy-MM-dd), made unique
+    // against `existing` with " (2)", " (3)", ...
+    static QString copyName(const QString& source, const QString& date,
+                            const QStringList& existing);
+
+    // Tests: run on `host` in place of the radio (nullptr puts the radio
+    // back), and with short timings. Take effect while nothing runs.
+    void setHostForTest(PaGainCalibrationHost* host);
+    void setTimingsForTest(const PaGainCalibrationRun::Timings& timings);
+
+signals:
+    void stateChanged();
+
+private:
+    class ModelHost;
+
+    void rebuildRun();
+
+    RadioModel* m_model = nullptr;
+    std::unique_ptr<ModelHost> m_modelHost;
+    PaGainCalibrationHost* m_testHost = nullptr;
+    std::unique_ptr<PaGainCalibrationRun> m_run;
+    std::optional<PaGainCalibrationRun::Timings> m_timings;
+};
+
+} // namespace NereusSDR

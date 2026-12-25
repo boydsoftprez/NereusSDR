@@ -61,10 +61,18 @@
   between words. It only moved its meter before. While it is on, your voice
   goes out up to about 60 ms later at the standard Look Ahead setting. DIGU,
   DIGL, DRM and RADE are not gated. Thanks to Joe Torrey (WD5Y).
-- **Auto-Calibrate** on Setup → PA → PA Gain is grayed out. While ticked, it
-  saved any forward power reading into the gain table, so it could leave the
-  table wrong. If you ever ticked it, check your table. **Reset Defaults**
-  brings back the factory values. Thanks to Joe Torrey (WD5Y).
+- **PA Gain Calibration** on Setup → PA → PA Gain sets the PA gain and the
+  drive-step values of the bands you tick, into a dummy load. The first **Go**
+  on a band keys the 10 W to 90 W steps, starting low, and the second keys Max
+  Power. Each step has its own power limit, and the run unkeys and stops on
+  high SWR, too much power, no power, or power that disappears. The results go
+  into a new profile, never the one you started from. Thanks to Simo (IU3QEZ).
+- **Copy Bands** on the same page copies the bands you choose from another PA
+  profile into the active one. Thanks to Simo (IU3QEZ).
+- The old **Auto-Calibrate** box on that page is gone. While ticked, it saved
+  any forward power reading into the gain table, so it could leave the table
+  wrong. If you ever ticked it, check your table. **Reset Defaults** brings
+  back the factory values. Thanks to Joe Torrey (WD5Y).
 - **Max W** and **Use Max** on the same page are grayed out. They never
   limited power. The RF Power and Tune limits do. Your saved values are kept.
 

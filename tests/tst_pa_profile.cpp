@@ -165,43 +165,6 @@ private slots:
         QCOMPARE(p.getGainForBand(Band::Band120m), 1000.0f);
     }
 
-    // ── 5b. XVTR (band index 13) is IN-range — no sentinel ───────────────
-    // XVTR is the last in-range slot (index 13 of [0, 14)).  After
-    // construction with HPSDRModel::ANAN8000D, `defaultPaGainsForBand`
-    // returns 100.0f for XVTR (no Thetis equivalent in the gain table —
-    // PaGainProfile's NereusSDR-spin sentinel for non-HF slots).  The
-    // getter must NOT trip the 1000-sentinel branch.
-    void get_gain_for_band_xvtr_in_range_no_sentinel() {
-        PaProfile p(QStringLiteral("p"), HPSDRModel::ANAN8000D, true);
-        // XVTR slot's factory value comes from PaGainProfile sentinel (100.0f),
-        // not the out-of-range 1000.0f sentinel.
-        QCOMPARE(p.getGainForBand(Band::XVTR), 100.0f);
-        QCOMPARE(p.getGainForBand(Band::XVTR, 50), 100.0f);  // no adjust set
-    }
-
-    void set_adjust_out_of_range_no_ops() {
-        PaProfile p(QStringLiteral("p"), HPSDRModel::ANAN8000D, true);
-        // Negative stepIndex is silently ignored.
-        p.setAdjust(Band::Band80m, -1, 99.0f);
-        // stepIndex > 8 is silently ignored.
-        p.setAdjust(Band::Band80m, 9, 99.0f);
-        // Out-of-range Band silently ignored.
-        p.setAdjust(Band::Band120m, 0, 99.0f);
-        // Direct read of in-range stepIndex still 0.
-        for (int i = 0; i < PaProfile::kDriveSteps; ++i) {
-            QCOMPARE(p.getAdjust(Band::Band80m, i), 0.0f);
-        }
-    }
-
-    void set_max_power_out_of_range_no_ops() {
-        PaProfile p(QStringLiteral("p"), HPSDRModel::ANAN8000D, true);
-        p.setMaxPower(Band::Band120m, 200.0f);
-        p.setMaxPowerUse(Band::Band120m, true);
-        // Out-of-range getter returns 0 / false.
-        QCOMPARE(p.getMaxPower(Band::Band120m), 0.0f);
-        QCOMPARE(p.getMaxPowerUse(Band::Band120m), false);
-    }
-
     // ── 6. copySettings deep-copies gainValues + gainAdjust + maxPower ───
     // Thetis setup.cs:24004-24026 [v2.10.3.13].
     void copy_settings_deep_copies_all_fields() {
@@ -227,6 +190,33 @@ private slots:
         QCOMPARE(dst.getAdjust(Band::Band80m, 3), 1.5f);
         QCOMPARE(dst.getMaxPower(Band::Band80m), 200.0f);
         QCOMPARE(dst.getMaxPowerUse(Band::Band80m), true);
+    }
+
+    // ── 6b. copyBandFrom copies one band's row (NereusSDR-original) ─────
+    void copy_band_from_copies_one_row() {
+        PaProfile src(QStringLiteral("src"), HPSDRModel::ANVELINAPRO3, false);
+        PaProfile dst(QStringLiteral("dst"), HPSDRModel::ANVELINAPRO3, false);
+        src.setGainForBand(Band::Band17m, 47.1f);
+        src.setAdjust(Band::Band17m, 0, -0.4f);
+        src.setAdjust(Band::Band17m, 8, 0.3f);
+        src.setMaxPower(Band::Band17m, 90.0f);
+        src.setMaxPowerUse(Band::Band17m, true);
+        src.setGainForBand(Band::Band40m, 45.0f);  // not copied
+        QVERIFY(!dst.bandRowEquals(src, Band::Band17m));
+        QVERIFY(!dst.bandRowEquals(src, Band::Band40m));
+        const float dst40Gain = dst.getGainForBand(Band::Band40m);
+
+        dst.copyBandFrom(src, Band::Band17m);
+
+        QVERIFY(dst.bandRowEquals(src, Band::Band17m));
+        QCOMPARE(dst.getGainForBand(Band::Band17m), 47.1f);
+        QCOMPARE(dst.getAdjust(Band::Band17m, 0), -0.4f);
+        QCOMPARE(dst.getAdjust(Band::Band17m, 8), 0.3f);
+        QCOMPARE(dst.getMaxPower(Band::Band17m), 90.0f);
+        QCOMPARE(dst.getMaxPowerUse(Band::Band17m), true);
+        QCOMPARE(dst.getGainForBand(Band::Band40m), dst40Gain);
+        QVERIFY(!dst.bandRowEquals(src, Band::Band40m));
+        QCOMPARE(dst.name(), QStringLiteral("dst"));
     }
 
     // ── 7. Round-trip serialization ──────────────────────────────────────

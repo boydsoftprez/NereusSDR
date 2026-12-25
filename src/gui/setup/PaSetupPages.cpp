@@ -179,6 +179,18 @@
 //   2026-10-15  J.J. Boyd (KG4VCF): rows change after a real model reset
 //               (resetItemsBeforeRowChange), so accessibility cannot read a
 //               deleted cell. AI-assisted via Anthropic Claude Code.
+//   2026-12-08 - PA gain calibration: the passive Auto-Calibrate sweep
+//                 (onAutoCalibrateToggled .. completeAutoCalForTest, the
+//                 RadioStatus sample path that wrote the adjust with the
+//                 wrong sign) is removed. buildCalibrationPanel and
+//                 refreshCalUi drive the Core's PaGainCalibrationService
+//                 through RadioModel; a running calibration locks the
+//                 profile editor, and hiding the page stops it. Simo
+//                 (IU3QEZ), AI-assisted via Anthropic Claude Code.
+//   2026-12-09 - Copy Bands (NereusSDR-original): onCopyBands copies the
+//                 ticked bands' rows from another profile into the active
+//                 one, to merge calibration profiles. Simo (IU3QEZ),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - PA Gain: Auto-Calibrate is disabled and its sweep removed.
 //                 It took any forward power reading as the next table cell's,
 //                 with the sign reversed, and saved it. Max W and Use Max are
@@ -244,6 +256,8 @@
 #include "core/HpsdrModel.h"
 #include "core/PaCalProfile.h"
 #include "core/PaGainProfile.h"
+#include "core/PaGainCalibrationRun.h"
+#include "core/PaGainCalibrationService.h"
 #include "core/PaProfile.h"
 #include "core/PaTempUnit.h"
 #include "core/PaProfileManager.h"
@@ -263,16 +277,22 @@
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QHeaderView>
+#include <QHideEvent>
+#include <QKeySequence>
 #include <QInputDialog>
 #include <QLabel>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSignalBlocker>
+#include <QTableWidget>
 #include <QString>
 #include <QStringList>
 #include <QStyle>
@@ -350,7 +370,7 @@ constexpr int kBandLabelWidth     = 56;   // band names ("160m" .. "XVTR")
 // All 14 controls in the parity matrix are wired through PaProfileManager
 // (Phase 2B). Layout is a top-row toolbar (combo + lifecycle buttons +
 // warning + chkPANewCal) over a 14-row gain grid (gain + 9 adjusts +
-// max-power + use-max), with chkAutoPACalibrate, disabled, at the bottom.
+// max-power + use-max), with the PA gain calibration panel at the bottom.
 namespace {
 
 // Per-row column ordering.  `kAdjustColumnFirst` is the column index of the
@@ -374,22 +394,6 @@ QDoubleSpinBox* buildSpin(double minimum, double maximum, double step,
     spin->setDecimals(decimals);
     spin->setKeyboardTracking(false);  // emit valueChanged on commit, not on every keystroke
     return spin;
-}
-
-// chkAutoPACalibrate: shown, always off and disabled. Nothing is connected
-// to it, and no power reading reaches this page.
-// From Thetis setup.designer.cs:49084 [v2.10.3.13].
-QCheckBox* buildAutoCalibrateCheck(QWidget* parent)
-{
-    auto* check = new QCheckBox(QStringLiteral("Auto-Calibrate (sweep)"), parent);
-    const QString reason = QStringLiteral(
-        "Auto-Calibrate is off because it saved wrong values in the gain table. "
-        "Set the gains by hand. Reset Defaults brings back the factory values.");
-    check->setChecked(false);
-    check->setEnabled(false);
-    check->setToolTip(reason);
-    check->setAccessibleDescription(reason);
-    return check;
 }
 
 // Max W and Use Max are kept in the profile, but nothing reads them when the
@@ -492,11 +496,9 @@ PaGainByBandPage::PaGainByBandPage(RadioModel* model, QWidget* parent)
         buildPhase8WarningRows(m_noPaSupportBanner, m_ganymedeWarning,
                                m_psWarning,
                                this, contentLayout());
-        // D3 test seam: create m_autoCalibrateCheck so
-        // applyCapabilityVisibility() / autoCalibrateCheckForTest() have a
-        // non-null target in the model-less path.
-        m_autoCalibrateCheck = buildAutoCalibrateCheck(this);
-        m_autoCalibrateCheck->setVisible(true);
+        // The calibration panel, so applyCapabilityVisibility() and
+        // calibrationPanelForTest() have a target in the model-less path.
+        buildCalibrationPanel();
         // D4 test seam: create m_bypassPaSettingsCheck so
         // applyCapabilityVisibility() / bypassPaSettingsCheckForTest() have a
         // non-null target in the model-less path.  Defaults hidden (standard board).
@@ -537,9 +539,12 @@ PaGainByBandPage::PaGainByBandPage(RadioModel* model, QWidget* parent)
     toolbar->addWidget(m_profileCombo, 1);
 
     constexpr int kLifecycleButtonWidth = 110;  // wide enough for "Reset Defaults"
+    // New, Copy and Delete are narrower, so that the five buttons fit the page
+    // in an 820 px Setup window.
+    constexpr int kShortLifecycleButtonWidth = 80;
 
     m_btnNew = new QPushButton(QStringLiteral("New"), this);
-    m_btnNew->setMinimumWidth(kLifecycleButtonWidth);
+    m_btnNew->setMinimumWidth(kShortLifecycleButtonWidth);
     m_btnNew->setProperty("nereusSetupId", "pa.gain.new");
     m_btnNew->setToolTip(QStringLiteral(
         "Create a new empty profile seeded from the connected radio's "
@@ -547,14 +552,22 @@ PaGainByBandPage::PaGainByBandPage(RadioModel* model, QWidget* parent)
     lifecycleButtons->addWidget(m_btnNew);
 
     m_btnCopy = new QPushButton(QStringLiteral("Copy"), this);
-    m_btnCopy->setMinimumWidth(kLifecycleButtonWidth);
+    m_btnCopy->setMinimumWidth(kShortLifecycleButtonWidth);
     m_btnCopy->setProperty("nereusSetupId", "pa.gain.copy");
     m_btnCopy->setToolTip(QStringLiteral(
         "Duplicate the active profile under a new name."));
     lifecycleButtons->addWidget(m_btnCopy);
 
+    m_btnCopyBands = new QPushButton(tr("Copy Bands…"), this);
+    m_btnCopyBands->setMinimumWidth(kLifecycleButtonWidth);
+    m_btnCopyBands->setToolTip(tr(
+        "Copy chosen bands' rows (gain, drive-step adjusts, max power) from "
+        "another profile into the active profile, for example to merge "
+        "calibration profiles."));
+    lifecycleButtons->addWidget(m_btnCopyBands);
+
     m_btnDelete = new QPushButton(QStringLiteral("Delete"), this);
-    m_btnDelete->setMinimumWidth(kLifecycleButtonWidth);
+    m_btnDelete->setMinimumWidth(kShortLifecycleButtonWidth);
     m_btnDelete->setProperty("nereusSetupId", "pa.gain.delete");
     m_btnDelete->setToolTip(QStringLiteral(
         "Delete the active profile.  The last remaining profile cannot be "
@@ -740,10 +753,13 @@ PaGainByBandPage::PaGainByBandPage(RadioModel* model, QWidget* parent)
     gainFrame->setWidget(gainGroup);
     contentLayout()->insertWidget(contentLayout()->count() - 1, gainFrame);
 
-    // ── Bottom: chkAutoPACalibrate, disabled ─────────────────────────────
-    m_autoCalibrateCheck = buildAutoCalibrateCheck(this);
-    contentLayout()->insertWidget(contentLayout()->count() - 1,
-                                   m_autoCalibrateCheck);
+    // ── Bottom: PA gain calibration panel ─────────────────────────────────
+    // Replaces Thetis's chkAutoPACalibrate panel (setup.designer.cs:
+    // 49084-49299 [v2.10.3.15]); the run itself is the Core's
+    // PaGainCalibrationService.
+    buildCalibrationPanel();
+    connect(model, &RadioModel::paGainCalStateChanged,
+            this, &PaGainByBandPage::refreshCalUi);
 
     // ── chkBypassANANPASettings (D4: ANAN-G2E port) ──────────────────────
     // From Thetis setup.cs:19921 [v2.10.3.15] //N1GP G2E added:
@@ -770,6 +786,7 @@ PaGainByBandPage::PaGainByBandPage(RadioModel* model, QWidget* parent)
     connect(m_btnCopy,   &QPushButton::clicked, this, &PaGainByBandPage::onCopyProfile);
     connect(m_btnDelete, &QPushButton::clicked, this, &PaGainByBandPage::onDeleteProfile);
     connect(m_btnReset,  &QPushButton::clicked, this, &PaGainByBandPage::onResetDefaults);
+    connect(m_btnCopyBands, &QPushButton::clicked, this, &PaGainByBandPage::onCopyBands);
 
     // Subscribe to PaProfileManager publishes so external mutations
     // refresh the combo.
@@ -922,10 +939,10 @@ PaGainByBandPage::PaGainByBandPage(RadioModel* model, QWidget* parent)
 QList<QWidget*> PaGainByBandPage::paSettingsControls() const
 {
     QList<QWidget*> controls{m_profileCombo, m_btnNew, m_btnCopy, m_btnDelete, m_btnReset,
-                             m_newCalCheck, m_bypassPaSettingsCheck};
+                             m_btnCopyBands, m_newCalCheck, m_bypassPaSettingsCheck};
     for (int n = 0; n < kPaBandCount; ++n) {
         controls << m_gainSpins[n];
-        for (int step = 0; step < kAutoCalDriveSteps; ++step) {
+        for (int step = 0; step < kDriveSteps; ++step) {
             controls << m_adjustSpins[n][step];
         }
     }
@@ -935,7 +952,7 @@ QList<QWidget*> PaGainByBandPage::paSettingsControls() const
 QList<QWidget*> PaGainByBandPage::paBandControls(int bandIndex) const
 {
     QList<QWidget*> controls{m_gainSpins[bandIndex]};
-    for (int step = 0; step < kAutoCalDriveSteps; ++step) {
+    for (int step = 0; step < kDriveSteps; ++step) {
         controls << m_adjustSpins[bandIndex][step];
     }
     return controls;
@@ -965,7 +982,9 @@ QList<QWidget*> PaGainByBandPage::onAirLockedControls() const
     if (!m_onAir) {
         return {};
     }
-    QList<QWidget*> controls{m_profileCombo, m_btnNew, m_btnCopy, m_btnDelete, m_btnReset};
+    // Copy Bands writes rows of other bands, as Reset does.
+    QList<QWidget*> controls{m_profileCombo, m_btnNew, m_btnCopy, m_btnDelete, m_btnReset,
+                             m_btnCopyBands};
     for (int n = 0; n < kPaBandCount; ++n) {
         if (n != m_onAirBandIndex) {
             controls << paBandControls(n);
@@ -1009,6 +1028,12 @@ void PaGainByBandPage::applyPaSettingsGate()
     const QList<QWidget*> all = paSettingsControls();
     if (!m_paSettingsPermitted) {
         gateTransmitControls(all, false, m_paSettingsReason);
+        return;
+    }
+    // A running calibration writes its own profile copy.
+    if (m_calRunActive) {
+        gateTransmitControls(all, false,
+                             tr("Locked while the PA gain calibration runs."));
         return;
     }
     const QList<QWidget*> locked = onAirLockedControls();
@@ -1063,8 +1088,8 @@ void PaGainByBandPage::setTransmitSettingsPermittedAt(int version, bool permitte
 // the live editor surface (Phase 6+7) and the four informational warning
 // rows. When caps.hasPaProfile=false, the entire editor is disabled (combo,
 // buttons, spinbox grid, adjust matrix) and the no-PA-support banner is
-// shown. Other warnings layer independently on top. The max-power columns and
-// the auto-cal box are disabled on every radio.
+// shown. Other warnings layer independently on top. The max-power columns
+// are disabled on every radio.
 //
 // From Thetis comboRadioModel_SelectedIndexChanged (setup.cs:19812-20310
 // [v2.10.3.13+501e3f51]) — per-SKU PA tab visibility. Thetis swaps dozens
@@ -1093,13 +1118,15 @@ void PaGainByBandPage::applyCapabilityVisibility(const BoardCapabilities& caps)
     if (m_btnCopy)             { m_btnCopy->setEnabled(editorEnabled); }
     if (m_btnDelete)           { m_btnDelete->setEnabled(editorEnabled); }
     if (m_btnReset)            { m_btnReset->setEnabled(editorEnabled); }
+    if (m_btnCopyBands)        { m_btnCopyBands->setEnabled(editorEnabled); }
     if (m_newCalCheck)         { m_newCalCheck->setEnabled(editorEnabled); }
+    if (m_calPanel)            { m_calPanel->setEnabled(editorEnabled); }
     // Model-less proxy: placeholder rides the same gate as the live editor.
     if (m_placeholderLabel)    { m_placeholderLabel->setEnabled(editorEnabled); }
 
     for (int n = 0; n < kPaBandCount; ++n) {
         if (m_gainSpins[n])        { m_gainSpins[n]->setEnabled(editorEnabled); }
-        for (int step = 0; step < kAutoCalDriveSteps; ++step) {
+        for (int step = 0; step < kDriveSteps; ++step) {
             if (m_adjustSpins[n][step]) {
                 m_adjustSpins[n][step]->setEnabled(editorEnabled);
             }
@@ -1128,12 +1155,11 @@ void PaGainByBandPage::applyCapabilityVisibility(const BoardCapabilities& caps)
         m_psWarning->setVisible(caps.hasPureSignal);
     }
 
-    // ── Auto-PA-Calibrate checkbox visibility (D3) ───────────────────────
     // From Thetis setup.cs:19920 [v2.10.3.15] //N1GP G2E added:
     //   chkAutoPACalibrate.Visible = false;  (in ANAN_G2E case)
     // G2E sets allowsAutoPaCalibrate=false; all other boards default true.
-    if (m_autoCalibrateCheck) {
-        m_autoCalibrateCheck->setVisible(caps.allowsAutoPaCalibrate);
+    if (m_calPanel) {
+        m_calPanel->setVisible(caps.allowsAutoPaCalibrate && calibrationAllowedHere());
     }
 
     // ── Bypass ANAN PA Settings checkbox visibility (D4) ────────────────
@@ -1503,6 +1529,137 @@ void PaGainByBandPage::onResetDefaults()
     loadProfileIntoUi(reset);
 }
 
+QList<Band> PaGainByBandPage::differingBands(const PaProfile& source, const PaProfile& target)
+{
+    QList<Band> bands;
+    for (int n = 0; n < kPaBandCount; ++n) {
+        const Band b = static_cast<Band>(n);
+        if (!source.bandRowEquals(target, b)) {
+            bands.append(b);
+        }
+    }
+    return bands;
+}
+
+void PaGainByBandPage::onCopyBands()
+{
+    if (!m_paProfileManager || !m_profileCombo) { return; }
+    const PaProfile* active = m_paProfileManager->activeProfile();
+    if (!active) { return; }
+    const QString activeName = m_paProfileManager->activeProfileName();
+
+    // The sources are the profiles the list shows, less the active one.
+    QStringList sources;
+    for (int i = 0; i < m_profileCombo->count(); ++i) {
+        const QString name = m_profileCombo->itemText(i);
+        if (name != activeName && m_paProfileManager->profileByName(name)) {
+            sources << name;
+        }
+    }
+
+    QString sourceName;
+    QList<Band> bands;
+#ifdef NEREUS_BUILD_TESTS
+    if (m_hasCopyBandsAnswerForTest) {
+        m_hasCopyBandsAnswerForTest = false;
+        sourceName = m_copyBandsSourceForTest;
+        bands = m_copyBandsForTest;
+    } else
+#endif
+    {
+        if (sources.isEmpty()) {
+            QMessageBox::information(this, tr("Copy Bands"),
+                                     tr("There is no other profile to copy from."));
+            return;
+        }
+
+        QDialog dialog(this);
+        dialog.setWindowTitle(tr("Copy Bands"));
+        auto* layout = new QVBoxLayout(&dialog);
+        auto* intro = new QLabel(
+            tr("Copy each ticked band's row (gain, drive-step adjusts, max power) "
+               "from the chosen profile into %1. Bands whose row differs start "
+               "ticked.").arg(activeName),
+            &dialog);
+        intro->setWordWrap(true);
+        layout->addWidget(intro);
+
+        auto* form = new QFormLayout;
+        auto* sourceCombo = new QComboBox(&dialog);
+        sourceCombo->addItems(sources);
+        form->addRow(tr("From profile:"), sourceCombo);
+        layout->addLayout(form);
+
+        constexpr int kColumns = 7;
+        auto* grid = new QGridLayout;
+        std::array<QCheckBox*, kPaBandCount> checks{};
+        for (int n = 0; n < kPaBandCount; ++n) {
+            checks[n] = new QCheckBox(bandLabel(static_cast<Band>(n)), &dialog);
+            grid->addWidget(checks[n], n / kColumns, n % kColumns);
+        }
+        layout->addLayout(grid);
+
+        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel,
+                                             &dialog);
+        QPushButton* okButton = buttons->button(QDialogButtonBox::Ok);
+        okButton->setText(tr("Copy"));
+        layout->addWidget(buttons);
+        connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+        connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+
+        auto updateOk = [&checks, okButton]() {
+            bool any = false;
+            for (QCheckBox* check : checks) {
+                any = any || check->isChecked();
+            }
+            okButton->setEnabled(any);
+        };
+        auto tickDiffering = [this, &checks, sourceCombo, active, updateOk]() {
+            const PaProfile* source =
+                m_paProfileManager->profileByName(sourceCombo->currentText());
+            const QList<Band> differing =
+                source ? differingBands(*source, *active) : QList<Band>{};
+            for (int n = 0; n < kPaBandCount; ++n) {
+                checks[n]->setChecked(differing.contains(static_cast<Band>(n)));
+            }
+            updateOk();
+        };
+        for (QCheckBox* check : checks) {
+            connect(check, &QCheckBox::toggled, &dialog, updateOk);
+        }
+        connect(sourceCombo, &QComboBox::currentTextChanged, &dialog, tickDiffering);
+        tickDiffering();
+
+        if (dialog.exec() != QDialog::Accepted) {
+            return;
+        }
+        sourceName = sourceCombo->currentText();
+        for (int n = 0; n < kPaBandCount; ++n) {
+            if (checks[n]->isChecked()) {
+                bands.append(static_cast<Band>(n));
+            }
+        }
+    }
+
+    // The dialog was modal: the radio may have gone on the air, or the
+    // active profile changed, meanwhile.
+    if (m_onAir) { return; }
+    active = m_paProfileManager->activeProfile();
+    const PaProfile* source = m_paProfileManager->profileByName(sourceName);
+    if (!active || !source || sourceName == activeName || bands.isEmpty()) {
+        return;
+    }
+    PaProfile merged = *active;
+    for (Band b : bands) {
+        if (isPaEditableBand(b)) {
+            merged.copyBandFrom(*source, b);
+        }
+    }
+    m_paProfileManager->saveProfile(activeName, merged);
+    loadProfileIntoUi(merged);
+    warnIfProfileDiverged();
+}
+
 void PaGainByBandPage::onGainChanged(Band band, double value)
 {
     if (m_updatingFromProfile || !m_paProfileManager) { return; }
@@ -1571,6 +1728,323 @@ void PaGainByBandPage::onUseMaxPowerToggled(Band band, bool use)
     mutated.setMaxPowerUse(band, use);
     m_paProfileManager->saveProfile(active->name(), mutated);
 }
+
+// ---------------------------------------------------------------------------
+// PA gain calibration panel. The Core's PaGainCalibrationService runs the
+// calibration; this panel ticks bands, confirms the load, answers Go, Skip
+// and Stop, and shows progress and per-band results. The band ticks stand
+// for Thetis's chkPA160..chkPA6 (setup.designer.cs:49094-49299
+// [v2.10.3.15]).
+namespace {
+
+using CalState = PaGainCalibrationRun::State;
+using CalStatus = PaGainCalibrationRun::BandStatus;
+
+constexpr std::array<Band, PaGainByBandPage::kCalBandCount> kCalBands = {
+    Band::Band160m, Band::Band80m, Band::Band60m, Band::Band40m,
+    Band::Band30m,  Band::Band20m, Band::Band17m, Band::Band15m,
+    Band::Band12m,  Band::Band10m, Band::Band6m,
+};
+
+enum CalColumn { kCalColBand, kCalColStatus, kCalColGainBefore, kCalColGainAfter, kCalColWatts, kCalColCount };
+
+QString calStatusText(const PaGainCalibrationRun::BandResult& r)
+{
+    switch (r.status) {
+        case CalStatus::Pending:         return QObject::tr("Pending");
+        case CalStatus::Complete:        return QObject::tr("Complete");
+        case CalStatus::OutsideTolerance: return QObject::tr("Outside tolerance");
+        case CalStatus::HeadroomReached: return QObject::tr("Headroom reached");
+        case CalStatus::Skipped:         return QObject::tr("Skipped");
+        case CalStatus::Stopped:         return r.stopReason;
+        case CalStatus::NotReached:      return QObject::tr("Not reached");
+    }
+    return {};
+}
+
+} // namespace
+
+void PaGainByBandPage::buildCalibrationPanel()
+{
+    m_calPanel = new QGroupBox(tr("PA Gain Calibration"), this);
+    m_calPanel->setObjectName(QStringLiteral("paGainCalibrationPanel"));
+    auto* column = new QVBoxLayout(m_calPanel);
+
+    auto* intro = new QLabel(tr(
+        "Keys TUNE on each ticked band into a dummy load, from low to high power: "
+        "each 10 W drive step first, then Max Power after a second Go. Each step is "
+        "keyed again until it reads right. Results go into a new copy of the active "
+        "PA profile."), m_calPanel);
+    intro->setWordWrap(true);
+    column->addWidget(intro);
+
+    // Two rows: the eleven bands in one row are wider than the page in an
+    // 820 px Setup window.
+    constexpr int kBandsPerRow = 6;
+    auto* bandGrid = new QGridLayout();
+    for (size_t i = 0; i < kCalBands.size(); ++i) {
+        auto* check = new QCheckBox(bandLabel(kCalBands[i]), m_calPanel);
+        // 6 m is left out until its Max Power is known on the bench.
+        check->setChecked(kCalBands[i] != Band::Band6m);
+        m_calBandChecks[i] = check;
+        bandGrid->addWidget(check, int(i) / kBandsPerRow, int(i) % kBandsPerRow);
+    }
+    bandGrid->setColumnStretch(kBandsPerRow, 1);
+    column->addLayout(bandGrid);
+
+    auto* buttonRow = new QHBoxLayout();
+    m_calStartButton = new QPushButton(tr("Start"), m_calPanel);
+    m_calGoButton = new QPushButton(tr("Go"), m_calPanel);
+    m_calSkipButton = new QPushButton(tr("Skip band"), m_calPanel);
+    m_calStopButton = new QPushButton(tr("Stop"), m_calPanel);
+    m_calStopButton->setShortcut(QKeySequence(Qt::Key_Escape));
+    m_calStopButton->setToolTip(tr("Unkey and stop the calibration (Esc)."));
+    for (QPushButton* b : {m_calStartButton, m_calGoButton, m_calSkipButton, m_calStopButton}) {
+        buttonRow->addWidget(b);
+    }
+    buttonRow->addStretch(1);
+    column->addLayout(buttonRow);
+
+    m_calPromptLabel = new QLabel(m_calPanel);
+    m_calPromptLabel->setWordWrap(true);
+    column->addWidget(m_calPromptLabel);
+
+    m_calProgressLabel = new QLabel(m_calPanel);
+    m_calProgressLabel->setStyleSheet(QStringLiteral(
+        "QLabel { color: %1; }").arg(Style::kTextScale));
+    column->addWidget(m_calProgressLabel);
+
+    auto* keepRow = new QHBoxLayout();
+    m_calKeepButton = new QPushButton(tr("Keep calibration profile"), m_calPanel);
+    m_calRevertButton = new QPushButton(tr("Revert to previous profile"), m_calPanel);
+    keepRow->addWidget(m_calKeepButton);
+    keepRow->addWidget(m_calRevertButton);
+    keepRow->addStretch(1);
+    column->addLayout(keepRow);
+
+    m_calResultTable = new QTableWidget(0, kCalColCount, m_calPanel);
+    m_calResultTable->setHorizontalHeaderLabels({tr("Band"), tr("Status"), tr("Gain before (dB)"),
+                                                 tr("Gain after (dB)"), tr("Full drive (W)")});
+    m_calResultTable->verticalHeader()->setVisible(false);
+    m_calResultTable->horizontalHeader()->setStretchLastSection(true);
+    m_calResultTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    column->addWidget(m_calResultTable);
+
+    contentLayout()->insertWidget(contentLayout()->count() - 1, m_calPanel);
+
+    connect(m_calStartButton, &QPushButton::clicked, this, &PaGainByBandPage::onCalStart);
+    connect(m_calGoButton, &QPushButton::clicked, this, [this]() {
+        // Disabled until the call returns, so a second press cannot key twice.
+        m_calGoButton->setEnabled(false);
+        requestCalibration(&RadioModel::requestPaGainCalibrationGo);
+    });
+    connect(m_calSkipButton, &QPushButton::clicked, this, [this]() {
+        requestCalibration(&RadioModel::requestPaGainCalibrationSkip);
+    });
+    connect(m_calStopButton, &QPushButton::clicked, this, [this]() {
+        requestCalibration(&RadioModel::requestPaGainCalibrationStop);
+    });
+    connect(m_calKeepButton, &QPushButton::clicked, this, [this]() {
+        requestCalibration([](RadioModel& radio) { radio.answerPaGainCalibrationKeep(true); });
+    });
+    connect(m_calRevertButton, &QPushButton::clicked, this, [this]() {
+        requestCalibration([](RadioModel& radio) { radio.answerPaGainCalibrationKeep(false); });
+    });
+
+    RadioModel* radio = model();
+    const bool boardAllows = radio ? radio->boardCapabilities().allowsAutoPaCalibrate : true;
+    m_calPanel->setVisible(boardAllows && calibrationAllowedHere());
+    refreshCalUi();
+}
+
+bool PaGainByBandPage::calibrationAllowedHere()
+{
+    RadioModel* radio = model();
+    return radio == nullptr || PaGainCalibrationService::radioRefusal(*radio).isEmpty();
+}
+
+void PaGainByBandPage::requestCalibration(const std::function<void(RadioModel&)>& request)
+{
+    if (RadioModel* radio = model()) {
+        request(*radio);
+    }
+    refreshCalUi();
+}
+
+QVector<Band> PaGainByBandPage::tickedCalBands() const
+{
+    QVector<Band> bands;
+    for (size_t i = 0; i < kCalBands.size(); ++i) {
+        if (m_calBandChecks[i] && m_calBandChecks[i]->isChecked()) {
+            bands.append(kCalBands[i]);
+        }
+    }
+    return bands;
+}
+
+bool PaGainByBandPage::confirmCalibrationLoad()
+{
+#ifdef NEREUS_BUILD_TESTS
+    if (m_loadConfirmForTest.has_value()) {
+        const bool confirmed = *m_loadConfirmForTest;
+        m_loadConfirmForTest.reset();
+        return confirmed;
+    }
+#endif
+    QMessageBox box(QMessageBox::Warning, tr("PA Gain Calibration"),
+                    tr("The radio will transmit at full power on each ticked band.\n\n"
+                       "Connect a dummy load rated for the radio's full power to the "
+                       "antenna port in use, then press OK."),
+                    QMessageBox::Ok | QMessageBox::Cancel, this);
+    box.setDefaultButton(QMessageBox::Cancel);
+    return box.exec() == QMessageBox::Ok;
+}
+
+void PaGainByBandPage::onCalStart()
+{
+    RadioModel* radio = model();
+    if (radio == nullptr) {
+        return;
+    }
+    const QVector<Band> bands = tickedCalBands();
+    if (bands.isEmpty()) {
+        m_calMessage = tr("Tick at least one band to calibrate.");
+        refreshCalUi();
+        return;
+    }
+    if (!confirmCalibrationLoad()) {
+        return;
+    }
+    m_calMessage = radio->requestStartPaGainCalibration(bands);
+    refreshCalUi();
+}
+
+void PaGainByBandPage::refreshCalUi()
+{
+    if (m_calPanel == nullptr) {
+        return;
+    }
+    RadioModel* radio = model();
+    const PaGainCalibrationRun* run = radio ? radio->paGainCalibrationRun() : nullptr;
+    const CalState state = run ? run->state() : CalState::Idle;
+    const bool active = run && run->isActive();
+    const bool prompt = state == CalState::AwaitSteps || state == CalState::AwaitFull;
+    const bool keying = state == CalState::StepsKeying || state == CalState::FullKeying;
+    const bool askKeep = state == CalState::AskKeep;
+
+    for (QCheckBox* check : m_calBandChecks) {
+        if (check) {
+            check->setEnabled(!active);
+        }
+    }
+    m_calStartButton->setEnabled(radio != nullptr && !active);
+    m_calGoButton->setEnabled(prompt);
+    m_calSkipButton->setEnabled(prompt);
+    m_calStopButton->setEnabled(prompt || keying);
+    m_calKeepButton->setVisible(askKeep);
+    m_calRevertButton->setVisible(askKeep);
+
+    const QString band = run ? bandLabel(run->currentBand()) : QString();
+    const QString reason = run ? run->message() : QString();
+    QString text;
+    switch (state) {
+        case CalState::Idle:
+            text = m_calMessage;
+            break;
+        case CalState::AwaitSteps:
+            text = tr("%1: drive steps. Press Go to key TUNE from 10 W up to the last step "
+                      "below Max Power, or Skip band to leave this band out.").arg(band);
+            break;
+        case CalState::AwaitFull:
+            text = tr("%1: full power. Press Go to key TUNE at %2 W, or Skip band to leave "
+                      "this band out; its PA gain values are written only after this step.")
+                       .arg(band).arg(run->targetWatts());
+            break;
+        case CalState::StepsKeying:
+        case CalState::FullKeying:
+            text = tr("%1: keyed. Press Stop or Esc to unkey.").arg(band);
+            break;
+        case CalState::AskKeep:
+            text = tr("%1\nKeep the calibration profile active, or go back to the previous "
+                      "profile? The calibration profile stays in the list either way.")
+                       .arg(reason);
+            break;
+        case CalState::Done:
+            text = reason.isEmpty() ? tr("Calibration finished.") : reason;
+            break;
+    }
+    if (prompt && !reason.isEmpty()) {
+        text = reason + QLatin1Char('\n') + text;
+    }
+    m_calPromptLabel->setText(text);
+
+    if (keying && run) {
+        const QString phase = state == CalState::FullKeying ? tr("full power") : tr("drive steps");
+        m_calProgressLabel->setText(
+            tr("%1 | %2 | target %3 W | forward %4 W | SWR %5 | reading %6")
+                .arg(band, phase)
+                .arg(run->targetWatts())
+                .arg(run->liveForwardWatts(), 0, 'f', 1)
+                .arg(run->liveSwr(), 0, 'f', 2)
+                .arg(run->readingCount() + 1));
+    } else {
+        m_calProgressLabel->clear();
+    }
+
+    QList<QStringList> rows;
+    if (run && state != CalState::Idle) {
+        for (const auto& r : run->results()) {
+            QString status = calStatusText(r);
+            if (r.status == CalStatus::HeadroomReached) {
+                status += QStringLiteral(" (%1 W)").arg(r.fullDriveWatts, 0, 'f', 1);
+            }
+            rows.append(QStringList{
+                bandLabel(r.band), status,
+                QString::number(double(r.gainBefore), 'f', 2),
+                QString::number(double(r.gainAfter), 'f', 2),
+                r.fullDriveWatts > 0.0 ? QString::number(r.fullDriveWatts, 'f', 1) : QString()});
+        }
+    }
+    // The run refreshes on every meter sample while keyed; rebuild the table
+    // only when a result changed.
+    if (rows != m_calResultCells) {
+        m_calResultCells = rows;
+        m_calResultTable->setRowCount(int(rows.size()));
+        for (int row = 0; row < rows.size(); ++row) {
+            for (int col = 0; col < kCalColCount; ++col) {
+                m_calResultTable->setItem(row, col, new QTableWidgetItem(rows[row][col]));
+            }
+        }
+    }
+    m_calResultTable->setVisible(!rows.isEmpty());
+
+    if (active != m_calRunActive) {
+        m_calRunActive = active;
+        applyPaSettingsGate();
+    }
+}
+
+void PaGainByBandPage::hideEvent(QHideEvent* event)
+{
+    SetupPage::hideEvent(event);
+    RadioModel* radio = model();
+    const PaGainCalibrationRun* run = radio ? radio->paGainCalibrationRun() : nullptr;
+    if (run && run->isActive() && run->state() != CalState::AskKeep) {
+        radio->requestPaGainCalibrationStop();
+    }
+}
+
+#ifdef NEREUS_BUILD_TESTS
+QCheckBox* PaGainByBandPage::calibrationBandCheckForTest(Band b) const
+{
+    for (size_t i = 0; i < kCalBands.size(); ++i) {
+        if (kCalBands[i] == b) {
+            return m_calBandChecks[i];
+        }
+    }
+    return nullptr;
+}
+#endif  // NEREUS_BUILD_TESTS
 
 // ── Wiring helpers ───────────────────────────────────────────────────────────
 

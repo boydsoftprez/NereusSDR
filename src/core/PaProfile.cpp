@@ -19,6 +19,9 @@
 //                 and produced audio_volume = 1.0 on out-of-range
 //                 Band casts).  J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
+//   2026-12-09 — copyBandFrom() and bandRowEquals() (NereusSDR-original)
+//                 for the PA Gain page's Copy Bands. Simo (IU3QEZ),
+//                 AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 // --- From setup.cs ---
@@ -262,6 +265,31 @@ void PaProfile::copySettings(const PaProfile& other) {
     m_gainAdjust   = other.m_gainAdjust;
     m_maxPower     = other.m_maxPower;
     m_useMaxPower  = other.m_useMaxPower;
+}
+
+// ── copyBandFrom / bandRowEquals ───────────────────────────────────────────
+//
+// NereusSDR-original: copySettings for one band's row.
+void PaProfile::copyBandFrom(const PaProfile& other, Band b) {
+    if (!inRange(b)) {
+        return;
+    }
+    const int idx = static_cast<int>(b);
+    m_gainValues[idx]  = other.m_gainValues[idx];
+    m_gainAdjust[idx]  = other.m_gainAdjust[idx];
+    m_maxPower[idx]    = other.m_maxPower[idx];
+    m_useMaxPower[idx] = other.m_useMaxPower[idx];
+}
+
+bool PaProfile::bandRowEquals(const PaProfile& other, Band b) const noexcept {
+    if (!inRange(b)) {
+        return true;
+    }
+    const int idx = static_cast<int>(b);
+    return m_gainValues[idx] == other.m_gainValues[idx]
+        && m_gainAdjust[idx] == other.m_gainAdjust[idx]
+        && m_maxPower[idx] == other.m_maxPower[idx]
+        && m_useMaxPower[idx] == other.m_useMaxPower[idx];
 }
 
 // ── resetGainDefaultsForModel ──────────────────────────────────────────────

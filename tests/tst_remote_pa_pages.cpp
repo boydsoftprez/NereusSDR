@@ -45,6 +45,7 @@
 #include <QCoreApplication>
 #include <QDoubleSpinBox>
 #include <QFile>
+#include <QGroupBox>
 #include <QLabel>
 #include <QListWidget>
 #include <QPushButton>
@@ -435,8 +436,8 @@ void TstRemotePaPages::paKeysRefusedOnTheAirForAWindowThatDoesNotTransmit()
 
 // B5.15: PA Gain in a remote window shows the Core's bank and changes it;
 // the Core's own change shows on the page; on the air a change is refused
-// and the page goes back to the Core's value; auto-calibrate stays
-// disabled.
+// and the page goes back to the Core's value; the PA gain calibration
+// panel stays hidden.
 void TstRemotePaPages::remotePaGainPageShowsAndChangesTheCoresBank()
 {
     Session s(m_securityDir.path(), this, /*coreUsesProcessSettings=*/false);
@@ -451,8 +452,10 @@ void TstRemotePaPages::remotePaGainPageShowsAndChangesTheCoresBank()
     QComboBox* combo = page.profileComboForTest();
     QDoubleSpinBox* gain20 = page.gainSpinForTest(Band::Band20m);
     QDoubleSpinBox* max20 = page.maxPowerSpinForTest(Band::Band20m);
-    QCheckBox* autoCal = page.autoCalibrateCheckForTest();
+    QGroupBox* autoCal = page.calibrationPanelForTest();
     QVERIFY(combo && gain20 && max20 && autoCal);
+    // The calibration keys the Core's radio: a remote window never shows it.
+    QVERIFY(!autoCal->isVisibleTo(&page));
 
     // Closed until the dialog pushes the version 6 gate, with its reason.
     QVERIFY(!gain20->isEnabled());
@@ -461,12 +464,9 @@ void TstRemotePaPages::remotePaGainPageShowsAndChangesTheCoresBank()
     page.setTransmitPermitted(false, kTransmitReason);
     QVERIFY(gain20->isEnabled() && combo->isEnabled() && !max20->isEnabled());
     QVERIFY(page.newButtonForTest()->isEnabled());
-    // Auto-Calibrate is disabled everywhere, for its own reason.
-    QVERIFY(!autoCal->isEnabled());
-    QVERIFY(!autoCal->toolTip().isEmpty() && autoCal->toolTip() != kTransmitReason);
-    // A capability pass does not reopen it.
+    // A capability pass does not show the calibration panel.
     page.applyCapabilityVisibility(s.window.boardCapabilities());
-    QVERIFY(!autoCal->isEnabled());
+    QVERIFY(!autoCal->isVisibleTo(&page));
     QVERIFY(gain20->isEnabled());
 
     // The Core's values.

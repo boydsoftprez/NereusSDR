@@ -38,6 +38,11 @@
 //                 a window's change applies on the Core at once (the "diy"
 //                 hardware reload). J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
+//   2026-12-08 - PA gain calibration: the Core's PaGainCalibrationService,
+//                its start / go / skip / stop / keep calls, the run it
+//                exposes, paGainCalStateChanged, and a PA telemetry sample
+//                count (paTelemetrySampleCount). Simo (IU3QEZ), AI-assisted
+//                via Anthropic Claude Code.
 //   2026-12-07 - Zero beat: zeroBeatAvailable, requestZeroBeat (the Core's
 //                ZeroBeatService locally, the zeroBeat verb in a remote
 //                window) and zeroBeatRefused. Simo (IU3QEZ), AI-assisted
@@ -5344,6 +5349,21 @@ public:
     void clearStationLevelCal();
     // The Core's run (created on first use). Null on a Remote model.
     class LevelCalibrationService* levelCalibrationServiceForTest();
+    // PA gain calibration (local window only): the Core's run over the
+    // ticked bands, answered at each band's prompts. Empty when it started,
+    // otherwise the reason it did not.
+    QString requestStartPaGainCalibration(const QVector<Band>& bands);
+    void requestPaGainCalibrationGo();
+    void requestPaGainCalibrationSkip();
+    void requestPaGainCalibrationStop();
+    void answerPaGainCalibrationKeep(bool keep);
+    // The run's state and results; null on a Remote model or before the
+    // first start.
+    const class PaGainCalibrationRun* paGainCalibrationRun() const;
+    // The Core's service (created on first use). Null on a Remote model.
+    class PaGainCalibrationService* paGainCalibrationService();
+    // A count that changes on every PA telemetry sample, transmitting or not.
+    quint64 paTelemetrySampleCount() const { return m_paTelemetrySamples; }
     // Zero beat, Thetis btnZeroBeat_Click (console.cs:36095-36182
     // [v2.10.3.15]) on one slice (-1: the active slice). Available always
     // locally, in a remote window when its Core offers zeroBeat. Empty when
@@ -5396,6 +5416,8 @@ signals:
     // levelCalRunning / levelCalPercent / levelCalMessage /
     // levelCalSucceeded changed.
     void levelCalStateChanged();
+    // The PA gain calibration run changed state, prompt, reading or result.
+    void paGainCalStateChanged();
     // Remote window: the Core refused a start this window sent.
     void levelCalibrationRefused(const QString& reason);
     // Remote window: the Core refused a zero beat this window sent.
@@ -9540,6 +9562,10 @@ private:
     // Level Cal: the Core's run (local role), created on first use.
     class LevelCalibrationService* levelCalibrationService();
     class LevelCalibrationService* m_levelCalService{nullptr};
+    // PA gain calibration: the Core's run (local role), created on first
+    // use and destroyed first in ~RadioModel, since its teardown reaches
+    // this model.
+    std::unique_ptr<class PaGainCalibrationService> m_paGainCalService;
     // A remote window's copy of the Core's run.
     bool m_stationLevelCalRunning{false};
     int m_stationLevelCalPercent{0};
@@ -10541,6 +10567,7 @@ private:
     PaRawAdc m_paRawAdc;
     // The watt meter correction the last raw reading was announced with.
     double m_paRawWattCorrection{1.0};
+    quint64 m_paTelemetrySamples{0};
     int m_stationDspAssetVersion{0};
     qint64 m_dspOptionsLastApplyMs{0};
     bool m_stationRadioChangeUnderway{false};

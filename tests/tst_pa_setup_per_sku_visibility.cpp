@@ -332,8 +332,8 @@ void TstPaSetupPerSkuVisibility::puresignal_radio_shows_ps_warning()
 //
 // From Thetis setup.cs:19920 [v2.10.3.15] //N1GP G2E added:
 //   chkAutoPACalibrate.Visible = false  (in the ANAN_G2E radio-model case)
-// G2E: allowsAutoPaCalibrate=false  → checkbox hidden.
-// Standard boards: allowsAutoPaCalibrate=true (default) → checkbox visible.
+// G2E: allowsAutoPaCalibrate=false  → calibration panel hidden.
+// Standard boards: allowsAutoPaCalibrate=true (default) → panel visible.
 
 // G2E-like caps (allowsAutoPaCalibrate=false) must hide the checkbox.
 void TstPaSetupPerSkuVisibility::anan_g2e_hides_auto_calibrate_checkbox()
@@ -345,12 +345,12 @@ void TstPaSetupPerSkuVisibility::anan_g2e_hides_auto_calibrate_checkbox()
     caps.allowsAutoPaCalibrate = false;  // G2E flag
     page.applyCapabilityVisibility(caps);
 
-    auto* check = page.autoCalibrateCheckForTest();
-    QVERIFY2(check != nullptr, "m_autoCalibrateCheck must exist");
+    auto* check = page.calibrationPanelForTest();
+    QVERIFY2(check != nullptr, "m_calPanel must exist");
     // Use isVisibleTo(&page) so we test visibility relative to the page
     // widget rather than the full ancestor chain (page is unshown in tests).
     QVERIFY2(!check->isVisibleTo(&page),
-             "G2E (allowsAutoPaCalibrate=false) must hide chkAutoPACalibrate");
+             "G2E (allowsAutoPaCalibrate=false) must hide the PA gain calibration panel");
 }
 
 // Standard board (allowsAutoPaCalibrate=true) must leave the checkbox visible.
@@ -363,10 +363,10 @@ void TstPaSetupPerSkuVisibility::standard_board_shows_auto_calibrate_checkbox()
     caps.allowsAutoPaCalibrate = true;  // default for all non-G2E boards
     page.applyCapabilityVisibility(caps);
 
-    auto* check = page.autoCalibrateCheckForTest();
-    QVERIFY2(check != nullptr, "m_autoCalibrateCheck must exist");
+    auto* check = page.calibrationPanelForTest();
+    QVERIFY2(check != nullptr, "m_calPanel must exist");
     QVERIFY2(check->isVisibleTo(&page),
-             "Standard board (allowsAutoPaCalibrate=true) must show chkAutoPACalibrate");
+             "Standard board (allowsAutoPaCalibrate=true) must show the PA gain calibration panel");
 }
 
 // ── D4: chkBypassANANPASettings visibility ────────────────────────────────

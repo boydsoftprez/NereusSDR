@@ -2342,6 +2342,13 @@ const QList<AppSideReason>& appSideReasons()
         // Setup page only; never sent to an app.
         {"src/core/hotkeys/HotKeyDeviceBindings.cpp", "turnRefusal",
          "a knob binding's refusal, shown on the local Knobs Setup page only"},
+        // PA gain calibration: it runs only from the radio's own window (a
+        // Remote model is refused first), so its refusals show on that
+        // window's PA Gain page and are never sent to an app.
+        {"src/core/PaGainCalibrationService.cpp", "radioRefusal",
+         "the PA gain calibration's refusal, shown on the local PA Gain page only"},
+        {"src/core/PaGainCalibrationService.cpp", "availabilityRefusal",
+         "the PA gain calibration's refusal, shown on the local PA Gain page only"},
         {"src/core/session/RemoteTransmitClient.h", "micSourceReason",
          "this window's pending/refused source getter; Core sentences scanned at their source"},
         {"src/models/RadioModel.cpp", "micSourceChangeReason",

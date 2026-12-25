@@ -1,0 +1,566 @@
+// =================================================================
+// src/core/PaGainCalibrationService.cpp  (NereusSDR)
+// =================================================================
+//
+// no-port-check: NereusSDR-original; Thetis files are cited only for facts
+// (the copy's model and name rules, the max_pwr table), no logic is ported.
+//
+// NereusSDR-original. See PaGainCalibrationService.h.
+//
+// Modification history (NereusSDR):
+//   2026-12-08 - Written by Simo (IU3QEZ), with AI-assisted transformation
+//                via Anthropic Claude Code.
+// =================================================================
+
+#include "core/PaGainCalibrationService.h"
+
+#include "core/BoardCapabilities.h"
+#include "core/LogCategories.h"
+#include "core/MoxController.h"
+#include "core/PaProfile.h"
+#include "core/PaProfileManager.h"
+#include "core/PureSignal.h"
+#include "core/RadioStatus.h"
+#include "core/safety/SwrProtectionController.h"
+#include "core/safety/TxRefusal.h"
+#include "models/RadioModel.h"
+#include "models/SliceModel.h"
+#include "models/TransmitModel.h"
+
+#include <QDate>
+#include <QPointer>
+#include <QRegularExpression>
+#include <QTimer>
+
+#include <algorithm>
+#include <array>
+#include <map>
+#include <memory>
+
+namespace NereusSDR {
+
+namespace {
+
+constexpr int kHfBandCount = 11;  // Band160m .. Band6m
+constexpr float kMaxPowerUnset = 0.5f;
+// The tune slider's top on every radio but the HL2 (TransmitModel::
+// setTunePowerForBand clamps to 100); Thetis calibrates at most at 100 W
+// too (console.cs:10283 [v2.10.3.15] max_pwr).
+constexpr double kTuneSliderMaxWatts = 100.0;
+// After a stop while keyed, the radio state is put back once the TX to RX
+// walk and the TUNE-off settle are over: polled at this interval, for at
+// most kRestoreWaitMaxMs.
+constexpr int kRestorePollMs = 20;
+constexpr int kRestoreWaitMaxMs = 2000;
+
+} // namespace
+
+// The Core's radio as PaGainCalibrationHost. Everything it changes is saved
+// in prepare() and on the first visit to a band, and put back in
+// restoreRadioState().
+class PaGainCalibrationService::ModelHost final : public PaGainCalibrationHost {
+public:
+    explicit ModelHost(RadioModel* model)
+        : m_model(model)
+    {
+    }
+    ~ModelHost() override
+    {
+        if (m_restorePending) {
+            applyRestore();
+        }
+    }
+
+    // While true, restoreRadioState() puts the radio back at once, even
+    // while it still transmits: the connection or the model is going away.
+    // Setting it applies a restore that is still waiting.
+    void setRestoreAtOnce(bool atOnce)
+    {
+        m_restoreAtOnce = atOnce;
+        if (atOnce && m_restorePending) {
+            applyRestore();
+        }
+    }
+
+    bool radioLive() const override { return m_model->isConnected(); }
+
+    QString prepare() override
+    {
+        if (m_restorePending) {
+            return QStringLiteral(
+                "The radio is still being put back after the last calibration. Try again.");
+        }
+        SliceModel* slice = m_model->txBoundSlice();
+        if (slice == nullptr) {
+            return QStringLiteral("There is no transmit slice to calibrate on.");
+        }
+        // SliceModel::setFrequency ignores a locked slice, so the run could
+        // not move it to each band.
+        if (slice->locked()) {
+            return QStringLiteral("Unlock the transmit slice before calibrating PA gain.");
+        }
+        PaProfileManager* bank = m_model->paProfileManager();
+        const PaProfile* source = bank ? bank->activeProfile() : nullptr;
+        if (source == nullptr) {
+            return QStringLiteral("There is no active PA profile to copy.");
+        }
+
+        m_sourceName = bank->activeProfileName();
+        const HPSDRModel model = m_model->hardwareProfile().model;
+        for (int i = 0; i < kHfBandCount; ++i) {
+            const Band b = static_cast<Band>(i);
+            const float stored = source->getMaxPower(b);
+            const double maxPower = stored > kMaxPowerUnset
+                ? double(stored)
+                : PaGainCalibrationService::defaultMaxPowerWatts(model, b);
+            m_maxPower[size_t(i)] = std::min(maxPower, kTuneSliderMaxWatts);
+        }
+
+        // The copy: as the PA page's Copy (setup.cs:23055-23070 [v2.10.3.15]),
+        // a profile tied to no model holding the active profile's values.
+        m_copyName = PaGainCalibrationService::copyName(
+            m_sourceName, QDate::currentDate().toString(QStringLiteral("yyyy-MM-dd")),
+            bank->profileNames());
+        m_work = PaProfile(m_copyName, HPSDRModel::FIRST, /*isFactoryDefault=*/false);
+        m_work.copySettings(*source);
+        if (!bank->saveProfile(m_copyName, m_work) || !bank->setActiveProfile(m_copyName)) {
+            bank->deleteProfile(m_copyName);
+            bank->setActiveProfile(m_sourceName);
+            return QStringLiteral("The calibration profile could not be saved.");
+        }
+
+        m_slice = slice;
+        TransmitModel& tx = m_model->transmitModel();
+        m_saved = Saved{};
+        m_saved.frequencyHz = slice->frequency();
+        m_saved.mode = slice->dspMode();
+        m_saved.xit = slice->xitEnabled();
+        m_saved.tuneSource = tx.tuneDrivePowerSource();
+        m_saved.tuneLimit = tx.tunePowerLimit();
+        if (PureSignal* ps = m_model->pureSignal()) {
+            m_saved.psEnabled = ps->isEnabled();
+            m_saved.psAuto = ps->isAutoCalEnabled();
+        }
+        m_visited.clear();
+
+        // Drive comes from the transmitting band's tune power.
+        tx.setTuneDrivePowerSource(DrivePowerSource::TuneSlider);
+        // XIT moves the carrier off the calibration frequency.
+        slice->setXitEnabled(false);
+        // A PA gain change makes the old correction wrong; PS-A off first so
+        // it does not re-engage the correction.
+        if (PureSignal* ps = m_model->pureSignal()) {
+            if (m_saved.psAuto) {
+                ps->setAutoCalEnabled(false);
+            }
+            if (m_saved.psEnabled) {
+                ps->setEnabled(false);
+            }
+        }
+        return {};
+    }
+
+    void restoreRadioState() override
+    {
+        // The run unkeys before it restores; a TUNE it did not end is ended
+        // here, once.
+        if (m_model->isTune() && !m_unkeyRequested) {
+            m_model->setTune(false);
+            m_unkeyRequested = true;
+        }
+        if (m_restoreAtOnce || !stillKeyed()) {
+            applyRestore();
+            return;
+        }
+        // Moving the slice while the carrier is still on would retune the
+        // TX path under power, and RadioModel does not re-derive the TX
+        // band from a frequency change made while transmitting.
+        m_restorePending = true;
+        m_restoreWaitedMs = 0;
+        scheduleRestoreCheck();
+    }
+
+    void applyRestore()
+    {
+        m_restorePending = false;
+        TransmitModel& tx = m_model->transmitModel();
+        for (const auto& [index, band] : m_visited) {
+            const Band b = static_cast<Band>(index);
+            tx.setTunePowerForBand(b, band.tunePower);
+            tx.setLimitTunePowerForBand(b, band.tuneLimit);
+        }
+        if (m_slice) {
+            m_slice->setFrequency(m_saved.frequencyHz);
+            if (m_slice->dspMode() != m_saved.mode) {
+                m_slice->setDspMode(m_saved.mode);
+            }
+            m_slice->setXitEnabled(m_saved.xit);
+        }
+        tx.setTuneDrivePowerSource(m_saved.tuneSource);
+        tx.setTunePowerLimit(m_saved.tuneLimit);
+        if (PureSignal* ps = m_model->pureSignal()) {
+            if (m_saved.psEnabled) {
+                ps->setEnabled(true);
+            }
+            if (m_saved.psAuto) {
+                ps->setAutoCalEnabled(true);
+            }
+        }
+        m_visited.clear();
+    }
+
+    void endCopy(CopyOutcome outcome) override
+    {
+        PaProfileManager* bank = m_model->paProfileManager();
+        if (bank == nullptr || outcome == CopyOutcome::Keep) {
+            return;
+        }
+        if (!bank->setActiveProfile(m_sourceName)) {
+            qCWarning(lcDsp) << "PA gain calibration: could not make" << m_sourceName
+                             << "the active PA profile again";
+        }
+        if (outcome == CopyOutcome::Delete) {
+            bank->deleteProfile(m_copyName);
+        }
+    }
+
+    bool selectBand(Band band) override
+    {
+        if (!m_slice || m_model->txBoundSlice() != m_slice) {
+            return false;
+        }
+        // From Thetis console.cs:10254-10255 [v2.10.3.15]: the run transmits
+        // in USB; applyRestore puts the saved mode back, as console.cs:10385.
+        //   DSPMode dsp_mode = _rx1_dsp_mode;			// save current wdsp mode
+        //   RX1DSPMode = DSPMode.USB;					// set wdsp mode to CWL
+        // Set before every key-down, as the frequency is. LSB, for one, is
+        // refused on 60 m in the United States region (BandPlanGuard).
+        if (m_slice->dspMode() != DSPMode::USB) {
+            m_slice->setDspMode(DSPMode::USB);
+        }
+        const double hz = PaGainCalibrationRun::bandFrequencyHz(band);
+        m_slice->setFrequency(hz);
+        return m_slice->dspMode() == DSPMode::USB && m_slice->frequency() == hz;
+    }
+
+    void setTunePower(Band band, int watts) override
+    {
+        TransmitModel& tx = m_model->transmitModel();
+        const int index = static_cast<int>(band);
+        if (m_visited.find(index) == m_visited.end()) {
+            m_visited[index] = Visited{tx.tunePowerForBand(band), tx.limitTunePowerForBand(band)};
+        }
+        if (tx.limitTunePowerForBand(band) < watts) {
+            tx.setLimitTunePowerForBand(band, watts);
+        }
+        if (tx.tunePowerLimit() < watts) {
+            tx.setTunePowerLimit(watts);
+        }
+        tx.setTunePowerForBand(band, watts);
+    }
+
+    QString keyTune() override
+    {
+        // TUNE off completes about 100 ms after the radio is back in
+        // receive (RadioModel m_tuneOffSettleMs); setTune(true) before then
+        // would not start a new key-down.
+        if (m_model->isTune()) {
+            return QStringLiteral("The previous TUNE has not ended. Press Go again.");
+        }
+        // A band-plan or interlock refusal inside the MOX walk arrives as
+        // MoxController::moxRefused, not tuneRefused (RadioModel::setTune).
+        QString tuneReason;
+        TxRefusal moxRefusal;
+        const QMetaObject::Connection tuneCapture = QObject::connect(
+            m_model, &RadioModel::tuneRefused, m_model,
+            [&tuneReason](const QString& reason) { tuneReason = reason; });
+        QMetaObject::Connection moxCapture;
+        if (MoxController* mox = m_model->moxController()) {
+            moxCapture = QObject::connect(
+                mox, &MoxController::moxRefused, m_model,
+                [&moxRefusal](const TxRefusal& refusal) { moxRefusal = refusal; });
+        }
+        m_unkeyRequested = false;
+        m_model->setTune(true, KeyerIdentity::station(PttMode::Manual));
+        QObject::disconnect(tuneCapture);
+        QObject::disconnect(moxCapture);
+        if (m_model->isTune()) {
+            return {};
+        }
+        if (!moxRefusal.isEmpty()) {
+            return moxRefusal.text;
+        }
+        if (!tuneReason.isEmpty()) {
+            return tuneReason;
+        }
+        return QStringLiteral("The radio did not key TUNE.");
+    }
+
+    void unkeyTune() override
+    {
+        if (m_model->isTune() && !m_unkeyRequested) {
+            m_model->setTune(false);
+            m_unkeyRequested = true;
+        }
+    }
+
+    double forwardWatts() const override { return m_model->radioStatus().forwardPowerWatts(); }
+    double reflectedWatts() const override
+    {
+        return m_model->radioStatus().reflectedPowerWatts();
+    }
+    quint64 telemetrySample() const override { return m_model->paTelemetrySampleCount(); }
+    double protectFactor() const override { return m_model->swrProt().protectFactor(); }
+    bool highSwr() const override { return m_model->swrProt().highSwr(); }
+    double swrLimit() const override { return m_model->swrProt().limit(); }
+
+    bool copyIsActive() const override
+    {
+        const PaProfileManager* bank = m_model->paProfileManager();
+        return bank != nullptr && bank->activeProfileName() == m_copyName;
+    }
+    float baseGain(Band band) const override { return m_work.getGainForBand(band); }
+    void setBaseGain(Band band, float gainDb) override { m_work.setGainForBand(band, gainDb); }
+    float adjust(Band band, int step) const override { return m_work.getAdjust(band, step); }
+    void setAdjust(Band band, int step, float gainDb) override
+    {
+        m_work.setAdjust(band, step, gainDb);
+    }
+    void saveCopy() override
+    {
+        if (PaProfileManager* bank = m_model->paProfileManager()) {
+            bank->saveProfile(m_copyName, m_work);
+        }
+    }
+    double maxPowerWatts(Band band) const override
+    {
+        const int index = static_cast<int>(band);
+        return (index >= 0 && index < kHfBandCount) ? m_maxPower[size_t(index)] : 0.0;
+    }
+    bool driveAtFullScale(Band band, int watts) const override
+    {
+        // TransmitModel::computeAudioVolume clamps at 1.0: past that a lower
+        // gain no longer raises the drive.
+        const double volume = m_model->transmitModel().computeAudioVolume(
+            m_work, band, watts, m_model->hardwareProfile().model);
+        return volume >= 1.0;
+    }
+    int driveByte(Band band, int watts) const override
+    {
+        // As RadioModel::pumpAudioVolume, without the SWR protect factor.
+        const double volume = m_model->transmitModel().computeAudioVolume(
+            m_work, band, watts, m_model->hardwareProfile().model);
+        return static_cast<int>(255.0 * std::clamp(volume * 1.02, 0.0, 1.0));
+    }
+    QString paReadingsText() const override
+    {
+        const RadioModel::PaReadings readings = m_model->paReadings();
+        QString text;
+        if (readings.paVolts) {
+            text += QStringLiteral(" %1V").arg(*readings.paVolts, 0, 'f', 1);
+        }
+        if (readings.paCurrentAmps) {
+            text += QStringLiteral(" %1A").arg(*readings.paCurrentAmps, 0, 'f', 1);
+        }
+        return text;
+    }
+
+private:
+    bool stillKeyed() const { return m_model->isTransmitting() || m_model->isTune(); }
+
+    void scheduleRestoreCheck()
+    {
+        QTimer::singleShot(kRestorePollMs, m_restoreTimerContext.get(), [this]() {
+            if (!m_restorePending) {
+                return;
+            }
+            m_restoreWaitedMs += kRestorePollMs;
+            if (stillKeyed() && m_restoreWaitedMs < kRestoreWaitMaxMs) {
+                scheduleRestoreCheck();
+                return;
+            }
+            applyRestore();
+        });
+    }
+
+    struct Saved {
+        double frequencyHz = 0.0;
+        DSPMode mode = DSPMode::USB;
+        bool xit = false;
+        DrivePowerSource tuneSource = DrivePowerSource::DriveSlider;
+        int tuneLimit = 100;
+        bool psEnabled = false;
+        bool psAuto = false;
+    };
+    struct Visited {
+        int tunePower = 0;
+        int tuneLimit = 0;
+    };
+
+    RadioModel* m_model = nullptr;
+    QPointer<SliceModel> m_slice;
+    QString m_sourceName;
+    QString m_copyName;
+    PaProfile m_work{QStringLiteral("AutoCal"), HPSDRModel::FIRST, false};
+    std::array<double, kHfBandCount> m_maxPower{};
+    Saved m_saved;
+    std::map<int, Visited> m_visited;
+    bool m_unkeyRequested = false;
+    bool m_restoreAtOnce = false;
+    bool m_restorePending = false;
+    int m_restoreWaitedMs = 0;
+    // Owns the restore poll timers: they die with the host.
+    std::unique_ptr<QObject> m_restoreTimerContext = std::make_unique<QObject>();
+};
+
+PaGainCalibrationService::PaGainCalibrationService(RadioModel* model, QObject* parent)
+    : QObject(parent)
+    , m_model(model)
+    , m_modelHost(std::make_unique<ModelHost>(model))
+{
+    rebuildRun();
+}
+
+PaGainCalibrationService::~PaGainCalibrationService()
+{
+    // The run's teardown unkeys and restores through the host, so it goes
+    // first, and the model is going away, so the restore cannot wait.
+    m_modelHost->setRestoreAtOnce(true);
+    m_run.reset();
+}
+
+void PaGainCalibrationService::rebuildRun()
+{
+    PaGainCalibrationHost* host = m_testHost
+        ? m_testHost
+        : static_cast<PaGainCalibrationHost*>(m_modelHost.get());
+    m_run = std::make_unique<PaGainCalibrationRun>(host);
+    if (m_timings.has_value()) {
+        m_run->setTimings(*m_timings);
+    }
+    connect(m_run.get(), &PaGainCalibrationRun::changed,
+            this, &PaGainCalibrationService::stateChanged);
+}
+
+void PaGainCalibrationService::setHostForTest(PaGainCalibrationHost* host)
+{
+    if (m_run->isActive()) {
+        return;
+    }
+    m_testHost = host;
+    rebuildRun();
+}
+
+void PaGainCalibrationService::setTimingsForTest(const PaGainCalibrationRun::Timings& timings)
+{
+    m_timings = timings;
+    m_run->setTimings(timings);
+}
+
+double PaGainCalibrationService::defaultMaxPowerWatts(HPSDRModel model, Band band)
+{
+    const bool is6m = (band == Band::Band6m);
+    if (model == HPSDRModel::ANAN8000D) {
+        return is6m ? 75.0 : 200.0;
+    }
+    return is6m ? 75.0 : 100.0;
+}
+
+QString PaGainCalibrationService::copyName(const QString& source, const QString& date,
+                                           const QStringList& existing)
+{
+    // "AutoCal" first keeps clear of the reserved "Default" prefix
+    // (setup.cs:23032-23053 [v2.10.3.15] validatePAProfileName).
+    // A source that is itself a calibration copy drops its "AutoCal <date> "
+    // prefixes and its " (n)" clash counter, so the name does not grow by
+    // one prefix per run.
+    static const QRegularExpression kCopyPrefix(
+        QStringLiteral("^(?:AutoCal \\d{4}-\\d{2}-\\d{2} )+"));
+    static const QRegularExpression kClashCounter(QStringLiteral(" \\(\\d+\\)$"));
+    QString stem = source;
+    if (stem.contains(kCopyPrefix)) {
+        stem.remove(kCopyPrefix);
+        stem.remove(kClashCounter);
+    }
+    const QString base = QStringLiteral("AutoCal %1 %2").arg(date, stem);
+    QString name = base;
+    for (int n = 2; existing.contains(name, Qt::CaseInsensitive); ++n) {
+        name = QStringLiteral("%1 (%2)").arg(base).arg(n);
+    }
+    return name;
+}
+
+QString PaGainCalibrationService::radioRefusal(const RadioModel& model)
+{
+    if (model.role() != RadioModel::Role::Local || model.receiveOnlyStationPolicy()) {
+        return QStringLiteral("PA gain calibration runs only from the radio's own window.");
+    }
+    if (model.hardwareProfile().model == HPSDRModel::HERMESLITE) {
+        return QStringLiteral("PA gain calibration is not available on the Hermes Lite 2.");
+    }
+    return {};
+}
+
+QString PaGainCalibrationService::availabilityRefusal(const RadioModel& model)
+{
+    const QString refusal = radioRefusal(model);
+    if (!refusal.isEmpty()) {
+        return refusal;
+    }
+    if (!model.boardCapabilities().allowsAutoPaCalibrate) {
+        return QStringLiteral("PA gain calibration is not available on this radio.");
+    }
+    if (!model.isConnected()) {
+        return QStringLiteral("Connect to the radio before calibrating PA gain.");
+    }
+    return {};
+}
+
+QString PaGainCalibrationService::start(const QVector<Band>& bands)
+{
+    if (m_run->isActive()) {
+        return QStringLiteral("PA gain calibration is already running.");
+    }
+    if (m_testHost == nullptr) {
+        const QString refusal = availabilityRefusal(*m_model);
+        if (!refusal.isEmpty()) {
+            return refusal;
+        }
+    }
+    return m_run->start(bands);
+}
+
+void PaGainCalibrationService::go()
+{
+    m_run->go();
+}
+
+void PaGainCalibrationService::skip()
+{
+    m_run->skip();
+}
+
+void PaGainCalibrationService::stop()
+{
+    m_run->stop();
+}
+
+void PaGainCalibrationService::answerKeep(bool keep)
+{
+    m_run->answerKeep(keep);
+}
+
+void PaGainCalibrationService::radioDisconnected()
+{
+    // The connection is going away: restore now, and answer Revert while
+    // the PA profile bank still has its radio (teardownConnection clears
+    // it next, and setActiveProfile then fails).
+    m_modelHost->setRestoreAtOnce(true);
+    m_run->stopFor(QStringLiteral("Stopped: radio disconnected."));
+    if (m_run->state() == PaGainCalibrationRun::State::AskKeep) {
+        m_run->answerKeep(false);
+    }
+    m_modelHost->setRestoreAtOnce(false);
+}
+
+} // namespace NereusSDR

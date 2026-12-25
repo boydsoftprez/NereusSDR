@@ -129,6 +129,17 @@
 //                 the adjust tooltip's stray %, and the Default profile found
 //                 by its real name after a delete). J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
+//   2026-12-08 - PA gain calibration: the passive Auto-Calibrate sweep
+//                 (AutoCalState, its settle timer, target watts and test
+//                 seams) is replaced by a panel that drives the Core's
+//                 PaGainCalibrationService: band ticks, Start, Go / Skip /
+//                 Stop, progress, keep or revert, and per-band results. The
+//                 panel is hidden in a remote window and on the HL2; the
+//                 drive-step count is kDriveSteps. Simo (IU3QEZ), AI-assisted
+//                 via Anthropic Claude Code.
+//   2026-12-09 - Copy Bands (NereusSDR-original): onCopyBands,
+//                 differingBands, m_btnCopyBands and its test seams. Simo
+//                 (IU3QEZ), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - PA Gain: Auto-Calibrate is disabled and its sweep removed.
 //                 It took any forward power reading as the next table cell's,
 //                 with the sign reversed, and saved it. Max W and Use Max are
@@ -192,15 +203,20 @@
 
 #include <QList>
 #include <QString>
+#include <QVector>
 #include <array>
+#include <functional>
 #include <limits>
+#include <optional>
 
 class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
 class QGroupBox;
+class QHideEvent;
 class QLabel;
 class QPushButton;
+class QTableWidget;
 
 namespace NereusSDR {
 
@@ -229,7 +245,8 @@ struct BoardCapabilities;
 //               80m   [50.5] [0.0]        ...
 //               ... (14 rows: 11 HF + 6m + GEN + WWV + XVTR)
 //
-//   Bottom:     [chkAutoPACalibrate] Auto-Calibrate (sweep), disabled
+//   Bottom:     PA Gain Calibration panel: band ticks, Start, Go / Skip /
+//                 Stop, progress, keep or revert, per-band results.
 //
 // All editor flows route through PaProfileManager.  Editing a spinbox
 // mutates the active profile via PaProfileManager::saveProfile so changes
@@ -239,7 +256,7 @@ struct BoardCapabilities;
 // Test seams (always-on, gated by NEREUS_BUILD_TESTS):
 //   profileComboForTest()     / gainSpinForTest(Band)
 //   adjustSpinForTest(Band,n) / maxPowerSpinForTest(Band)
-//   useMaxPowerCheckForTest(Band) / autoCalibrateCheckForTest()
+//   useMaxPowerCheckForTest(Band) / calibrationPanelForTest()
 //   newCalCheckForTest()      / warningIconForTest() / warningLabelForTest()
 //   newButtonForTest()        / copyButtonForTest()
 //   deleteButtonForTest()     / resetButtonForTest()
@@ -255,9 +272,17 @@ public:
     /// their loop bounds without coupling to a fixed integer literal.
     static constexpr int kPaBandCount = 14;
 
+    /// The PA-editable bands whose row in `source` differs from `target`
+    /// (PaProfile::bandRowEquals), in band order. Copy Bands ticks these.
+    static QList<Band> differingBands(const PaProfile& source,
+                                      const PaProfile& target);
+
     /// Drive-step trim cells per band (10/20/.../90 percent).
     /// Matches PaProfile::kDriveSteps (Thetis _gainAdjust dimension).
-    static constexpr int kAutoCalDriveSteps = 9;
+    static constexpr int kDriveSteps = 9;
+
+    /// Bands the PA gain calibration offers (160 m to 6 m).
+    static constexpr int kCalBandCount = 11;
 
     explicit PaGainByBandPage(RadioModel* model, QWidget* parent = nullptr);
 
@@ -288,7 +313,21 @@ public:
     QDoubleSpinBox*  adjustSpinForTest(Band b, int step) const;
     QDoubleSpinBox*  maxPowerSpinForTest(Band b) const;
     QCheckBox*       useMaxPowerCheckForTest(Band b) const;
-    QCheckBox*       autoCalibrateCheckForTest()      const { return m_autoCalibrateCheck; }
+    // PA gain calibration panel.
+    QGroupBox*       calibrationPanelForTest()        const { return m_calPanel; }
+    QCheckBox*       calibrationBandCheckForTest(Band b) const;
+    QPushButton*     calStartButtonForTest()          const { return m_calStartButton; }
+    QPushButton*     calGoButtonForTest()             const { return m_calGoButton; }
+    QPushButton*     calSkipButtonForTest()           const { return m_calSkipButton; }
+    QPushButton*     calStopButtonForTest()           const { return m_calStopButton; }
+    QPushButton*     calKeepButtonForTest()           const { return m_calKeepButton; }
+    QPushButton*     calRevertButtonForTest()         const { return m_calRevertButton; }
+    QLabel*          calPromptLabelForTest()          const { return m_calPromptLabel; }
+    QLabel*          calProgressLabelForTest()        const { return m_calProgressLabel; }
+    QTableWidget*    calResultTableForTest()          const { return m_calResultTable; }
+    /// Inject the answer to the next dummy-load confirmation instead of
+    /// opening the QMessageBox.
+    void setLoadConfirmedForTest(bool confirmed) { m_loadConfirmForTest = confirmed; }
     QCheckBox*       bypassPaSettingsCheckForTest()   const { return m_bypassPaSettingsCheck; }
     QCheckBox*       newCalCheckForTest()             const { return m_newCalCheck; }
     QLabel*          warningIconForTest()        const { return m_warningIcon; }
@@ -297,6 +336,7 @@ public:
     QPushButton*     copyButtonForTest()         const { return m_btnCopy; }
     QPushButton*     deleteButtonForTest()       const { return m_btnDelete; }
     QPushButton*     resetButtonForTest()        const { return m_btnReset; }
+    QPushButton*     copyBandsButtonForTest()    const { return m_btnCopyBands; }
 
     // Phase 8 (#167) per-SKU visibility test seams.
     bool isPaEditorEnabledForTest()           const;
@@ -317,6 +357,15 @@ public:
     /// Inject a confirm answer consumed by the next Reset Defaults click.
     void setResetConfirmedForTest(bool confirmed)
         { m_resetConfirmForTest = confirmed; m_hasResetConfirmForTest = true; }
+
+    /// Inject the answer to the next Copy Bands dialog: the source profile
+    /// and the ticked bands. An empty source is Cancel.
+    void setCopyBandsAnswerForTest(const QString& source, const QList<Band>& bands)
+    {
+        m_copyBandsSourceForTest = source;
+        m_copyBandsForTest = bands;
+        m_hasCopyBandsAnswerForTest = true;
+    }
 
     /// Suppress the "Cannot delete the last remaining PA profile"
     /// QMessageBox::information modal so headless test runs do not
@@ -352,6 +401,13 @@ private slots:
     /// Mirrors Thetis btnResetPAProfile_Click (setup.cs:23161+ [v2.10.3.13]).
     void onResetDefaults();
 
+    /// "Copy Bands" button (NereusSDR-original; Thetis has only the
+    /// whole-profile CopySettings, setup.cs:24110 [v2.10.3.15]): choose
+    /// another profile and bands, and each ticked band's row is copied into
+    /// the active profile (PaProfile::copyBandFrom). Bands whose row
+    /// differs start ticked, so calibration profiles merge in one step.
+    void onCopyBands();
+
     /// Per-band gain spinbox edited → mutate active profile + persist.
     void onGainChanged(Band band, double value);
 
@@ -364,7 +420,27 @@ private slots:
     /// Per-band Use-Max checkbox toggled → mutate active profile + persist.
     void onUseMaxPowerToggled(Band band, bool use);
 
+    // ── PA gain calibration panel ────────────────────────────────────────
+    /// Start: confirm the dummy load, then ask the Core to start a run over
+    /// the ticked bands.
+    void onCalStart();
+    /// Show the run's state, prompt, live reading and results.
+    void refreshCalUi();
+
+protected:
+    /// Leaving the page or closing Setup stops a running calibration.
+    void hideEvent(QHideEvent* event) override;
+
 private:
+    void buildCalibrationPanel();
+    QVector<Band> tickedCalBands() const;
+    /// Whether this window may run a calibration: the radio's own window,
+    /// not the HL2. A page with no model leaves it to the board flag.
+    bool calibrationAllowedHere();
+    bool confirmCalibrationLoad();
+    /// Pass a panel button's request to the model, then refresh the panel.
+    void requestCalibration(const std::function<void(RadioModel&)>& request);
+
     /// Repopulate the combo from PaProfileManager::profileNames(). Preserves
     /// the active profile selection when the manager publishes a list change.
     void rebuildProfileCombo();
@@ -405,10 +481,10 @@ private:
     QPushButton*  m_btnCopy{nullptr};
     QPushButton*  m_btnDelete{nullptr};
     QPushButton*  m_btnReset{nullptr};
+    QPushButton*  m_btnCopyBands{nullptr};
     QLabel*       m_warningIcon{nullptr};        // pbPAProfileWarning
     QLabel*       m_warningLabel{nullptr};       // lblPAProfileWarning
     QCheckBox*    m_newCalCheck{nullptr};             // chkPANewCal
-    QCheckBox*    m_autoCalibrateCheck{nullptr};      // chkAutoPACalibrate (D3)
     QCheckBox*    m_bypassPaSettingsCheck{nullptr};   // chkBypassANANPASettings (D4)
 
     /// grpGainByBandPA equivalent. Title rebuilt in loadProfileIntoUi to show
@@ -454,6 +530,27 @@ private:
     // placeholder's enabled flag is the test seam's proxy for editor state.
     QLabel* m_placeholderLabel{nullptr};
 
+    // ── PA gain calibration panel ────────────────────────────────────────
+    QGroupBox*    m_calPanel{nullptr};
+    std::array<QCheckBox*, kCalBandCount> m_calBandChecks{};
+    QPushButton*  m_calStartButton{nullptr};
+    QPushButton*  m_calGoButton{nullptr};
+    QPushButton*  m_calSkipButton{nullptr};
+    QPushButton*  m_calStopButton{nullptr};
+    QPushButton*  m_calKeepButton{nullptr};
+    QPushButton*  m_calRevertButton{nullptr};
+    QLabel*       m_calPromptLabel{nullptr};
+    QLabel*       m_calProgressLabel{nullptr};
+    QTableWidget* m_calResultTable{nullptr};
+    /// The last start refusal, shown until the next start.
+    QString       m_calMessage;
+    /// A run is active: the profile editor is locked (applyPaSettingsGate).
+    bool          m_calRunActive{false};
+    /// The cells the results table shows, so a refresh with the same
+    /// results leaves the table alone.
+    QList<QStringList> m_calResultCells;
+    std::optional<bool> m_loadConfirmForTest;
+
     // R-R3-46 / R-R3-49 (parity Task 6): the version 6 gate's controls.
     QList<QWidget*> paSettingsControls() const;
     // R-R3-49: the version 6 gate with Thetis's on-the-air lock laid over
@@ -492,6 +589,9 @@ private:
     bool    m_deleteConfirmForTest{false};
     bool    m_hasResetConfirmForTest{false};
     bool    m_resetConfirmForTest{false};
+    bool        m_hasCopyBandsAnswerForTest{false};
+    QString     m_copyBandsSourceForTest;
+    QList<Band> m_copyBandsForTest;
     bool    m_suppressLastProfileWarningForTest{false};
 #endif
 };
