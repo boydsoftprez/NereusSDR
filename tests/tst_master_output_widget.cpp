@@ -455,6 +455,25 @@ private slots:
         QVERIFY(std::abs(engine.volume() - 0.75f) < 1e-3f);
     }
 
+    // Nothing saved yet: the speakers start at half, and nothing is saved
+    // until the operator moves the slider. A saved level is used as it is.
+    void firstRunStartsAtHalfVolume() {
+        AudioEngine engine;
+        MasterOutputWidget w(&engine);
+        auto* slider = w.findChild<QSlider*>();
+        QVERIFY(slider);
+        QCOMPARE(slider->value(), 50);
+        QCOMPARE(engine.volume(), 0.5f);
+        auto& s = AppSettings::instance();
+        QVERIFY(!s.contains(QStringLiteral("audio/Master/Volume")));
+
+        s.setValue(QStringLiteral("audio/Master/Volume"), QStringLiteral("1.000"));
+        AudioEngine savedEngine;
+        MasterOutputWidget saved(&savedEngine);
+        QCOMPARE(saved.findChild<QSlider*>()->value(), 100);
+        QCOMPARE(savedEngine.volume(), 1.0f);
+    }
+
     // ── 3. Slider move persists audio/Master/Volume ────────────────────────
 
     void sliderPersistsVolume() {

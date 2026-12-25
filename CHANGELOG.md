@@ -22,6 +22,9 @@
   ANF has always run, so nothing sounds different until you move one. A
   remote window can set them once its Core is updated.
   ([#785](https://github.com/boydsoftprez/NereusSDR/issues/785))
+- The **speaker volume** starts at 50% the first time you run NereusSDR. It
+  started at 100%. A volume you have already set is kept. Thanks to Joe
+  Torrey (WD5Y).
 
 ### Transmit
 

@@ -56,6 +56,9 @@
 //                slider, so the container MAF+ / MAF- buttons take the
 //                slider's own path (engine, audio/Master/Volume, signal).
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - The volume is 50 until one is saved. Found and first fixed
+//                by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 // =================================================================
 
 #include "MasterOutputWidget.h"
@@ -347,8 +350,9 @@ MasterOutputWidget::MasterOutputWidget(AudioEngine* audio, QWidget* parent)
     // belt-and-braces style, but keeping the order correct keeps the
     // signal-flow graph readable.
     auto& s = AppSettings::instance();
+    // Nothing saved yet: start at half, not at full level.
     const float savedVolume = s.value(QStringLiteral("audio/Master/Volume"),
-                                      QStringLiteral("1.0")).toString().toFloat();
+                                      QStringLiteral("0.5")).toString().toFloat();
     const bool savedMuted = s.value(QStringLiteral("audio/Master/Muted"),
                                     QStringLiteral("False")).toString()
                             == QStringLiteral("True");
