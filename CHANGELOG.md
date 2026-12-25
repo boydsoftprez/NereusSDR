@@ -71,6 +71,9 @@
 - A new **slice flag** shows the slice's real settings from the start. RIT,
   XIT, lock and the rest could show their factory positions until you
   changed them. Thanks to Joe Torrey (WD5Y).
+- Readings from an **external meter** that sends XML no longer carry the
+  outer tag in their names, as in Thetis. Meters you already set up keep
+  working. Thanks to Joe Torrey (WD5Y).
 
 ## [2026.12.2] - 2026-12-19
 

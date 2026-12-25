@@ -3,6 +3,9 @@
 // Modification history (NereusSDR):
 //   2026-10-25: first version. J.J. Boyd (KG4VCF), AI-assisted via
 //               Anthropic Claude Code.
+//   2026-12-25: XML readings are named without the outer tag, and a saved
+//               name that has it keeps working. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 #include <QtTest>
 #include <QHostAddress>
 #include <QNetworkDatagram>
@@ -12,6 +15,7 @@
 
 #include "core/AppSettings.h"
 #include "core/mmio/ExternalVariableEngine.h"
+#include "core/mmio/FormatParser.h"
 #include "core/mmio/FourChar.h"
 #include "core/mmio/MmioEndpoint.h"
 #include "core/mmio/TcpClientEndpointWorker.h"
@@ -276,6 +280,80 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(drain(), 5000);
         QCOMPARE(received, QByteArray("one\ntwo\n"));
         worker.stop();
+    }
+
+    // Thetis's names: the outer tag is not part of them.
+    void xmlNamesDropTheOuterTag()
+    {
+        MmioEndpoint ep;
+        ep.setGuid(kGuid);
+        ep.setFormat(MmioEndpoint::Format::Xml);
+        ep.mergeBatch(FormatParser::parseXml(
+            "<amp id='7'><power unit='W'><fwd>120</fwd><ref>3</ref></power><temp>41</temp></amp>",
+            kGuid));
+        QCOMPARE(ep.variableNames(),
+                 (QStringList{QStringLiteral("id"), QStringLiteral("power.fwd"),
+                              QStringLiteral("power.ref"), QStringLiteral("power.unit"),
+                              QStringLiteral("temp")}));
+        QCOMPARE(ep.valueForName(QStringLiteral("power.fwd")).toString(), QStringLiteral("120"));
+        QCOMPARE(ep.valueForName(QStringLiteral("temp")).toString(), QStringLiteral("41"));
+
+        // A binding saved with the outer tag still reads, and still knows
+        // when it was last updated.
+        for (const char* old : {"amp.power.fwd", "amp.temp", "amp.id", "amp.power.unit"}) {
+            QVERIFY2(ep.valueForName(QLatin1String(old)).isValid(), old);
+            QVERIFY2(ep.lastUpdate(QLatin1String(old)).isValid(), old);
+        }
+        QCOMPARE(ep.valueForName(QStringLiteral("amp.power.fwd")).toString(),
+                 QStringLiteral("120"));
+
+        // A payload that is one tag has only that tag to go by.
+        ep.mergeBatch(FormatParser::parseXml("<swr>1.4</swr>", kGuid));
+        QCOMPARE(ep.valueForName(QStringLiteral("swr")).toString(), QStringLiteral("1.4"));
+        QVERIFY(ep.variableNames().contains(QStringLiteral("swr")));
+    }
+
+    // Two payloads whose inner tags match do not mix up an old binding, and
+    // a real name always wins over an old one spelled the same.
+    void xmlOldNamesDoNotMixOrHide()
+    {
+        MmioEndpoint ep;
+        ep.setGuid(kGuid);
+        ep.mergeBatch(FormatParser::parseXml("<amp><temp>41</temp></amp>", kGuid));
+        ep.mergeBatch(FormatParser::parseXml("<tuner><temp>25</temp></tuner>", kGuid));
+        QCOMPARE(ep.valueForName(QStringLiteral("amp.temp")).toString(), QStringLiteral("41"));
+        QCOMPARE(ep.valueForName(QStringLiteral("tuner.temp")).toString(), QStringLiteral("25"));
+        QCOMPARE(ep.variableNames(), QStringList{QStringLiteral("temp")});
+
+        ep.mergeBatch(FormatParser::parseXml("<x><amp><temp>99</temp></amp></x>", kGuid));
+        QCOMPARE(ep.valueForName(QStringLiteral("amp.temp")).toString(), QStringLiteral("99"));
+    }
+
+    // The whole way in: a datagram to a saved XML endpoint reaches it.
+    void xmlDatagramReachesItsEndpoint()
+    {
+        quint16 port = 0;
+        {
+            QUdpSocket free;
+            QVERIFY(free.bind(QHostAddress::LocalHost, 0));
+            port = free.localPort();
+        }
+        writeLegacyEndpoint();
+        AppSettings::instance().setValue(legacyKey(QStringLiteral("Format")), QStringLiteral("Xml"));
+        AppSettings::instance().setValue(legacyKey(QStringLiteral("Port")), QString::number(port));
+        auto& engine = ExternalVariableEngine::instance();
+        engine.init();
+        MmioEndpoint* ep = engine.endpoint(kLegacyGuid);
+        QVERIFY(ep);
+        QUdpSocket sender;
+        const auto arrived = [&] {
+            sender.writeDatagram("<amp><power><fwd>120</fwd></power></amp>",
+                                 QHostAddress::LocalHost, port);
+            return ep->valueForName(QStringLiteral("power.fwd")).isValid();
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(arrived(), 5000);
+        QCOMPARE(ep->valueForName(QStringLiteral("amp.power.fwd")).toString(),
+                 QStringLiteral("120"));
     }
 
     void lookupByFourChar()
