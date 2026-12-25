@@ -7,6 +7,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - Keep this width, for a panel docked at the top or bottom.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-13 - Per-meter ANAN menu and focused settings.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-06 - A style batch (beginStyleBatch / endStyleBatch) sets the
@@ -969,6 +971,7 @@ void ContainerWidget::populateWorkspaceMenu(QMenu& menu)
             action->setChecked(isPanelDocked() && m_dockEdge == value);
         }
     }
+    addKeepWidthAction(menu);
     if (!isOverlayDocked()) {
         auto* free = menu.addAction(tr("Place Free"), this, [this] { emit placeFreeRequested(); });
         free->setToolTip(tr("Place over the spectrum, inside the main window"));
@@ -1143,6 +1146,7 @@ void ContainerWidget::contextMenuEvent(QContextMenuEvent *event)
         });
         keep->setCheckable(true);
         keep->setChecked(m_headerMode == HeaderMode::Shown);
+        addKeepWidthAction(menu);
     } else {
         menu.addAction(tr("Reveal controls"), this, &ContainerWidget::recoverChrome);
         auto *header = menu.addMenu(tr("Header"));
@@ -1176,12 +1180,92 @@ void ContainerWidget::setContentMinimumWidth(int width)
     // edge strip or floating window holding the container then keeps the
     // content whole, and the 260 px floor still applies.
     m_contentMinimumWidth = qMax(0, width);
+    updateWidthLimits();
+}
+
+void ContainerWidget::updateWidthLimits()
+{
     // Free sizing: the operator's size wins; the content scrolls.
-    const int minimum = m_freeSizing ? kFreeMinContainerWidth
-                                     : qMax(kMinContainerWidth, m_contentMinimumWidth + frameExtent());
+    int minimum = m_freeSizing ? kFreeMinContainerWidth
+                               : qMax(kMinContainerWidth, m_contentMinimumWidth + frameExtent());
+    int maximum = QWIDGETSIZE_MAX;
+    if (m_holdsKeptWidth) {
+        // Keep this width: the strip's other panels take up every change.
+        // Never narrower than the content, as for any panel.
+        minimum = qMax(minimum, m_keptWidth);
+        maximum = minimum;
+    }
+    // The upper limit first when it grows, so the two never cross.
+    if (maximumWidth() < maximum) {
+        setMaximumWidth(maximum);
+    }
     if (minimumWidth() != minimum) {
         setMinimumWidth(minimum);
     }
+    if (maximumWidth() != maximum) {
+        setMaximumWidth(maximum);
+    }
+}
+
+void ContainerWidget::setKeptWidth(int width)
+{
+    m_keptWidth = qMax(0, width);
+    m_holdsKeptWidth = m_holdsKeptWidth && m_keptWidth > 0;
+    updateWidthLimits();
+}
+
+void ContainerWidget::holdKeptWidth(bool hold)
+{
+    m_holdsKeptWidth = hold && m_keptWidth > 0;
+    updateWidthLimits();
+}
+
+QString ContainerWidget::keepWidthUnavailableReason() const
+{
+    if (!m_edgeMovesOffered) {
+        return tr("Panels do not dock on a Blank Canvas.");
+    }
+    if (!isPanelDocked()) {
+        return tr("Dock this panel at the top or bottom to keep its width.");
+    }
+    if (EdgeDockStrip::orientationFor(m_dockEdge) == Qt::Vertical) {
+        return tr("Panels at the left and right share the width of that side. "
+                  "Move this panel to the top or bottom to keep its width.");
+    }
+    const EdgeDockStrip* strip = nullptr;
+    for (const QWidget* w = parentWidget(); w != nullptr && strip == nullptr; w = w->parentWidget()) {
+        strip = qobject_cast<const EdgeDockStrip*>(w);
+    }
+    if (strip == nullptr || strip->shownContainers().size() < 2) {
+        return tr("This is the only panel here, so it fills the width.");
+    }
+    if (!strip->othersFillWidth(this)) {
+        return tr("Every other panel here keeps its width. One panel has to fill the rest.");
+    }
+    return {};
+}
+
+void ContainerWidget::addKeepWidthAction(QMenu& menu)
+{
+    menu.setToolTipsVisible(true);
+    const QString reason = keepWidthUnavailableReason();
+    const bool kept = m_keptWidth > 0;
+    auto* keep = menu.addAction(tr("Keep this width"), this, [this](bool checked) {
+        emit keepWidthRequested(checked ? width() : 0);
+    });
+    keep->setObjectName(QStringLiteral("keepWidthAction"));
+    keep->setCheckable(true);
+    keep->setChecked(kept);
+    // Kept but not in effect where it is docked now (the others are hidden,
+    // or keep theirs too): it can still be cleared.
+    const bool inEndStrip = m_edgeMovesOffered && isPanelDocked()
+        && EdgeDockStrip::orientationFor(m_dockEdge) == Qt::Horizontal;
+    keep->setEnabled(reason.isEmpty() || (kept && inEndStrip));
+    keep->setToolTip(!reason.isEmpty() ? reason
+        : kept ? tr("This panel stays %1 px wide when the window changes size. "
+                    "Clear this to drag it to another width.").arg(width())
+               : tr("This panel stays as wide as it is now when the window changes size. "
+                    "The others here take up the change."));
 }
 
 void ContainerWidget::setContentZoom(double zoom)
@@ -1443,8 +1527,9 @@ void ContainerWidget::setDockMode(DockMode mode)
     // Enforce minimum width in all dock modes so the applets are always usable.
     // Never below what the content needs either (JJ, 2026-10-08) -- except
     // with free sizing, where the content scrolls (JJ, 2026-12-05).
-    setMinimumWidth(m_freeSizing ? kFreeMinContainerWidth
-                                 : qMax(kMinContainerWidth, m_contentMinimumWidth + frameExtent()));
+    // A strip holds a kept width again once the panel is in it.
+    m_holdsKeptWidth = m_holdsKeptWidth && mode == DockMode::PanelDocked;
+    updateWidthLimits();
 
     if (m_groupHeader && !m_clearFloatingBackground) {
         // Workspace preview: a free or floating container covers whatever

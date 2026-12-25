@@ -144,6 +144,9 @@
 - A new **slice flag** shows the slice's real settings from the start. RIT,
   XIT, lock and the rest could show their factory positions until you
   changed them. Thanks to Joe Torrey (WD5Y).
+- **Keep this width** in the menu of a panel docked at the top or bottom holds
+  the panel at the width it has now. When the window changes size, the other
+  panels there take up the change. The choice is kept when you restart.
 - Readings from an **external meter** that sends XML no longer carry the
   outer tag in their names, as in Thetis. Meters you already set up keep
   working. Thanks to Joe Torrey (WD5Y).

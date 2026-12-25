@@ -1,5 +1,8 @@
 // no-port-check: NereusSDR-original workspace preview four-edge strip regressions.
 // Modification history (NereusSDR):
+//   2026-12-25 - Keep this width through a resize and a restart, and where
+//                 it cannot apply. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-12-19 - Check that end strips fit meter rows before scrolling at
 //                 their readable minimum. J.J. Boyd (KG4VCF), AI-assisted
 //                 via OpenAI Codex.
@@ -48,8 +51,10 @@
 //                 Claude Code.
 #include <QtTest>
 #include <QApplication>
+#include <QDir>
 #include <QLabel>
 #include <QMainWindow>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QResizeEvent>
 #include <QScrollArea>
@@ -65,6 +70,7 @@
 #include "gui/containers/ContainerWorkspaceStore.h"
 #include "gui/containers/EdgeDockStrip.h"
 #include "gui/containers/WorkspaceHeader.h"
+#include "gui/styles/AppTheme.h"
 #include "gui/styles/WorkspacePreview.h"
 
 using namespace NereusSDR;
@@ -216,6 +222,16 @@ QPoint areaGlobal(EdgeDockArea* area, const QPoint& local)
     return area->mapToGlobal(local);
 }
 
+QAction* keepWidthEntry(ContainerWidget* container)
+{
+    auto* menu = new QMenu(container);
+    container->populateWorkspaceMenu(*menu);
+    for (QAction* action : menu->actions()) {
+        if (action->text() == QStringLiteral("Keep this width")) { return action; }
+    }
+    return nullptr;
+}
+
 } // namespace
 
 class TstWorkspaceEdgeStrips : public QObject {
@@ -323,6 +339,145 @@ private slots:
         QVERIFY(label->text().endsWith(QChar(0x2026)));
         QCOMPARE(label->toolTip(), title);
         QVERIFY(label->geometry().right() < header->width());
+    }
+
+    // Keep this width: the other panels take up a window resize, and the
+    // panel has the same width after a restart.
+    void aKeptPanelHoldsItsWidthThroughAResizeAndARestart()
+    {
+        EdgeFixture f;
+        const QList<ContainerDocument> panels{f.container("a", DockEdge::Bottom),
+                                              f.container("b", DockEdge::Bottom),
+                                              f.container("c", DockEdge::Bottom)};
+        QVERIFY(f.commit(panels));
+        f.show();
+        EdgeDockStrip* strip = f.area->strip(DockEdge::Bottom);
+        strip->setExtents({330, 500, 350});
+        settle();
+        ContainerWidget* kept = f.manager->container("a");
+        const int width = kept->width();
+        const int neighbor = f.manager->container("b")->width();
+        QVERIFY(neighbor != f.manager->container("c")->width());
+        keepWidthEntry(kept)->trigger();
+        settle();
+        // Ticking it moves nothing.
+        QCOMPARE(f.manager->container("b")->width(), neighbor);
+        QCOMPARE(f.document("a")->config.value("keepWidthPx").toInt(), width);
+        QVERIFY(keepWidthEntry(kept)->isChecked());
+        QCOMPARE(kept->width(), width);
+
+        for (const int window : {1600, 1000, 1300}) {
+            f.window.resize(window, 800);
+            settle();
+            QCOMPARE(kept->width(), width);
+            // No gap: the panels still fill the strip.
+            QWidget* last = f.manager->container("c");
+            QCOMPARE(last->mapTo(strip, QPoint(last->width(), 0)).x(),
+                     strip->width() - strip->padding());
+        }
+
+        f.manager->saveState();
+        EdgeFixture again;
+        for (const QString& key : f.settings.allKeys()) {
+            again.settings.setValue(key, f.settings.value(key));
+        }
+        QVERIFY(again.store.load().ok);
+        again.manager->restoreState();
+        again.window.resize(1500, 800);
+        again.show();
+        ContainerWidget* reopened = again.manager->container("a");
+        QVERIFY(reopened);
+        QCOMPARE(reopened->width(), width);
+        QVERIFY(keepWidthEntry(reopened)->isChecked());
+
+        // Cleared, it shares the room again.
+        keepWidthEntry(reopened)->trigger();
+        settle();
+        QVERIFY(!again.document("a")->config.contains("keepWidthPx"));
+        again.window.resize(2100, 800);
+        settle();
+        QVERIFY(reopened->width() > width);
+    }
+
+    void keepThisWidthSaysWhereItCannotApply()
+    {
+        EdgeFixture f;
+        QVERIFY(f.commit({f.container("a", DockEdge::Top), f.container("b", DockEdge::Top),
+                          f.container("side", DockEdge::Right), f.container("alone", DockEdge::Bottom)}));
+        f.show();
+        const auto entry = [&f](const char* id) { return keepWidthEntry(f.manager->container(id)); };
+        QVERIFY(entry("a")->isEnabled() && entry("b")->isEnabled());
+        for (const char* id : {"side", "alone"}) {
+            QVERIFY(!entry(id)->isEnabled());
+            QVERIFY(!entry(id)->toolTip().isEmpty());
+        }
+        QVERIFY(entry("alone")->toolTip().contains(QStringLiteral("only panel")));
+
+        // One panel has to fill the rest.
+        const int width = f.manager->container("a")->width();
+        entry("a")->trigger();
+        settle();
+        QVERIFY(!entry("b")->isEnabled());
+        QVERIFY(entry("b")->toolTip().contains(QStringLiteral("fill the rest")));
+
+        // Left alone it fills the strip; its width is back with the other.
+        f.manager->setContainerVisible(QStringLiteral("b"), false);
+        settle();
+        QVERIFY(f.manager->container("a")->width() > width);
+        QVERIFY(entry("a")->isEnabled() && entry("a")->isChecked());
+        f.manager->setContainerVisible(QStringLiteral("b"), true);
+        settle();
+        QCOMPARE(f.manager->container("a")->width(), width);
+
+        // At the side the width is the strip's.
+        f.manager->moveContainerToEdge(QStringLiteral("a"), DockEdge::Right);
+        settle();
+        QVERIFY(!entry("a")->isEnabled());
+        QCOMPARE(f.manager->container("a")->width(), f.manager->container("side")->width());
+    }
+
+    // Pictures for a design review, in the black workspace look.
+    void keepWidthCaptures()
+    {
+        const QString dir = qEnvironmentVariable("NEREUS_KEEP_WIDTH_CAPTURE_DIR");
+        if (dir.isEmpty()) { QSKIP("set NEREUS_KEEP_WIDTH_CAPTURE_DIR to save pictures"); }
+        QVERIFY(QDir().mkpath(dir));
+        applyWorkspacePalette(*qApp);
+        EdgeFixture f;
+        f.window.setAttribute(Qt::WA_DontShowOnScreen, true);
+        auto named = [&f](const char* id, const char* name, DockEdge edge) {
+            ContainerDocument d = f.container(QString::fromLatin1(id), edge);
+            d.name = QString::fromLatin1(name);
+            return d;
+        };
+        QVERIFY(f.commit({named("a", "Panel A", DockEdge::Bottom), named("b", "Panel B", DockEdge::Bottom),
+                          named("c", "Panel C", DockEdge::Bottom), named("side", "Side panel", DockEdge::Right)}));
+        f.window.show();
+        settle();
+        const auto save = [&dir](QWidget& w, const QString& name) {
+            settle();
+            return w.grab().save(QDir(dir).filePath(name + QStringLiteral(".png")));
+        };
+        const auto menuOf = [&](const char* id, const QString& name) {
+            QMenu menu;
+            menu.setAttribute(Qt::WA_DontShowOnScreen, true);
+            f.manager->container(id)->populateWorkspaceMenu(menu);
+            menu.popup(QPoint(0, 0));
+            QVERIFY(save(menu, name));
+        };
+        f.area->strip(DockEdge::Bottom)->setExtents({300, 520, 360});
+        settle();
+        QVERIFY(save(f.window, QStringLiteral("keep-width-off-1200")));
+        menuOf("a", QStringLiteral("menu-off"));
+        menuOf("side", QStringLiteral("menu-disabled-side"));
+        keepWidthEntry(f.manager->container("a"))->trigger();
+        settle();
+        QVERIFY(save(f.window, QStringLiteral("keep-width-on-1200")));
+        menuOf("a", QStringLiteral("menu-on"));
+        for (const int width : {1700, 1000}) {
+            f.window.resize(width, 800);
+            QVERIFY(save(f.window, QStringLiteral("keep-width-on-%1").arg(width)));
+        }
     }
 
     void emptyStripTakesNoSpace()
