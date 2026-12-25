@@ -38,6 +38,9 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-25: setKeyIntercept: a key press while the PA gain calibration
+//                runs ends the run and keys nothing. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-10-27: isMicPttHeld, isCatPttHeld, isVoxPttHeld (TGXL tune lane,
 //                PR 670). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                Claude Code.
@@ -623,6 +626,19 @@ public:
     /// while another keyer's key is on.
     using OtherDeviceHoldsFn = std::function<bool()>;
     void setOtherDeviceHolds(OtherDeviceHoldsFn probe);
+
+    /// PA gain calibration: asked as an admitted key press of any source is
+    /// about to act (the MOX button, TUNE, two-tone, a PTT, CAT, TCI, VOX, a
+    /// device's key). True when the press ended a running calibration: it
+    /// then transmits nothing, is refused with stoppedCalibrationText(), and
+    /// one that is still held waits for its release. While TUNE is on, when
+    /// PollPTT looks at no source, the press edge of a station source asks
+    /// it. RadioModel installs it with its calibration service.
+    using KeyInterceptFn = std::function<bool()>;
+    void setKeyIntercept(KeyInterceptFn intercept) { m_keyIntercept = std::move(intercept); }
+    /// Asks it, and reports the refusal when the press was used up.
+    bool interceptKey();
+    static QString stoppedCalibrationText();
 
     // The keyer of the key now on (station() while unkeyed).
     const KeyerIdentity& currentKeyer() const noexcept { return m_currentKeyer; }
@@ -2009,6 +2025,9 @@ private:
     // and the keyer a gate-admitted setMox(true) keys for.
     KeyingGateFn  m_keyingGate;
     OtherDeviceHoldsFn m_otherDeviceHolds;
+    KeyInterceptFn m_keyIntercept;
+    // PA gain calibration: a station source pressed while TUNE is on.
+    bool interceptPressDuringTune(quint8 heldBit);
     bool m_lastAdmitTook{false};   // TGXL tune lane: see lastAdmitTook()
     KeyerIdentity m_currentKeyer{KeyerIdentity::station(PttMode::None)};
     std::optional<KeyerIdentity> m_keyAttemptIdentity;

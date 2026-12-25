@@ -20,6 +20,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - The PA gain calibration ends with Stop All TX and with any
+//                key press. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                Claude Code.
 //   2026-12-25 - The watt meter correction for each band, applied to the
 //                 forward and reflected watts in handlePaTelemetry; the SWR
 //                 protection keeps the uncorrected ones. J.J. Boyd (KG4VCF),
@@ -22426,8 +22429,18 @@ PaGainCalibrationService* RadioModel::paGainCalibrationService()
         m_paGainCalService = std::make_unique<PaGainCalibrationService>(this);
         connect(m_paGainCalService.get(), &PaGainCalibrationService::stateChanged,
                 this, &RadioModel::paGainCalStateChanged);
+        if (m_moxController) {
+            m_moxController->setKeyIntercept([this]() {
+                return m_paGainCalService && m_paGainCalService->interceptKey();
+            });
+        }
     }
     return m_paGainCalService.get();
+}
+
+void RadioModel::closePaGainCalibrationForTest()
+{
+    m_paGainCalService.reset();
 }
 
 QString RadioModel::requestStartPaGainCalibration(const QVector<Band>& bands)
@@ -33688,6 +33701,15 @@ void RadioModel::stopAllTx(const QString& message)
     // changes nothing on the transmit path.
     emit stopAllTxRequested();
 
+    // A PA gain calibration ends with every Stop All TX, at a prompt too,
+    // once the stop itself is done.
+    const QPointer<RadioModel> stopLifetime(this);
+    const auto endCalibration = qScopeGuard([stopLifetime, message]() {
+        if (stopLifetime && stopLifetime->m_paGainCalService) {
+            stopLifetime->m_paGainCalService->transmitStopped(message);
+        }
+    });
+
     // From Thetis console.cs:45324 [v2.10.3.15]: StopAllTx
     const bool moxOn = mox();
     const bool manualMoxOn = m_moxController && m_moxController->isManualMox();
@@ -34195,6 +34217,13 @@ void RadioModel::setTune(bool on)
         // engine to be live, which presupposes a live connection).
         if (!isConnected() || !m_audioEngine) {
             emit tuneRefused(QStringLiteral("Power must be on to enable Tune."));
+            return;
+        }
+
+        // A TUNE press ends a running PA gain calibration, whose own TUNE is
+        // let through, and does nothing else.
+        if (m_moxController && m_moxController->interceptKey()) {
+            if (admissionLifetime) { emit tuneRefused(MoxController::stoppedCalibrationText()); }
             return;
         }
 

@@ -805,7 +805,7 @@ private slots:
     void refusedKeyReturnsToThePrompt()
     {
         FakePaHost h;
-        h.keyRefusal = QStringLiteral("Transmit is inhibited.");
+        h.keyRefusalText = QStringLiteral("Transmit is inhibited.");
         PaGainCalibrationRun run(&h);
         run.setTimings(fastTimings());
         run.start({Band::Band20m});
@@ -813,16 +813,16 @@ private slots:
         QCOMPARE(run.state(), State::AwaitSteps);
         QCOMPARE(run.message(), QStringLiteral("Transmit is inhibited."));
         QVERIFY(!h.keyed);
-        h.keyRefusal.clear();
+        h.keyRefusalText.clear();
         run.go();
         QVERIFY(waitState(run, State::AwaitFull));
         // A refusal at full power does not move the gain either.
         const float gain = h.gain[bi(Band::Band20m)];
-        h.keyRefusal = QStringLiteral("Transmit is inhibited.");
+        h.keyRefusalText = QStringLiteral("Transmit is inhibited.");
         run.go();
         QCOMPARE(run.state(), State::AwaitFull);
         QCOMPARE(h.gain[bi(Band::Band20m)], gain);
-        h.keyRefusal.clear();
+        h.keyRefusalText.clear();
         run.go();
         QVERIFY(waitState(run, State::Done));
         QCOMPARE(run.results().at(0).status, Status::Complete);
@@ -985,6 +985,44 @@ private slots:
         QCOMPARE(h.keyCount, 0);
         QCOMPARE(run.state(), State::Done);
         QVERIFY(run.message().contains(QStringLiteral("calibration frequency")));
+    }
+
+    // Asked before every key-down: a refusal moves and keys nothing, and
+    // the next Go asks again.
+    void aBlockedKeyChangesNothing()
+    {
+        FakePaHost h;
+        PaGainCalibrationRun run(&h);
+        run.setTimings(fastTimings());
+        h.blockedText = QStringLiteral("The radio is on the air.");
+        QCOMPARE(run.start({Band::Band20m}), QString());
+        run.go();
+        QCOMPARE(run.state(), State::AwaitSteps);
+        QCOMPARE(run.message(), h.blockedText);
+        QCOMPARE(h.keyCount, 0);
+        QCOMPARE(h.selected, Band::GEN);
+        h.blockedText.clear();
+        run.go();
+        QCOMPARE(h.keyCount, 1);
+        run.stop();
+    }
+
+    // Stops cut the RF; good readings end as the TUNE button does.
+    void stopsCutAndTuneOffEndsTheRun()
+    {
+        FakePaHost h;
+        PaGainCalibrationRun run(&h);
+        run.setTimings(fastTimings());
+        QCOMPARE(run.start({Band::Band20m}), QString());
+        run.go();
+        QVERIFY(h.keyed);
+        h.tuneDropped = true;
+        QTRY_VERIFY(!run.isActive());
+        QCOMPARE(h.cutCount, 1);
+        QVERIFY(h.restored);
+        QVERIFY(run.message().contains(QStringLiteral("TUNE ended")));
+        QTest::qWait(20);
+        QCOMPARE(h.keyCount, 1);
     }
 };
 

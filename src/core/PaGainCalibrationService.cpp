@@ -10,10 +10,13 @@
 // Modification history (NereusSDR):
 //   2026-12-08 - Written by Simo (IU3QEZ), with AI-assisted transformation
 //                via Anthropic Claude Code.
+//   2026-12-25 - See PaGainCalibrationService.h. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "core/PaGainCalibrationService.h"
 
+#include "core/AppSettings.h"
 #include "core/BoardCapabilities.h"
 #include "core/LogCategories.h"
 #include "core/MoxController.h"
@@ -30,10 +33,12 @@
 #include <QDate>
 #include <QPointer>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QTimer>
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <map>
 #include <memory>
 
@@ -113,7 +118,10 @@ public:
             const double maxPower = stored > kMaxPowerUnset
                 ? double(stored)
                 : PaGainCalibrationService::defaultMaxPowerWatts(model, b);
-            m_maxPower[size_t(i)] = std::min(maxPower, kTuneSliderMaxWatts);
+            // Never above the radio's own rating: a 10 W radio's profile
+            // holds no Max Power, and the default is the 100 W radios'.
+            m_maxPower[size_t(i)] = std::min(
+                {maxPower, kTuneSliderMaxWatts, static_cast<double>(paMaxWattsFor(model))});
         }
 
         // The copy: as the PA page's Copy (setup.cs:23055-23070 [v2.10.3.15]),
@@ -238,7 +246,11 @@ public:
         if (m_slice->dspMode() != DSPMode::USB) {
             m_slice->setDspMode(DSPMode::USB);
         }
-        const double hz = PaGainCalibrationRun::bandFrequencyHz(band);
+        // With none allowed in the region, Thetis's own: the key is then
+        // refused with the region's words, and the operator skips the band.
+        const double legal = PaGainCalibrationService::calibrationFrequencyHz(
+            currentRegion(), band, RadioModel::extendedTransmitSetting());
+        const double hz = legal > 0.0 ? legal : PaGainCalibrationRun::bandFrequencyHz(band);
         m_slice->setFrequency(hz);
         return m_slice->dspMode() == DSPMode::USB && m_slice->frequency() == hz;
     }
@@ -257,6 +269,44 @@ public:
             tx.setTunePowerLimit(watts);
         }
         tx.setTunePowerForBand(band, watts);
+    }
+
+    QString keyRefusal() override
+    {
+        if (m_model->isTune()) {
+            return QStringLiteral("The previous TUNE has not ended. Press Go again.");
+        }
+        MoxController* mox = m_model->moxController();
+        if (m_model->isTransmitting() || (mox && mox->state() != MoxState::Rx)) {
+            return TxRefusals::radioOnAir().text;
+        }
+        // Every rule a TUNE press meets: transmit inhibit, the PA trip,
+        // receive only, the interlock, and who holds transmit.
+        if (mox && !mox->admitKey(m_keyer)) {
+            return mox->lastAdmitTook() || mox->lastRefusal().isEmpty()
+                ? TxRefusals::changingHands().text
+                : mox->lastRefusal().text;
+        }
+        return {};
+    }
+
+    bool ownKey() const { return m_ownKey; }
+    bool restorePending() const { return m_restorePending; }
+    void setTransmitStopped(bool stopped) { m_transmitStopped = stopped; }
+
+    bool keyOn() const override
+    {
+        const MoxController* mox = m_model->moxController();
+        return m_model->isTune() && (mox == nullptr || mox->isMox());
+    }
+
+    void cutTune(const QString& reason) override
+    {
+        // Stop All TX has already cut the RF when the stop came from it.
+        if (!m_transmitStopped) {
+            m_model->stopAllTx(reason);
+        }
+        m_unkeyRequested = true;
     }
 
     QString keyTune() override
@@ -281,10 +331,20 @@ public:
                 [&moxRefusal](const TxRefusal& refusal) { moxRefusal = refusal; });
         }
         m_unkeyRequested = false;
-        m_model->setTune(true, KeyerIdentity::station(PttMode::Manual));
+        m_ownKey = true;
+        m_model->setTune(true, m_keyer);
+        m_ownKey = false;
         QObject::disconnect(tuneCapture);
         QObject::disconnect(moxCapture);
         if (m_model->isTune()) {
+            // Keying can move the transmit slice; the run's power and gain
+            // are for this one only.
+            if (m_model->txBoundSlice() != m_slice) {
+                const QString moved = QStringLiteral(
+                    "The transmit slice changed. Make it the transmit slice again, then press Go.");
+                cutTune(moved);
+                return moved;
+            }
             return {};
         }
         if (!moxRefusal.isEmpty()) {
@@ -366,6 +426,19 @@ public:
     }
 
 private:
+    static safety::Region currentRegion()
+    {
+        // As RadioModel::bandPlanCheckForTxSlice, which refuses the key when
+        // the setting is not a region.
+        const int region = AppSettings::instance()
+            .value(QStringLiteral("BandPlanRegion"),
+                   QString::number(static_cast<int>(safety::Region::UnitedStates)))
+            .toString().toInt();
+        return static_cast<safety::Region>(std::clamp(
+            region, static_cast<int>(safety::Region::Australia),
+            static_cast<int>(safety::Region::Germany)));
+    }
+
     bool stillKeyed() const { return m_model->isTransmitting() || m_model->isTune(); }
 
     void scheduleRestoreCheck()
@@ -378,6 +451,10 @@ private:
             if (stillKeyed() && m_restoreWaitedMs < kRestoreWaitMaxMs) {
                 scheduleRestoreCheck();
                 return;
+            }
+            if (stillKeyed()) {
+                // Nothing is retuned under a carrier: cut it first.
+                m_model->stopAllTx(QStringLiteral("PA gain calibration stopped."));
             }
             applyRestore();
         });
@@ -405,6 +482,10 @@ private:
     std::array<double, kHfBandCount> m_maxPower{};
     Saved m_saved;
     std::map<int, Visited> m_visited;
+    // Who the run keys for.
+    KeyerIdentity m_keyer = KeyerIdentity::station(PttMode::Manual);
+    bool m_ownKey = false;           // in the run's own setTune(true)
+    bool m_transmitStopped = false;  // the stop comes from Stop All TX
     bool m_unkeyRequested = false;
     bool m_restoreAtOnce = false;
     bool m_restorePending = false;
@@ -464,6 +545,44 @@ double PaGainCalibrationService::defaultMaxPowerWatts(HPSDRModel model, Band ban
         return is6m ? 75.0 : 200.0;
     }
     return is6m ? 75.0 : 100.0;
+}
+
+double PaGainCalibrationService::calibrationFrequencyHz(safety::Region region, Band band,
+                                                        bool extended)
+{
+    // Thetis calibrates 60 m on 5.3715 MHz (console.cs:10281 [v2.10.3.15]),
+    // a United States channel that most regions do not have.
+    const double preferred = PaGainCalibrationRun::bandFrequencyHz(band);
+    if (preferred <= 0.0) {
+        return 0.0;
+    }
+    const safety::BandPlanGuard plan;
+    // The margin keeps the carrier off a band edge.
+    const auto allowed = [&](double hz, qint64 marginHz) {
+        const qint64 carrier = std::llround(hz);
+        return bandFromFrequency(hz) == band
+            && plan.isValidTxFreq(region, carrier - marginHz, DSPMode::USB, extended)
+            && plan.isValidTxFreq(region, carrier + marginHz, DSPMode::USB, extended);
+    };
+    if (allowed(preferred, 0)) {
+        return preferred;
+    }
+    const auto range = hamBandRangeHz(band);
+    if (!range) {
+        return 0.0;
+    }
+    constexpr double kStepHz = 500.0;
+    constexpr qint64 kEdgeMarginHz = 1000;
+    for (const qint64 margin : {kEdgeMarginHz, qint64(0)}) {
+        for (double away = kStepHz; away <= range->second - range->first; away += kStepHz) {
+            for (const double hz : {preferred - away, preferred + away}) {
+                if (hz >= range->first && hz <= range->second && allowed(hz, margin)) {
+                    return hz;
+                }
+            }
+        }
+    }
+    return 0.0;
 }
 
 QString PaGainCalibrationService::copyName(const QString& source, const QString& date,
@@ -548,6 +667,28 @@ void PaGainCalibrationService::stop()
 void PaGainCalibrationService::answerKeep(bool keep)
 {
     m_run->answerKeep(keep);
+}
+
+void PaGainCalibrationService::transmitStopped(const QString& reason)
+{
+    m_modelHost->setTransmitStopped(true);
+    m_run->stopFor(reason.isEmpty() ? QStringLiteral("Stopped: transmit was stopped.") : reason);
+    m_modelHost->setTransmitStopped(false);
+}
+
+bool PaGainCalibrationService::interceptKey()
+{
+    if (m_modelHost->ownKey()) {
+        return false;
+    }
+    if (m_modelHost->restorePending()) {
+        return true;
+    }
+    if (!m_run->isActive() || m_run->state() == PaGainCalibrationRun::State::AskKeep) {
+        return false;
+    }
+    m_run->stopFor(QStringLiteral("Stopped: another transmit key was pressed."));
+    return true;
 }
 
 void PaGainCalibrationService::radioDisconnected()

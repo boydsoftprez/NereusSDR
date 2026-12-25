@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - The PA gain calibration ends with Stop All TX and with any
+//                key press. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                Claude Code.
 //   2026-12-25 - wattMeterCorrection, rawForwardPowerWatts: the watt
 //                 meter's correction for the transmit band, in one place;
 //                 wattMeterCorrectionUnavailableReason. J.J. Boyd (KG4VCF),
@@ -5362,6 +5365,8 @@ public:
     const class PaGainCalibrationRun* paGainCalibrationRun() const;
     // The Core's service (created on first use). Null on a Remote model.
     class PaGainCalibrationService* paGainCalibrationService();
+    // What ~RadioModel does first: a run is unkeyed and the radio put back.
+    void closePaGainCalibrationForTest();
     // A count that changes on every PA telemetry sample, transmitting or not.
     quint64 paTelemetrySampleCount() const { return m_paTelemetrySamples; }
     // Zero beat, Thetis btnZeroBeat_Click (console.cs:36095-36182

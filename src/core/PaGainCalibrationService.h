@@ -13,12 +13,19 @@
 // Modification history (NereusSDR):
 //   2026-12-08 - Written by Simo (IU3QEZ), with AI-assisted transformation
 //                via Anthropic Claude Code.
+//   2026-12-25 - Stops cut the RF at once; a key press from any source ends
+//                the run (interceptKey); a transmit stop ends it
+//                (transmitStopped); the calibration frequency follows the
+//                region's band plan; Max Power is held to the radio's
+//                rating. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                Claude Code.
 // =================================================================
 
 #pragma once
 
 #include "core/HpsdrModel.h"
 #include "core/PaGainCalibrationRun.h"
+#include "core/safety/BandPlanGuard.h"
 #include "models/Band.h"
 
 #include <QObject>
@@ -58,6 +65,13 @@ public:
     // the run was waiting for keep or revert, revert, all while the
     // connection still exists.
     void radioDisconnected();
+    // Stop All TX ran (the STOP button, a protection, the watchdog): the run
+    // ends with it, at a prompt too, so nothing keys again by itself.
+    void transmitStopped(const QString& reason);
+    // MoxController's key intercept: an admitted key press of another source
+    // is about to act. True when it was used up ending the run (or while the
+    // radio is still being put back after one); false for the run's own key.
+    bool interceptKey();
 
     const PaGainCalibrationRun& run() const { return *m_run; }
 
@@ -67,6 +81,10 @@ public:
     // values: 75 W on 6 m only, 200 W HF on the ANAN-8000D. The run caps
     // every band at 100 W, the tune slider's top, as Thetis's table does.
     static double defaultMaxPowerWatts(HPSDRModel model, Band band);
+    // Where `band` is calibrated in USB: Thetis's frequency when the region
+    // allows transmitting there, else the nearest one it allows that the
+    // radio still counts as `band`. 0 when the region has none.
+    static double calibrationFrequencyHz(safety::Region region, Band band, bool extended);
     // The copy's name for `source` on `date` (yyyy-MM-dd), made unique
     // against `existing` with " (2)", " (3)", ...
     static QString copyName(const QString& source, const QString& date,

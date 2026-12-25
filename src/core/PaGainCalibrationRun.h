@@ -45,6 +45,10 @@
 //   2026-12-13 - The run logs its readings and the reason of a stop, and
 //                stops when the forward power disappears. Simo (IU3QEZ),
 //                AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - Every stop while keyed cuts the RF at once (cutTune); the
+//                host is asked before each key-down (keyRefusal) and the run
+//                stops when its TUNE has ended (keyOn). J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 // --- From console.cs ---
@@ -143,9 +147,19 @@ public:
     virtual bool selectBand(Band band) = 0;
     // Sets the band's tune power to `watts`, raising its limit if needed.
     virtual void setTunePower(Band band, int watts) = 0;
+    // Why TUNE cannot key now (the radio is on the air, another device holds
+    // transmit, a safety block), or empty. Asked before every key-down and
+    // before the slice moves, so a refused key changes nothing.
+    virtual QString keyRefusal() = 0;
     // Keys TUNE. Returns an empty string when keyed, or the refusal reason.
     virtual QString keyTune() = 0;
+    // True while the TUNE keyTune() keyed is still on.
+    virtual bool keyOn() const = 0;
+    // The end of a good reading: TUNE off, as the TUNE button.
     virtual void unkeyTune() = 0;
+    // A stop: the RF is cut at once, without waiting for the transmit
+    // buffers to empty, and TUNE goes off. `reason` is for the operator.
+    virtual void cutTune(const QString& reason) = 0;
 
     // Meter: forward and reflected watts of the latest PA telemetry, and a
     // counter that changes on every telemetry update.
@@ -292,6 +306,7 @@ private:
     void finishBand(double watts);
     void advanceBand();
     void stopWith(const QString& reason);
+    void cutKeying(const QString& reason);
     // A band left before it is finished gets its source base gain and
     // adjusts back (R21: bands not reached keep the source values).
     void undoBand();
@@ -339,6 +354,7 @@ private:
     double m_peakGain = 0.0;
 
     bool m_keyed = false;
+    bool m_stopping = false;  // in stopWith: its own cut must not stop it again
     int m_polls = 0;
     int m_samples = 0;
     quint64 m_lastSample = 0;

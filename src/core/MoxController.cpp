@@ -25,6 +25,9 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-25: The key intercept of the PA gain calibration, for MOX,
+//               TUNE and every PTT line. J.J. Boyd (KG4VCF), AI-assisted
+//               via Anthropic Claude Code.
 //   2026-10-26: CW transmit, MOX in CW, break-in and QSK (R-CW-09,
 //               R-CW-18 to R-CW-20): the CW walk without the TX channel,
 //               PttMode::Cw from the radio's PTT and the serial PTT line,
@@ -688,6 +691,47 @@ void MoxController::setKeyingGate(KeyingGateFn gate)
 void MoxController::setOtherDeviceHolds(OtherDeviceHoldsFn probe)
 {
     m_otherDeviceHolds = std::move(probe);
+}
+
+QString MoxController::stoppedCalibrationText()
+{
+    return QStringLiteral("This press stopped the PA gain calibration. Press again to transmit.");
+}
+
+bool MoxController::interceptKey()
+{
+    const QPointer<MoxController> lifetime(this);
+    // A copy: the call may destroy or replace the installed one.
+    const KeyInterceptFn intercept = m_keyIntercept;
+    if (!intercept || !intercept()) {
+        return false;
+    }
+    if (lifetime) {
+        TxRefusal refusal = TxRefusals::changingHands();
+        refusal.text = stoppedCalibrationText();
+        reportRefusal(refusal.text, refusal, /*quiet=*/false);
+    }
+    return true;
+}
+
+bool MoxController::interceptPressDuringTune(quint8 heldBit)
+{
+    // PollPTT skips every source while TUNE is on (m_manualKey), so the
+    // press would be seen only after the tune. A device's TUNE is left to
+    // the keying gate's rules.
+    if (!m_manualKey || !m_currentKeyer.isStation()) {
+        return false;
+    }
+    const QPointer<MoxController> lifetime(this);
+    if (!interceptKey()) {
+        return false;
+    }
+    if (lifetime && isLevelHeld(heldBit)) {
+        // Held off until released, so it never keys when the tune ends.
+        m_refusedHeld |= heldBit;
+        m_notQueuedHeld |= heldBit;
+    }
+    return true;
 }
 
 void MoxController::setMox(bool on, const KeyerIdentity& keyer)
@@ -1367,6 +1411,20 @@ void MoxController::setMoxImpl(bool on)
                                                : answer.refusal.text,
                       answer.refusal.isEmpty() ? TxRefusals::changingHands() : answer.refusal,
                       /*quiet=*/false);
+        return;
+    }
+
+    // ── PA gain calibration: an admitted press ends a running one ────────────
+    // The calibration's own TUNE is let through by the installed function.
+    // The press transmits nothing: the radio is still tuned and set for the
+    // calibration until its restore has run.
+    if (on && interceptKey()) {
+        if (!lifetime) { return; }
+        // tryPollKey: a source still held keys only after its release.
+        m_lastRefusalNotQueued = true;
+        if (!m_mox) {
+            dropPttOnUnkey();
+        }
         return;
     }
 
@@ -3269,6 +3327,10 @@ void MoxController::onMicPttFromRadio(bool pressed)
         }
         return;
     }
+    if (pressEdge && interceptPressDuringTune(kRefusedMic)) {
+        return;
+    }
+    if (!scopeOwner) { return; }
     pollPtt();
 }
 
@@ -3370,6 +3432,10 @@ void MoxController::onCatPtt(bool pressed, const KeyerIdentity& requester)
             if (!lifetime || m_acceptedRequestGeneration != before + 1) { return; }
         }
     }
+    if (pressed && !m_catPtt && interceptPressDuringTune(kRefusedCat)) {
+        return;   // the level is never recorded, so it keys nothing later
+    }
+    if (!lifetime) { return; }
     const bool cancelPending = !pressed && !m_mox && requester.requestTag != 0
         && m_catRequester.requestTag == requester.requestTag;
     m_catRequester = requester;
@@ -3464,7 +3530,11 @@ void MoxController::onX2Ptt(bool pressed)
 // ---------------------------------------------------------------------------
 void MoxController::onCwPtt(bool pressed)
 {
+    const bool pressEdge = pressed && !m_cwSerialPtt;
     m_cwSerialPtt = pressed;
+    if (pressEdge && interceptPressDuringTune(kRefusedCw)) {
+        return;
+    }
     if (!pressed) {
         clearCwHoldIfReleased();      // M3 and R-R3-36: a new press
         sweepStopAllTxWait();
@@ -3487,7 +3557,11 @@ void MoxController::onCwPtt(bool pressed)
 void MoxController::onCwKeyStatus(bool dot, bool dash)
 {
     const bool down = dot || dash;
+    const bool pressEdge = down && !m_cwPaddleDown;
     m_cwPaddleDown = down;
+    if (pressEdge && interceptPressDuringTune(kRefusedCw)) {
+        return;
+    }
     if (!down) {
         clearCwHoldIfReleased();
         return;
@@ -3527,6 +3601,10 @@ void MoxController::onTciPtt(bool pressed)
     // onCatPtt): an app's second trx:N,true after a refusal is told again.
     if (!pressed || !m_tciPtt) {
         clearHeldBits(kRefusedTci);   // M3 and R-R3-36: a new press
+    }
+    if (!lifetime) { return; }
+    if (pressed && !m_tciPtt && interceptPressDuringTune(kRefusedTci)) {
+        return;   // the level is never recorded, so it keys nothing later
     }
     if (!lifetime) { return; }
     if (pressed && m_mox) {

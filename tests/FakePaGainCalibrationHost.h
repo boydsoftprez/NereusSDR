@@ -48,7 +48,10 @@ public:
     // Radio.
     bool live = true;
     QString prepareRefusal;
-    QString keyRefusal;
+    QString keyRefusalText;  // keyTune() refuses with this
+    QString blockedText;     // keyRefusal() answers this
+    bool tuneDropped = false;  // someone else turned TUNE off
+    int cutCount = 0;
     bool keyed = false;
     bool selectOk = true;  // selectBand() can move the slice
     Band selected = Band::GEN;
@@ -164,11 +167,18 @@ public:
         calls << QStringLiteral("tune %1 %2").arg(int(b)).arg(watts);
         tuneWatts = watts;
     }
+    QString keyRefusal() override { return blockedText; }
+    bool keyOn() const override { return keyed && !tuneDropped; }
+    void cutTune(const QString&) override
+    {
+        ++cutCount;
+        unkeyTune();
+    }
     QString keyTune() override
     {
         calls << QStringLiteral("key");
-        if (!keyRefusal.isEmpty()) {
-            return keyRefusal;
+        if (!keyRefusalText.isEmpty()) {
+            return keyRefusalText;
         }
         keyed = true;
         ++keyCount;

@@ -121,6 +121,7 @@
 #include "core/PaGainCalibrationRun.h"
 #include "core/LogCategories.h"
 
+#include <QScopeGuard>
 #include <QTimer>
 
 #include <algorithm>
@@ -263,7 +264,8 @@ PaGainCalibrationRun::~PaGainCalibrationRun()
     if (!isActive() || m_host == nullptr) {
         return;
     }
-    endKeying();
+    m_stopping = true;
+    cutKeying(QStringLiteral("PA gain calibration stopped."));
     undoBand();
     if (m_state != State::AskKeep) {
         m_host->restoreRadioState();
@@ -501,6 +503,23 @@ void PaGainCalibrationRun::keyReading()
         return;
     }
     const Band band = currentBand();
+    const auto refuse = [this, band](const QString& refusal) {
+        m_message = refusal;
+        qCInfo(lcDsp).noquote() << "PA gain calibration:" << bandLabel(band)
+                                << "TUNE refused:" << refusal;
+        setState(atFullPower() ? State::AwaitFull : State::AwaitSteps);
+    };
+    // Asked before the slice moves: a slice is never retuned while the radio
+    // is on the air or another device holds transmit.
+    const quint64 asked = m_generation;
+    const QString blocked = m_host->keyRefusal();
+    if (asked != m_generation || !isActive()) {
+        return;   // the question itself ended the run
+    }
+    if (!blocked.isEmpty()) {
+        refuse(blocked);
+        return;
+    }
     // Before every key-down: the operator or a remote window may have moved
     // the transmit slice since the last one.
     if (!m_host->selectBand(band)) {
@@ -511,10 +530,7 @@ void PaGainCalibrationRun::keyReading()
     m_host->setTunePower(band, m_targets.last());
     const QString refusal = m_host->keyTune();
     if (!refusal.isEmpty()) {
-        m_message = refusal;
-        qCInfo(lcDsp).noquote() << "PA gain calibration:" << bandLabel(band)
-                                << "TUNE refused:" << refusal;
-        setState(atFullPower() ? State::AwaitFull : State::AwaitSteps);
+        refuse(refusal);
         return;
     }
     m_keyed = true;
@@ -545,6 +561,12 @@ void PaGainCalibrationRun::poll(quint64 generation)
     if (!m_host->copyIsActive()) {
         stopWith(QStringLiteral(
             "Stopped: the calibration profile is no longer the active PA profile."));
+        return;
+    }
+    // TUNE was turned off by someone else, or a protection dropped it. Never
+    // keyed again without a new Go.
+    if (!m_host->keyOn()) {
+        stopWith(QStringLiteral("Stopped: TUNE ended before the reading was finished."));
         return;
     }
     ++m_polls;
@@ -636,6 +658,15 @@ void PaGainCalibrationRun::endKeying()
     if (m_keyed) {
         m_host->unkeyTune();
         m_keyed = false;
+    }
+}
+
+void PaGainCalibrationRun::cutKeying(const QString& reason)
+{
+    ++m_generation;
+    if (m_keyed) {
+        m_keyed = false;
+        m_host->cutTune(reason);
     }
 }
 
@@ -876,6 +907,13 @@ QString PaGainCalibrationRun::samplesText() const
 
 void PaGainCalibrationRun::stopWith(const QString& reason)
 {
+    // The cut below reaches every listener of a transmit stop, this run
+    // among them.
+    if (m_stopping) {
+        return;
+    }
+    m_stopping = true;
+    const auto stopped = qScopeGuard([this]() { m_stopping = false; });
     // Read before unkeying: the gain goes back to the source value below.
     qCWarning(lcDsp).noquote() << "PA gain calibration:" << readingText() << reason
                                << (m_keyed ? "Keyed," : "Not keyed,")
@@ -883,7 +921,7 @@ void PaGainCalibrationRun::stopWith(const QString& reason)
                                << wattsText(m_host->reflectedWatts()) << "reflected, protect factor"
                                << m_host->protectFactor() << "high SWR" << m_host->highSwr()
                                << samplesText();
-    endKeying();
+    cutKeying(reason);
     undoBand();
     m_message = reason;
     if (m_index >= 0 && m_index < m_results.size()) {

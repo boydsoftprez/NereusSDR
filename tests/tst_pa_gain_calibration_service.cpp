@@ -56,7 +56,8 @@ public:
     void sendTxIq(const float*, int) override {}
     void setWatchdogEnabled(bool) override {}
     void setAntennaRouting(AntennaRouting) override {}
-    void setMox(bool) override {}
+    void setMox(bool on) override { mox.append(on); }
+    QList<bool> mox;
     void setTrxRelay(bool) override {}
     void setMicBoost(bool) override {}
     void setLineIn(bool) override {}
@@ -311,7 +312,8 @@ private slots:
         s->stop();
         QTRY_VERIFY(!f.model.isTune());
 
-        QCOMPARE(slice->frequency(), freqBefore);
+        // Put back once the radio has left transmit, never before.
+        QTRY_COMPARE(slice->frequency(), freqBefore);
         QCOMPARE(slice->dspMode(), modeBefore);
         QVERIFY(slice->xitEnabled());
         QCOMPARE(slice->xitHz(), 250);
@@ -336,7 +338,7 @@ private slots:
         QCOMPARE(slice->dspMode(), DSPMode::USB);
         s->stop();
         QTRY_VERIFY(!f.model.isTune());
-        QCOMPARE(slice->dspMode(), DSPMode::LSB);
+        QTRY_COMPARE(slice->dspMode(), DSPMode::LSB);
     }
 
     void pureSignalIsOffDuringAndBackAfter()
@@ -496,6 +498,225 @@ private slots:
         f.bank()->load(HPSDRModel::ANVELINAPRO3);
         QCOMPARE(f.bank()->activeProfileName(), source);
         QVERIFY(f.bank()->profileNames().contains(expectedCopy(source)));
+    }
+
+    // A key press from any source ends the run, unkeys and restores, and
+    // itself transmits nothing, whether the run is keyed or at a prompt.
+    void anotherKeyEndsTheRun_data()
+    {
+        QTest::addColumn<QString>("source");
+        QTest::addColumn<bool>("keyed");
+        for (const char* source : {"MOX", "microphone PTT", "CAT", "TCI", "CW key line", "TUNE", "VOX"}) {
+            for (const bool keyed : {true, false}) {
+                // VOX is not looked at during TUNE; the CW line keys only in
+                // CW, and the run is in USB.
+                if ((keyed && qstrcmp(source, "VOX") == 0)
+                    || (!keyed && qstrcmp(source, "CW key line") == 0)) {
+                    continue;
+                }
+                QTest::addRow("%s, %s", source, keyed ? "keyed" : "at a prompt")
+                    << QString::fromLatin1(source) << keyed;
+            }
+        }
+    }
+    void anotherKeyEndsTheRun()
+    {
+        QFETCH(QString, source);
+        QFETCH(bool, keyed);
+        Fixture f;
+        const QString profile = f.bank()->activeProfileName();
+        const double before = f.slice()->frequency();
+        MoxController* mox = f.model.moxController();
+        PaGainCalibrationService* s = f.service();
+        QCOMPARE(s->start({Band::Band40m}), QString());
+        if (keyed) {
+            s->go();
+            pump();
+            QVERIFY(f.model.isTune());
+        }
+        const auto press = [&](bool down) {
+            if (source == QLatin1String("MOX")) { mox->onMoxButton(down); }
+            if (source == QLatin1String("microphone PTT")) { mox->onMicPttFromRadio(down); }
+            if (source == QLatin1String("CAT")) { mox->onCatPtt(down); }
+            if (source == QLatin1String("TCI")) { mox->onTciPtt(down); }
+            if (source == QLatin1String("CW key line")) { mox->onCwPtt(down); }
+            if (source == QLatin1String("VOX")) { mox->onVoxActive(down); }
+            if (source == QLatin1String("TUNE")) { f.model.setTune(down); }
+        };
+        press(true);
+        QVERIFY(!s->run().isActive());
+        QVERIFY(s->run().message().contains(QStringLiteral("another transmit key")));
+        QTRY_VERIFY(!f.model.isTune());
+        QTRY_VERIFY(!mox->isMox());
+        QTRY_COMPARE(f.slice()->frequency(), before);
+        QCOMPARE(f.bank()->activeProfileName(), profile);
+        // Still held: the level repeats and keys nothing.
+        if (source == QLatin1String("microphone PTT")) {
+            press(true);
+            pump();
+            QVERIFY(!mox->isMox());
+        }
+        // Pressed again after a release, it transmits as usual.
+        press(false);
+        pump();
+        if (source != QLatin1String("CW key line")) {
+            press(true);
+            pump();
+            QVERIFY(mox->isMox());
+            press(false);
+            QTRY_VERIFY(!mox->isMox());
+        }
+    }
+
+    // Any Stop All TX (the button, a protection, the watchdog) ends the run.
+    void stopAllTxEndsTheRun()
+    {
+        for (const bool keyed : {true, false}) {
+            Fixture f;
+            const double before = f.slice()->frequency();
+            PaGainCalibrationService* s = f.service();
+            QCOMPARE(s->start({Band::Band40m}), QString());
+            if (keyed) {
+                s->go();
+                pump();
+                QVERIFY(f.model.isTune());
+            }
+            QSignalSpy stops(&f.model, &RadioModel::transmitStopped);
+            f.model.stopAllTx(QStringLiteral("Stopped at the bench."));
+            QCOMPARE(s->run().state(), State::Done);
+            QCOMPARE(s->run().message(), QStringLiteral("Stopped at the bench."));
+            QCOMPARE(stops.count(), keyed ? 1 : 0);
+            QTRY_VERIFY(!f.model.isTune());
+            QTRY_COMPARE(f.slice()->frequency(), before);
+        }
+    }
+
+    // A stop turns the radio's transmit off before it returns.
+    void aStopCutsTheRadioAtOnce()
+    {
+        Fixture f;
+        PaGainCalibrationService* s = f.service();
+        QCOMPARE(s->start({Band::Band40m}), QString());
+        s->go();
+        pump();
+        QVERIFY(f.model.isTune());
+        f.conn->mox.clear();
+        s->stop();
+        QVERIFY(f.conn->mox.contains(false));
+        QVERIFY(!f.conn->mox.contains(true));
+    }
+
+    void tuneTurnedOffByHandEndsTheRun()
+    {
+        Fixture f;
+        PaGainCalibrationService* s = f.service();
+        QCOMPARE(s->start({Band::Band40m}), QString());
+        s->go();
+        pump();
+        QVERIFY(f.model.isTune());
+        f.model.setTune(false);
+        QTRY_VERIFY(!s->run().isActive());
+        QVERIFY(s->run().message().contains(QStringLiteral("TUNE ended")));
+        QTRY_VERIFY(!f.model.isTune());
+    }
+
+    // The radio is already on the air: Go keys and moves nothing.
+    void goIsRefusedWhileTheRadioIsOnTheAir()
+    {
+        Fixture f;
+        const double before = f.slice()->frequency();
+        f.model.moxController()->onMoxButton(true);
+        pump();
+        QVERIFY(f.model.isTransmitting());
+        PaGainCalibrationService* s = f.service();
+        QCOMPARE(s->start({Band::Band40m}), QString());
+        s->go();
+        QCOMPARE(s->run().state(), State::AwaitSteps);
+        QVERIFY(!s->run().message().isEmpty());
+        QVERIFY(!f.model.isTune());
+        QCOMPARE(f.slice()->frequency(), before);
+        f.model.moxController()->onMoxButton(false);
+        s->stop();
+    }
+
+    // Closing the program mid-run: the radio is off and set back before the
+    // model is gone.
+    void closingTheProgramUnkeysAndRestores()
+    {
+        auto f = std::make_unique<Fixture>();
+        TransmitModel& tx = f->model.transmitModel();
+        tx.setTunePowerForBand(Band::Band40m, 30);
+        const QString source = f->bank()->activeProfileName();
+        PaGainCalibrationService* s = f->service();
+        QCOMPARE(s->start({Band::Band40m}), QString());
+        s->go();
+        pump();
+        QVERIFY(f->model.isTune());
+        f->conn->mox.clear();
+        // What ~RadioModel does first.
+        f->model.closePaGainCalibrationForTest();
+        QVERIFY(f->conn->mox.contains(false));
+        QCOMPARE(tx.tunePowerForBand(Band::Band40m), 30);
+        QCOMPARE(f->bank()->activeProfileName(), source);
+        QCOMPARE(f->slice()->frequency(), 14200000.0);
+    }
+
+    // A 10 W radio is never asked for more than 10 W, whatever its profile
+    // holds.
+    void maxPowerIsHeldToTheRadiosRating()
+    {
+        Fixture f(HPSDRModel::ANAN10);
+        PaGainCalibrationService* s = f.service();
+        QCOMPARE(s->start({Band::Band40m}), QString());
+        QCOMPARE(s->run().state(), State::AwaitFull);
+        QCOMPARE(s->run().targetWatts(), 10);
+        s->go();
+        pump();
+        QCOMPARE(f.model.transmitModel().tunePowerForBand(Band::Band40m), 10);
+        s->stop();
+    }
+
+    // Every band is calibrated where the operator's region may transmit.
+    void calibrationFrequencyFollowsTheRegion()
+    {
+        const safety::BandPlanGuard plan;
+        for (int r = int(safety::Region::Australia); r <= int(safety::Region::Germany); ++r) {
+            const auto region = static_cast<safety::Region>(r);
+            for (int b = int(Band::Band160m); b <= int(Band::Band6m); ++b) {
+                const Band band = static_cast<Band>(b);
+                const double hz =
+                    PaGainCalibrationService::calibrationFrequencyHz(region, band, false);
+                if (hz == 0.0) {
+                    continue;
+                }
+                QVERIFY(plan.isValidTxFreq(region, qint64(hz), DSPMode::USB, false));
+                QCOMPARE(bandFromFrequency(hz), band);
+            }
+        }
+        using R = safety::Region;
+        const auto at60 = [](R region) {
+            return PaGainCalibrationService::calibrationFrequencyHz(region, Band::Band60m, false);
+        };
+        QCOMPARE(at60(R::UnitedStates), 5371500.0);   // Thetis's own
+        QCOMPARE(at60(R::Germany), 5365500.0);        // 5351.5 to 5366.5 kHz
+        QVERIFY(at60(R::UnitedKingdom) > 5330000.0);
+        QCOMPARE(at60(R::Japan), 0.0);                // 4630 kHz is not this band's gain row
+        QCOMPARE(PaGainCalibrationService::calibrationFrequencyHz(R::Germany, Band::Band20m, false),
+                 14175000.0);
+    }
+
+    void sixtyMetersKeysOnTheRegionsFrequency()
+    {
+        Fixture f;
+        AppSettings::instance().setValue(QStringLiteral("BandPlanRegion"),
+                                         QString::number(int(safety::Region::Germany)));
+        PaGainCalibrationService* s = f.service();
+        QCOMPARE(s->start({Band::Band60m}), QString());
+        s->go();
+        pump();
+        QVERIFY(f.model.isTune());
+        QCOMPARE(f.slice()->frequency(), 5365500.0);
+        s->stop();
     }
 };
 
