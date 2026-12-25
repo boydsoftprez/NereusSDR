@@ -12,6 +12,9 @@
 // Modification history (NereusSDR):
 //   2026-12-25 - New test file. J.J. Boyd (KG4VCF), AI-assisted via
 //                Anthropic Claude Code.
+//   2026-12-25 - The ANF group's title and the numbers beside every noise
+//                reduction slider.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 #include <QtTest/QtTest>
 #include <QButtonGroup>
@@ -21,6 +24,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
+#include <QLayout>
 #include <QLoggingCategory>
 #include <QRadioButton>
 #include <QSlider>
@@ -171,6 +175,17 @@ struct Session {
     LoopbackTransport* coreEnd = nullptr;
     LoopbackTransport* windowEnd = nullptr;
 };
+
+// The number beside a slider: the last label of the slider's row.
+QString numberBeside(const QSlider* slider)
+{
+    for (QLayout* row : slider->parentWidget()->findChildren<QLayout*>()) {
+        if (row->indexOf(slider) < 0) { continue; }
+        auto* label = qobject_cast<QLabel*>(row->itemAt(row->count() - 1)->widget());
+        return label ? label->text() : QString();
+    }
+    return {};
+}
 
 } // namespace
 
@@ -411,6 +426,65 @@ private slots:
         for (const QGroupBox* group : page.findChildren<QGroupBox*>()) { titles << group->title(); }
         QVERIFY(titles.contains(QStringLiteral("Automatic Notch Filter")));
         QVERIFY(!titles.contains(QStringLiteral("Adaptive Noise Filter")));
+    }
+
+    // A change made elsewhere (the flag, another window, the phone) moves
+    // the slider and the number beside it, and writes nothing back.
+    void theNumbersFollowAChangeMadeElsewhere_data()
+    {
+        QTest::addColumn<QByteArray>("property");
+        QTest::addColumn<QVariant>("value");
+        QTest::addColumn<int>("position");
+        QTest::addColumn<QString>("number");
+        const auto row = [](const char* property, const QVariant& value, int position,
+                            const char* number) {
+            QTest::newRow(property) << QByteArray(property) << value << position
+                                    << QString::fromLatin1(number);
+        };
+        row("nr1Taps", 200, 200, "200");
+        row("nr1Delay", 40, 40, "40");
+        row("nr1Gain", 2.5e-4, 250, "250");
+        row("nr1Leakage", 0.05, 50, "50");
+        row("nr2TrainT1", 1.3, 13, "1.3");
+        row("nr2TrainT2", 1.15, 23, "1.15");
+        row("nr2Post2Level", 33.0, 33, "33");
+        row("nr2Post2Factor", 20.1, 201, "20.1");
+        row("nr2Post2Rate", 7.3, 73, "7.3");
+        row("nr2Post2Taper", 44, 44, "44");
+        row("nr4Reduction", 7.0, 7, "7");
+        row("nr4Smoothing", 61.0, 61, "61");
+        row("nr4Whitening", 62.0, 62, "62");
+        row("nr4Rescale", 9.0, 9, "9");
+        row("nr4PostThresh", -4.0, -4, "-4");
+        row("dfnrAttenLimit", 35.0, 35, "35");
+        row("dfnrPostFilterBeta", 0.29, 29, "0.29");
+        row("mnrStrength", 0.4, 40, "40");
+        row("mnrOversub", 9.0, 9, "9");
+        row("mnrFloor", 0.3, 300, "300");
+        row("mnrAlpha", 0.5, 50, "50");
+        row("mnrBias", 2.0, 20, "20");
+        row("mnrGsmooth", 0.35, 35, "35");
+    }
+
+    void theNumbersFollowAChangeMadeElsewhere()
+    {
+        QFETCH(QByteArray, property);
+        QFETCH(QVariant, value);
+        QFETCH(int, position);
+        QFETCH(QString, number);
+        RadioModel model;
+        model.addSlice();
+        SliceModel* slice = model.activeSlice();
+        QVERIFY(slice);
+        NrAnfSetupPage page(&model);
+        auto* slider = bySetupId<QSlider>(page, ("dsp.nrAnf." + property).constData());
+        QVERIFY(slider);
+        QSignalSpy moves(slider, &QSlider::valueChanged);
+        QVERIFY(slice->setProperty(property.constData(), value));
+        QCOMPARE(slider->value(), position);
+        QVERIFY2(numberBeside(slider).startsWith(number), qPrintable(numberBeside(slider)));
+        QCOMPARE(moves.count(), 0);
+        QCOMPARE(slice->property(property.constData()), value);
     }
 
     void captures()

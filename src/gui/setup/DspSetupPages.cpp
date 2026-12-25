@@ -111,8 +111,10 @@
 //               AI-assisted via Anthropic Claude Code.
 //   2026-10-15 - The AGC Max Gain spinner follows the slice the same way.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
-//   2026-12-25 - The ANF group is titled Automatic Notch Filter.
-//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - The number beside every NR/ANF slider follows a change made
+//               elsewhere, and the ANF group is titled Automatic Notch
+//               Filter. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//               Claude Code.
 // =================================================================
 
 //=================================================================
@@ -884,6 +886,37 @@ void AgcAlcSetupPage::updateCustomGating(AGCMode mode)
     m_agcHang->setEnabled(custom);
 }
 
+namespace {
+
+// The number beside an NR/ANF slider: the slider's position as the operator
+// reads it.
+class SliderNumber : public QLabel {
+public:
+    SliderNumber(double scale, int decimals, const QString& suffix)
+        : m_scale(scale), m_decimals(decimals), m_suffix(suffix) {}
+    void showPosition(int position)
+    {
+        setText(QString::number(position / m_scale, 'f', m_decimals) + m_suffix);
+    }
+
+private:
+    double m_scale;
+    int m_decimals;
+    QString m_suffix;
+};
+
+// The slice changed (the flag, another window, the phone): move the slider
+// without writing back, and set the number beside it, which a blocked slider
+// does not tell.
+void followSlice(QSlider* slider, SliderNumber* number, int position)
+{
+    const QSignalBlocker block(slider);
+    slider->setValue(position);
+    number->showPosition(slider->value());
+}
+
+} // namespace
+
 // ══════════════════════════════════════════════════════════════════════════════
 // NrAnfSetupPage
 // ══════════════════════════════════════════════════════════════════════════════
@@ -1036,7 +1069,7 @@ void NrAnfSetupPage::rebuildForActiveSlice()
                            int minimum, int maximum, int defaultValue,
                            const QString& tooltip = QString(),
                            const QString& suffix = QString())
-        -> std::pair<QSlider*, QLabel*>
+        -> std::pair<QSlider*, SliderNumber*>
     {
         auto* row = new QHBoxLayout;
         row->setSpacing(8);
@@ -1057,14 +1090,15 @@ void NrAnfSetupPage::rebuildForActiveSlice()
         if (!tooltip.isEmpty()) { slider->setToolTip(tooltip); }
         row->addWidget(slider, /*stretch=*/1);
 
-        auto* value = new QLabel(QString::number(defaultValue) + suffix);
+        auto* value = new SliderNumber(1.0, 0, suffix);
+        value->showPosition(slider->value());
         value->setStyleSheet("QLabel { color: #c8d8e8; font-size: 12px; font-weight: bold; }");
         value->setFixedWidth(48);
         value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
         row->addWidget(value);
 
         QObject::connect(slider, &QSlider::valueChanged, value,
-            [value, suffix](int v) { value->setText(QString::number(v) + suffix); });
+            [value](int v) { value->showPosition(v); });
 
         parent->addLayout(row);
         return {slider, value};
@@ -1078,7 +1112,7 @@ void NrAnfSetupPage::rebuildForActiveSlice()
                                  double step, int decimals,
                                  const QString& tooltip = QString(),
                                      const QString& suffix = QString())
-        -> std::tuple<QSlider*, QLabel*, double>
+        -> std::tuple<QSlider*, SliderNumber*, double>
     {
         const double scale = 1.0 / step;   // e.g. step=0.1 → scale=10
         auto* row = new QHBoxLayout;
@@ -1093,7 +1127,7 @@ void NrAnfSetupPage::rebuildForActiveSlice()
         auto* slider = new QSlider(Qt::Horizontal);
         slider->setRange(static_cast<int>(minimum * scale),
                          static_cast<int>(maximum * scale));
-        slider->setValue(static_cast<int>(defaultValue * scale));
+        slider->setValue(qRound(defaultValue * scale));
         slider->setStyleSheet(
             "QSlider::groove:horizontal { background: #1a2a3a; height: 4px; border-radius: 2px; }"
             "QSlider::handle:horizontal { background: #00b4d8; width: 12px; height: 12px; "
@@ -1101,17 +1135,15 @@ void NrAnfSetupPage::rebuildForActiveSlice()
         if (!tooltip.isEmpty()) { slider->setToolTip(tooltip); }
         row->addWidget(slider, 1);
 
-        auto* value = new QLabel;
+        auto* value = new SliderNumber(scale, decimals, suffix);
         value->setStyleSheet("QLabel { color: #c8d8e8; font-size: 12px; font-weight: bold; }");
         value->setFixedWidth(56);
         value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-        value->setText(QString::number(defaultValue, 'f', decimals) + suffix);
+        value->showPosition(slider->value());
         row->addWidget(value);
 
         QObject::connect(slider, &QSlider::valueChanged, value,
-            [value, scale, decimals, suffix](int v) {
-                value->setText(QString::number(v / scale, 'f', decimals) + suffix);
-            });
+            [value](int v) { value->showPosition(v); });
 
         parent->addLayout(row);
         return {slider, value, scale};
@@ -1228,19 +1260,17 @@ void NrAnfSetupPage::rebuildForActiveSlice()
             });
 
             // ── Model → UI (bi-directional sync) ────────────────────────────
-            connect(slice, &SliceModel::nr1TapsChanged, taps, [taps](int v) {
-                QSignalBlocker b(taps); taps->setValue(v);
+            connect(slice, &SliceModel::nr1TapsChanged, taps, [taps, tapsVal](int v) {
+                followSlice(taps, tapsVal, v);
             });
-            connect(slice, &SliceModel::nr1DelayChanged, delay, [delay](int v) {
-                QSignalBlocker b(delay); delay->setValue(v);
+            connect(slice, &SliceModel::nr1DelayChanged, delay, [delay, delayVal](int v) {
+                followSlice(delay, delayVal, v);
             });
-            connect(slice, &SliceModel::nr1GainChanged, gain, [gain](double v) {
-                QSignalBlocker b(gain);
-                gain->setValue(ControlRanges::nrSliderFromValue(ControlRanges::kNr1Gain, v));
+            connect(slice, &SliceModel::nr1GainChanged, gain, [gain, gainVal](double v) {
+                followSlice(gain, gainVal, ControlRanges::nrSliderFromValue(ControlRanges::kNr1Gain, v));
             });
-            connect(slice, &SliceModel::nr1LeakageChanged, leak, [leak](double v) {
-                QSignalBlocker b(leak);
-                leak->setValue(ControlRanges::nrSliderFromValue(ControlRanges::kNr1Leak, v));
+            connect(slice, &SliceModel::nr1LeakageChanged, leak, [leak, leakVal](double v) {
+                followSlice(leak, leakVal, ControlRanges::nrSliderFromValue(ControlRanges::kNr1Leak, v));
             });
             connect(slice, &SliceModel::nr1PositionChanged, preRdo,
                     [preRdo, postRdo](NrPosition p) {
@@ -1439,11 +1469,11 @@ void NrAnfSetupPage::rebuildForActiveSlice()
                     npeRdos[idx]->setChecked(true);
                 }
             });
-            connect(slice, &SliceModel::nr2TrainT1Changed, t1, [t1, t1Scale](double v) {
-                QSignalBlocker b(t1); t1->setValue(static_cast<int>(v * t1Scale));
+            connect(slice, &SliceModel::nr2TrainT1Changed, t1, [t1, t1Val, t1Scale](double v) {
+                followSlice(t1, t1Val, qRound(v * t1Scale));
             });
-            connect(slice, &SliceModel::nr2TrainT2Changed, t2, [t2, t2Scale](double v) {
-                QSignalBlocker b(t2); t2->setValue(static_cast<int>(v * t2Scale));
+            connect(slice, &SliceModel::nr2TrainT2Changed, t2, [t2, t2Val, t2Scale](double v) {
+                followSlice(t2, t2Val, qRound(v * t2Scale));
             });
             connect(slice, &SliceModel::nr2AeFilterChanged, aeChk, [aeChk](bool v) {
                 QSignalBlocker b(aeChk); aeChk->setChecked(v);
@@ -1458,19 +1488,19 @@ void NrAnfSetupPage::rebuildForActiveSlice()
                 QSignalBlocker b(ppRun); ppRun->setChecked(v);
             });
             connect(slice, &SliceModel::nr2Post2LevelChanged, ppLevel,
-                    [ppLevel, ppLevelScale](double v) {
-                QSignalBlocker b(ppLevel); ppLevel->setValue(static_cast<int>(v * ppLevelScale));
+                    [ppLevel, ppLevelVal, ppLevelScale](double v) {
+                followSlice(ppLevel, ppLevelVal, qRound(v * ppLevelScale));
             });
             connect(slice, &SliceModel::nr2Post2FactorChanged, ppFactor,
-                    [ppFactor, ppFactorScale](double v) {
-                QSignalBlocker b(ppFactor); ppFactor->setValue(static_cast<int>(v * ppFactorScale));
+                    [ppFactor, ppFactorVal, ppFactorScale](double v) {
+                followSlice(ppFactor, ppFactorVal, qRound(v * ppFactorScale));
             });
             connect(slice, &SliceModel::nr2Post2RateChanged, ppRate,
-                    [ppRate, ppRateScale](double v) {
-                QSignalBlocker b(ppRate); ppRate->setValue(static_cast<int>(v * ppRateScale));
+                    [ppRate, ppRateVal, ppRateScale](double v) {
+                followSlice(ppRate, ppRateVal, qRound(v * ppRateScale));
             });
-            connect(slice, &SliceModel::nr2Post2TaperChanged, ppTaper, [ppTaper](int v) {
-                QSignalBlocker b(ppTaper); ppTaper->setValue(v);
+            connect(slice, &SliceModel::nr2Post2TaperChanged, ppTaper, [ppTaper, ppTaperVal](int v) {
+                followSlice(ppTaper, ppTaperVal, v);
             });
         }
     }
@@ -1661,24 +1691,24 @@ void NrAnfSetupPage::rebuildForActiveSlice()
 
             // ── Model → UI ────────────────────────────────────────────────
             connect(slice, &SliceModel::nr4ReductionChanged, reduction,
-                    [reduction, reductionScale](double v) {
-                QSignalBlocker b(reduction); reduction->setValue(static_cast<int>(v * reductionScale));
+                    [reduction, reductionVal, reductionScale](double v) {
+                followSlice(reduction, reductionVal, qRound(v * reductionScale));
             });
             connect(slice, &SliceModel::nr4SmoothingChanged, smoothing,
-                    [smoothing, smoothingScale](double v) {
-                QSignalBlocker b(smoothing); smoothing->setValue(static_cast<int>(v * smoothingScale));
+                    [smoothing, smoothingVal, smoothingScale](double v) {
+                followSlice(smoothing, smoothingVal, qRound(v * smoothingScale));
             });
             connect(slice, &SliceModel::nr4WhiteningChanged, whitening,
-                    [whitening, whiteningScale](double v) {
-                QSignalBlocker b(whitening); whitening->setValue(static_cast<int>(v * whiteningScale));
+                    [whitening, whiteningVal, whiteningScale](double v) {
+                followSlice(whitening, whiteningVal, qRound(v * whiteningScale));
             });
             connect(slice, &SliceModel::nr4RescaleChanged, rescale,
-                    [rescale, rescaleScale](double v) {
-                QSignalBlocker b(rescale); rescale->setValue(static_cast<int>(v * rescaleScale));
+                    [rescale, rescaleVal, rescaleScale](double v) {
+                followSlice(rescale, rescaleVal, qRound(v * rescaleScale));
             });
             connect(slice, &SliceModel::nr4PostThreshChanged, snrThresh,
-                    [snrThresh, snrThreshScale](double v) {
-                QSignalBlocker b(snrThresh); snrThresh->setValue(static_cast<int>(v * snrThreshScale));
+                    [snrThresh, snrThreshVal, snrThreshScale](double v) {
+                followSlice(snrThresh, snrThreshVal, qRound(v * snrThreshScale));
             });
             connect(slice, &SliceModel::nr4AlgoChanged, algo1,
                     [algo1, algo2, algo3](SbnrAlgo v) {
@@ -1747,7 +1777,6 @@ void NrAnfSetupPage::rebuildForActiveSlice()
             QString());
         betaSl->setProperty("nereusSetupId", "dsp.nrAnf.dfnrPostFilterBeta");
         betaSl->setProperty("nereusSetupScale", 100.0);
-        Q_UNUSED(attenVal); Q_UNUSED(betaVal);
 
         tabLay->addStretch(1);
 
@@ -1761,11 +1790,11 @@ void NrAnfSetupPage::rebuildForActiveSlice()
             });
 
             // ── Model → UI ────────────────────────────────────────────────
-            connect(slice, &SliceModel::dfnrAttenLimitChanged, attenSl, [attenSl](double v) {
-                QSignalBlocker b(attenSl); attenSl->setValue(static_cast<int>(v));
+            connect(slice, &SliceModel::dfnrAttenLimitChanged, attenSl, [attenSl, attenVal](double v) {
+                followSlice(attenSl, attenVal, qRound(v));
             });
-            connect(slice, &SliceModel::dfnrPostFilterBetaChanged, betaSl, [betaSl, betaScale](double v) {
-                QSignalBlocker b(betaSl); betaSl->setValue(static_cast<int>(v * betaScale));
+            connect(slice, &SliceModel::dfnrPostFilterBetaChanged, betaSl, [betaSl, betaVal, betaScale](double v) {
+                followSlice(betaSl, betaVal, qRound(v * betaScale));
             });
         }
     }
@@ -1805,7 +1834,6 @@ void NrAnfSetupPage::rebuildForActiveSlice()
                "Default 100%%."));
         strSl->setProperty("nereusSetupId", "dsp.nrAnf.mnrStrength");
         strSl->setProperty("nereusSetupScale", 100.0);
-        Q_UNUSED(strVal);
 
         auto [oversubSl, oversubVal] = mnrRow(
             kMnrOversub, slice ? slice->mnrOversub() : kMnrOversub.defaultValue,
@@ -1813,7 +1841,6 @@ void NrAnfSetupPage::rebuildForActiveSlice()
                "on low-SNR bins; 1 = gentle, 4 = default, 20+ = underwater."));
         oversubSl->setProperty("nereusSetupId", "dsp.nrAnf.mnrOversub");
         oversubSl->setProperty("nereusSetupScale", 1.0);
-        Q_UNUSED(oversubVal);
 
         auto [floorSl, floorVal] = mnrRow(
             kMnrFloor, slice ? slice->mnrFloor() : kMnrFloor.defaultValue,
@@ -1821,7 +1848,6 @@ void NrAnfSetupPage::rebuildForActiveSlice()
                "50 = -26 dB (default), 1000 = 0 dB, 2000 = amplify."));
         floorSl->setProperty("nereusSetupId", "dsp.nrAnf.mnrFloor");
         floorSl->setProperty("nereusSetupScale", 1000.0);
-        Q_UNUSED(floorVal);
 
         auto [alphaSl, alphaVal] = mnrRow(
             kMnrAlpha, slice ? slice->mnrAlpha() : kMnrAlpha.defaultValue,
@@ -1830,7 +1856,6 @@ void NrAnfSetupPage::rebuildForActiveSlice()
                "100 = frozen prior SNR."));
         alphaSl->setProperty("nereusSetupId", "dsp.nrAnf.mnrAlpha");
         alphaSl->setProperty("nereusSetupScale", 100.0);
-        Q_UNUSED(alphaVal);
 
         auto [biasSl, biasVal] = mnrRow(
             kMnrBias, slice ? slice->mnrBias() : kMnrBias.defaultValue,
@@ -1839,7 +1864,6 @@ void NrAnfSetupPage::rebuildForActiveSlice()
                "Nudge up if NR is weak, down if it eats speech."));
         biasSl->setProperty("nereusSetupId", "dsp.nrAnf.mnrBias");
         biasSl->setProperty("nereusSetupScale", 10.0);
-        Q_UNUSED(biasVal);
 
         auto [gsmoothSl, gsmoothVal] = mnrRow(
             kMnrGsmooth, slice ? slice->mnrGsmooth() : kMnrGsmooth.defaultValue,
@@ -1847,7 +1871,6 @@ void NrAnfSetupPage::rebuildForActiveSlice()
                "70 = balanced (default), 100 = frozen gain."));
         gsmoothSl->setProperty("nereusSetupId", "dsp.nrAnf.mnrGsmooth");
         gsmoothSl->setProperty("nereusSetupScale", 100.0);
-        Q_UNUSED(gsmoothVal);
 
         QWidget* mnrGroup = grpLay->parentWidget();
         const auto applyMnr = [model, mnrNote, mnrGroup]() {
@@ -1878,43 +1901,43 @@ void NrAnfSetupPage::rebuildForActiveSlice()
             connect(strSl, &QSlider::valueChanged, slice, [slice](int v) {
                 slice->setMnrStrength(ControlRanges::nrValueFromSlider(ControlRanges::kMnrStrength, v));
             });
-            connect(slice, &SliceModel::mnrStrengthChanged, strSl, [strSl](double v) {
-                QSignalBlocker b(strSl); strSl->setValue(ControlRanges::nrSliderFromValue(ControlRanges::kMnrStrength, v));
+            connect(slice, &SliceModel::mnrStrengthChanged, strSl, [strSl, strVal](double v) {
+                followSlice(strSl, strVal, ControlRanges::nrSliderFromValue(ControlRanges::kMnrStrength, v));
             });
 
             connect(oversubSl, &QSlider::valueChanged, slice, [slice](int v) {
                 slice->setMnrOversub(static_cast<double>(v));
             });
-            connect(slice, &SliceModel::mnrOversubChanged, oversubSl, [oversubSl](double v) {
-                QSignalBlocker b(oversubSl); oversubSl->setValue(ControlRanges::nrSliderFromValue(ControlRanges::kMnrOversub, v));
+            connect(slice, &SliceModel::mnrOversubChanged, oversubSl, [oversubSl, oversubVal](double v) {
+                followSlice(oversubSl, oversubVal, ControlRanges::nrSliderFromValue(ControlRanges::kMnrOversub, v));
             });
 
             connect(floorSl, &QSlider::valueChanged, slice, [slice](int v) {
                 slice->setMnrFloor(ControlRanges::nrValueFromSlider(ControlRanges::kMnrFloor, v));
             });
-            connect(slice, &SliceModel::mnrFloorChanged, floorSl, [floorSl](double v) {
-                QSignalBlocker b(floorSl); floorSl->setValue(ControlRanges::nrSliderFromValue(ControlRanges::kMnrFloor, v));
+            connect(slice, &SliceModel::mnrFloorChanged, floorSl, [floorSl, floorVal](double v) {
+                followSlice(floorSl, floorVal, ControlRanges::nrSliderFromValue(ControlRanges::kMnrFloor, v));
             });
 
             connect(alphaSl, &QSlider::valueChanged, slice, [slice](int v) {
                 slice->setMnrAlpha(ControlRanges::nrValueFromSlider(ControlRanges::kMnrAlpha, v));
             });
-            connect(slice, &SliceModel::mnrAlphaChanged, alphaSl, [alphaSl](double v) {
-                QSignalBlocker b(alphaSl); alphaSl->setValue(ControlRanges::nrSliderFromValue(ControlRanges::kMnrAlpha, v));
+            connect(slice, &SliceModel::mnrAlphaChanged, alphaSl, [alphaSl, alphaVal](double v) {
+                followSlice(alphaSl, alphaVal, ControlRanges::nrSliderFromValue(ControlRanges::kMnrAlpha, v));
             });
 
             connect(biasSl, &QSlider::valueChanged, slice, [slice](int v) {
                 slice->setMnrBias(ControlRanges::nrValueFromSlider(ControlRanges::kMnrBias, v));
             });
-            connect(slice, &SliceModel::mnrBiasChanged, biasSl, [biasSl](double v) {
-                QSignalBlocker b(biasSl); biasSl->setValue(ControlRanges::nrSliderFromValue(ControlRanges::kMnrBias, v));
+            connect(slice, &SliceModel::mnrBiasChanged, biasSl, [biasSl, biasVal](double v) {
+                followSlice(biasSl, biasVal, ControlRanges::nrSliderFromValue(ControlRanges::kMnrBias, v));
             });
 
             connect(gsmoothSl, &QSlider::valueChanged, slice, [slice](int v) {
                 slice->setMnrGsmooth(ControlRanges::nrValueFromSlider(ControlRanges::kMnrGsmooth, v));
             });
-            connect(slice, &SliceModel::mnrGsmoothChanged, gsmoothSl, [gsmoothSl](double v) {
-                QSignalBlocker b(gsmoothSl); gsmoothSl->setValue(ControlRanges::nrSliderFromValue(ControlRanges::kMnrGsmooth, v));
+            connect(slice, &SliceModel::mnrGsmoothChanged, gsmoothSl, [gsmoothSl, gsmoothVal](double v) {
+                followSlice(gsmoothSl, gsmoothVal, ControlRanges::nrSliderFromValue(ControlRanges::kMnrGsmooth, v));
             });
         }
     }
@@ -2095,28 +2118,21 @@ void NrAnfSetupPage::rebuildForActiveSlice()
                 if (checked) { slice->setAnfPosition(NrPosition::PostAgc); }
             });
 
-            // Model to page: the slider is blocked so nothing is written back,
-            // and its number is set beside it.
-            const auto follow = [](QSlider* slider, QLabel* value, int position) {
-                QSignalBlocker block(slider);
-                slider->setValue(position);
-                value->setText(QString::number(slider->value()));
-            };
             connect(slice, &SliceModel::anfTapsChanged, taps,
-                    [follow, taps = taps, tapsVal = tapsVal](int v) {
-                follow(taps, tapsVal, v);
+                    [taps = taps, tapsVal = tapsVal](int v) {
+                followSlice(taps, tapsVal, v);
             });
             connect(slice, &SliceModel::anfDelayChanged, delay,
-                    [follow, delay = delay, delayVal = delayVal](int v) {
-                follow(delay, delayVal, v);
+                    [delay = delay, delayVal = delayVal](int v) {
+                followSlice(delay, delayVal, v);
             });
             connect(slice, &SliceModel::anfGainChanged, gain,
-                    [follow, gain = gain, gainVal = gainVal](double v) {
-                follow(gain, gainVal, ControlRanges::nrSliderFromValue(ControlRanges::kAnfGain, v));
+                    [gain = gain, gainVal = gainVal](double v) {
+                followSlice(gain, gainVal, ControlRanges::nrSliderFromValue(ControlRanges::kAnfGain, v));
             });
             connect(slice, &SliceModel::anfLeakageChanged, leak,
-                    [follow, leak = leak, leakVal = leakVal](double v) {
-                follow(leak, leakVal, ControlRanges::nrSliderFromValue(ControlRanges::kAnfLeak, v));
+                    [leak = leak, leakVal = leakVal](double v) {
+                followSlice(leak, leakVal, ControlRanges::nrSliderFromValue(ControlRanges::kAnfLeak, v));
             });
             connect(slice, &SliceModel::anfPositionChanged, preRdo,
                     [preRdo = preRdo, postRdo = postRdo](NrPosition p) {

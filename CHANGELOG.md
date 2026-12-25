@@ -27,6 +27,9 @@
   Torrey (WD5Y).
 - The ANF tab in Setup → DSP → NR/ANF is headed **Automatic Notch Filter**.
   It said Adaptive Noise Filter.
+- In Setup → DSP → NR/ANF, the number beside each slider follows a change
+  you make somewhere else, such as the slice flag. Only the slider moved
+  before.
 
 ### Transmit
 
