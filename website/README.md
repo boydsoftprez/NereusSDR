@@ -117,7 +117,8 @@ page links a file the release does not have. Commit the result.
 ## Copy prepared ahead of a release
 
 Text for work that has not merged yet waits on the home page in hidden
-`<template data-pending="...">` blocks, keyed by PR number, so the page can be
+`<template data-pending="...">` blocks, keyed by PR number or by a short
+feature name (`on` and `off` take either), so the page can be
 reviewed early and still shows only what has shipped. `release-blocks.py`
 switches them:
 

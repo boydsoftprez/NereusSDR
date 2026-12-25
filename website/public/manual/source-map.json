@@ -56,8 +56,8 @@
     },
     {
       "output": "manual/10-customize.md",
-      "output_sha256": "70817c2dece606e0f5c465aeac5cbf8237224f87bf8920db37be2893c9f2e4ba",
-      "sha256": "70817c2dece606e0f5c465aeac5cbf8237224f87bf8920db37be2893c9f2e4ba",
+      "output_sha256": "81a78426e90da8e3abcf4535b94d737c737ee83ae6ce4923bbf7501fcb43989a",
+      "sha256": "81a78426e90da8e3abcf4535b94d737c737ee83ae6ce4923bbf7501fcb43989a",
       "source": "docs/manual/10-customize.md"
     },
     {
@@ -68,14 +68,14 @@
     },
     {
       "output": "manual/12-reference.md",
-      "output_sha256": "199c7064e86287fc802fadc3f12438d576dc69d752569797c3394aa9d613ffac",
-      "sha256": "199c7064e86287fc802fadc3f12438d576dc69d752569797c3394aa9d613ffac",
+      "output_sha256": "3e87c7d6b5d92f3dec95f2e0fc5b13b521eddcd11d304be9c4a85202a6fd9c49",
+      "sha256": "3e87c7d6b5d92f3dec95f2e0fc5b13b521eddcd11d304be9c4a85202a6fd9c49",
       "source": "docs/manual/12-reference.md"
     },
     {
       "output": "manual/13-receiver-dsp.md",
-      "output_sha256": "9262979a18dc4744ec5d9a108cc9c948044b16edce94a3369787afca2aa09244",
-      "sha256": "9262979a18dc4744ec5d9a108cc9c948044b16edce94a3369787afca2aa09244",
+      "output_sha256": "b6a2350c8bb743efc7b9b83700364ac0593332066b1747505d9decef94b476f2",
+      "sha256": "b6a2350c8bb743efc7b9b83700364ac0593332066b1747505d9decef94b476f2",
       "source": "docs/manual/13-receiver-dsp.md"
     },
     {
@@ -98,8 +98,8 @@
     },
     {
       "output": "manual/17-hardware-antennas-calibration.md",
-      "output_sha256": "41c31b4f992966617f6d4b220868bbdd814b94a618d8930200fe073304d92010",
-      "sha256": "41c31b4f992966617f6d4b220868bbdd814b94a618d8930200fe073304d92010",
+      "output_sha256": "e08c9049f9866ecec7719bf50769408d3181d0a4e864d38159afb90feff7e6b0",
+      "sha256": "e08c9049f9866ecec7719bf50769408d3181d0a4e864d38159afb90feff7e6b0",
       "source": "docs/manual/17-hardware-antennas-calibration.md"
     },
     {
@@ -127,12 +127,6 @@
       "source": "docs/manual/21-recordings.md"
     },
     {
-      "output": "manual/README.md",
-      "output_sha256": "645d939921583ab667b9ea24150699de1fbdb385d0b70c26d959a4f6e37e0305",
-      "sha256": "645d939921583ab667b9ea24150699de1fbdb385d0b70c26d959a4f6e37e0305",
-      "source": "docs/manual/README.md"
-    },
-    {
       "output": "manual/authoring.md",
       "output_sha256": "880186466935dc00ac12aa4d7a1948ac3c84c93eb9d8a92015527daaa6270672",
       "sha256": "880186466935dc00ac12aa4d7a1948ac3c84c93eb9d8a92015527daaa6270672",
@@ -151,6 +145,12 @@
       "source": "docs/manual/images/README.md"
     },
     {
+      "output": "manual/README.md",
+      "output_sha256": "645d939921583ab667b9ea24150699de1fbdb385d0b70c26d959a4f6e37e0305",
+      "sha256": "645d939921583ab667b9ea24150699de1fbdb385d0b70c26d959a4f6e37e0305",
+      "source": "docs/manual/README.md"
+    },
+    {
       "output": "manual/verification.md",
       "output_sha256": "13e0c1aae19b6eb2c3de347b1601bfd4b901f47223f9905b762a472017a2d7b0",
       "sha256": "13e0c1aae19b6eb2c3de347b1601bfd4b901f47223f9905b762a472017a2d7b0",
@@ -158,12 +158,6 @@
     }
   ],
   "images": [
-    {
-      "output": "manual/images/README.md",
-      "output_sha256": "c4c661c0d63538e3a76764b6e8ecd07cd451dec4d28c2133dba1c9f220a3a66e",
-      "sha256": "c4c661c0d63538e3a76764b6e8ecd07cd451dec4d28c2133dba1c9f220a3a66e",
-      "source": "docs/manual/images/README.md"
-    },
     {
       "output": "manual/images/capture-provenance.json",
       "output_sha256": "f32bd9899bb8ec225cf910b4ad70597a41c93db0168925db1b9f94339ec913e5",
@@ -499,6 +493,12 @@
       "output_sha256": "935b0ad249fea2c07e549ff14961f5b5a4d7b99ef709d00890c95be68c6c9b68",
       "sha256": "935b0ad249fea2c07e549ff14961f5b5a4d7b99ef709d00890c95be68c6c9b68",
       "source": "docs/manual/images/iphone-welcome-original.png"
+    },
+    {
+      "output": "manual/images/README.md",
+      "output_sha256": "c4c661c0d63538e3a76764b6e8ecd07cd451dec4d28c2133dba1c9f220a3a66e",
+      "sha256": "c4c661c0d63538e3a76764b6e8ecd07cd451dec4d28c2133dba1c9f220a3a66e",
+      "source": "docs/manual/images/README.md"
     }
   ],
   "pages": [
@@ -564,8 +564,8 @@
     },
     {
       "output": "manual/10-customize.html",
-      "output_sha256": "fcfd4d8fdb550dae07d07967846344d475a83cd1001bbb62f0876bc734a9c779",
-      "sha256": "70817c2dece606e0f5c465aeac5cbf8237224f87bf8920db37be2893c9f2e4ba",
+      "output_sha256": "8780ccc99dfa208910c2c19d54fa84bcb534786db2745c966b1fcd56ee5d811f",
+      "sha256": "81a78426e90da8e3abcf4535b94d737c737ee83ae6ce4923bbf7501fcb43989a",
       "source": "docs/manual/10-customize.md"
     },
     {
@@ -576,14 +576,14 @@
     },
     {
       "output": "manual/12-reference.html",
-      "output_sha256": "fa0a5942462438cb5e7b64eef5e9ce8578c4ed54fd7940676426df22b3279268",
-      "sha256": "199c7064e86287fc802fadc3f12438d576dc69d752569797c3394aa9d613ffac",
+      "output_sha256": "8a9067dcfbb993f55f24cc3c5b02db784d73da0053fc9ea9155f623bdf814b68",
+      "sha256": "3e87c7d6b5d92f3dec95f2e0fc5b13b521eddcd11d304be9c4a85202a6fd9c49",
       "source": "docs/manual/12-reference.md"
     },
     {
       "output": "manual/13-receiver-dsp.html",
-      "output_sha256": "b82ff37b903423d9e858597061eb4db27112d7a6367905e6aca1c598e3f8b6b4",
-      "sha256": "9262979a18dc4744ec5d9a108cc9c948044b16edce94a3369787afca2aa09244",
+      "output_sha256": "3088a13e2b68b05d164377681774e0b5db572dfbd9450514bac57cf16cfa4ca7",
+      "sha256": "b6a2350c8bb743efc7b9b83700364ac0593332066b1747505d9decef94b476f2",
       "source": "docs/manual/13-receiver-dsp.md"
     },
     {
@@ -606,8 +606,8 @@
     },
     {
       "output": "manual/17-hardware-antennas-calibration.html",
-      "output_sha256": "5cf3f762875346e5d06e15c96a364f85d074467966c44755024a99e940d7fd47",
-      "sha256": "41c31b4f992966617f6d4b220868bbdd814b94a618d8930200fe073304d92010",
+      "output_sha256": "0fb3d417040ea44e19b7f3af8ad16ae7d9b293988bc8f2e8ecea15f2453c390d",
+      "sha256": "e08c9049f9866ecec7719bf50769408d3181d0a4e864d38159afb90feff7e6b0",
       "source": "docs/manual/17-hardware-antennas-calibration.md"
     },
     {
