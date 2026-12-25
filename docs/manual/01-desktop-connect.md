@@ -16,6 +16,10 @@ Before connecting, power the radio and attach it to the network. A local desktop
 
 1. Open **Radio > Connections…**. This opens the **Connections** picker. In a normal local window, its **This computer's Core** row means that the local Core is selected as the operating context; it is not itself a radio. Select a radio under **Radios on this network**. If the list is stale, press **Scan** and wait for discovery to refresh. The window stays usable while it searches. Discovery pauses while a radio connection starts and for about 3 seconds after a connect or disconnect, so the list can fill in a few seconds late. The picker's columns can be resized by dragging their dividers; hover a cell to read its full text.
 2. Select the radio row and press **Connect**. If the model or address is not discovered, use **Add Radio…**, enter the radio address and model requested by the editor, save it, then select the saved row and connect. Check the address and model against the radio/Core information you have; a saved row is only a target record, not proof that the endpoint is reachable.
+
+   You can leave **Model:** on **Auto-detect**. If the radio is off when you save it, NereusSDR asks it what it is before the first connection, both from **Connect** and at startup. If the radio does not answer, a message says so: turn it on and try again, or use **Edit…** to choose its model. An entry saved this way by an earlier version, and shown as a Hermes Lite, is put right the same way. If an old entry still shows Hermes Lite and the radio is not one, edit it and choose the right model.
+
+   The list shows the model you chose, or the one the radio reports, rather than the name of its board, and **Connected as** shows the model NereusSDR treats it as. A radio you added by address and the same radio found on the network appear as one row, with your name and settings.
 3. The picker closes by itself once the radio you chose connects. While the attempt is pending, or if it fails, the picker stays open so you can read why. To check the result later, reopen **Radio > Connections…** and read **Current connection**. For a radio on this computer's Core it reads **Connected using this computer's Core**, followed by the radio's IP address and port; it does not show the radio's name, so confirm the radio from the address. Wait for the panadapter trace to update. Open **RX** or select the active VFO's audio controls and unmute a suitable output; a moving spectrum alone confirms data, not that the selected speaker is audible.
 
 Some desktop windows present **Connect to Radio** directly instead of the full picker. In that dialog select a row under **Discovered Radios**, use **↻ Scan** to refresh, or choose **Add Manually...** to enter a target, then press **Connect**. The dialog's own **Connected** state is the readback. Follow the labels actually displayed by the window.
@@ -214,6 +218,8 @@ keeps whatever you chose. In a local window
 it saves the last radio's launch choice; in a dedicated remote window it saves
 the selected Core target's choice on this computer. It does not start a Core
 service or change another computer's startup policy.
+
+A radio on this computer that is still starting up gets more time. If auto-connect gets no answer, NereusSDR keeps looking for 60 seconds. The title bar reads **Waiting for the radio**, and a notice has **Stop waiting**. **Stop waiting**, **Cancel retry** in **Connections**, **Disconnect** or connecting to something else ends the wait. If another radio answers at the saved address, the wait ends at once with a message.
 
 If the toggle is disabled, connect/save the target first and reopen the page;
 the reason distinguishes a missing saved radio from a missing Core target.

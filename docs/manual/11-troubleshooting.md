@@ -19,6 +19,8 @@ desktop. A headless Core does not need it.
 
 Do not infer that a radio is connected merely because the application opened. The spectrum and radio status indicators should update after connection.
 
+**The radio at ... did not answer, so its model is not known.** You added it by address with the model on **Auto-detect**, and it has not answered yet. Check that it is on and that the address is right, then connect again, or edit the entry and choose its model. **Waiting for the radio** in the title bar means auto-connect is still looking for a radio that is starting up; press **Stop waiting** to end it.
+
 ## The desktop could not take ownership of this Core profile
 
 If you see **No Core answered** with a local `nereusd-control` path at launch, check for another copy of NereusSDR on this computer. The desktop checks local profile ownership even when your radio uses a remote Core. The remote station may still be connected in the first window.
@@ -61,6 +63,13 @@ Check the selected TX slice and the transmit permission/ownership indication. Wh
 [![iPhone TX panel explicitly reporting the Core microphone muted and unavailable transmit readings](images/iphone-mic-muted-original.png)](images/iphone-mic-muted-original.png)
 
 *Read the reason beside the control: this example says the Core microphone is muted and that transmit readings are absent. Empty stage bars are unavailable data, not measured zero levels. The native simulator screen uses scripted Core state; the indicated values are not a voice setup recipe.*
+
+## Transmit audio or power is not what you expect
+
+- **A digital program makes less power.** Check the **TX** slider on the **VAX** applet. It sets the level of the audio you transmit from VAX.
+- **Your voice reaches the air late, or quiet words are cut.** **DEXP** is on. It delays your audio and lowers anything below its threshold. See [Voice processing](14-voice-profiles.md#use-proc-leveler-and-alc).
+- **A digital program's signal is weak or broken in USB.** DEXP also gates program audio sent in a voice mode. Use DIGU or DIGL, or turn DEXP off.
+- **The watt meter reads lower than you remember on an Anvelina PRO III.** It now corrects 160, 80 and 40 m. See [Watt Meter Correction by Band](17-hardware-antennas-calibration.md#correct-the-watt-meter-band-by-band).
 
 ## A control is grayed or a change does not stick
 

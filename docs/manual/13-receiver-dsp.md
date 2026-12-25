@@ -37,7 +37,7 @@ RXL starts off, and each receiver keeps its own setting. It levels LSB, USB, DSB
 
 ## Select a noise reduction method
 
-Use the selected slice's VFO **NR** control or **DSP > NR** to choose one receiver noise-reduction method. Start with the same wanted signal, filter, AGC and audio level for every comparison. Change only the NR choice, listen with it off and on, and keep the method only if the wanted speech or tone is clearer. A neural or platform-specific option can be unavailable while ordinary methods remain available; use its displayed readiness reason.
+Use the selected slice's VFO **NR** control or **DSP > NR** to choose one receiver noise-reduction method. **DSP > NR** lists **NR1** to **NR4**, **DFNR**, the four NNR choices (**NNR Voice Standard**, **NNR Voice Premium**, **NNR CW Standard** and **NNR CW Premium**) and **MNR**. It follows the active slice, and a choice you cannot use is grayed out with the reason. Start with the same wanted signal, filter, AGC and audio level for every comparison. Change only the NR choice, listen with it off and on, and keep the method only if the wanted speech or tone is clearer. A neural or platform-specific option can be unavailable while ordinary methods remain available; use its displayed readiness reason.
 
 Choose a control that matches the symptom before changing an NR method:
 
@@ -57,7 +57,7 @@ For a method comparison, use this sequence:
 4. Keep the method only when intelligibility improves without unacceptable artifacts. If it is worse, turn it off or restore its previous tuning value, then confirm the NR readback.
 5. If the option is disabled or shows a warning, follow the Core/build reason under [Neural receiver methods and model assets](#neural-receiver-methods-and-model-assets). A changed number or enabled indicator alone does not establish better reception.
 
-The detailed entry point is **Setup > DSP > NR/ANF**. These controls apply to the selected receiver as you change them; they are not a staged profile editor. Use the row for the active method only:
+The detailed entry point is **Setup > DSP > NR/ANF**. These controls apply to the selected receiver as you change them; they are not a staged profile editor. The number beside each slider also follows a change you make somewhere else, such as the slice flag. Use the row for the active method only:
 
 | Method | Available tuning and scope | Use the readback to |
 | --- | --- | --- |
@@ -74,7 +74,7 @@ For the neural methods, compare against the same short speech passage and note t
 
 ## Neural receiver methods and model assets
 
-DFNR, NR3 and NNR use neural processing; MNR is a separate macOS MMSE-Wiener method. Their readiness paths differ. DFNR depends on build/runtime support and Core resources, MNR on the Core platform, and NNR on Core-managed Standard and Premium model slots. A phone requests Core-side processing; it does not run these receiver methods locally.
+DFNR, NR3 and NNR use neural processing; MNR is a separate macOS MMSE-Wiener method. Their readiness paths differ. DFNR depends on build/runtime support and Core resources, MNR on the Core platform, and NNR on the model files the Core can load. A phone requests Core-side processing; it does not run these receiver methods locally.
 
 ### Choose the NR3 model
 
@@ -83,12 +83,21 @@ DFNR, NR3 and NNR use neural processing; MNR is a separate macOS MMSE-Wiener met
 3. To add, save or review the Core's NR3 models, choose **Models…** to open **NR3 Models**.
 4. Read the status line under the selector. If it says the model list could not be loaded right now, wait for the Core and reopen the page before changing anything.
 
+### Choose Voice or CW noise reduction
+
+NNR has four model choices: **Voice Standard**, **Voice Premium**, **CW Standard** and **CW Premium**. The Voice choices are for speech and the CW choices are for Morse. Premium uses more processing on the computer that runs the receiver.
+
+Each receiver remembers two choices: one for CWU and CWL, and one for all other modes. Changing between CW and another mode brings back the choice you made there. **Voice Standard** is the default, and a choice you had already made carries over. Pick a choice from **DSP > NR**, from **Model** in the VFO **NNR** popup or on **Setup > DSP > NR/ANF > NNR**, or with the phone's **NNR model** buttons. A window or phone connected to an older Core cannot use a model that Core does not have.
+
 ### Select or repair an NNR model
 
-1. Open **Setup > DSP > NR/ANF > NNR**. Read the **Standard model** and
-   **Premium model** selections, **Active** labels and **Status** before
-   replacing a choice. NNR tuning is per slice; these model assignments and
-   their files belong to the Core.
+The CW models are built in. The files you can replace are the two Voice
+ones, shown as **Standard model** and **Premium model**.
+
+1. Open **Setup > DSP > NR/ANF > NNR** and choose **Models…**. Read the
+   **Standard model** and **Premium model** selections, **Active** labels and
+   **Status** before replacing a choice. NNR tuning is per slice; these model
+   assignments and their files belong to the Core.
 2. If a selected model is missing or incompatible, choose a bundled model or
    a valid compatible Core asset from the appropriate selector. A saved name
    is not proof that the Core can run the file.
@@ -112,7 +121,7 @@ DFNR, NR3 and NNR use neural processing; MNR is a separate macOS MMSE-Wiener met
    repair their assets.
 
 
-The VFO **NNR** popup offers **Standard** or **Premium** and **Suppression** (-50 to -10 dB, default -25 dB). More-negative values permit stronger suppression. **Advanced** exposes **Position**, **Alpha**, **Alpha knee**, **Noise time**, **Maximum gain**, **Attack** and **Release**. **Reset tuning** restores these tuning values without changing the model assignment. The **Diagnostics** group is temporary until reconnect: **Runtime**, **Models**, **Rate / latency**, **Source** and **Status** report Core processing state. **Test Mode** offers **Network**, **Identity** or **Low-pass**; **Output Mode** offers **Duplicate I/Q** or **Q zero**. **Apply until reconnect** applies these diagnostic modes to the current session. Restore **Network** and **Q zero** before resuming normal reception; reconnect also resets the diagnostic choices. These diagnostics are status checks, not routine audio adjustments.
+The VFO **NNR** popup offers **Model** (the four choices above) and **Suppression** (-50 to -10 dB, default -25 dB). More-negative values permit stronger suppression. **Advanced** exposes **Position**, **Alpha**, **Alpha knee**, **Noise time**, **Maximum gain**, **Attack** and **Release**. **Reset tuning** restores these tuning values without changing the model assignment. The **Diagnostics** group is temporary until reconnect: **Runtime**, **Models**, **Rate / latency**, **Source** and **Status** report Core processing state. **Test Mode** offers **Network**, **Identity** or **Low-pass**; **Output Mode** offers **Duplicate I/Q** or **Q zero**. **Apply until reconnect** applies these diagnostic modes to the current session. Restore **Network** and **Q zero** before resuming normal reception; reconnect also resets the diagnostic choices. These diagnostics are status checks, not routine audio adjustments.
 
 | NNR control | Range and default | Meaning shown by the controls |
 | --- | --- | --- |
@@ -125,24 +134,34 @@ The VFO **NNR** popup offers **Standard** or **Premium** and **Suppression** (-5
 
 For ordinary NNR tuning, **Position** chooses processing before or after AGC. **Alpha** reshapes gains below **Alpha knee**: 1 leaves them unchanged, above 1 deepens them, and below 1 lifts them. **Noise time** sets the input-power normalization time constant; **Maximum gain** limits added gain. **Attack** and **Release** set suppression transitions, with zero using the model response. For a repeatable comparison:
 
-1. Select the intended slice and listen to steady speech with NNR off. Note consonant clarity and background noise, then select a ready Standard or Premium model and enable NNR.
+1. Select the intended slice and listen to steady speech with NNR off. Note consonant clarity and background noise, then select a ready model and enable NNR.
 2. Confirm the active model/runtime readback. Start with **Reset tuning** if you need a known baseline, then adjust **Suppression** and compare the same speech with NNR enabled and bypassed.
 3. Change one advanced value at a time and note its prior value. Compare **Alpha** with **Alpha knee** as a pair; compare **Attack** and **Release** during speech transitions. Keep diagnostic Test/Output modes at **Network** and **Q zero**.
 4. If consonants, level stability or transitions worsen, restore the recorded value or choose **Reset tuning**, then repeat the comparison. The status indicator confirms processor state, not audio quality.
 
-A current Core keeps your selected NNR model running when receiver processing falls behind. An amber warning reports measured queued or skipped receiver input; high CPU activity alone does not trigger it. In the NNR popup or Settings, and on the phone in **Modes > Noise** or the **RX** panel, choose **Use Standard** when Premium is selected and Standard is available, or **Turn NNR off**. Turning NNR off retains your model preference. Leaving the warning alone keeps NNR running. The warning clears after measured recovery; an empty warning is not a guarantee of healthy audio. Compare the sound after any change.
+A current Core keeps your selected NNR model running when receiver processing falls behind. An amber warning reports measured queued or skipped receiver input; high CPU activity alone does not trigger it. In the NNR popup or Settings, and on the phone in **Modes > Noise** or the **RX** panel, choose **Use Standard**, which switches that receiver to **Voice Standard**, or **Turn NNR off**. Turning NNR off retains your model preference. Leaving the warning alone keeps NNR running. The warning clears after measured recovery; an empty warning is not a guarantee of healthy audio. Compare the sound after any change.
 
-An older Core may still reduce Premium to Standard or turn NNR off automatically. Its actual limit remains visible separately, with **Try again** when that Core supports retry. Retry requests the saved model again; the older Core may reduce it again under continuing load. Model availability and runtime errors remain separate from a processing warning. Phone **NNR model** buttons select the Core's Standard or Premium slot; **Reset** resets the tuning controls for this receiver. Readiness does not prove improved audio.
+An older Core may still reduce Premium to Standard or turn NNR off automatically. Its actual limit remains visible separately, with **Try again** when that Core supports retry. Retry requests the saved model again; the older Core may reduce it again under continuing load. Model availability and runtime errors remain separate from a processing warning. Phone **NNR model** buttons select one of the Core's choices; **Reset** resets the tuning controls for this receiver. Readiness does not prove improved audio.
 
 ## Noise blankers and adaptive notch
 
 Choose **DSP > NB** to cycle Off, NB and NB2. The detailed controls are at **Setup > DSP > NB/SNB**. **NB1 Threshold** ranges 1-1000 (default 30); a lower value detects weaker impulses and is more aggressive. **Transition**, **Lead**, and **Lag** each range 0.01-2.00 ms (default 0.01 ms): transition controls the fade toward/from zero around an impulse, lead blanks before the detected impulse, and lag remains at zero after it. **NB2 Mode** selects how NB2 fills blanked samples: **Zero**, **Sample & Hold**, **Mean-Hold**, **Hold & Sample**, or **Linear Interpolate**. There is no NB2 threshold control in this page. NB1/NB2 settings are shared by receivers on the same DDC; SNB settings apply to the selected receiver only. **SNB Threshold 1** ranges 2.0-20.0 (default 8.0) and marks candidate outliers relative to running noise power. **Threshold 2** ranges 4.0-60.0 (default 20.0) and confirms candidates; lower values increase aggressive blanking. **Output Bandwidth** ranges 100-96000 Hz (default 6000) and sets the width of audio SNB processes, centered on zero. Change one field at a time and check that wanted peaks remain intact.
 
-Choose **DSP > ANF** to toggle the Automatic Notch Filter on the selected slice. The **Setup > DSP > NR/ANF > ANF** tab has a live **Enable ANF** checkbox wired to the same slice setting as the quick toggle. Advanced ANF taps, delay, gain and leakage tuning is not exposed. Do not apply NR1 parameter meanings to ANF. ANF is separate from manual TNF notches. Compare the quick toggle on and off for a stable unwanted tone and check nearby wanted audio.
+Choose **DSP > ANF** to toggle the Automatic Notch Filter on the selected slice. The **Setup > DSP > NR/ANF > ANF** tab, headed **Automatic Notch Filter**, has **Enable ANF** for the same slice setting as the quick toggle, and five settings below it. Each receiver keeps its own.
+
+| ANF setting | Range | Default |
+| --- | --- | --- |
+| **Taps** | 1 to 1024 | 64 |
+| **Delay** | 1 to 1023 | 16 |
+| **Gain** | 1 to 1000 | 100 |
+| **Leak** | 1 to 1000 | 100 |
+| **Position** | **Pre-AGC** or **Post-AGC** | **Pre-AGC** |
+
+The defaults are what ANF has always run with, so it sounds the same until you move one. Note the old value, change one setting, and compare the same tone and the audio around it. In a window connected to an older Core the settings are grayed out until the Core is updated. ANF is separate from manual TNF notches.
 
 ## APF for CW reception
 
-For CW reception, choose **CWL** or **CWU**, set the receive filter and pitch, then enable **DSP > APF**. **Setup > DSP > CW** provides the APF enable, center frequency, type, bandwidth and gain; the VFO flag's DSP tab shows the tune, type, bandwidth and gain in CW with APF on. **Type** chooses the filter: **Gaussian** (the default) has steep skirts and does not ring, **Double Pole** keeps nearby signals audible, **Matched** gives the best signal-to-noise ratio when the bandwidth in Hz is about the speed in WPM, and **Bi-Quad** is the Thetis default. Bandwidth runs from 10 to 150 Hz and gain from 0 to 10 dB; a very narrow filter delays the audio. The phone Modes page also offers **APF tune**; its slider works only in CW with APF on. The phone does not offer APF type, bandwidth or gain. Align the center/tune readback with the desired tone and compare the audio. The CW Setup page can contain unrelated hidden or unavailable keyer/timing items; the presence of a CW receive mode does not establish CW transmit or a built-in keyer. Use the controls the application actually offers.
+For CW reception, choose **CWL** or **CWU**, set the receive filter and pitch, then enable **DSP > APF**. **Setup > DSP > CW** provides the APF enable, center frequency, type, bandwidth and gain; the VFO flag's DSP tab shows the tune, type, bandwidth and gain in CW with APF on. **Type** chooses the filter: **Gaussian** (the default) has steep skirts and does not ring, **Double Pole** keeps nearby signals audible, **Matched** gives the best signal-to-noise ratio when the bandwidth in Hz is about the speed in WPM, and **Bi-Quad** is the Thetis default. Bandwidth runs from 10 to 150 Hz and starts at 150 Hz, and gain from 0 to 10 dB; a very narrow filter delays the audio. **Center Freq** and the flag's tune slider reach 250 Hz either side of your CW pitch. Each receiver keeps its own settings. In a window connected to an older Core, **Type**, **Bandwidth** and **Gain** are grayed out with the reason; enable and tune still work. To switch the filter or step its settings from a key or controller, see [Keys, knobs and controllers](10-customize.md#keys-knobs-and-controllers). The phone Modes page also offers **APF tune**; its slider works only in CW with APF on. The phone does not offer APF type, bandwidth or gain. Align the center/tune readback with the desired tone and compare the audio. The CW Setup page can contain unrelated hidden or unavailable keyer/timing items; the presence of a CW receive mode does not establish CW transmit or a built-in keyer. Use the controls the application actually offers.
 
 ## Add and adjust tunable notches
 
