@@ -11,6 +11,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - Closing clears RadioModel's FFT engine pointer with the pool.
+//                Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
 //   2026-12-26 - American spelling in the words shown. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
 //   2026-12-26 - A new container in a remote window starts on the window's
@@ -25445,6 +25447,9 @@ void MainWindow::closeEvent(QCloseEvent* event)
     // teardown run below.  primaryFftEngine() safely returns nullptr once
     // this pointer is cleared, and every remaining call site already
     // null-guards it.
+    // RadioModel's own engine pointer names one of the pool's engines, and
+    // Setup > Display reads it until the dialog goes, so it is cleared too.
+    m_radioModel->setFftEngine(nullptr);
     m_radioModel->setFftEnginePool(nullptr);
     delete m_fftEnginePool;
     m_fftEnginePool = nullptr;

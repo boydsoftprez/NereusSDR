@@ -417,6 +417,9 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - **Fixed:** on Windows, moving the window to a monitor with another display
   scale, for example from 100 % to 150 %, could close NereusSDR. The window now
   also gets its picture back by itself when Windows resets the graphics card.
+- **Fixed:** NereusSDR could crash when its window closed with **Setup** open,
+  for example when you switched from your radio to a Core. Thanks to Simo
+  (IU3QEZ).
 - **Fixed:** picking a slice in another mode left the **RX** panel's filter
   buttons on the old mode's widths, so a CW slice could be given an SSB
   filter. The buttons now follow the slice.
