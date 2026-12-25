@@ -290,7 +290,7 @@ private slots:
         QCOMPARE(spy.count(), 0);
     }
 
-    // ── 11. setVaxTxGain stores + emits (no consumer path yet) ─────────────
+    // ── 11. setVaxTxGain stores + emits (tst_vax_tx_mic_source: the audio) ──
 
     void setVaxTxGainEmitsSignal() {
         Harness h = makeHarness();

@@ -21,6 +21,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25: setVaxTxGain now changes the transmitted audio. Bug found
+//               and first fixed by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 //   2026-11-16: The microphone clip tap (recording plan Task 12):
 //               setTxMicClipTap / drainTxMicClipTap, a copy of what
 //               pullTxMic hands the transmitter, for recording a voice
@@ -204,8 +207,7 @@
 //                 m_vaxMuted[1..4], m_vaxTxGain plus setters/getters/change-
 //                 signals. rxBlockReady now skips the push entirely when a
 //                 channel is muted and applies gain via a thread_local scratch
-//                 buffer when gain != 1.0f. TX gain is storage-only pending
-//                 Phase 3M TX pull wiring. Matches VaxApplet control-wiring
+//                 buffer when gain != 1.0f. Matches VaxApplet control-wiring
 //                 rows in docs/architecture/2026-04-19-vax-design.md §6.4.
 //   2026-04-27 — Phase 3M-1b E.3 by J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code. Adds txMonitorBlockReady(samples,frames)
@@ -1439,7 +1441,8 @@ public:
     // float32 → mono float32 by averaging L+R, and writes up to `n`
     // samples to `dst`. Returns the number of mono samples written;
     // returns 0 if m_vaxTxBus is null, not open, dst is null, n <= 0,
-    // or no data is ready.
+    // or no data is ready. The samples carry the VAX TX gain
+    // (setVaxTxGain).
     //
     // Format contract: VAX TX shm is fixed at 48 kHz stereo float32 by
     // the plugin↔CoreAudioHalBus contract (hal-plugin/NereusSDRVAX.cpp
@@ -1622,8 +1625,8 @@ public:
     // m_masterVolume handshake. `channel` is 1..4; out-of-range calls are
     // silent no-ops. setVaxRxGain clamps to [0.0, 1.0] before comparing
     // against the prior value; change-signals fire only when the value
-    // actually changes. setVaxTxGain is storage + signal only — applying it
-    // on the TX pull side lives in Phase 3M (see TODO next to m_vaxTxGain).
+    // actually changes. setVaxTxGain clamps the same way; pullVaxTxMic
+    // applies it to the audio it hands the transmitter.
     void setVaxRxGain(int channel, float gain);
     void setVaxMuted(int channel, bool muted);
     void setVaxTxGain(float gain);
@@ -2414,16 +2417,13 @@ private:
 
     // Sub-Phase 9 Task 9.2a — per-channel VAX rx gain / mute and master
     // VAX tx gain. Main-thread writes via set*() setters, DSP-thread
-    // reads inside rxBlockReady for the RX path. One atomic per control
+    // reads inside rxBlockReady for the RX path and in pullVaxTxMicImpl
+    // for the TX path. One atomic per control
     // per channel; defaults are unity-gain and not-muted so a fresh
     // AudioEngine (or one that has never had a setter called) preserves
     // the pre-Sub-Phase-9 passthrough behavior exactly.
     std::array<std::atomic<float>, 4> m_vaxRxGain{{1.0f, 1.0f, 1.0f, 1.0f}};
     std::array<std::atomic<bool>,  4> m_vaxMuted{};
-    // TODO(phase3M): apply m_vaxTxGain in TX pull path. Storage-only in
-    // Sub-Phase 9 — the consumer that pulls from m_vaxTxBus / mic lives
-    // in Phase 3M (TxChannel). Kept here so the VaxApplet tx slider has
-    // a setter to bind to today.
     std::atomic<float> m_vaxTxGain{1.0f};
 
     // Flow-state FSM (sub-PR-2 B.4).

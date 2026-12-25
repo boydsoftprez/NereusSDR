@@ -25,6 +25,9 @@
 //                 VAX TX → mic-source wiring, with AI-assisted
 //                 implementation via Anthropic Claude Code
 //                 (eager-borg-d64bed).
+//   2026-12-25 - The VAX transmit gain scales the pulled audio. J.J. Boyd
+//                 (KG4VCF), with AI-assisted implementation via Anthropic
+//                 Claude Code.
 // =================================================================
 
 // no-port-check: NereusSDR-original test file.
@@ -192,6 +195,35 @@ private slots:
         const int got = router->pullSamples(dst.data(), 4);
         QCOMPARE(got, 1);
         QCOMPARE(dst[0], 0.5f);  // average of 0.4 + 0.6
+    }
+
+    // ── 8. The VAX transmit gain scales what the transmitter gets ─────────
+    // Unity is bit for bit the plain downmix, half is exactly half, on both
+    // ways of pulling.
+
+    void txGain_scalesPulledSamples()
+    {
+        const QByteArray frames = makeFloat32StereoBytes({
+            {0.3f, 0.7f}, {-0.123f, 0.456f}, {0.9f, 0.9f},
+        });
+        const std::array<float, 3> plain{
+            0.5f * (0.3f + 0.7f), 0.5f * (-0.123f + 0.456f), 0.5f * (0.9f + 0.9f)};
+
+        for (const float gain : {1.0f, 0.5f, 0.0f}) {
+            for (const bool keepBacklog : {false, true}) {
+                Harness h = makeHarness();
+                h.engine->setVaxTxGain(gain);
+                h.bus->setPullData(frames);
+                std::array<float, 3> dst{9.0f, 9.0f, 9.0f};
+                const int got = keepBacklog
+                    ? h.engine->pullVaxTxMicKeepingBacklog(dst.data(), 3, 480)
+                    : h.engine->pullVaxTxMic(dst.data(), 3);
+                QCOMPARE(got, 3);
+                for (std::size_t i = 0; i < plain.size(); ++i) {
+                    QVERIFY(dst[i] == plain[i] * gain);
+                }
+            }
+        }
     }
 };
 

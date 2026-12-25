@@ -23,6 +23,13 @@
   remote window can set them once its Core is updated.
   ([#785](https://github.com/boydsoftprez/NereusSDR/issues/785))
 
+### Transmit
+
+- The **TX** gain slider on the VAX panel now sets the level of the audio you
+  transmit from VAX. It did nothing before. If yours was saved below 100%,
+  you will see less drive after this update. Raise the slider to get it
+  back. Thanks to Joe Torrey (WD5Y).
+
 ### Radio control
 
 - The wait between keying up and RF is now a steady 30 ms. On Windows the
