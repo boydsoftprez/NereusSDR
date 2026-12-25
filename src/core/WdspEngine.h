@@ -93,6 +93,8 @@
 //   2026-10-26 : Remote transmit hold then cut by J.J. Boyd (KG4VCF):
 //                 test-only friendship for the RF hold test's live transmit
 //                 channel. AI-assisted via Anthropic Claude Code.
+//   2026-12-25 : J.J. Boyd (KG4VCF): test-only friendship for the noise
+//                 gate's audio test. AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 /*  cmaster.cs
@@ -187,6 +189,8 @@ warren@wpratt.com
 class TestWdspEngineTxChannel;
 // Phase 3M-3a-iii Task 20: same pattern for the create_dexp lifecycle test.
 class TstWdspEngineDexpInit;
+// The noise gate's audio test runs a real transmit channel and its DEXP.
+class TestDexpGateAudio;
 // Phase 3M-4 Task 4: same pattern for the PsFeedbackChannel lifecycle test.
 class TstPsFeedbackChannel;
 // Phase 3R Task J3: same pattern for the SliceModel RADE mode-swap test;
@@ -1104,12 +1108,10 @@ private:
     // ChannelMaster's pcm->in[in_id] buffer at cmaster.c:285 [v2.10.3.13]
     // (allocated for every TX-stream slot, passed to BOTH create_dexp's
     // `in` and `out` parameters at cmaster.c:134-135 [v2.10.3.13]) — but
-    // NereusSDR uses a parallel-only architecture, so this buffer is
-    // private to the DEXP detector and never feeds the fexchange0 audio
-    // path (TxWorkerThread::m_in is a separate buffer that fexchange0
-    // reads).  TxWorkerThread::dispatchOneBlock copies a snapshot of m_in
-    // into this buffer once per audio block (via TxChannel::pumpDexp)
-    // before calling xdexp(channelId).
+    // this buffer is DEXP's own; fexchange0 reads TxWorkerThread::m_in.
+    // TxChannel::pumpDexp copies m_in here once per audio block before
+    // xdexp, and pumpDexpGated copies the result back when the noise gate
+    // applies (DEXP on, voice mode).
     //
     // Sized 2 * inputBufferSize doubles to hold complex (interleaved I/Q)
     // samples — matches Thetis's complex-sample layout at cmaster.c:285
@@ -1150,6 +1152,7 @@ private:
     friend class ::TstRemoteTxDisplay;
     // Phase 3M-3a-iii Task 20: same friendship for the create_dexp test.
     friend class ::TstWdspEngineDexpInit;
+    friend class ::TestDexpGateAudio;
     // Phase 3M-4 Task 4: same friendship for the PsFeedbackChannel test.
     friend class ::TstPsFeedbackChannel;
     // Phase 3R Task J3: same friendship for the SliceModel RADE mode-swap test.

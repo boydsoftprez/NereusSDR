@@ -67,6 +67,10 @@ warren@wpratt.com
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - The noise gate (DEXP) reaches the transmitted audio
+//                 (pumpDexpGated). Bug found and first fixed by Joe Torrey
+//                 (WD5Y). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-11-02 - Issue #734: reject nonfinite/nonpositive PureSignal hardware
 //                 peaks before WDSP divides by them. J.J. Boyd (KG4VCF),
 //                 with OpenAI Codex assistance.
@@ -1162,12 +1166,17 @@ void TxChannel::setDexpBuffer(double* dexpBuf, std::size_t sizeDoubles)
 // Mirrors Thetis cmaster.c:388 [v2.10.3.13] xdexp(tx) call BEFORE
 // fexchange0 at cmaster.c:389.
 //
-// Buffer architecture is PARALLEL-ONLY in NereusSDR (see WdspEngine.cpp
-// create_dexp callsite for the full narrative): the block is copied
-// byte-for-byte into the WdspEngine-owned per-channel DEXP buffer, then
-// xdexp() runs.  The DEXP module's output is discarded — only the
-// VOX-keying side effect (pushvox callback firing inside the DEXP state
-// machine, see dexp.c:330,339 [v2.10.3.13]) is observable downstream.
+// The block is copied into the WdspEngine-owned DEXP buffer, xdexp() runs
+// on that copy (firing the pushvox callback for VOX-keying, see
+// dexp.c:330,339 [v2.10.3.13]), and pumpDexpGated copies the result back
+// when the gate applies. pumpDexp leaves the caller's block alone.
+//
+// Where ours differs from Thetis: Thetis runs xdexp in place on the block
+// fexchange0 reads next (cmaster.c:388-389 [v2.10.3.15]), in every mode and
+// whether or not DEXP is on, so its transmit audio always carries the
+// look-ahead delay. Here the block changes only with DEXP on and only in a
+// voice mode: digital modes skip the gate because it can cut weak tones,
+// and with DEXP off (VOX on or off) no delay is added.
 //
 // Null-safe degradation: skips the WDSP call if any precondition is
 // missing (no buffer pointer, no input pointer, pdexp[id] null in test
@@ -1177,6 +1186,16 @@ void TxChannel::setDexpBuffer(double* dexpBuf, std::size_t sizeDoubles)
 // buffer pointer immediately after.
 // ---------------------------------------------------------------------------
 void TxChannel::pumpDexp(const double* interleavedIn)
+{
+    runDexpBlock(interleavedIn, nullptr);
+}
+
+void TxChannel::pumpDexpGated(double* interleaved)
+{
+    runDexpBlock(interleaved, m_dexpGateMode.load(std::memory_order_acquire) ? interleaved : nullptr);
+}
+
+void TxChannel::runDexpBlock(const double* interleavedIn, double* gatedOut)
 {
     if (interleavedIn == nullptr || m_dexpBuffer == nullptr ||
         m_dexpBufferSizeDoubles == 0) {
@@ -1207,7 +1226,14 @@ void TxChannel::pumpDexp(const double* interleavedIn)
     // internally via dexp.cs_update; no additional locking needed here.
     std::memcpy(m_dexpBuffer, interleavedIn, m_dexpBufferSizeDoubles * sizeof(double));
     xdexp(kDexpId);
+    // m_dexpBuffer is DEXP's input and its output (WdspEngine's create_dexp
+    // call), so it now holds the gated block. A run flag that changes
+    // between the two calls costs one block of the other state, no more.
+    if (gatedOut != nullptr && pdexp[kDexpId]->run_dexp) {
+        std::memcpy(gatedOut, m_dexpBuffer, m_dexpBufferSizeDoubles * sizeof(double));
+    }
 #else
+    Q_UNUSED(gatedOut);
     // Non-HAVE_WDSP build: still copy into the buffer so the storage
     // exercise path matches between configs (the DEXP module isn't there
     // to consume it, but the memcpy itself stays exercised).
@@ -2138,6 +2164,7 @@ void TxChannel::setStageRunning(Stage s, bool run)
 void TxChannel::setTxMode(DSPMode mode)
 {
     m_mode = mode;  // carry — always updated regardless of WDSP state
+    m_dexpGateMode.store(isDexpGateDspMode(mode), std::memory_order_release);
 
     // Phase 3R K-bench: RADE_U / RADE_L are NereusSDR-native dispatch
     // modes (DSPMode::RADE_U = 12, RADE_L = 13). WDSP's SetTXAMode only

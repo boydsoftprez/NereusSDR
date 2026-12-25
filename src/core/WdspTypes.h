@@ -221,6 +221,16 @@ constexpr bool isRade2DspMode(DSPMode mode)
     return mode == DSPMode::RADE2_U || mode == DSPMode::RADE2_L;
 }
 
+// The modes whose transmit audio the noise gate (DEXP) may change. Digital
+// modes, RADE's modem signal among them, are left out: a gate can cut weak
+// tones. MoxController::isVoiceMode is a different list (Thetis's for VOX,
+// which counts DIGU and DIGL).
+constexpr bool isDexpGateDspMode(DSPMode mode)
+{
+    return mode == DSPMode::LSB || mode == DSPMode::USB || mode == DSPMode::DSB
+        || mode == DSPMode::AM || mode == DSPMode::SAM || mode == DSPMode::FM;
+}
+
 // AGC operating mode. Values match WDSP wcpAGC enum.
 // From Thetis dsp.cs AGCMode
 enum class AGCMode : int {

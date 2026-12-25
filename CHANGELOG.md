@@ -29,6 +29,10 @@
   transmit from VAX. It did nothing before. If yours was saved below 100%,
   you will see less drive after this update. Raise the slider to get it
   back. Thanks to Joe Torrey (WD5Y).
+- **DEXP**, the noise gate, now lowers the background noise you transmit
+  between words. It only moved its meter before. While it is on, your voice
+  goes out up to about 60 ms later at the standard Look Ahead setting. DIGU,
+  DIGL, DRM and RADE are not gated. Thanks to Joe Torrey (WD5Y).
 
 ### Radio control
 

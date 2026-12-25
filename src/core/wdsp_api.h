@@ -1584,10 +1584,9 @@ void SendAntiVOXData(int id, int nsamples, double* data);
 // destroy_dexp() runs from WdspEngine::destroyTxChannel after
 // CloseChannel, matching destroy_xmtr at cmaster.c:265-267 [v2.10.3.15].
 // SetDEXPIOBuffers re-points the in/out
-// buffer pair while the DEXP is live; NereusSDR's parallel-only buffer
-// architecture (see WdspEngine.cpp comment at the create_dexp callsite)
-// does not call SetDEXPIOBuffers per block, but the declaration is here
-// for future use should the pipeline switch to chain-inserted DEXP.
+// buffer pair while the DEXP is live; NereusSDR gives DEXP one buffer of
+// its own for its lifetime (see WdspEngine.cpp at the create_dexp
+// callsite) and does not call it.
 //
 // pushvox parameter on create_dexp: NereusSDR passes nullptr at create
 // time; TxChannel::registerVoxCallback (3M-3a-iii Task 17) registers the

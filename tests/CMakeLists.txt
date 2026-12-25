@@ -4933,6 +4933,10 @@ nereus_add_test(tst_maxbin_hold_decay)
 #   wdsp/dexp.c:187-227    - create_dexp impl: allocates DEXP, stores pdexp[id];
 #   wdsp/dexp.c:230-239    - destroy_dexp impl: frees, but does NOT null pdexp[id].
 nereus_add_test(tst_wdsp_engine_dexp_init)
+# The noise gate (DEXP) on the transmitted audio: untouched with DEXP off and
+# in digital modes, held, lowered and delayed in voice modes, VOX unchanged.
+nereus_add_test(tst_dexp_gate_audio)
+target_compile_definitions(tst_dexp_gate_audio PRIVATE NEREUS_BUILD_TESTS)
 
 # AGC Fixed Gain seed: a new or rebuilt WDSP RX channel must run the Fixed
 # Gain RxChannel caches (20 dB), not WDSP's create_wcpagc default of 1000.0

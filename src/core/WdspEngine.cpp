@@ -20,6 +20,9 @@
 //                AI-assisted via Anthropic Claude Code.
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - The create_dexp comments say how the noise gate reaches the
+//                 transmitted audio. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-12-12 - #864. Change only the rotation of a running diversity slot.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-23 - A live rate change records the input block it gave WDSP
@@ -1763,24 +1766,17 @@ bool WdspEngine::openTxChannelWdsp(int channelId, int inputBufferSize, int dspBu
     // Bench-confirmed by JJ on ANAN-G2:
     //   `[VOXDIAG] registerVoxCallback ch= 1 SKIPPED: pdexp NULL`
     //
-    // Buffer architecture: PARALLEL-ONLY.  Thetis at cmaster.c:134-135
-    // [v2.10.3.13] passes the SAME `pcm->in[in_id]` buffer to both the
-    // `in` and `out` parameters of create_dexp — DEXP runs in-place on
-    // ChannelMaster's mic ring buffer, and the same buffer is then read
-    // by fexchange0 at cmaster.c:389 (chain-inserted).  NereusSDR
-    // separates the two: m_dexpBuffers[id] is a private buffer used
-    // ONLY by the DEXP detector, and TxWorkerThread's m_in is the
-    // separate buffer that fexchange0 reads.  TxWorkerThread::
-    // dispatchOneBlock copies a snapshot of m_in into m_dexpBuffers[id]
-    // (via TxChannel::pumpDexp) before calling xdexp().  Trade-off:
-    // VOX-keying works (the bench-failing feature), but DEXP audio
-    // expansion (run_dexp=1) modifies m_dexpBuffers[id] which is then
-    // discarded — operators using DEXP for audio gating get no audio
-    // change.  Operators rarely use DEXP audio gating without VOX
-    // anyway, so this is low priority for follow-up.  A chain-inserted
-    // architecture (matching Thetis exactly) needs WdspEngine to own
-    // the mic-ring buffer and TxWorkerThread to read from it — a more
-    // disruptive refactor that is deferred.
+    // Buffers: Thetis at cmaster.c:134-135 [v2.10.3.13] passes the SAME
+    // `pcm->in[in_id]` buffer to both the `in` and `out` parameters of
+    // create_dexp, so DEXP runs in place on ChannelMaster's mic buffer and
+    // fexchange0 then reads the result (cmaster.c:388-389 [v2.10.3.15]).
+    // Here `in` and `out` are also one buffer, m_dexpBuffers[id], but it is
+    // DEXP's own: TxWorkerThread copies each block into it before xdexp()
+    // runs, and TxChannel::pumpDexpGated copies the result back into the
+    // block fexchange0 reads only with DEXP on in a voice mode. With DEXP
+    // off, and in digital modes, the transmitted audio is untouched and
+    // undelayed; DEXP then only decides VOX. Thetis gates and delays every
+    // mode.
     //
     // Default args sourced verbatim from Thetis cmaster.c:130-157
     // [v2.10.3.13] — every value matches the upstream call site exactly.
@@ -1811,9 +1807,8 @@ bool WdspEngine::openTxChannelWdsp(int channelId, int inputBufferSize, int dspBu
     //                 channel id (5), past the end of WDSP's four-slot
     //                 pdexp[] table; on Windows that slot aliased the RX
     //                 channel table and xdexp crashed once RX 0 opened.
-    //   - in / out  : NereusSDR's private dexpBuf (parallel-only — see
-    //                 buffer architecture comment above) instead of
-    //                 Thetis's pcm->in[in_id] (chain-inserted)
+    //   - in / out  : NereusSDR's own dexpBuf (see the buffers comment
+    //                 above) instead of Thetis's pcm->in[in_id]
     //   - pushvox   : nullptr — TxChannel::registerVoxCallback registers
     //                 the real callback later via SendCBPushDexpVox
     //                 (avoids ordering problems; see comment above)
@@ -1866,7 +1861,7 @@ bool WdspEngine::openTxChannelWdsp(int channelId, int inputBufferSize, int dspBu
         //   Setup page.
         0.02);                    // anti-vox smoothing time-constant
     qCInfo(lcDsp) << "TX channel" << channelId
-                  << "DEXP created (parallel-only buffer architecture):"
+                  << "DEXP created:"
                   << "size=" << inputBufferSize
                   << "rate=" << inputSampleRate
                   << "buf=" << static_cast<const void*>(dexpBuf);
