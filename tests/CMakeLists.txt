@@ -8835,6 +8835,7 @@ nereus_add_test(tst_spectrum_receiver_grab)
 # 35202 [v2.10.3.15]). NereusSDR-original.
 nereus_add_test(tst_filter_view_resync)
 nereus_add_test(tst_vfo_flag_drag)
+nereus_add_test(tst_vfo_flag_digit_wheel)
 # The receiver flag takes the workspace look (JJ, 2026-10-11): its sliders,
 # buttons and floating buttons carry the pass's sheets with the look on and
 # are untouched with it off.

@@ -137,6 +137,11 @@
 - A new **slice flag** shows the slice's real settings from the start. RIT,
   XIT, lock and the rest could show their factory positions until you
   changed them. Thanks to Joe Torrey (WD5Y).
+- **Turn the wheel over a digit** of the frequency on a slice flag to tune by
+  that digit. The digit under the pointer lights up. Elsewhere on the flag
+  the wheel still tunes by the step. Turn it on with **Wheel over a digit
+  tunes that digit** in **Setup > General > Options**. It starts off. Thanks
+  to Joe Torrey (WD5Y).
 - Readings from an **external meter** that sends XML no longer carry the
   outer tag in their names, as in Thetis. Meters you already set up keep
   working. Thanks to Joe Torrey (WD5Y).
