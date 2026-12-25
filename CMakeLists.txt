@@ -1282,10 +1282,13 @@ set(CORE_SOURCES
     src/core/accessories/AlexController.cpp
     src/core/accessories/AlexAntennaFacade.cpp
     src/core/accessories/ApolloController.cpp
+    src/core/accessories/AccessoryRecorder.cpp
+    src/core/accessories/HfAutoControl.cpp
     src/core/accessories/HfAutoMonitor.cpp
     src/core/accessories/N2adrPreset.cpp
     src/core/accessories/PennyLaneController.cpp
     src/core/accessories/UsbBcdOutput.cpp
+    src/core/accessories/WaveNodeUsb.cpp
     src/core/audio/MasterMixer.cpp
     src/core/audio/VaxChannelMixer.cpp
     src/core/audio/SpeakerFormatConverter.cpp
@@ -2508,6 +2511,7 @@ set(GUI_SOURCES
     src/gui/applets/AccessoryReadouts.cpp
     src/gui/applets/TunerApplet.cpp
     src/gui/applets/HfAutoPanel.cpp
+    src/gui/applets/WaveNodeUsbPanel.cpp
     src/gui/applets/RotorApplet.cpp
     src/gui/applets/RoundtableApplet.cpp
     src/gui/applets/RoundtableControlsApplet.cpp

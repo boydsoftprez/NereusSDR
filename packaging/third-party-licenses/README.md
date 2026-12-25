@@ -36,7 +36,7 @@ directory alongside NereusSDR's own `LICENSE`.
 | hidapi 0.15.0 | USB tuning knobs and controllers in the desktop app (not in the Core), under its BSD-style license choice | BSD-style | `hidapi.txt` | `hidapi.txt` |
 | libsodium 1.0.22 | the cryptography under the pairing code's key exchange (password hashing, the exchange's curve arithmetic, the confirmation boxes), in the desktop, the Core, and the iPhone and iPad app | ISC | `libsodium.txt`, `libsodium-notices.txt` | `libsodium.txt` |
 | SPAKE2+EE (spake2-ee fd3ea61f) | the pairing code's key exchange, in the desktop, the Core, and the iPhone and iPad app | BSD-2-Clause | `spake2-ee.txt` | `spake2-ee.txt` |
-| libftdi1 and libusb | USB BCD band data on macOS and Linux | LGPL-2.1-only and LGPL-2.1-or-later | `ftdi.txt` | `LGPLv2.1.txt` |
+| libftdi1 and libusb | USB BCD band data and the WaveNode meter on macOS and Linux | LGPL-2.1-only and LGPL-2.1-or-later | `ftdi.txt` | `LGPLv2.1.txt` |
 | LAME (libmp3lame) | MP3 encoding of recordings on the Core, linked as a shared library | LGPL-2.0-or-later, used under LGPL-2.1 | `lame.txt` | `LGPLv2.1.txt` |
 | minimp3 a2ad968c | MP3 decoding of recordings and voice keyer messages on the Core | CC0-1.0 (public domain dedication) | `minimp3.txt` | `minimp3.txt` |
 

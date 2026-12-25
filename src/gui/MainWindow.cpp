@@ -1781,6 +1781,7 @@ warren@wpratt.com
 #include "gui/hotkeys/DeckLink.h"
 #include "gui/hotkeys/devices/DeviceInput.h"
 #include "core/accessories/UsbBcdOutput.h"
+#include "core/accessories/WaveNodeUsb.h"
 #include "gui/hotkeys/HotKeyStateFeed.h"
 #include "gui/hotkeys/HotKeyDispatcher.h"
 #include "gui/hotkeys/KeyboardRouter.h"
@@ -2328,6 +2329,8 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
         new UsbBcdOutput(m_radioModel);
     }
 #endif
+    // Off until the operator picks a WaveNode in Tools > WaveNode.
+    new WaveNodeUsb(m_radioModel, DeviceInput::realDevicesAllowed() ? WaveNodeUsb::systemInput() : nullptr);
     traceStartup("after building UI");
     // Rotor other-programs plan Task 1: with "Let other programs on this
     // computer turn the rotor" saved on, the window listens from startup.

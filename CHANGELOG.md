@@ -161,6 +161,25 @@
   controls. It looked the same as a live one.
 - A **drop-down you cannot use** is gray too, everywhere in the app.
 
+### Meters and tuners
+
+- **Read a WaveNode power meter directly over USB**, on Windows, macOS and
+  Linux, plugged into this computer or into the Core. Open **Tools > WaveNode…**
+  and pick the meter. It shows forward, peak and reflected power and SWR, in a
+  remote window too. NereusSDR only reads: it never sends anything to the
+  meter. **This has not been tried on a real meter, and the watts have not been
+  checked.** Compare them with a power you know. **Capture…** saves a
+  short recording you can send us. Thanks to Joe Torrey (WD5Y) for the
+  meter's USB details.
+
+- **Work a Palstar HF-Auto from NereusSDR.** **Tools > HF-Auto…** has Auto,
+  Bypass, ANT 1 to 3 and **Set to my transmit frequency**, and can follow your
+  transmit frequency when you stop tuning. Turn on **Allow control** first.
+  Nothing is sent while you transmit. A remote window works the Core's tuner.
+  **The buttons have not been tried on a real tuner.** Check the tuner's own
+  display.
+- The HF-Auto panel shows the tuner's frequency and antenna in bypass too.
+
 ## [2026.12.2] - 2026-12-19
 
 Update the desktop and Core together. See the
