@@ -8,6 +8,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - The fill of a new "Text box". Idea by Joe
+//                 Torrey (WD5Y). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-10-26 - Written by J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code.
 //   2026-10-26 - Contrast round: the dial's pad, ring and off zones, the
@@ -226,6 +229,9 @@ constexpr Row kRows[] = {
     {"TextOverlay.textBackColour2", kTextOverlayThetisDefaults.textBackColour2, "raised-top", false, nullptr},
     {"TextOverlay.panelBackColour1", kTextOverlayThetisDefaults.panelBackColour1, "panel", true, nullptr},
     {"TextOverlay.panelBackColour2", kTextOverlayThetisDefaults.panelBackColour2, "panel", true, nullptr},
+    // A new "Text box" stands out from the panel it is on.
+    {"TextOverlay.panelBackColour1", kTextBoxFill, "raised-top", false, nullptr},
+    {"TextOverlay.panelBackColour2", kTextBoxFill, "raised-top", false, nullptr},
 
     // ── WEBIMAGE (WebImageItem) ────────────────────────────────────────
     // WebImageItem.h m_fallbackColor, Thetis's (32, 32, 32) back colour

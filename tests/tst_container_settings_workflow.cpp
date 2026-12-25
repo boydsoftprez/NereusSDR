@@ -44,6 +44,7 @@
 #include <QTabBar>
 #include <QMenu>
 #include "gui/styles/WorkspacePreview.h"
+#include "gui/containers/meter_property_editors/TextOverlayItemEditor.h"
 #include "gui/containers/ContainerContentHost.h"
 #include <QDir>
 #include <QJsonArray>
@@ -240,6 +241,47 @@ private slots:
         }
     }
     dialog.reject();QCOMPARE(store.snapshot(),original);QCOMPARE(poller.targetCountForTest(),0);
+ }
+ // "Text" and "Text box" in the add list: the item lands on the canvas
+ // with its text editor open.
+ void addingATextBoxOpensItsEditor() {
+    const bool before=WorkspacePreview::enabled();
+    WorkspacePreview::setEnabledForTest(true);
+    const auto restore=qScopeGuard([before] {WorkspacePreview::setEnabledForTest(before);});
+    const QString capture=qEnvironmentVariable("TASK_EDITOR_CAPTURE_DIR");
+    if(!capture.isEmpty()) {applyDarkPalette(*qApp);applyAppBaselineQss(*qApp);applyWorkspacePalette(*qApp);}
+    QTemporaryDir dir;AppSettings settings(dir.filePath("settings"));ContainerWorkspaceStore store(settings);
+    ContainerContentRegistry registry;MeterPoller poller;QWidget root;QSplitter splitter(&root);
+    ContainerManager manager(&root,&splitter);manager.setWorkspaceAdapter(&store,&registry);manager.setPreviewPoller(&poller);
+    WorkspaceDocument document;document.mainContainerId="A";ContainerDocument container;container.id="A";
+    container.layout=ContentLayout::FreeCanvas;document.containers={container};
+    QCOMPARE(manager.commitWorkspace(document,0).status,CommitStatus::Saved);
+    ContainerSettingsDialog dialog(manager.container("A"),nullptr,&manager);dialog.resize(1300,900);dialog.show();
+    auto* list=dialog.findChild<QListWidget*>("containerAvailableContents");QVERIFY(list);
+    QPushButton* add=nullptr;
+    for(auto* button:dialog.findChildren<QPushButton*>()) {if(button->text()==QStringLiteral("Add →")) {add=button;}}
+    QVERIFY(add);
+    for(const QString& title:{QStringLiteral("Text"),QStringLiteral("Text box")}) {
+        const auto found=list->findItems(title,Qt::MatchExactly|Qt::MatchCaseSensitive);QCOMPARE(found.size(),1);
+        list->setCurrentItem(found.first());add->click();
+        const auto entry=dialog.editSession()->draft().containers.first().contents.last();
+        QCOMPARE(entry.typeId,QStringLiteral("TEXTOVERLAY"));QCOMPARE(entry.name,title);
+        QVERIFY(entry.freeCanvasRect().has_value());QCOMPARE(entry.freeCanvasRect()->size(),QSizeF(260,120));
+        QVERIFY(dialog.findChild<TextOverlayItemEditor*>());
+    }
+    list->scrollToItem(list->currentItem(),QAbstractItemView::PositionAtCenter);
+    QCoreApplication::processEvents();
+    if(!capture.isEmpty()) {QVERIFY(QDir().mkpath(capture));QTest::qWait(300);QVERIFY(dialog.grab().save(capture+"/add-text-items.png"));
+        // The offscreen platform draws no meter surface: paint the two items.
+        QImage sheet(560,140,QImage::Format_ARGB32_Premultiplied);sheet.fill(WorkspacePreview::roleColour(Qt::black,"panel"));
+        QPainter painter(&sheet);painter.translate(10,10);
+        for(const auto& entry:dialog.editSession()->draft().containers.first().contents) {
+            const std::unique_ptr<MeterItem> item(registry.createMeterItem(entry,nullptr,ContentRenderMode::Preview));QVERIFY(item);
+            item->setRect(0,0,1,1);item->paint(painter,260,120);painter.translate(280,0);
+        }
+        painter.end();QVERIFY(sheet.save(capture+"/text-items-drawn.png"));
+    }
+    dialog.reject();
  }
  void individualControlCatalogCreatesOrdinaryIndependentEntries() {
     ContainerContentRegistry registry;

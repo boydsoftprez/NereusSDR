@@ -1,5 +1,9 @@
 // no-port-check: NereusSDR-original content catalog and lossless meter adapter.
 // Modification history (NereusSDR):
+//   2026-12-25 - "Text" and "Text box", two ready-made text overlays; the
+//                 reading item is now listed as "Text readout". Idea by Joe
+//                 Torrey (WD5Y). J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-12-05 - Button colours for container items (ButtonColours): TX
 //                 Keying, VOX and Chain and Roundtable controls take the RX
 //                 Filter item's five colour choices. J.J. Boyd (KG4VCF),
@@ -501,7 +505,11 @@ QVector<ContentDescriptor> ContainerContentRegistry::descriptors() const {
     add(QStringLiteral("SOLID"), QStringLiteral("Solid color"), ContentGroup::BuildingBlocks);
     add(QStringLiteral("IMAGE"), QStringLiteral("Image"), ContentGroup::BuildingBlocks);
     add(QStringLiteral("SCALE"), QStringLiteral("Scale"), ContentGroup::BuildingBlocks);
-    add(QStringLiteral("TEXT"), QStringLiteral("Text"), ContentGroup::BuildingBlocks);
+    add(QStringLiteral("TEXT"), QStringLiteral("Text readout"), ContentGroup::BuildingBlocks);
+    // Two ready-made starts of the text overlay (makeEntry), for the
+    // operator's own words. "Text readout" above shows a reading.
+    add(QString::fromLatin1(kPlainTextCreationId), QStringLiteral("Text"), ContentGroup::BuildingBlocks);
+    add(QString::fromLatin1(kTextBoxCreationId), QStringLiteral("Text box"), ContentGroup::BuildingBlocks);
     add(QStringLiteral("NEEDLE"), QStringLiteral("Needle"), ContentGroup::BuildingBlocks);
     add(QStringLiteral("SPACER"), QStringLiteral("Spacer"), ContentGroup::BuildingBlocks);
     add(QStringLiteral("FADECOVER"), QStringLiteral("Fade cover"), ContentGroup::BuildingBlocks);
@@ -590,6 +598,29 @@ ContentEntry ContainerContentRegistry::makeEntry(const QString& typeId) const {
         item.setColumns(1);
         item.setOnlyVisible(control.buttonId);
         entry.typeId = QStringLiteral("OTHERBTNS");
+        entry.config.insert(QStringLiteral("legacyRecord"), item.serialize());
+        entry.canvasRect = QRectF(item.x(), item.y(), item.itemWidth(), item.itemHeight());
+        entry.paintOrder = item.zOrder();
+        return entry;
+    }
+    if (typeId == QLatin1String(kPlainTextCreationId) || typeId == QLatin1String(kTextBoxCreationId)) {
+        // Saved as the text overlay they are, so nothing new is on disk.
+        TextOverlayItem item;
+        item.applyNewItemDefaults();
+        // Both lines, so the text shows on receive and on transmit; the
+        // second starts empty.
+        item.setLineMode(TextOverlayItem::LineMode::Both);
+        item.setText1(QStringLiteral("Text"));
+        item.setText2(QString());
+        item.setScrollX(0.0f);
+        const bool box = typeId == QLatin1String(kTextBoxCreationId);
+        item.setShowBackPanel(box);
+        if (box) {
+            item.setPanelBackColour1(QColor::fromRgb(kTextBoxFill));
+            item.setPanelBackColour2(QColor::fromRgb(kTextBoxFill));
+        }
+        entry.typeId = QStringLiteral("TEXTOVERLAY");
+        if (item.updateIntervalMs() > 0) { entry.context.insert(QStringLiteral("updateIntervalMs"), item.updateIntervalMs()); }
         entry.config.insert(QStringLiteral("legacyRecord"), item.serialize());
         entry.canvasRect = QRectF(item.x(), item.y(), item.itemWidth(), item.itemHeight());
         entry.paintOrder = item.zOrder();

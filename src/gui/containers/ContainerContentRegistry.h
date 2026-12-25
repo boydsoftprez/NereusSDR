@@ -144,6 +144,10 @@ public:
     // The heading text for a group ("Ready-made meters", ...).
     static QString groupTitle(ContentGroup group);
     QVector<ContentDescriptor> descriptors() const;
+    // Add-list ids for the operator's own words. makeEntry turns each into a
+    // TEXTOVERLAY entry; neither is ever saved.
+    static constexpr const char* kPlainTextCreationId = "text.plain";
+    static constexpr const char* kTextBoxCreationId = "text.box";
     ContentEntry makeEntry(const QString& typeId) const;
     QString validateEntry(const ContentEntry& entry) const;
     MeterItem* createMeterItem(const ContentEntry& entry, QObject* parent,

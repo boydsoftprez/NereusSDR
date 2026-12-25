@@ -1,5 +1,8 @@
 // no-port-check: NereusSDR-original mixed-content projection, no radio actions.
 // Modification history (NereusSDR):
+//   2026-12-25 - "Edit text…" on a text item's right-click menu, and a double
+//                 click on it while arranging. Idea by Joe Torrey (WD5Y).
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-16 - ANAN insets, RX and TX modes, peak hold and face choices.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-16: J.J. Boyd (KG4VCF) with OpenAI Codex. Fit the lock alongside existing grids and dials.
@@ -156,6 +159,7 @@
 //   2026-11-04 - SSB Mod Monitor added. Brian Sutton (W4KZO),
 //                 AI-assisted via xAI Grok.
 #include "ContainerContentHost.h"
+#include "gui/meters/TextOverlayItem.h"
 #include "DockAppletFit.h"
 #include "DockPresentation.h"
 #include <QTabBar>
@@ -759,7 +763,8 @@ void ContainerContentHost::reconcile(const ContainerDocument& document)
         run->setProperty("containerSourceContext", runContext);
         for (int index : std::as_const(runRows)) {
             const auto* face = qobject_cast<const CompositePresetItem*>(m_rows.at(index).item.data());
-            if (face && face->typeId() == "meter.ananMulti") {
+            if ((face && face->typeId() == "meter.ananMulti")
+                || qobject_cast<const TextOverlayItem*>(m_rows.at(index).item.data())) {
                 run->installEventFilter(this);
                 break;
             }
@@ -1012,6 +1017,10 @@ void ContainerContentHost::reconcileFreeCanvas(const ContainerDocument& document
     auto sceneDocument=document;sceneDocument.locked=document.locked || !m_arrange;
     if (!m_meters.isEmpty() && m_body->isVisible()) {
         prepareMeterViewport(m_scroll);
+    }
+    // Its right-click menu and double click (eventFilter).
+    for (const auto& row : std::as_const(m_rows)) {
+        if (row.widget && qobject_cast<const TextOverlayItem*>(row.item.data())) { row.widget->installEventFilter(this); }
     }
     m_canvas->project(sceneDocument,views);m_generation=m_registry.generation();m_materialized=true;
     updateContentMinimumWidth();
@@ -2059,6 +2068,10 @@ void ContainerContentHost::addEntryActions(QMenu &menu, const QString &id)
             qWarning() << result.error;
         }
     };
+    if (m_document.contents[index].typeId == QLatin1String("TEXTOVERLAY")) {
+        menu.addAction(tr("Edit text…"), this, [this, id] { emit meterSettingsRequested(id); });
+        menu.addSeparator();
+    }
     for (const auto& row : std::as_const(m_rows)) {
         if (row.entryId == id) { addAnanActions(menu, row); break; }
     }
@@ -2138,6 +2151,20 @@ bool ContainerContentHost::needsMeterViewport() const
     return false;
 }
 
+QString ContainerContentHost::textEntryAt(const MeterWidget& meter, const QPoint& pos) const
+{
+    const auto& items = meter.items();
+    for (auto it = items.crbegin(); it != items.crend(); ++it) {
+        if (!meter.shouldRender(*it) || !(*it)->hitTest(pos, meter.width(), meter.height())) { continue; }
+        const MeterItem* top = *it;
+        if (!qobject_cast<const TextOverlayItem*>(top)) { return {}; }
+        const auto row = std::find_if(m_rows.cbegin(), m_rows.cend(),
+                                      [top](const EntryRow& r) { return r.item == top; });
+        return row == m_rows.cend() ? QString() : row->entryId;
+    }
+    return {};
+}
+
 bool ContainerContentHost::eventFilter(QObject *watched, QEvent *event)
 {
     if (watched == m_body && event->type() == QEvent::Show && needsMeterViewport()) {
@@ -2170,10 +2197,27 @@ bool ContainerContentHost::eventFilter(QObject *watched, QEvent *event)
     if (!widget) {
         return false;
     }
+    if (event->type() == QEvent::MouseButtonDblClick && m_arrangeActive) {
+        const auto* mouse = static_cast<QMouseEvent*>(event);
+        const auto* meter = qobject_cast<const MeterWidget*>(widget);
+        const QString text = meter && mouse->button() == Qt::LeftButton
+            ? textEntryAt(*meter, mouse->position().toPoint()) : QString();
+        if (!text.isEmpty()) {
+            emit meterSettingsRequested(text);
+            return true;
+        }
+    }
     if (event->type() == QEvent::ContextMenu) {
         auto* meter = qobject_cast<MeterWidget*>(widget);
         auto* context = static_cast<QContextMenuEvent*>(event);
         if (meter) {
+            if (const QString text = textEntryAt(*meter, context->pos()); !text.isEmpty()) {
+                OwnedMenu owned(this);
+                QMenu& menu = owned.menu();
+                addEntryActions(menu, text);
+                menu.exec(context->globalPos());
+                return true;
+            }
             // A vertical stack can share a single surface across several dials.
             const auto& items = meter->items();
             for (auto it = items.crbegin(); it != items.crend(); ++it) {

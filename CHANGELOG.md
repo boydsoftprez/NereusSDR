@@ -88,6 +88,10 @@
 - The background of a **text overlay** fills its whole box when it swaps
   between receive and transmit. It covered only a strip at the top. Thanks
   to Joe Torrey (WD5Y).
+- **Text** and **Text box** are in the list of things you can add to a
+  container. To change the words, right-click the item and choose **Edit
+  text**, or double-click it while arranging. The item that shows a reading
+  as text is now called **Text readout**. Thanks to Joe Torrey (WD5Y).
 - A **slider you cannot use** has a gray handle, like other grayed out
   controls. It looked the same as a live one.
 

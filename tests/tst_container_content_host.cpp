@@ -18,6 +18,10 @@
 //   2026-10-02 — Mixed container ownership, persistence and source routing by
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 #include <QtTest>
+#include <QContextMenuEvent>
+#include <QMenu>
+#include <QTimer>
+#include "gui/containers/ContainerArrangeController.h"
 #include <QSplitter>
 #include <QTemporaryDir>
 #include <QScopeGuard>
@@ -1083,6 +1087,62 @@ private slots:
         auto* savedText=qobject_cast<SignalTextItem*>(saved.get()); QVERIFY(savedText);
         QCOMPARE(savedText->units(),SignalTextItem::Units::Uv); QVERIFY(savedText->unitsSetHere());
         QCOMPARE(saved->x(),0.0f); QCOMPARE(saved->itemWidth(),1.0f);
+    }
+    // "Edit text…" opens the item's editor from its right-click menu; a double
+    // click does the same, only while arranging.
+    void aTextItemOpensItsEditor_data()
+    {
+        QTest::addColumn<int>("layout");
+        QTest::addColumn<bool>("preview");
+        QTest::newRow("stack") << int(ContentLayout::VerticalStack) << true;
+        QTest::newRow("stack, classic look") << int(ContentLayout::VerticalStack) << false;
+        QTest::newRow("free canvas") << int(ContentLayout::FreeCanvas) << true;
+        QTest::newRow("free canvas, classic look") << int(ContentLayout::FreeCanvas) << false;
+    }
+    void aTextItemOpensItsEditor()
+    {
+        QFETCH(int, layout); QFETCH(bool, preview);
+        const bool before = WorkspacePreview::enabled();
+        WorkspacePreview::setEnabledForTest(preview);
+        const auto restore = qScopeGuard([before] { WorkspacePreview::setEnabledForTest(before); });
+        QTemporaryDir directory; AppSettings settings(directory.filePath("settings.xml"));
+        ContainerWorkspaceStore store(settings); ContainerContentRegistry registry;
+        ContainerArrangeController arrange(store);
+        WorkspaceDocument workspace; workspace.mainContainerId = "main";
+        ContainerDocument document; document.id = "main"; document.layout = ContentLayout(layout);
+        auto entry = registry.makeEntry("text.box");
+        if (document.layout == ContentLayout::FreeCanvas) { entry.setFreeCanvasRect(QRectF(0, 0, 260, 120)); }
+        document.contents = {entry}; workspace.containers = {document};
+        QCOMPARE(store.commit(workspace, 0).status, CommitStatus::Saved);
+        ContainerContentHost host(registry); host.setArrangeController(&arrange);
+        host.resize(400, 300); host.reconcile(document); host.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&host));
+        QSignalSpy edit(&host, &ContainerContentHost::meterSettingsRequested);
+        QCOMPARE(host.entryRows().size(), 1);
+        QPointer<QWidget> meter = host.entryRows().first().widget;
+        QVERIFY(meter && meter->width() > 20 && meter->height() > 20);
+        const QPoint centre = meter->rect().center();
+
+        bool offered = false;
+        QTimer::singleShot(0, &host, [&] {
+            auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+            if (!menu) { return; }
+            for (QAction* action : menu->actions()) {
+                if (action->text() == QStringLiteral("Edit text…")) { offered = true; action->trigger(); break; }
+            }
+            menu->close();
+        });
+        QContextMenuEvent context(QContextMenuEvent::Mouse, centre, meter->mapToGlobal(centre));
+        QCoreApplication::sendEvent(meter, &context);
+        QVERIFY(offered);
+        QCOMPARE(edit.count(), 1);
+        QCOMPARE(edit.first().at(0).toString(), entry.id);
+
+        QTest::mouseDClick(meter, Qt::LeftButton, Qt::NoModifier, centre);
+        QCOMPARE(edit.count(), 1);
+        host.setArrangeActive(true);
+        QTest::mouseDClick(meter, Qt::LeftButton, Qt::NoModifier, centre);
+        QCOMPARE(edit.count(), 2);
     }
 };
 QTEST_MAIN(TstContainerContentHost)
