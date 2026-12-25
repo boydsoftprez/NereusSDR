@@ -189,6 +189,11 @@ struct SpotScreenTests {
         spots.changeDisplay { $0.maxLevels = 5 }
         spots.toggleBandSource(.pota)
         #expect(!spots.showsOnBand(.pota))
+        // FreeDV Reporter's switch is on until it is turned off, here or on Spot Hub's Display page.
+        #expect(spots.showsOnBand(.freeDv))
+        spots.toggleBandSource(.freeDv)
+        #expect(!spots.showsOnBand(.freeDv))
+        spots.toggleBandSource(.freeDv)
         let again = SpotsModel(records: nil, mirror: model.mirror, commands: nil, settings: nil,
                                slices: model.main.slices, catalogFeed: model.main.catalogFeed,
                                phone: PhoneSettings(defaults: defaults), rotor: model.main.rotor)
