@@ -48,11 +48,14 @@ QList<ExpectedAction> expectedActions()
         {"tune.down", "Tuning", G::Turn, false, {"Left"}},
         {"tune.up10", "Tuning", G::Turn, false, {"Shift+Right"}},
         {"tune.down10", "Tuning", G::Turn, false, {"Shift+Left"}},
+        {"tune.up100k", "Tuning", G::Press, false, {}},
+        {"tune.down100k", "Tuning", G::Press, false, {}},
         {"step.larger", "Tuning", G::Press, false, {"]"}},
         {"step.smaller", "Tuning", G::Press, false, {"["}},
         {"slice.lock", "Tuning", G::Press, false, {"L"}},
         {"tune.goto", "Tuning", G::Press, false, {"G"}},
         {"tune.zerobeat", "Tuning", G::Press, false, {}},
+        {"ctun.toggle", "Tuning", G::Press, false, {}},
         {"slice.next", "Tuning", G::Press, false, {"`"}},
         {"filter.next", "Filter", G::Press, false, {"B"}},
         {"filter.previous", "Filter", G::Press, false, {"V"}},
@@ -67,14 +70,38 @@ QList<ExpectedAction> expectedActions()
         {"volume.up", "Audio", G::Turn, false, {"Up", "Num++"}},
         {"volume.down", "Audio", G::Turn, false, {"Down", "Num+-"}},
         {"mute", "Audio", G::Press, false, {"U", "Num+*"}},
+        {"binaural.toggle", "Audio", G::Press, false, {}},
+        {"balance.right", "Audio", G::Press, false, {}},
+        {"balance.left", "Audio", G::Press, false, {}},
         {"bandstack.next", "Band and mode", G::Press, false, {"M"}},
         {"bandstack.previous", "Band and mode", G::Press, false, {"N"}},
         {"band.next", "Band and mode", G::Press, false, {"J"}},
         {"band.previous", "Band and mode", G::Press, false, {"H"}},
+        {"band.160m", "Band and mode", G::Press, false, {}},
+        {"band.80m", "Band and mode", G::Press, false, {}},
+        {"band.60m", "Band and mode", G::Press, false, {}},
+        {"band.40m", "Band and mode", G::Press, false, {}},
+        {"band.30m", "Band and mode", G::Press, false, {}},
+        {"band.20m", "Band and mode", G::Press, false, {}},
+        {"band.17m", "Band and mode", G::Press, false, {}},
+        {"band.15m", "Band and mode", G::Press, false, {}},
+        {"band.12m", "Band and mode", G::Press, false, {}},
+        {"band.10m", "Band and mode", G::Press, false, {}},
+        {"band.6m", "Band and mode", G::Press, false, {}},
+        {"band.2m", "Band and mode", G::Press, false, {}},
         {"bandstack.add", "Band and mode", G::Press, false, {"Shift+M"}},
         {"bandstack.panel", "Band and mode", G::Press, false, {"Shift+N"}},
         {"mode.next", "Band and mode", G::Press, false, {"X"}},
         {"mode.previous", "Band and mode", G::Press, false, {"Z"}},
+        {"mode.lsb", "Band and mode", G::Press, false, {}},
+        {"mode.usb", "Band and mode", G::Press, false, {}},
+        {"mode.am", "Band and mode", G::Press, false, {}},
+        {"mode.sam", "Band and mode", G::Press, false, {}},
+        {"mode.dsb", "Band and mode", G::Press, false, {}},
+        {"mode.fm", "Band and mode", G::Press, false, {}},
+        {"mode.digu", "Band and mode", G::Press, false, {}},
+        {"mode.digl", "Band and mode", G::Press, false, {}},
+        {"mode.drm", "Band and mode", G::Press, false, {}},
         {"mode.cwl", "Band and mode", G::Press, false, {}},
         {"mode.cwu", "Band and mode", G::Press, false, {}},
         {"zoom.in", "Display", G::Press, false, {"="}},
@@ -82,6 +109,24 @@ QList<ExpectedAction> expectedActions()
         {"nr.toggle", "DSP", G::Press, false, {"R"}},
         {"nb.toggle", "DSP", G::Press, false, {"E"}},
         {"anf.toggle", "DSP", G::Press, false, {"A"}},
+        {"nr1.toggle", "DSP", G::Press, false, {}},
+        {"nr2.toggle", "DSP", G::Press, false, {}},
+        {"nr3.toggle", "DSP", G::Press, false, {}},
+        {"nr4.toggle", "DSP", G::Press, false, {}},
+        {"nb1.toggle", "DSP", G::Press, false, {}},
+        {"nb2.toggle", "DSP", G::Press, false, {}},
+        {"snb.toggle", "DSP", G::Press, false, {}},
+        {"agc.auto", "DSP", G::Press, false, {}},
+        {"agc.fixed", "DSP", G::Press, false, {}},
+        {"agc.long", "DSP", G::Press, false, {}},
+        {"agc.slow", "DSP", G::Press, false, {}},
+        {"agc.medium", "DSP", G::Press, false, {}},
+        {"agc.fast", "DSP", G::Press, false, {}},
+        {"agc.threshold.up", "DSP", G::Press, false, {}},
+        {"agc.threshold.down", "DSP", G::Press, false, {}},
+        {"squelch.toggle", "DSP", G::Press, false, {}},
+        {"squelch.up", "DSP", G::Press, false, {}},
+        {"squelch.down", "DSP", G::Press, false, {}},
         {"rit.toggle", "DSP", G::Press, false, {"I"}},
         {"xit.toggle", "DSP", G::Press, false, {"O"}},
         {"rit.up", "DSP", G::Press, false, {}},
@@ -173,7 +218,7 @@ private slots:
     {
         const QList<ExpectedAction> expected = expectedActions();
         const QList<HotKeyAction>& actual = HotKeyActionList::all();
-        QCOMPARE(actual.size(), 92);
+        QCOMPARE(actual.size(), 137);
         QCOMPARE(actual.size(), expected.size());
         for (int i = 0; i < expected.size(); ++i) {
             const ExpectedAction& e = expected.at(i);
@@ -677,7 +722,7 @@ private slots:
         HotKeyBindings b;
         b.setPin("tune.up", QLatin1Char('D'));
         const QStringList lines = b.exportText().split('\n', Qt::SkipEmptyParts);
-        QCOMPARE(lines.size(), 93);
+        QCOMPARE(lines.size(), 138);
         QCOMPARE(lines.at(0), QStringLiteral("# NereusSDR shortcuts 1"));
         QCOMPARE(lines.at(1), QStringLiteral("tune.up\tRight\tD"));
         QVERIFY(lines.contains(QStringLiteral("volume.up\tUp Num++\t")));

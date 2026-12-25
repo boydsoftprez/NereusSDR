@@ -19,6 +19,14 @@
       "Tooltip": "Tune down ten steps"
     },
     {
+      "Name": "Tune up 100 kHz",
+      "Tooltip": "Tune up 100 kHz"
+    },
+    {
+      "Name": "Tune down 100 kHz",
+      "Tooltip": "Tune down 100 kHz"
+    },
+    {
       "Name": "Tune step larger",
       "Tooltip": "Tune step larger"
     },
@@ -37,6 +45,10 @@
     {
       "Name": "Zero beat",
       "Tooltip": "Zero beat"
+    },
+    {
+      "Name": "CTUN on or off",
+      "Tooltip": "CTUN on or off"
     },
     {
       "Name": "Next slice",
@@ -95,6 +107,18 @@
       "Tooltip": "Mute"
     },
     {
+      "Name": "Binaural",
+      "Tooltip": "Binaural"
+    },
+    {
+      "Name": "Balance right",
+      "Tooltip": "Balance right"
+    },
+    {
+      "Name": "Balance left",
+      "Tooltip": "Balance left"
+    },
+    {
       "Name": "Band stack next",
       "Tooltip": "Band stack next"
     },
@@ -111,6 +135,54 @@
       "Tooltip": "Previous band"
     },
     {
+      "Name": "Band 160 m",
+      "Tooltip": "Band 160 m"
+    },
+    {
+      "Name": "Band 80 m",
+      "Tooltip": "Band 80 m"
+    },
+    {
+      "Name": "Band 60 m",
+      "Tooltip": "Band 60 m"
+    },
+    {
+      "Name": "Band 40 m",
+      "Tooltip": "Band 40 m"
+    },
+    {
+      "Name": "Band 30 m",
+      "Tooltip": "Band 30 m"
+    },
+    {
+      "Name": "Band 20 m",
+      "Tooltip": "Band 20 m"
+    },
+    {
+      "Name": "Band 17 m",
+      "Tooltip": "Band 17 m"
+    },
+    {
+      "Name": "Band 15 m",
+      "Tooltip": "Band 15 m"
+    },
+    {
+      "Name": "Band 12 m",
+      "Tooltip": "Band 12 m"
+    },
+    {
+      "Name": "Band 10 m",
+      "Tooltip": "Band 10 m"
+    },
+    {
+      "Name": "Band 6 m",
+      "Tooltip": "Band 6 m"
+    },
+    {
+      "Name": "Band 2 m",
+      "Tooltip": "Band 2 m"
+    },
+    {
       "Name": "Add band stack entry",
       "Tooltip": "Add band stack entry"
     },
@@ -125,6 +197,42 @@
     {
       "Name": "Mode previous",
       "Tooltip": "Mode previous"
+    },
+    {
+      "Name": "Mode LSB",
+      "Tooltip": "Mode LSB"
+    },
+    {
+      "Name": "Mode USB",
+      "Tooltip": "Mode USB"
+    },
+    {
+      "Name": "Mode AM",
+      "Tooltip": "Mode AM"
+    },
+    {
+      "Name": "Mode SAM",
+      "Tooltip": "Mode SAM"
+    },
+    {
+      "Name": "Mode DSB",
+      "Tooltip": "Mode DSB"
+    },
+    {
+      "Name": "Mode FM",
+      "Tooltip": "Mode FM"
+    },
+    {
+      "Name": "Mode DIGU",
+      "Tooltip": "Mode DIGU"
+    },
+    {
+      "Name": "Mode DIGL",
+      "Tooltip": "Mode DIGL"
+    },
+    {
+      "Name": "Mode DRM",
+      "Tooltip": "Mode DRM"
     },
     {
       "Name": "Mode CWL",
@@ -153,6 +261,78 @@
     {
       "Name": "Auto notch",
       "Tooltip": "Auto notch"
+    },
+    {
+      "Name": "Noise reduction NR1",
+      "Tooltip": "Noise reduction NR1"
+    },
+    {
+      "Name": "Noise reduction NR2",
+      "Tooltip": "Noise reduction NR2"
+    },
+    {
+      "Name": "Noise reduction NR3",
+      "Tooltip": "Noise reduction NR3"
+    },
+    {
+      "Name": "Noise reduction NR4",
+      "Tooltip": "Noise reduction NR4"
+    },
+    {
+      "Name": "Noise blanker NB1",
+      "Tooltip": "Noise blanker NB1"
+    },
+    {
+      "Name": "Noise blanker NB2",
+      "Tooltip": "Noise blanker NB2"
+    },
+    {
+      "Name": "Spectral noise blanker",
+      "Tooltip": "Spectral noise blanker"
+    },
+    {
+      "Name": "AGC threshold automatic",
+      "Tooltip": "AGC threshold automatic"
+    },
+    {
+      "Name": "AGC fixed",
+      "Tooltip": "AGC fixed"
+    },
+    {
+      "Name": "AGC long",
+      "Tooltip": "AGC long"
+    },
+    {
+      "Name": "AGC slow",
+      "Tooltip": "AGC slow"
+    },
+    {
+      "Name": "AGC medium",
+      "Tooltip": "AGC medium"
+    },
+    {
+      "Name": "AGC fast",
+      "Tooltip": "AGC fast"
+    },
+    {
+      "Name": "AGC threshold up",
+      "Tooltip": "AGC threshold up"
+    },
+    {
+      "Name": "AGC threshold down",
+      "Tooltip": "AGC threshold down"
+    },
+    {
+      "Name": "Squelch on or off",
+      "Tooltip": "Squelch on or off"
+    },
+    {
+      "Name": "Squelch up",
+      "Tooltip": "Squelch up"
+    },
+    {
+      "Name": "Squelch down",
+      "Tooltip": "Squelch down"
     },
     {
       "Name": "RIT on or off",

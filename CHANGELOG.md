@@ -65,6 +65,11 @@
   controller or a deck. New actions also cover the peak filter, RIT, XIT, the
   filter's width, shift and edges, and CWL and CWU. None has a default key.
   Thanks to Simo (IU3QEZ).
+- **More actions for keys, controllers and decks**: each band and mode, NR1 to
+  NR4, NB1, NB2, SNB, AGC, squelch, binaural, balance, CTUN and 100 kHz steps.
+  Thanks to Simo (IU3QEZ).
+- **Search the action lists** on the MIDI, Knobs and front panel pages: open a
+  list and type part of a name. Thanks to Simo (IU3QEZ).
 - **CAT** answers `ZZAA`, `ZZAB` and `ZZAY` (peak filter gain, bandwidth and
   type) and `ZZCM` (the radio's sidetone). Thanks to Simo (IU3QEZ).
 - The wait between keying up and RF is now a steady 30 ms. On Windows the

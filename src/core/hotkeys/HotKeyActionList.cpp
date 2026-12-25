@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Modification history (NereusSDR):
+//   2026-12-23 - Bands, modes, NR and NB by number, SNB, AGC, squelch,
+//                binaural, balance, CTUN and 100 kHz steps. Simo (IU3QEZ), AI-
+//                assisted via Anthropic Claude Code.
 //   2026-12-23 - Break-in, QSK, CW speed, APF, RIT, XIT, filter and CW mode
 //                actions; isCwSetting. Simo (IU3QEZ), AI-assisted via Anthropic
 //                Claude Code.
@@ -57,6 +60,8 @@ QList<HotKeyAction> buildActions()
     add(QStringLiteral("tune.down"), QStringLiteral("Tune down one step"), tuning, G::Turn, false, S::Slice, {QStringLiteral("Left")});
     add(QStringLiteral("tune.up10"), QStringLiteral("Tune up ten steps"), tuning, G::Turn, false, S::Slice, {QStringLiteral("Shift+Right")});
     add(QStringLiteral("tune.down10"), QStringLiteral("Tune down ten steps"), tuning, G::Turn, false, S::Slice, {QStringLiteral("Shift+Left")});
+    add(QStringLiteral("tune.up100k"), QStringLiteral("Tune up 100 kHz"), tuning, G::Press, false, S::Slice, {});
+    add(QStringLiteral("tune.down100k"), QStringLiteral("Tune down 100 kHz"), tuning, G::Press, false, S::Slice, {});
     add(QStringLiteral("step.larger"), QStringLiteral("Tune step larger"), tuning, G::Press, false, S::Slice, {QStringLiteral("]")});
     add(QStringLiteral("step.smaller"), QStringLiteral("Tune step smaller"), tuning, G::Press, false, S::Slice, {QStringLiteral("[")});
     add(QStringLiteral("slice.lock"), QStringLiteral("Lock"), tuning, G::Press, false, S::Slice, {QStringLiteral("L")});
@@ -67,6 +72,7 @@ QList<HotKeyAction> buildActions()
     // layer, so it has no default key (IU3QEZ, 2026-12-07; for maintainer review),
     // as VOX.
     add(QStringLiteral("tune.zerobeat"), QStringLiteral("Zero beat"), tuning, G::Press, false, S::Slice, {});
+    add(QStringLiteral("ctun.toggle"), QStringLiteral("CTUN on or off"), tuning, G::Press, false, S::Slice, {});
     add(QStringLiteral("slice.next"), QStringLiteral("Next slice"), tuning, G::Press, false, S::Window, {QStringLiteral("`")});
 
     add(QStringLiteral("filter.next"), QStringLiteral("Filter next"), filter, G::Press, false, S::Slice, {QStringLiteral("B")});
@@ -85,15 +91,39 @@ QList<HotKeyAction> buildActions()
     add(QStringLiteral("volume.up"), QStringLiteral("Volume up"), audio, G::Turn, false, S::Slice, {QStringLiteral("Up"), QStringLiteral("Num++")});
     add(QStringLiteral("volume.down"), QStringLiteral("Volume down"), audio, G::Turn, false, S::Slice, {QStringLiteral("Down"), QStringLiteral("Num+-")});
     add(QStringLiteral("mute"), QStringLiteral("Mute"), audio, G::Press, false, S::Slice, {QStringLiteral("U"), QStringLiteral("Num+*")});
+    add(QStringLiteral("binaural.toggle"), QStringLiteral("Binaural"), audio, G::Press, false, S::Slice, {});
+    add(QStringLiteral("balance.right"), QStringLiteral("Balance right"), audio, G::Press, false, S::Slice, {});
+    add(QStringLiteral("balance.left"), QStringLiteral("Balance left"), audio, G::Press, false, S::Slice, {});
 
     add(QStringLiteral("bandstack.next"), QStringLiteral("Band stack next"), bandMode, G::Press, false, S::Window, {QStringLiteral("M")});
     add(QStringLiteral("bandstack.previous"), QStringLiteral("Band stack previous"), bandMode, G::Press, false, S::Window, {QStringLiteral("N")});
     add(QStringLiteral("band.next"), QStringLiteral("Next band"), bandMode, G::Press, false, S::Slice, {QStringLiteral("J")});
     add(QStringLiteral("band.previous"), QStringLiteral("Previous band"), bandMode, G::Press, false, S::Slice, {QStringLiteral("H")});
+    add(QStringLiteral("band.160m"), QStringLiteral("Band 160 m"), bandMode, G::Press, false, S::Slice, {});
+    add(QStringLiteral("band.80m"), QStringLiteral("Band 80 m"), bandMode, G::Press, false, S::Slice, {});
+    add(QStringLiteral("band.60m"), QStringLiteral("Band 60 m"), bandMode, G::Press, false, S::Slice, {});
+    add(QStringLiteral("band.40m"), QStringLiteral("Band 40 m"), bandMode, G::Press, false, S::Slice, {});
+    add(QStringLiteral("band.30m"), QStringLiteral("Band 30 m"), bandMode, G::Press, false, S::Slice, {});
+    add(QStringLiteral("band.20m"), QStringLiteral("Band 20 m"), bandMode, G::Press, false, S::Slice, {});
+    add(QStringLiteral("band.17m"), QStringLiteral("Band 17 m"), bandMode, G::Press, false, S::Slice, {});
+    add(QStringLiteral("band.15m"), QStringLiteral("Band 15 m"), bandMode, G::Press, false, S::Slice, {});
+    add(QStringLiteral("band.12m"), QStringLiteral("Band 12 m"), bandMode, G::Press, false, S::Slice, {});
+    add(QStringLiteral("band.10m"), QStringLiteral("Band 10 m"), bandMode, G::Press, false, S::Slice, {});
+    add(QStringLiteral("band.6m"), QStringLiteral("Band 6 m"), bandMode, G::Press, false, S::Slice, {});
+    add(QStringLiteral("band.2m"), QStringLiteral("Band 2 m"), bandMode, G::Press, false, S::Slice, {});
     add(QStringLiteral("bandstack.add"), QStringLiteral("Add band stack entry"), bandMode, G::Press, false, S::Window, {QStringLiteral("Shift+M")});
     add(QStringLiteral("bandstack.panel"), QStringLiteral("Open band stack panel"), bandMode, G::Press, false, S::Window, {QStringLiteral("Shift+N")});
     add(QStringLiteral("mode.next"), QStringLiteral("Mode next"), bandMode, G::Press, false, S::Slice, {QStringLiteral("X")});
     add(QStringLiteral("mode.previous"), QStringLiteral("Mode previous"), bandMode, G::Press, false, S::Slice, {QStringLiteral("Z")});
+    add(QStringLiteral("mode.lsb"), QStringLiteral("Mode LSB"), bandMode, G::Press, false, S::Slice, {});
+    add(QStringLiteral("mode.usb"), QStringLiteral("Mode USB"), bandMode, G::Press, false, S::Slice, {});
+    add(QStringLiteral("mode.am"), QStringLiteral("Mode AM"), bandMode, G::Press, false, S::Slice, {});
+    add(QStringLiteral("mode.sam"), QStringLiteral("Mode SAM"), bandMode, G::Press, false, S::Slice, {});
+    add(QStringLiteral("mode.dsb"), QStringLiteral("Mode DSB"), bandMode, G::Press, false, S::Slice, {});
+    add(QStringLiteral("mode.fm"), QStringLiteral("Mode FM"), bandMode, G::Press, false, S::Slice, {});
+    add(QStringLiteral("mode.digu"), QStringLiteral("Mode DIGU"), bandMode, G::Press, false, S::Slice, {});
+    add(QStringLiteral("mode.digl"), QStringLiteral("Mode DIGL"), bandMode, G::Press, false, S::Slice, {});
+    add(QStringLiteral("mode.drm"), QStringLiteral("Mode DRM"), bandMode, G::Press, false, S::Slice, {});
     add(QStringLiteral("mode.cwl"), QStringLiteral("Mode CWL"), bandMode, G::Press, false, S::Slice, {});
     add(QStringLiteral("mode.cwu"), QStringLiteral("Mode CWU"), bandMode, G::Press, false, S::Slice, {});
 
@@ -103,6 +133,24 @@ QList<HotKeyAction> buildActions()
     add(QStringLiteral("nr.toggle"), QStringLiteral("Noise reduction"), dsp, G::Press, false, S::Slice, {QStringLiteral("R")});
     add(QStringLiteral("nb.toggle"), QStringLiteral("Noise blanker"), dsp, G::Press, false, S::Slice, {QStringLiteral("E")});
     add(QStringLiteral("anf.toggle"), QStringLiteral("Auto notch"), dsp, G::Press, false, S::Slice, {QStringLiteral("A")});
+    add(QStringLiteral("nr1.toggle"), QStringLiteral("Noise reduction NR1"), dsp, G::Press, false, S::Slice, {});
+    add(QStringLiteral("nr2.toggle"), QStringLiteral("Noise reduction NR2"), dsp, G::Press, false, S::Slice, {});
+    add(QStringLiteral("nr3.toggle"), QStringLiteral("Noise reduction NR3"), dsp, G::Press, false, S::Slice, {});
+    add(QStringLiteral("nr4.toggle"), QStringLiteral("Noise reduction NR4"), dsp, G::Press, false, S::Slice, {});
+    add(QStringLiteral("nb1.toggle"), QStringLiteral("Noise blanker NB1"), dsp, G::Press, false, S::Slice, {});
+    add(QStringLiteral("nb2.toggle"), QStringLiteral("Noise blanker NB2"), dsp, G::Press, false, S::Slice, {});
+    add(QStringLiteral("snb.toggle"), QStringLiteral("Spectral noise blanker"), dsp, G::Press, false, S::Slice, {});
+    add(QStringLiteral("agc.auto"), QStringLiteral("AGC threshold automatic"), dsp, G::Press, false, S::Slice, {});
+    add(QStringLiteral("agc.fixed"), QStringLiteral("AGC fixed"), dsp, G::Press, false, S::Slice, {});
+    add(QStringLiteral("agc.long"), QStringLiteral("AGC long"), dsp, G::Press, false, S::Slice, {});
+    add(QStringLiteral("agc.slow"), QStringLiteral("AGC slow"), dsp, G::Press, false, S::Slice, {});
+    add(QStringLiteral("agc.medium"), QStringLiteral("AGC medium"), dsp, G::Press, false, S::Slice, {});
+    add(QStringLiteral("agc.fast"), QStringLiteral("AGC fast"), dsp, G::Press, false, S::Slice, {});
+    add(QStringLiteral("agc.threshold.up"), QStringLiteral("AGC threshold up"), dsp, G::Press, false, S::Slice, {});
+    add(QStringLiteral("agc.threshold.down"), QStringLiteral("AGC threshold down"), dsp, G::Press, false, S::Slice, {});
+    add(QStringLiteral("squelch.toggle"), QStringLiteral("Squelch on or off"), dsp, G::Press, false, S::Slice, {});
+    add(QStringLiteral("squelch.up"), QStringLiteral("Squelch up"), dsp, G::Press, false, S::Slice, {});
+    add(QStringLiteral("squelch.down"), QStringLiteral("Squelch down"), dsp, G::Press, false, S::Slice, {});
     add(QStringLiteral("rit.toggle"), QStringLiteral("RIT on or off"), dsp, G::Press, false, S::Slice, {QStringLiteral("I")});
     add(QStringLiteral("xit.toggle"), QStringLiteral("XIT on or off"), dsp, G::Press, false, S::Slice, {QStringLiteral("O")});
     add(QStringLiteral("rit.up"), QStringLiteral("RIT up"), dsp, G::Press, false, S::Slice, {});

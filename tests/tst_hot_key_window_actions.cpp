@@ -19,7 +19,10 @@
 #include <QSslSocket>
 #include <QTemporaryDir>
 
+#include <cmath>
+#include <initializer_list>
 #include <memory>
+#include <utility>
 
 #include "UnusedLoopbackPort.h"
 #include "core/ControlRanges.h"
@@ -403,6 +406,92 @@ private slots:
         w.press("filter.wider");
         QCOMPARE(w.a->filterLow(), -2950);
         QCOMPARE(w.a->filterHigh(), -100);
+    }
+
+    void bandAndModeActionsGoStraightThere()
+    {
+        LocalWindow w;
+        w.openA();
+        for (const auto& [id, band] : std::initializer_list<std::pair<const char*, Band>>{
+                 {"band.40m", Band::Band40m}, {"band.10m", Band::Band10m}, {"band.160m", Band::Band160m}}) {
+            w.press(id);
+            QCOMPARE(gridBand(w.a), band);
+        }
+        for (const auto& [id, mode] : std::initializer_list<std::pair<const char*, DSPMode>>{
+                 {"mode.lsb", DSPMode::LSB}, {"mode.usb", DSPMode::USB}, {"mode.am", DSPMode::AM},
+                 {"mode.sam", DSPMode::SAM}, {"mode.dsb", DSPMode::DSB}, {"mode.fm", DSPMode::FM},
+                 {"mode.digu", DSPMode::DIGU}, {"mode.digl", DSPMode::DIGL}, {"mode.drm", DSPMode::DRM}}) {
+            w.press(id);
+            QCOMPARE(w.a->dspMode(), mode);
+        }
+        w.a->setLocked(true);
+        w.press("band.20m");
+        w.press("mode.usb");
+        QCOMPARE(gridBand(w.a), Band::Band160m);
+        QCOMPARE(w.a->dspMode(), DSPMode::DRM);
+    }
+
+    void noiseAgcSquelchAndAudioActions()
+    {
+        LocalWindow w;
+        w.openA();
+        w.a->setDspMode(DSPMode::USB);
+        w.press("nr2.toggle");
+        QCOMPARE(w.a->activeNr(), NrSlot::NR2);
+        w.press("nr1.toggle");
+        QCOMPARE(w.a->activeNr(), NrSlot::NR1);
+        w.press("nr1.toggle");
+        QCOMPARE(w.a->activeNr(), NrSlot::Off);
+        w.press("nb2.toggle");
+        QCOMPARE(w.a->nbMode(), NbMode::NB2);
+        w.press("nb1.toggle");
+        QCOMPARE(w.a->nbMode(), NbMode::NB);
+        const bool snb = w.a->snbEnabled();
+        w.press("snb.toggle");
+        QCOMPARE(w.a->snbEnabled(), !snb);
+        w.press("agc.fast");
+        QCOMPARE(w.a->agcMode(), AGCMode::Fast);
+        w.press("agc.slow");
+        QCOMPARE(w.a->agcMode(), AGCMode::Slow);
+        w.a->setAutoAgcEnabled(false);
+        w.a->setAgcThreshold(-60);
+        w.press("agc.threshold.up");
+        QCOMPARE(w.a->agcThreshold(), -59);
+        w.press("binaural.toggle");
+        QVERIFY(w.a->binauralEnabled());
+        w.a->setAudioPan(0.0);
+        w.press("balance.right");
+        QVERIFY(w.a->audioPan() > 0.0);
+        w.press("balance.left");
+        QVERIFY(std::abs(w.a->audioPan()) < 1.0e-9);
+
+        // Squelch follows the mode.
+        w.press("squelch.toggle");
+        QVERIFY(w.a->ssqlEnabled() && !w.a->amsqEnabled() && !w.a->fmsqEnabled());
+        w.a->setSsqlThresh(20.0);
+        w.press("squelch.up");
+        QCOMPARE(w.a->ssqlThresh(), 21.0);
+        w.press("squelch.toggle");
+        w.a->setDspMode(DSPMode::FM);
+        w.press("squelch.toggle");
+        QVERIFY(w.a->fmsqEnabled() && !w.a->ssqlEnabled());
+        w.a->setFmsqThresh(-80.0);
+        w.press("squelch.down");
+        QVERIFY(w.a->fmsqThresh() < -80.0);
+        w.a->setDspMode(DSPMode::AM);
+        w.press("squelch.toggle");
+        QVERIFY(w.a->amsqEnabled());
+    }
+
+    void aHundredKilohertzStepMovesTheSlice()
+    {
+        LocalWindow w;
+        w.openA();
+        const double before = w.a->frequency();
+        w.press("tune.up100k");
+        QCOMPARE(w.a->frequency(), before + 100'000.0);
+        w.press("tune.down100k");
+        QCOMPARE(w.a->frequency(), before);
     }
 
     void nrAndNbCycleAsTheContainerButtonsDo()

@@ -99,6 +99,8 @@ bool isTransmitAction(const QString& id)
     return action != nullptr && action->transmits;
 }
 
+constexpr int kBalanceStepsPerRange = 20;
+
 // How many steps a fader's whole travel is worth: enough to cross the control's
 // range once, as Thetis scales its knobs to it (Midi2CatCommands.cs CWSpeed,
 // APFFreq, APFBandwidth, APFGain [v2.10.3.15]). One step per CC value for the rest.
@@ -116,6 +118,17 @@ int faderSteps(const QString& id)
     }
     if (id.startsWith(QLatin1String("apf.gain."))) {
         return (ControlRanges::kApfGainMax - ControlRanges::kApfGainMin) / ControlRanges::kApfGainStep;
+    }
+    if (id.startsWith(QLatin1String("agc.threshold."))) {
+        return ControlRanges::kAgcThresholdMaxDb - ControlRanges::kAgcThresholdMinDb;
+    }
+    // A squelch step is one SSB slider unit, or as much of the dB range.
+    if (id.startsWith(QLatin1String("squelch."))) {
+        return ControlRanges::kSsqlThreshMax - ControlRanges::kSsqlThreshMin;
+    }
+    // The container's balance button moves 5 of Thetis's 100, ends to ends.
+    if (id.startsWith(QLatin1String("balance."))) {
+        return kBalanceStepsPerRange;
     }
     return kMidiValueMax;
 }

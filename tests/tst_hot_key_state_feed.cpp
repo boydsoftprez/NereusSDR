@@ -147,7 +147,9 @@ private slots:
         const QStringList ids = HotKeyStateFeed::actionIds();
         for (const char* id : {"tx.mox", "tx.tune", "tx.twotone", "tx.hold", "vox.toggle", "mute", "slice.lock",
                                "rit.toggle", "xit.toggle", "nr.toggle", "nb.toggle", "anf.toggle",
-                               "cw.breakin", "cw.qsk", "apf.toggle"}) {
+                               "cw.breakin", "cw.qsk", "apf.toggle",
+                               "nr1.toggle", "nr2.toggle", "nr3.toggle", "nr4.toggle", "nb1.toggle", "nb2.toggle",
+                               "snb.toggle", "agc.auto", "squelch.toggle", "binaural.toggle"}) {
             QVERIFY2(ids.contains(QLatin1String(id)), id);
         }
     }
@@ -174,12 +176,26 @@ private slots:
         expectOnly("anf.toggle", true);
         m_a->setApfEnabled(true);
         expectOnly("apf.toggle", true);
+        // The button of the reducer or blanker in use lights with the general one.
+        const auto expectBoth = [&](const char* general, const char* one, bool on) {
+            QCOMPARE(changed.size(), 2);
+            QCOMPARE(feed().isOn(QString::fromLatin1(general)), on);
+            QCOMPARE(feed().isOn(QString::fromLatin1(one)), on);
+            changed.clear();
+        };
         m_a->setActiveNr(NrSlot::NR2);
-        expectOnly("nr.toggle", true);
+        expectBoth("nr.toggle", "nr2.toggle", true);
+        QVERIFY(!feed().isOn(QStringLiteral("nr1.toggle")));
         m_a->setNbMode(NbMode::NB2);
-        expectOnly("nb.toggle", true);
+        expectBoth("nb.toggle", "nb2.toggle", true);
         m_a->setActiveNr(NrSlot::Off);
-        expectOnly("nr.toggle", false);
+        expectBoth("nr.toggle", "nr2.toggle", false);
+        m_a->setSnbEnabled(true);
+        expectOnly("snb.toggle", true);
+        m_a->setBinauralEnabled(true);
+        expectOnly("binaural.toggle", true);
+        m_a->setSsqlEnabled(true);
+        expectOnly("squelch.toggle", true);
         m_a->setMuted(false);
         expectOnly("mute", false);
     }

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Modification history (NereusSDR):
+//   2026-12-23 - The action lists open with a search field (ActionSearchCombo).
+//                Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
 //   2026-11-06 - J.J. Boyd (KG4VCF), hot keys plan Task 18.
 //                AI-assisted implementation via Anthropic Claude Code.
 // no-port-check: NereusSDR-original.
@@ -13,6 +15,7 @@
 #include "gui/hotkeys/devices/DeviceInput.h"
 #include "gui/hotkeys/devices/FlexControlInput.h"
 #include "gui/hotkeys/midi/MidiProfile.h"
+#include "gui/setup/ActionSearchCombo.h"
 #include "gui/setup/HotKeySetupCommon.h"
 #include "gui/styles/WorkspacePreview.h"
 
@@ -797,8 +800,8 @@ void KnobsSetupPage::addRow(int control, const QString& controlKey, ControlGestu
     row.controlKey = controlKey;
     row.gesture = gesture;
 
-    const auto makeCombo = [this](const QString& name, const QString& accessible) {
-        auto* const combo = new QComboBox;
+    const auto makeCombo = [this](const QString& name, const QString& accessible, bool actions) {
+        QComboBox* const combo = actions ? new ActionSearchCombo : new QComboBox;
         combo->setObjectName(name);
         combo->setAccessibleName(accessible);
         // The list's columns are short of room, so the arrow's empty place gives it back.
@@ -807,7 +810,7 @@ void KnobsSetupPage::addRow(int control, const QString& controlKey, ControlGestu
         return combo;
     };
 
-    row.action = makeCombo(rowName(QStringLiteral("Action"), controlKey, gesture), QStringLiteral("Action"));
+    row.action = makeCombo(rowName(QStringLiteral("Action"), controlKey, gesture), QStringLiteral("Action"), true);
     fillActionCombo(row.action, QStringLiteral("None"));
     markActions(row.action, row);
     m_table->setCellWidget(tableRow, kColumnAction, makeCell(row.action));
@@ -816,7 +819,7 @@ void KnobsSetupPage::addRow(int control, const QString& controlKey, ControlGestu
     });
 
     if (gesture == ControlGesture::Turn) {
-        row.down = makeCombo(rowName(QStringLiteral("Down"), controlKey, gesture), QStringLiteral("Other direction"));
+        row.down = makeCombo(rowName(QStringLiteral("Down"), controlKey, gesture), QStringLiteral("Other direction"), true);
         fillActionCombo(row.down, QStringLiteral("None"));
         markActions(row.down, row);
         m_table->setCellWidget(tableRow, kColumnDown, makeCell(row.down));
@@ -844,7 +847,7 @@ void KnobsSetupPage::addRow(int control, const QString& controlKey, ControlGestu
         m_table->setItem(tableRow, kColumnDown, none);
     }
 
-    row.actsOn = makeCombo(rowName(QStringLiteral("ActsOn"), controlKey, gesture), QStringLiteral("Acts on"));
+    row.actsOn = makeCombo(rowName(QStringLiteral("ActsOn"), controlKey, gesture), QStringLiteral("Acts on"), false);
     m_table->setCellWidget(tableRow, kColumnActsOn, makeCell(row.actsOn));
     connect(row.actsOn, &QComboBox::activated, this, [this, rowIndex](int index) {
         onActsOnChosen(rowIndex, m_rows[std::size_t(rowIndex)].actsOn->itemData(index).toString());

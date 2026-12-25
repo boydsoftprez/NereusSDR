@@ -139,6 +139,10 @@ QString MidiProfile::otherDirection(const QString& actionId)
         {QStringLiteral("filter.high.up"), QStringLiteral("filter.high.down")},
         {QStringLiteral("filter.low.up"), QStringLiteral("filter.low.down")},
         {QStringLiteral("cw.speed.up"), QStringLiteral("cw.speed.down")},
+        {QStringLiteral("agc.threshold.up"), QStringLiteral("agc.threshold.down")},
+        {QStringLiteral("squelch.up"), QStringLiteral("squelch.down")},
+        {QStringLiteral("balance.right"), QStringLiteral("balance.left")},
+        {QStringLiteral("tune.up100k"), QStringLiteral("tune.down100k")},
     };
     for (const QPair<QString, QString>& pair : kPairs) {
         if (pair.first == actionId) {

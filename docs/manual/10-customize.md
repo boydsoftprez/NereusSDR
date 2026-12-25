@@ -513,9 +513,11 @@ These actions start with no key, and work from the keyboard, MIDI, knobs and dec
 | Category | Actions |
 | --- | --- |
 | **CW** | **CW break-in off or semi**, **CW break-in semi or QSK**, **CW speed up** and **down** (1 WPM). |
-| **DSP** | **CW peak filter**: on or off, type, tune, width and gain. **RIT** and **XIT** up, down (10 Hz) and clear. |
+| **DSP** | **CW peak filter**: on or off, type, tune, width and gain. **RIT** and **XIT** up, down (10 Hz) and clear. **NR1** to **NR4**, **NB1**, **NB2** and the spectral noise blanker. AGC speed, AGC threshold and its automatic setting. Squelch on or off, up and down, for the mode in use. |
 | **Filter** | Wider and narrower (50 Hz), shift, high edge and low edge up and down (20 Hz in CW and digital modes, 50 Hz in the others). |
-| **Band and mode** | **Mode CWL**, **Mode CWU**. |
+| **Band and mode** | Each band from 160 m to 2 m, and each mode: LSB, USB, CWL, CWU, AM, SAM, DSB, FM, DIGU, DIGL, DRM. |
+| **Tuning** | Up or down 100 kHz, **CTUN on or off**. |
+| **Audio** | **Binaural**, balance left and right. |
 
 Break-in lets the paddle key the radio, so its two actions go on a key or a button, never on a knob. If the radio can't do QSK, the reason shows and nothing changes. A MIDI fader's full travel covers the whole range of the CW speed and of the peak filter's tune, width and gain.
 
@@ -543,7 +545,7 @@ Space keys the radio while you hold it and unkeys when you let go. If MOX was al
 
 These have not been tried with real devices yet. Each page marks its devices **Untested**.
 
-- **MIDI:** **File > Settings... > Keys and controllers > MIDI**, or **Tools > MIDI Mapping...**. Choose the **Device:** and a **Profile:**. A controller starts empty: choose an action under **Learn:**, then move the control. Each control is a **Button**, **Fader** or **Endless knob**.
+- **MIDI:** **File > Settings... > Keys and controllers > MIDI**, or **Tools > MIDI Mapping...**. Choose the **Device:** and a **Profile:**. A controller starts empty: choose an action under **Learn:**, then move the control. Each control is a **Button**, **Fader** or **Endless knob**. An action list opens with a search field: type part of the name or category, such as `80m` or `filter up`, then press Enter or click.
 - **Knobs:** the **Knobs** page lists the RC-28, PowerMate, ShuttleXpress, ShuttlePro v2, FlexControl, TMate 2, Stream Deck+ and Ulanzi Dial, with each one's state and its actions, which you can change. A knob you turn can't run a transmit action; a button can. On Linux, a knob needs an access rule: copy `60-nereussdr-controllers.rules` to `/etc/udev/rules.d`, then plug the knob in again. The AppImage carries the file in `usr/share/nereussdr/udev/` (run the AppImage with `--appimage-extract` to unpack it), and a build you install yourself puts it in `share/nereussdr/udev/` under its install folder.
 - **Deck plugins:** the **Deck Plugins** page installs plugins for the Stream Deck app and Ulanzi Studio (macOS and Windows) and StreamController (Linux). They connect only to NereusSDR on the same computer. Clear **Let deck plugins connect** to stop them.
 

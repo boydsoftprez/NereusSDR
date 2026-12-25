@@ -97,6 +97,14 @@ inline QString comboStyle()
         + QStringLiteral("QComboBox:disabled { background: #141a22; color: #5a6a7a; border-color: #243240; }");
 }
 
+// The searchable action list's rows (ActionSearchCombo).
+inline QString actionListStyle()
+{
+    return QStringLiteral("QListWidget { background: #1a2a3a; color: #c8d8e8; border: 1px solid #304050; }"
+                          "QListWidget::item:selected { background: #00b4d8; color: #0f0f1a; }"
+                          "QListWidget::item:disabled { color: #5a6a7a; }");
+}
+
 // A table's cell shows the row's color through it, selected or not.
 inline void makeCellClear(QWidget* cell)
 {

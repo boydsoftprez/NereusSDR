@@ -3,6 +3,7 @@
 #include "core/AppSettings.h"
 #include "core/StationNetwork.h"
 #include "core/hotkeys/HotKeyActionList.h"
+#include "gui/setup/ActionSearchCombo.h"
 #include "models/Band.h"
 
 #include <array>
@@ -884,7 +885,7 @@ QWidget* AndromedaPanel::createSettings(QWidget* parent)
         panel->place(display, tcp ? g2Rect({139, 35, 330, 210}) : QRect(312, 46, 757, 436));
         variantLayout->addWidget(panel);
         const auto editor = [this, variant, scope, tcp](QWidget* parent, int id, int gesture) {
-            auto* action = new QComboBox(parent);
+            QComboBox* const action = new ActionSearchCombo(parent);
             const auto standard = tr("Default · %1").arg(standardAssignment(tcp, id / 100, id % 100, gesture));
             action->addItem(standard, QString());
             action->setItemData(0, standard, Qt::ToolTipRole);
