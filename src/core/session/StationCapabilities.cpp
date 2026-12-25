@@ -728,6 +728,9 @@ QList<MirrorUpdate> StationCapabilities::toUpdates() const
     if (paGainCalibrationVersion > 0) {
         updates.append(intEntry("paGainCalibrationVersion", paGainCalibrationVersion));
     }
+    if (waveNodeUsbVersion > 0) {
+        updates.append(intEntry("waveNodeUsbVersion", waveNodeUsbVersion));
+    }
     if (coreBuildInfo) {
         const QByteArray json = coreBuildInfo->toJson();
         if (!json.isEmpty()) updates.append(stringEntry("coreBuildInfo", QString::fromUtf8(json)));
@@ -758,6 +761,7 @@ StationCapabilities StationCapabilities::fromUpdates(const QList<MirrorUpdate>& 
     int apfShapeEntries = 0;
     int wattMeterCorrectionEntries = 0;
     int paGainCalibrationEntries = 0;
+    int waveNodeUsbEntries = 0;
     int nnrLoadWarningEntries = 0;
     int usbBcdEntries = 0;
     int displayCodecEntries = 0;
@@ -885,6 +889,10 @@ StationCapabilities StationCapabilities::fromUpdates(const QList<MirrorUpdate>& 
                 caps.wattMeterCorrectionVersion = version > 0 && version <= 65535
                     ? static_cast<int>(version) : 0;
             }
+        } else if (u.name == "waveNodeUsbVersion") {
+            caps.waveNodeUsbVersion = ++waveNodeUsbEntries == 1 && u.ordinal == 0
+                && u.kind == MirrorWireKind::Int64 && u.value.typeId() == QMetaType::LongLong
+                && u.value.toLongLong() == 1 ? 1 : 0;
         } else if (u.name == "paGainCalibrationVersion") {
             // The PA gain calibration: one entry, an Int64 of 1 or more.
             if (++paGainCalibrationEntries == 1 && u.ordinal == 0

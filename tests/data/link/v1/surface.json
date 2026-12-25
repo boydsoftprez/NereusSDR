@@ -655,6 +655,11 @@
             "value": 1
         },
         {
+            "kind": "i64",
+            "name": "waveNodeUsbVersion",
+            "value": 1
+        },
+        {
             "kind": "utf8",
             "name": "coreBuildInfo",
             "value": "{\"productVersion\":\"0.5.2\",\"sourceTag\":\"link-surface@fixture\"}"
@@ -4664,6 +4669,19 @@
             "capabilityVersion": 1,
             "minMinor": 11,
             "verb": "usbBcd.adapter"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "utf8",
+                    "name": "request",
+                    "optional": false
+                }
+            ],
+            "capability": "waveNodeUsbVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "waveNode.meter"
         }
     ],
     "limits": {

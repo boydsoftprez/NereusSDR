@@ -1153,6 +1153,14 @@ progress. A peer at agreed minor 11 that declares it is sent
 (section 7). A peer that does not sees exactly the wire it was built for.
 The station does not declare it; the desktop's remote window does.
 
+**`waveNodeUsb` 1** (the WaveNode meter): the client shows and picks the
+WaveNode power meter plugged into the Core's USB port. A paired peer at
+agreed minor 11 that declares it, on a Core that can read USB meters, is sent
+`waveNodeUsbVersion` (section 6.3) and may send `waveNode.meter` (section 9).
+The readings need no declaration of their own: they are one more source in
+`audioTools.read` on channel -2. The station does not declare it; the
+desktop's remote window does.
+
 **`roundtable` 1** (Roundtable plan Task 11): the client shows the Core's
 Roundtable. A peer at agreed minor 11 that declares it, on a Core that runs
 Roundtable, is sent `stationRoundtableVersion` (section 6.3), the
@@ -1376,6 +1384,7 @@ table.
 | `apfShapeVersion` | 1 |
 | `wattMeterCorrectionVersion` | 1 |
 | `paGainCalibrationVersion` | 1 |
+| `waveNodeUsbVersion` | 1 |
 
 <!-- /surface -->
 
@@ -2652,6 +2661,14 @@ that is absent) and before `coreBuildInfo`. At 1 the Core takes
 client. With no entry a window shows the panel disabled with "This Core
 cannot calibrate PA gain for this app. Update the Core to use it.".
 
+**The WaveNode meter.** A paired client at agreed minor 11 that declared
+`waveNodeUsb` 1 is sent `waveNodeUsbVersion`, an `i64`, 1, after
+`paGainCalibrationVersion` (or after the last entry before it when that is
+absent) and before `coreBuildInfo`. At 1 the Core takes `waveNode.meter`
+(section 9) from that client. With no entry a window shows the Core's meter
+controls disabled with "Update the Core to read a WaveNode plugged into
+it.".
+
 **The display codec.** A client at agreed minor 11 that declared
 `displayCodec` 2 is sent `displayCodecVersion`, an `i64`, 2, while media is
 available and the Core's `RemoteDisplayCodecV2` setting is on, after
@@ -2728,6 +2745,8 @@ available on a Core that is not itself a remote client;
 `wattMeterCorrection`;
 `paGainCalibrationVersion` only for a peer that declared
 `paGainCalibration`;
+`waveNodeUsbVersion` only for a paired peer that declared `waveNodeUsb`, on a
+Core that can read USB meters;
 `displayCodecVersion` only for a peer that declared `displayCodec` 2 while
 media is available and the Core's `RemoteDisplayCodecV2` setting is on;
 `stationRoundtableVersion` only for a peer that declared `roundtable` on a
@@ -2951,7 +2970,8 @@ older window sees only the values it was built for.
 | 129 | `apfShapeVersion` | `i64` |
 | 130 | `wattMeterCorrectionVersion` | `i64` |
 | 131 | `paGainCalibrationVersion` | `i64` |
-| 132 | `coreBuildInfo` | `utf8` |
+| 132 | `waveNodeUsbVersion` | `i64` |
+| 133 | `coreBuildInfo` | `utf8` |
 
 <!-- /surface -->
 
@@ -7055,6 +7075,7 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
 | `audioTools.read` | `channel` i64, `flags` i64 | `audioToolsVersion` | 1 | 11 |
 | `audioTools.resetGuards` | `token` utf8 | `audioToolsVersion` | 1 | 11 |
 | `usbBcd.adapter` | `request` utf8 | `usbBcdVersion` | 1 | 11 |
+| `waveNode.meter` | `request` utf8 | `waveNodeUsbVersion` | 1 | 11 |
 
 <!-- /surface -->
 
@@ -7640,6 +7661,15 @@ These command groups need a sentence beyond the table:
   declared the feature) is the run's state as compact JSON, empty before the
   first run. "The Core could not read this request." answers arguments
   either verb does not take.
+- **WaveNode meter** (`waveNodeUsbVersion` 1). `waveNode.meter` (`request`
+  utf8, compact JSON) picks or looks at the WaveNode on the Core's USB port:
+  `{"action":"read"}`, `{"action":"scan"}` (look again for meters) or
+  `{"action":"select","device":"<serial number>"}` (empty: off). The Core
+  keeps the choice. The result's `meter` (utf8) is
+  `{"device":...,"devices":[...],"status":"..."}`, the status in words for
+  the operator. Only a paired device may send it, at any time: the meter is
+  only ever read, never written to, so nothing here waits for transmit. A
+  refusal says "The WaveNode meter is unavailable on this Core.".
 - **Zero beat** (`zeroBeatVersion` 1). `zeroBeat` (`sliceId` i64, the slice,
   -1 for the Core's active slice) runs Thetis's `btnZeroBeat_Click`
   (console.cs:36095-36182 [v2.10.3.15]) on the Core: it takes one spectrum

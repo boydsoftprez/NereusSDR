@@ -729,6 +729,7 @@
 #include "core/roundtable/RoundtableState.h"
 #include "core/session/BandStackFacade.h"
 #include "core/accessories/UsbBcdOutput.h"
+#include "core/accessories/WaveNodeUsb.h"
 #include "core/session/RecordingsFacade.h"
 #include "models/recordings/RemoteRecordingsAccess.h"
 #include "core/session/RecordStream.h"
@@ -1206,6 +1207,19 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
             if (!m_nextCommandId) { ++m_nextCommandId; }
             if (!output->beginRequest(id, editing)) { return; }
             send(SessionMessages::commandInvoke("usbBcd.adapter", id,
+                {{0, "request", MirrorWireKind::Utf8, request}}));
+        });
+    }
+    // Tools > WaveNode picks the meter plugged into the Core
+    // (waveNodeUsbVersion 1).
+    if (auto* meter = radioModel ? radioModel->findChild<WaveNodeUsb*>() : nullptr) {
+        m_declaredFeatures.insert(QByteArrayLiteral("waveNodeUsb"), 1);
+        connect(meter, &WaveNodeUsb::requestCore, this, [this, meter](const QString& request) {
+            if (!m_handshakeComplete || m_capabilities.waveNodeUsbVersion != 1) { return; }
+            const quint32 id = m_nextCommandId++;
+            if (!m_nextCommandId) { ++m_nextCommandId; }
+            if (!meter->beginRequest(id)) { return; }
+            send(SessionMessages::commandInvoke("waveNode.meter", id,
                 {{0, "request", MirrorWireKind::Utf8, request}}));
         });
     }
@@ -2701,6 +2715,9 @@ void StationClient::endSession(const QString& reason, bool attemptReconnect,
     if (auto* output = m_radioModel ? m_radioModel->findChild<UsbBcdOutput*>() : nullptr) {
         output->setSession({}, false);
     }
+    if (auto* meter = m_radioModel ? m_radioModel->findChild<WaveNodeUsb*>() : nullptr) {
+        meter->offerCore(false);
+    }
     m_authenticated = false;
     m_cancelledSettingsBackupBegin.reset();
     const QPointer<StationClient> watchSelf(this);
@@ -3322,6 +3339,17 @@ void StationClient::onTransportText(const QByteArray& wire)
         }
         return;
     }
+    if (message.kind == SessionMessageKind::CommandResult && message.commandVerb == "waveNode.meter") {
+        if (m_handshakeComplete && m_capabilities.waveNodeUsbVersion == 1 && m_radioModel) {
+            const auto& values = message.updates;
+            const bool ok = message.accepted && values.size() == 1 && values.front().name == "meter"
+                && values.front().kind == MirrorWireKind::Utf8 && values.front().ordinal == 0;
+            if (auto* meter = m_radioModel->findChild<WaveNodeUsb*>()) {
+                meter->acceptReply(message.commandId, ok ? values.front().value.toString() : QString());
+            }
+        }
+        return;
+    }
     if (message.kind == SessionMessageKind::CommandResult
         && ((m_settingsBackupExport
              && message.commandId == m_settingsBackupExport->expectedCommandId)
@@ -3419,6 +3447,9 @@ void StationClient::onTransportText(const QByteArray& wire)
         }
         if (auto* input = m_radioModel ? m_radioModel->findChild<HfAutoMonitor*>() : nullptr) {
             input->offerCore(m_capabilitiesThisSession && m_capabilities.hfAutoVersion == 1);
+        }
+        if (auto* meter = m_radioModel ? m_radioModel->findChild<WaveNodeUsb*>() : nullptr) {
+            meter->offerCore(m_capabilitiesThisSession && m_capabilities.waveNodeUsbVersion == 1);
         }
         // R-R3-16/17: the connect sequence finished inside its deadline.
         m_handshakeDeadlineTimer->stop();
@@ -4199,6 +4230,9 @@ void StationClient::handleCapabilities(const SessionMessage& message)
     if (auto* input = m_radioModel ? m_radioModel->findChild<HfAutoMonitor*>() : nullptr) {
         input->offerCore(m_handshakeComplete && m_capabilities.hfAutoVersion == 1);
         if (!self || m_sessionEpoch != epoch) { return; }
+    }
+    if (auto* meter = m_radioModel ? m_radioModel->findChild<WaveNodeUsb*>() : nullptr) {
+        meter->offerCore(m_handshakeComplete && m_capabilities.waveNodeUsbVersion == 1);
     }
     if (m_handshakeComplete && m_radioModel) {
         if (auto* output = m_radioModel->findChild<UsbBcdOutput*>()) {

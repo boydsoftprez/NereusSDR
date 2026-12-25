@@ -3437,6 +3437,7 @@ nereus_add_test(tst_hf_auto_station fakes/LoopbackTransport.cpp EXTRA_LABELS ses
 nereus_add_test(tst_wavenode_usb)
 target_compile_definitions(tst_wavenode_usb PRIVATE
     NEREUS_ACCESSORY_SOURCE_DIR="${CMAKE_SOURCE_DIR}/src/core/accessories")
+nereus_add_test(tst_wavenode_usb_station fakes/LoopbackTransport.cpp EXTRA_LABELS session)
 
 # ── Phase 3P-F Task 5b: PennyLaneController model ────────────────────────────
 # Smoke test: default extCtrlEnabled = true (matches Thetis penny_ext_ctrl_enabled=true),

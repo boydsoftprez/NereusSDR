@@ -1331,6 +1331,7 @@
 #include "core/session/StationCatalog.h"
 #include "core/session/BandStackFacade.h"
 #include "core/accessories/UsbBcdOutput.h"
+#include "core/accessories/WaveNodeUsb.h"
 #include "core/recordings/OnAirSource.h"
 #include "core/recordings/RecordingService.h"
 #include "core/session/RecordingsFacade.h"
@@ -6824,6 +6825,22 @@ void StationServer::onTransportText(SessionTransport* transport, const QByteArra
             send(transport, SessionMessages::commandResult(message.commandVerb, message.commandId,
                 ok, ok ? QString() : QStringLiteral("USB band output unavailable. Refresh and try again."), {},
                 {{0, "adapter", MirrorWireKind::Utf8, reply}}));
+            break;
+        }
+        if (message.commandVerb == "waveNode.meter") {
+            // The same permission as the USB band adapter: a paired device.
+            // Choosing a meter only opens it for reading.
+            const auto& args = message.arguments;
+            const bool permitted = it->snapshotComplete && peerSeesPairingCode(transport)
+                && peerGetsFeatureProperties(transport, QByteArrayLiteral("waveNodeUsb"))
+                && args.size() == 1 && args.front().name == "request" && args.front().ordinal == 0
+                && args.front().kind == MirrorWireKind::Utf8;
+            auto* meter = permitted ? m_radioModel->findChild<WaveNodeUsb*>() : nullptr;
+            const QString reply = meter ? meter->answer(args.front().value.toString()) : QString();
+            const bool ok = !reply.isEmpty();
+            send(transport, SessionMessages::commandResult(message.commandVerb, message.commandId,
+                ok, ok ? QString() : QStringLiteral("The WaveNode meter is unavailable on this Core."), {},
+                {{0, "meter", MirrorWireKind::Utf8, reply}}));
             break;
         }
         if (message.commandVerb == "tx.watchRelay") {
@@ -16187,6 +16204,11 @@ StationCapabilities StationServer::buildCapabilitiesFor(SessionTransport* transp
                 peerGetsFeatureProperties(transport, QByteArrayLiteral("rxMeterStamps")) ? 1 : 0;
             caps.usbBcdVersion = peerGetsFeatureProperties(transport, QByteArrayLiteral("usbBcd"))
                 && peerSeesPairingCode(transport) && m_radioModel->findChild<UsbBcdOutput*>() ? 1 : 0;
+            if (peerGetsFeatureProperties(transport, QByteArrayLiteral("waveNodeUsb"))
+                && peerSeesPairingCode(transport)) {
+                const auto* meter = m_radioModel->findChild<WaveNodeUsb*>();
+                caps.waveNodeUsbVersion = meter && meter->available(false) ? 1 : 0;
+            }
             caps.nnrLoadWarningVersion =
                 peerGetsFeatureProperties(transport, QByteArrayLiteral("nnrLoadWarning")) ? 1 : 0;
             // Display codec v2 (NSDC v2): for a minor-11 peer that declared
