@@ -482,6 +482,53 @@ private slots:
         QVERIFY2(isTrack(col, 6, role("text-inactive"), role("button")), qPrintable(names(col)));
     }
 
+    // A locked slider's handle is the grey of a locked ticked box, rim and
+    // fill, so it cannot be taken for one that moves: a Setup slider, one no
+    // sheet styles, a vertical one, and sheets with a disabled handle rule of
+    // their own (the dark page style's, the speaker sliders').
+    void disabledSliderHandleIsGrey()
+    {
+        WorkspaceApp look;
+        const QColor grey(QString::fromLatin1(Workspace::kDisabledText));
+        const QColor accent = role("accent");
+        QWidget host;
+        host.resize(400, 200);
+        const QByteArray paged = QByteArray(kThresholdSheet) + Style::darkPageDisabledRules().toLatin1();
+        ProbeSlider* threshold = trackSlider(host, kThresholdSheet);
+        ProbeSlider* bare = trackSlider(host, nullptr);
+        bare->move(10, 40);
+        ProbeSlider* page = trackSlider(host, paged.constData());
+        page->move(10, 70);
+        ProbeSlider* speaker = speakerSlider(host, HeaderVolumeStyle::kPcSlider, true);
+        speaker->move(10, 100);
+        auto* vertical = new ProbeSlider(Qt::Vertical, &host);
+        vertical->setRange(0, 100);
+        vertical->setValue(60);
+        vertical->setGeometry(300, 10, 16, 160);
+        vertical->setStyleSheet(kSliderStyle.toString());
+        WorkspacePreview::themeSubtree(&host);
+        const auto accentPixels = [&accent](const QImage& img, const QRect& r) {
+            int count = 0;
+            for (int y = r.top(); y <= r.bottom(); ++y) {
+                for (int x = r.left(); x <= r.right(); ++x) {
+                    count += img.pixelColor(x, y) == accent ? 1 : 0;
+                }
+            }
+            return count;
+        };
+        for (ProbeSlider* s : { threshold, bare, page, speaker, vertical }) {
+            const QRect hr = s->handleRect().intersected(s->rect());
+            QVERIFY(accentPixels(drawnSlider(host, s), hr) > 0);
+            s->setEnabled(false);
+            const QImage off = drawnSlider(host, s);
+            QCOMPARE(accentPixels(off, hr), 0);
+            QCOMPARE(off.pixelColor(hr.left(), hr.center().y()), grey);
+            s->setEnabled(true);
+            QVERIFY(accentPixels(drawnSlider(host, s), hr) > 0);
+        }
+        QCOMPARE(drawnSlider(host, threshold).size(), threshold->size());
+    }
+
     // D29 with D24: a filled speaker slider keeps its fill left of the
     // handle; right of it the groove is the D29 track.
     void filledSliderUnfilledPartIsTheTrack()

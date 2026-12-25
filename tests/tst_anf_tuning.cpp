@@ -12,8 +12,8 @@
 // Modification history (NereusSDR):
 //   2026-12-25 - New test file. J.J. Boyd (KG4VCF), AI-assisted via
 //                Anthropic Claude Code.
-//   2026-12-25 - The ANF group's title and the numbers beside every noise
-//                reduction slider.
+//   2026-12-25 - The ANF group's title, the numbers beside every noise
+//                reduction slider, and pictures of NR1 to NR4 locked.
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 #include <QtTest/QtTest>
@@ -499,8 +499,11 @@ private slots:
         remote.addSliceWithStationId(0);
         StationCapabilities caps;
         remote.applyStationCapabilities(caps);
+        RadioModel none(RadioModel::Role::Remote);  // no receiver: every tab is locked
         const struct { RadioModel* model; const char* name; int tab; } shots[] = {
-            {&local, "anf-local", -1}, {&local, "nr1-local", 0}, {&remote, "anf-older-core", -1}};
+            {&local, "anf-local", -1}, {&local, "nr1-local", 0}, {&remote, "anf-older-core", -1},
+            {&none, "nr1-locked", 0}, {&none, "nr2-locked", 1}, {&none, "nr3-locked", 2},
+            {&none, "nr4-locked", 3}};
         for (const auto& shot : shots) {
             SetupDialog dialog(shot.model);
             dialog.selectPage(QStringLiteral("NR/ANF"));

@@ -1093,6 +1093,22 @@ QString grooveDisabledDecls()
     return d.render();
 }
 
+void sliderHandleDisabled(Decls& d, int bg)
+{
+    // NereusSDR (2026-12-25): a locked slider's handle takes the disabled
+    // ticked box's fill and rim, so it does not look like one that moves.
+    setBackground(d, bg, hex(kDisabledText));
+    d.set("border-color", hex(kDisabledText));
+    d.set("border-top-color", hex(kDisabledText));
+}
+
+QString handleDisabledDecls()
+{
+    Decls d(QString{});
+    sliderHandleDisabled(d, -1);
+    return d.render();
+}
+
 void sliderHandle(Decls& d, int bg, const Target& t)
 {
     // [original comment from StyleConstants.h:899-902 is at sliderGroove() above]
@@ -1116,7 +1132,7 @@ void sliderHandle(Decls& d, int bg, const Target& t)
 // Longpath's slider as it is, JJ's choice (2026-10-08): the groove and
 // handle take Longpath's colours and geometry, and no side of the groove
 // is filled. Disabled rules keep their colours (Longpath has none), except
-// the groove's (JJ's D29, 2026-10-09).
+// the groove's (JJ's D29, 2026-10-09) and the handle's (2026-12-25).
 QString sliderBody(Decls& d, int bg, const FillInfo& f, const Target& t)
 {
     switch (t.kind) {
@@ -1163,6 +1179,8 @@ QString sliderBody(Decls& d, int bg, const FillInfo& f, const Target& t)
         } else if ((t.state == State::Hover || t.state == State::Pressed) && bg >= 0) {
             // From Longpath src/gui/StyleConstants.h:916, :1239 [@551576e3]
             setBackground(d, bg, hex(kGlassBtnTop));
+        } else if (t.state == State::Disabled && bg >= 0) {
+            sliderHandleDisabled(d, bg);
         }
         break;
     default:
@@ -1855,8 +1873,10 @@ QString sliderRulesFor(bool vertical)
     return QStringLiteral("QSlider::groove:%1 {%2}\n"
                           "QSlider::handle:%1 {%3}\n"
                           "QSlider::handle:%1:hover, QSlider::handle:%1:pressed { background: %4; }\n"
-                          "QSlider::groove:%1:disabled {%5}\n")
-        .arg(orient, groove.render(), handle.render(), hex(kGlassBtnTop), grooveDisabledDecls());
+                          "QSlider::groove:%1:disabled {%5}\n"
+                          "QSlider::handle:%1:disabled {%6}\n")
+        .arg(orient, groove.render(), handle.render(), hex(kGlassBtnTop), grooveDisabledDecls(),
+             handleDisabledDecls());
 }
 
 QString componentize(const QString& qss, const QWidget* owner)
@@ -1882,6 +1902,7 @@ QString componentize(const QString& qss, const QWidget* owner)
     QString out;
     out.reserve(qss.size() + qss.size() / 2);
     QStringList handleSelectors;
+    QStringList disabledHandleSelectors;
     QStringList grooveSelectors;
     QStringList disabledGrooveSelectors;
     bool handleHover = false;
@@ -1971,6 +1992,8 @@ QString componentize(const QString& qss, const QWidget* owner)
                     handleHover = true;
                 } else if (st.state == State::Pressed) {
                     handlePressed = true;
+                } else if (st.state == State::Disabled) {
+                    disabledHandleSelectors << s.trimmed();
                 }
             }
             if (st.kind == Kind::Indicator && st.state == State::Normal
@@ -2047,6 +2070,19 @@ QString componentize(const QString& qss, const QWidget* owner)
     disabledGrooves.removeDuplicates();
     if (!disabledGrooves.isEmpty()) {
         out += QStringLiteral("\n%1 {%2}").arg(disabledGrooves.join(QStringLiteral(", ")), grooveDisabledDecls());
+    }
+
+    // The handle likewise, after the hover and pressed rules above.
+    QStringList disabledHandles;
+    for (const QString& s : handleSelectors) {
+        const QString ds = s.trimmed() + QStringLiteral(":disabled");
+        if (!disabledHandleSelectors.contains(ds)) {
+            disabledHandles << ds;
+        }
+    }
+    disabledHandles.removeDuplicates();
+    if (!disabledHandles.isEmpty()) {
+        out += QStringLiteral("\n%1 {%2}").arg(disabledHandles.join(QStringLiteral(", ")), handleDisabledDecls());
     }
 
     // The default button's rim, once.
