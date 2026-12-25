@@ -11,6 +11,9 @@
 // 2026-10-26 An idle pin keeps a CAT TX held during the walk back to
 //            receive; the pin's release edge cancels it. J.J. Boyd
 //            (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-25 The Input PTT port's RTS and DTR lines, a loopback that never
+//            keys, and the transmit slice when no slice is chosen. J.J. Boyd
+//            (KG4VCF), AI-assisted via Anthropic Claude Code.
 #include <QtTest>
 #include "CatFixtureHarness.h"
 #include "CatSerialTestDevice.h"
@@ -38,6 +41,9 @@ class TstCatSerialPtt : public QObject {
         service.applyPttSample(channel, cts, dsr);
     }
     bool configure(CatService& service, const std::shared_ptr<CatSerialTestDevice>& device, bool separate = false, int channel = 1) {
+        // These cases inject each sample. linesSettleBeforeAReleaseCounts
+        // covers the wait itself.
+        service.setPttLineSettleMsForTest(0);
         if (!service.setSerialTransportFactoryForTest([device] { return std::make_shared<CatSerialTransport>(device); })) { return false; }
         CatEndpointConfig config; config.binding.primarySliceId = 0; config.binding.secondarySliceId = 1;
         config.serialEnabled = !separate; config.serialDevice = "test-owned-device";
@@ -205,6 +211,89 @@ private slots:
         newest.rttyDiguHz=124; QVERIFY(service.applyGlobalConfig(newest)); QCOMPARE(service.pttState(),QString("Disabled")); QCOMPARE(failedDevice->opens,1);
         service.stopAll(); pumpCat(); model.injectConnectionForTest(nullptr);
     }
+    void linesAreOnOnlyForThePttPort_data() {
+        QTest::addColumn<bool>("separate"); QTest::newRow("shared") << false; QTest::newRow("physical") << true;
+    }
+    void linesAreOnOnlyForThePttPort() {
+        QFETCH(bool, separate);
+        RxCatMockConnection connection; RadioModel model; setup(model, connection); CatService& service = *model.catService();
+        // Every port of its own: the PTT port and another CAT port.
+        QList<std::shared_ptr<CatSerialTestDevice>> devices;
+        QVERIFY(service.setSerialTransportFactoryForTest([&devices] {
+            devices += std::make_shared<CatSerialTestDevice>(); return std::make_shared<CatSerialTransport>(devices.last());
+        }));
+        const auto named = [&devices](const QString& name) {
+            for (auto it = devices.crbegin(); it != devices.crend(); ++it) { if ((*it)->accepted.serialDevice == name) { return *it; } }
+            return std::shared_ptr<CatSerialTestDevice>();
+        };
+        for (int channel : {1, 2}) {
+            CatEndpointConfig config; config.binding.primarySliceId = 0; config.serialEnabled = true;
+            config.serialDevice = "test-port-" + QString::number(channel); QVERIFY(service.applyChannelConfig(channel, config));
+        }
+        CatGlobalConfig global = service.globalConfig(); global.pttEnabled = true; global.pttUseCts = true;
+        global.pttDeviceSource = separate ? "Physical" : "CAT1"; global.pttSerialDevice = "test-ptt"; QVERIFY(service.applyGlobalConfig(global));
+        service.startConfigured();
+        const auto ptt = named(separate ? "test-ptt" : "test-port-1"); const auto other = named("test-port-2");
+        QVERIFY(ptt && other); QVERIFY(ptt->opened && other->opened);
+        QCOMPARE(ptt->lineChanges, QList<bool>{true}); QVERIFY(other->lineChanges.isEmpty());
+        // Another choice: off on the old port, on for the new one.
+        global.pttDeviceSource = "CAT2"; QVERIFY(service.reconfigureGlobal(global));
+        QCOMPARE(ptt->lineChanges, (QList<bool>{true, false})); QCOMPARE(other->lineChanges, QList<bool>{true});
+        QCOMPARE(ptt->opened, !separate);
+        // Input PTT off: off, and the CAT port stays open.
+        global.pttEnabled = false; QVERIFY(service.reconfigureGlobal(global));
+        QCOMPARE(other->lineChanges, (QList<bool>{true, false})); QVERIFY(other->opened);
+        global.pttEnabled = true; QVERIFY(service.reconfigureGlobal(global)); QCOMPARE(other->lineChanges.last(), true);
+        // Off before the port closes.
+        bool offFirst = false; other->onClose = [&] { offFirst = !other->lineChanges.last(); };
+        service.stopAll(); QVERIFY(offFirst); QVERIFY(!other->opened); QCOMPARE(other->lineChanges.size(), 4);
+        other->onClose = {}; model.injectConnectionForTest(nullptr);
+    }
+    void aRefusedLineLeavesCatRunning() {
+        RxCatMockConnection connection; RadioModel model; setup(model, connection);
+        const auto device = std::make_shared<CatSerialTestDevice>(); device->refuseLines = true; CatService& service = *model.catService();
+        QVERIFY(configure(service, device));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("refused to turn its RTS and DTR lines on.*injected line refusal"));
+        service.startConfigured(); QVERIFY(device->opened); QCOMPARE(service.sessionIds(1).size(), 1);
+        sample(service, device, 1, false, false); sample(service, device, 1, true, false); QVERIFY(model.moxController()->isMox());
+        service.stopAll(); pumpCat(); model.injectConnectionForTest(nullptr);
+    }
+    void linesSettleBeforeAReleaseCounts() {
+        // A loopback reads released for a moment after the lines come on,
+        // then pressed for good. It must never key, on open or later.
+        RxCatMockConnection connection; RadioModel model; setup(model, connection);
+        const auto device = std::make_shared<CatSerialTestDevice>(); CatService& service = *model.catService();
+        QVERIFY(configure(service, device)); service.setPttLineSettleMsForTest(200);
+        device->cts = false; device->dsr = false;
+        device->onLines = [&](bool on) { if (on) { QTimer::singleShot(60, device.get(), [device] { device->cts = true; device->dsr = true; }); } };
+        QSignalSpy accepted(model.moxController(), &MoxController::requestAccepted);
+        service.startConfigured(); QCOMPARE(service.pttState(), QString("Waiting for release"));
+        QTest::qWait(400); QVERIFY(device->cts); QCOMPARE(accepted.count(), 0); QCOMPARE(service.pttState(), QString("Waiting for release"));
+        // A real release, then a press, keys; the release unkeys.
+        device->cts = false; device->dsr = false; QTRY_COMPARE(service.pttState(), QString("Armed"));
+        device->cts = true; QTRY_VERIFY(model.moxController()->isMox());
+        device->cts = false; QTRY_VERIFY(!model.moxController()->isMox());
+        service.stopAll(); device->onLines = {}; pumpCat(); model.injectConnectionForTest(nullptr);
+    }
+    void noChosenSliceKeysTheTransmitSlice() {
+        RxCatMockConnection connection; RadioModel model; setup(model, connection);
+        const auto device = std::make_shared<CatSerialTestDevice>(); CatService& service = *model.catService();
+        // A separate switch port on a CAT channel nobody set up.
+        QVERIFY(configure(service, device, true, 3));
+        CatEndpointConfig empty = service.channelConfig(3); empty.binding = {}; QVERIFY(service.applyChannelConfig(3, empty));
+        QCOMPARE(service.channelConfig(3).binding.primarySliceId, -1);
+        service.startConfigured();
+        QVERIFY(model.txSliceArbiter()->requestHandoff(1, SliceOwnership::stationDevice()));
+        sample(service, device, 3, true, false); QVERIFY(!model.moxController()->isMox()); // Pressed at open.
+        sample(service, device, 3, false, false); sample(service, device, 3, true, false);
+        QVERIFY(model.moxController()->isMox()); QCOMPARE(model.txSliceArbiter()->txBoundSliceId(), 1);
+        sample(service, device, 3, false, false); pumpCat(); QVERIFY(!model.moxController()->isMox());
+        // Transmit permission still decides.
+        model.moxController()->setKeyingGate([](PttMode, const KeyerIdentity&) { return KeyingAnswer{KeyingVerdict::Refuse, TxRefusals::changingHands()}; });
+        sample(service, device, 3, true, false); QVERIFY(!model.moxController()->isMox()); QCOMPARE(service.pttState(), QString("PTT request refused"));
+        model.moxController()->setKeyingGate({});
+        service.stopAll(); pumpCat(); model.injectConnectionForTest(nullptr);
+    }
     void singleInputAndRefusal_data() {
         QTest::addColumn<bool>("useCts"); QTest::newRow("CTS-legacy-RTS") << true; QTest::newRow("DSR-legacy-DTR") << false;
     }
@@ -333,6 +422,7 @@ private slots:
         const auto device = std::make_shared<CatSerialTestDevice>(); CatService& service = *model.catService();
         QVERIFY(service.setSerialTransportFactoryForTest([device] { return std::make_shared<CatSerialTransport>(device); }));
         CatEndpointConfig config; config.serialEnabled = true; config.serialDevice = "test-owned";
+        service.setPttLineSettleMsForTest(0);   // injects each sample, as configure() says
         config.binding.primarySliceId = 0; config.binding.secondarySliceId = 1; QVERIFY(service.applyChannelConfig(channel, config));
         CatGlobalConfig global = service.globalConfig(); global.pttEnabled = true; global.pttUseCts = true;
         global.pttDeviceSource = "CAT" + QString::number(channel); QVERIFY(service.applyGlobalConfig(global)); service.startConfigured();

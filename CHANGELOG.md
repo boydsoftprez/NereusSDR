@@ -106,6 +106,11 @@
   list and type part of a name. Thanks to Simo (IU3QEZ).
 - **CAT** answers `ZZAA`, `ZZAB` and `ZZAY` (peak filter gain, bandwidth and
   type) and `ZZCM` (the radio's sidetone). Thanks to Simo (IU3QEZ).
+- **A switch on a serial port can key the radio.** NereusSDR now turns on the
+  RTS and DTR lines of the port you choose under **Input PTT**, so a foot
+  switch or switch box wired to them works. Other CAT ports are left alone.
+  With no slice chosen for that CAT channel, the switch keys the transmit
+  slice. Thanks to Joe Torrey (WD5Y).
 - The wait between keying up and RF is now a steady 30 ms. On Windows the
   coarse system clock could make it shorter or longer. Thanks to Joe Torrey
   (WD5Y).
