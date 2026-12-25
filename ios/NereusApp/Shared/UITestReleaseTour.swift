@@ -233,8 +233,10 @@ enum UITestReleaseTour: String, Sendable {
             return nil
         }
         root["version"] = version
+        coverage(&root, version)
         root["pages"] = (root["pages"] as? [[String: Any]] ?? []).map { (page: [String: Any]) -> [String: Any] in
             var page = page
+            coverage(&page, version)
             page["sections"] = (page["sections"] as? [[String: Any]] ?? []).map { (section: [String: Any]) -> [String: Any] in
                 var section = section
                 section["controls"] = (section["controls"] as? [[String: Any]] ?? []).map { (control: [String: Any]) -> [String: Any] in
@@ -252,6 +254,17 @@ enum UITestReleaseTour: String, Sendable {
             return page
         }
         return text(root)
+    }
+
+    /// The Core's words on what a page leaves out, as it sends them at a
+    /// version: `coverageV15` and `coverageV19` stay with the Core.
+    private static func coverage(_ part: inout [String: Any], _ version: Int) {
+        for newer in [15, 19] {
+            guard let words = part.removeValue(forKey: "coverageV\(newer)") as? String, version >= newer else {
+                continue
+            }
+            part["coverage"] = words.isEmpty ? nil : words
+        }
     }
 
     /// A row as the Core fills it for a connected radio: the watt meter's
@@ -280,8 +293,7 @@ enum UITestReleaseTour: String, Sendable {
     }
 
     private static var paProfiles: String {
-        let bands: [[String: Any]] = ["160m", "80m", "60m", "40m", "30m", "20m", "17m", "15m", "12m", "10m", "6m",
-                                      "GEN", "WWV", "XVTR"].map {
+        let bands: [[String: Any]] = SetupDescription.bandNames.map {
             ["band": $0, "gain": 50.0, "adjust": [Double](repeating: 0, count: 9), "maxPower": 0.0, "useMax": false]
         }
         return text(["names": ["Default", "Example"], "active": "Example", "factory": false, "bands": bands]) ?? "{}"

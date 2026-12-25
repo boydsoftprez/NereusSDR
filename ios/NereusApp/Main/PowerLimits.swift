@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 
 import Foundation
+import NereusMirror
 import NereusModels
 import SwiftUI
 
@@ -27,8 +28,7 @@ struct PowerLimits: Equatable {
 
     static let off = 100
     /// The bands with a limit of their own, by the Core's keys, in the desktop's order.
-    static let bands = ["160m", "80m", "60m", "40m", "30m", "20m", "17m", "15m", "12m", "10m", "6m",
-                        "GEN", "WWV", "XVTR", "2m"]
+    static let bands = SetupDescription.bandNames + [SetupDescription.twoMetreName]
 
     static let capability = "powerLimitsVersion"
     static let verb = "setPowerLimit"
