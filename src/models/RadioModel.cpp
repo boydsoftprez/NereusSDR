@@ -27,6 +27,10 @@
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-17 - Scope sync-only RADE reports to the published V1 receiver.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-25 - Connecting to a Hermes Lite 2 with the N2ADR filter off no
+//                longer clears the operator's own output pins. Reported by
+//                Joe Torrey (WD5Y). J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-12-12 - Expose the active response tap count to the mini graph.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - #864. Publish the display route with its diversity pair.
@@ -22728,13 +22732,14 @@ void RadioModel::connectToRadioImpl(const RadioInfo& info, bool preserveSlices)
         m_anvelinaDxOutputs.setMacAddress(info.macAddress);
         m_anvelinaDxOutputs.load();
 
-        // Reconcile the OcMatrix to the persisted N2ADR Filter setting at
-        // app launch.  Without this, a matrix populated by a prior session's
-        // N2ADR-on toggle survives indefinitely even after the user disables
-        // N2ADR — including across app restarts.  The Hl2IoBoardTab's
-        // restoreSettings() does the same thing but only fires when the user
-        // opens Setup; this hook ensures the matrix is always in sync from
-        // the very first composeCcForBank call.
+        // With the N2ADR Filter setting on, fill the OcMatrix with its preset
+        // at connect, so the matrix is in sync from the very first
+        // composeCcForBank call.  With it off, the matrix is the operator's
+        // own pins and is left as loaded: the preset is cleared when the
+        // switch is turned off (Hl2IoBoardTab::onN2adrToggled, or
+        // flushRemoteHardwareApply for a window's change), as mi0bot clears
+        // it in chkHERCULES_CheckedChanged.  Clearing here as well erased
+        // those pins at every connect; found by Joe Torrey (WD5Y).
         //
         // Per-band write table lives in N2adrPreset so the toggle handler
         // and this reconcile share one source of truth.  Phase 3L also
@@ -22769,8 +22774,10 @@ void RadioModel::connectToRadioImpl(const RadioInfo& info, bool preserveSlices)
                                      .hardwareValue(info.macAddress, n2adrKey,
                                                     QStringLiteral("True"))
                                      .toString() == QStringLiteral("True");
-            applyN2adrPreset(m_ocMatrix, n2adrOn);
-            m_ocMatrix.save();
+            if (n2adrOn) {
+                applyN2adrPreset(m_ocMatrix, /*enabled=*/true);
+                m_ocMatrix.save();
+            }
         }
 
         // Load per-MAC Alex antenna controller state so Antenna Control UI
@@ -38508,9 +38515,8 @@ void RadioModel::flushRemoteHardwareApply()
         m_anvelinaDxOutputs.load();
         observe(QStringLiteral("ocDx"));
     }
-    // The same reconcile the connect path runs (see connectToRadio):
-    // the N2ADR switch on the Core's HL2 fills or clears the filter-board
-    // pins, and the matrix is saved as the connect path saves it.
+    // The N2ADR switch on the Core's HL2 fills or clears the filter-board
+    // pins, and the matrix is saved. The connect path only fills them.
     if (reloads.contains(QStringLiteral("n2adr")) && boardCapabilities().hasIoBoardHl2) {
         const bool n2adrOn = AppSettings::instance()
                                  .hardwareValue(mac, QStringLiteral("hl2IoBoard/n2adrFilter"),

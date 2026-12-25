@@ -9175,6 +9175,13 @@ if(WDSP_FOUND)
     endif()
 endif()
 
+# The output pins across a real connect: the HL2's N2ADR preset is applied
+# with the filter on, and the operator's own pins are kept with it off.
+nereus_add_test(tst_oc_pins_across_connect CORE_ONLY
+    fakes/P1FakeRadio.cpp
+    fakes/ConnectableRadioModel.cpp)
+target_compile_definitions(tst_oc_pins_across_connect PRIVATE NEREUS_BUILD_TESTS)
+
 # The fake connected-radio harness exercises Core models and DSP without GUI linkage.
 nereus_add_test(tst_connectable_radio_model CORE_ONLY
     fakes/P1FakeRadio.cpp

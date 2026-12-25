@@ -73,6 +73,10 @@
 //   2026-10-15  J.J. Boyd (KG4VCF): rows change after a real model reset
 //               (resetItemsBeforeRowChange), so accessibility cannot read a
 //               deleted cell. AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - Opening Setup no longer clears output pins: the matrix is
+//                 touched only on a radio with the HL2 I/O board, and only the
+//                 switch itself clears the preset. Found by Joe Torrey (WD5Y).
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 //
 // --- From Console/setup.cs ---
@@ -1239,7 +1243,9 @@ void Hl2IoBoardTab::onN2adrToggled(bool checked)
 // write back through the wire() persistence path.
 void Hl2IoBoardTab::applyN2adrMatrix(bool checked)
 {
-    if (!m_model) { return; }
+    // The preset wipes every pin, so no other radio's matrix may reach it
+    // (the connect path has the same gate).
+    if (!m_model || !m_model->boardCapabilities().hasIoBoardHl2) { return; }
     OcMatrix& oc = m_model->ocMatrixMutable();
     // R-R3-46: without the transmit permission (a remote window) only the
     // receive half applies, as the Core applies it; the transmit pins stay
@@ -1357,13 +1363,10 @@ void Hl2IoBoardTab::populate(const RadioInfo& /*info*/, const BoardCapabilities&
 
 void Hl2IoBoardTab::restoreSettings(const QMap<QString, QVariant>& settings)
 {
-    // Restore N2ADR filter checkbox + RECONCILE the OcMatrix to match.
-    //
-    // Without the reconcile call, an OcMatrix populated from a prior session
-    // can survive a wrong-key persistence bug — leaving the matrix populated
-    // even while the checkbox shows unchecked.  The MCP23008 on the HL2's
-    // smallio companion is then driven on every band change and the user
-    // hears relay clicks they can't disable.
+    // Restore the N2ADR filter checkbox and, when it is on, the preset in
+    // the OcMatrix.  When it is off the matrix holds the operator's own
+    // pins, so opening Setup leaves it alone; the switch cleared the preset
+    // when it was turned off.
     //
     // hermes-filter-debug Bug 2: only reconcile the OcMatrix when the
     // persisted key is ACTUALLY present.  A missing key means "this radio
@@ -1405,7 +1408,9 @@ void Hl2IoBoardTab::restoreSettings(const QMap<QString, QVariant>& settings)
     if (m_model && !m_model->ownsLocalDsp()) {
         return;
     }
-    applyN2adrMatrix(checked);
+    if (checked) {
+        applyN2adrMatrix(true);
+    }
 }
 
 // ── Phase 3P-H Task 5c test seams ────────────────────────────────────────────

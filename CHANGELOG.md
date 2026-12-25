@@ -48,6 +48,10 @@
 - The **RX1 preamp** checkbox is grayed out on radios that have no
   switchable RX1 preamp. It switched RX2's input instead. Use the step
   attenuator for RX1.
+- A Hermes Lite 2 with the **N2ADR** filter off keeps the output pins you set
+  yourself. Connecting, or opening Setup, used to clear them. Opening Setup
+  no longer changes the output pins on other radios either. Thanks to Joe
+  Torrey (WD5Y).
 
 ### Panadapter and containers
 
