@@ -46,6 +46,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25: PA gain calibration: keepalives for a run of this window.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-06: First-look fixes: a key's release ends only what that key
 //               started; cwActivityEnded. J.J. Boyd (KG4VCF), AI-assisted via
 //               Claude Code.
@@ -200,6 +202,9 @@ public:
     /// keepalives go while it does (and the link offers remote transmit).
     /// The window's mirror keeps it; a new session does not clear it.
     void setVoiceMessageSending(bool sending);
+    /// PA gain calibration: this window's run is going on the Core, so the
+    /// keepalives go on, keyed or not, until it ends.
+    void setCalibrationRunning(bool running);
     bool voiceMessageSending() const { return m_voiceMessageSending; }
     /// Keepalives are going out now.
     bool keepaliveRunning() const { return m_keepaliveTimer.isActive(); }
@@ -418,6 +423,7 @@ private:
     quint64 m_twoToneRequestSerial{0};
     bool m_voxArmed{false};
     bool m_voiceMessageSending{false};
+    bool m_calibrationRunning{false};
     KeepaliveSender m_sessionKeepalive;
     KeepaliveSender m_channelKeepalive;
     KeepaliveSender m_auxiliaryKeepalive;

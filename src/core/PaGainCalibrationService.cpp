@@ -41,6 +41,7 @@
 #include <cmath>
 #include <map>
 #include <memory>
+#include <utility>
 
 namespace NereusSDR {
 
@@ -65,8 +66,9 @@ constexpr int kRestoreWaitMaxMs = 2000;
 // restoreRadioState().
 class PaGainCalibrationService::ModelHost final : public PaGainCalibrationHost {
 public:
-    explicit ModelHost(RadioModel* model)
+    ModelHost(RadioModel* model, const PaGainCalibrationService* service)
         : m_model(model)
+        , m_service(service)
     {
     }
     ~ModelHost() override
@@ -282,7 +284,7 @@ public:
         }
         // Every rule a TUNE press meets: transmit inhibit, the PA trip,
         // receive only, the interlock, and who holds transmit.
-        if (mox && !mox->admitKey(m_keyer)) {
+        if (mox && !mox->admitKey(m_service->starter())) {
             return mox->lastAdmitTook() || mox->lastRefusal().isEmpty()
                 ? TxRefusals::changingHands().text
                 : mox->lastRefusal().text;
@@ -332,7 +334,15 @@ public:
         }
         m_unkeyRequested = false;
         m_ownKey = true;
-        m_model->setTune(true, m_keyer);
+        const KeyerIdentity& starter = m_service->starter();
+        QString remoteReason;
+        if (starter.isStation()) {
+            m_model->setTune(true, starter);
+        } else {
+            remoteReason = m_service->m_remoteKey
+                ? m_service->m_remoteKey(starter)
+                : QStringLiteral("The Core cannot key for this device.");
+        }
         m_ownKey = false;
         QObject::disconnect(tuneCapture);
         QObject::disconnect(moxCapture);
@@ -346,6 +356,9 @@ public:
                 return moved;
             }
             return {};
+        }
+        if (!remoteReason.isEmpty()) {
+            return remoteReason;
         }
         if (!moxRefusal.isEmpty()) {
             return moxRefusal.text;
@@ -475,6 +488,7 @@ private:
     };
 
     RadioModel* m_model = nullptr;
+    const PaGainCalibrationService* m_service = nullptr;
     QPointer<SliceModel> m_slice;
     QString m_sourceName;
     QString m_copyName;
@@ -482,8 +496,6 @@ private:
     std::array<double, kHfBandCount> m_maxPower{};
     Saved m_saved;
     std::map<int, Visited> m_visited;
-    // Who the run keys for.
-    KeyerIdentity m_keyer = KeyerIdentity::station(PttMode::Manual);
     bool m_ownKey = false;           // in the run's own setTune(true)
     bool m_transmitStopped = false;  // the stop comes from Stop All TX
     bool m_unkeyRequested = false;
@@ -497,7 +509,7 @@ private:
 PaGainCalibrationService::PaGainCalibrationService(RadioModel* model, QObject* parent)
     : QObject(parent)
     , m_model(model)
-    , m_modelHost(std::make_unique<ModelHost>(model))
+    , m_modelHost(std::make_unique<ModelHost>(model, this))
 {
     rebuildRun();
 }
@@ -611,42 +623,65 @@ QString PaGainCalibrationService::copyName(const QString& source, const QString&
 
 QString PaGainCalibrationService::radioRefusal(const RadioModel& model)
 {
-    if (model.role() != RadioModel::Role::Local || model.receiveOnlyStationPolicy()) {
-        return QStringLiteral("PA gain calibration runs only from the radio's own window.");
+    if (model.role() == RadioModel::Role::Local && model.receiveOnlyStationPolicy()) {
+        return TxRefusals::stationReceiveOnly().text;
     }
     if (model.hardwareProfile().model == HPSDRModel::HERMESLITE) {
         return QStringLiteral("PA gain calibration is not available on the Hermes Lite 2.");
+    }
+    const BoardCapabilities& caps = model.boardCapabilities();
+    if (!caps.hasPaProfile) {
+        return QStringLiteral(
+            "This radio has no PA power reading, so its PA gain cannot be calibrated.");
+    }
+    if (!caps.allowsAutoPaCalibrate) {
+        return QStringLiteral("PA gain calibration is not available on this radio.");
     }
     return {};
 }
 
 QString PaGainCalibrationService::availabilityRefusal(const RadioModel& model)
 {
-    const QString refusal = radioRefusal(model);
-    if (!refusal.isEmpty()) {
-        return refusal;
-    }
-    if (!model.boardCapabilities().allowsAutoPaCalibrate) {
-        return QStringLiteral("PA gain calibration is not available on this radio.");
-    }
+    // First: with no radio there is no board to judge.
     if (!model.isConnected()) {
         return QStringLiteral("Connect to the radio before calibrating PA gain.");
     }
-    return {};
+    return radioRefusal(model);
+}
+
+QString PaGainCalibrationService::unavailableReason() const
+{
+    return m_testHost != nullptr ? QString() : availabilityRefusal(*m_model);
 }
 
 QString PaGainCalibrationService::start(const QVector<Band>& bands)
 {
+    return startFor(KeyerIdentity::station(PttMode::Manual), bands);
+}
+
+QString PaGainCalibrationService::startFor(const KeyerIdentity& starter,
+                                           const QVector<Band>& bands)
+{
     if (m_run->isActive()) {
         return QStringLiteral("PA gain calibration is already running.");
     }
-    if (m_testHost == nullptr) {
-        const QString refusal = availabilityRefusal(*m_model);
-        if (!refusal.isEmpty()) {
-            return refusal;
-        }
+    if (const QString refusal = unavailableReason(); !refusal.isEmpty()) {
+        return refusal;
     }
-    return m_run->start(bands);
+    const KeyerIdentity before = std::exchange(m_starter, starter);
+    QString refusal;
+    if (m_testHost == nullptr && !bands.isEmpty()) {
+        // Before the profile and the slice are touched: the radio is off the
+        // air and transmit is this starter's to use, on its own slice.
+        refusal = m_modelHost->keyRefusal();
+    }
+    if (refusal.isEmpty()) {
+        refusal = m_run->start(bands);
+    }
+    if (!refusal.isEmpty()) {
+        m_starter = before;
+    }
+    return refusal;
 }
 
 void PaGainCalibrationService::go()
@@ -676,6 +711,19 @@ void PaGainCalibrationService::transmitStopped(const QString& reason)
     m_modelHost->setTransmitStopped(false);
 }
 
+void PaGainCalibrationService::stopFor(const QString& reason)
+{
+    m_run->stopFor(reason);
+}
+
+void PaGainCalibrationService::abandon(const QString& reason)
+{
+    m_run->stopFor(reason);
+    if (m_run->state() == PaGainCalibrationRun::State::AskKeep) {
+        m_run->answerKeep(false);
+    }
+}
+
 bool PaGainCalibrationService::interceptKey()
 {
     if (m_modelHost->ownKey()) {
@@ -697,10 +745,7 @@ void PaGainCalibrationService::radioDisconnected()
     // the PA profile bank still has its radio (teardownConnection clears
     // it next, and setActiveProfile then fails).
     m_modelHost->setRestoreAtOnce(true);
-    m_run->stopFor(QStringLiteral("Stopped: radio disconnected."));
-    if (m_run->state() == PaGainCalibrationRun::State::AskKeep) {
-        m_run->answerKeep(false);
-    }
+    abandon(QStringLiteral("Stopped: radio disconnected."));
     m_modelHost->setRestoreAtOnce(false);
 }
 

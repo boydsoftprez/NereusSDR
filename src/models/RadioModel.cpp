@@ -2146,6 +2146,7 @@ mw0lge@grange-lane.co.uk
 #include "core/LevelCalibrationService.h"
 #include "core/PaGainCalibrationRun.h"
 #include "core/PaGainCalibrationService.h"
+#include "core/PaGainCalibrationStatus.h"
 #include "core/ZeroBeatService.h"
 #include "core/StepAttenuatorController.h"
 #include "core/TwoToneController.h"
@@ -11520,6 +11521,7 @@ void RadioModel::applyStationCapabilities(const NereusSDR::StationCapabilities& 
     setStationApfShapeVersion(caps.apfShapeVersion);
     // Setup > PA > Watt Meter's correction for each band.
     setStationWattMeterCorrectionVersion(caps.wattMeterCorrectionVersion);
+    setStationPaGainCalibrationVersion(caps.paGainCalibrationVersion);
     setStationRadeAutoEnabled(caps.radeStatusVersion >= 3);
     // Parity Task 30: whether the Core applies TX Display's settings.
     setStationTxDisplayVersion(caps.txDisplayVersion);
@@ -12698,6 +12700,18 @@ void RadioModel::reportStationCommandFinished(quint32 commandId, bool accepted,
         m_zeroBeatCommandId = 0;
         if (!accepted) {
             emit zeroBeatRefused(reason);
+        }
+    }
+    // PA gain calibration: the start this window sent makes the run its own;
+    // a refused start or answer is told.
+    if (commandId != 0 && m_paGainCalCommandIds.remove(commandId)) {
+        if (commandId == m_paGainCalStartCommandId) {
+            m_paGainCalStartCommandId = 0;
+            m_stationPaGainCalMine = accepted;
+            emit paGainCalStateChanged();
+        }
+        if (!accepted) {
+            emit paGainCalibrationRefused(reason);
         }
     }
     // Level Cal: the Core refused the start this window sent.
@@ -22445,38 +22459,164 @@ void RadioModel::closePaGainCalibrationForTest()
 
 QString RadioModel::requestStartPaGainCalibration(const QVector<Band>& bands)
 {
-    PaGainCalibrationService* service = paGainCalibrationService();
-    if (service == nullptr) {
-        return PaGainCalibrationService::availabilityRefusal(*this);
+    if (m_role != Role::Remote) {
+        return paGainCalibrationService()->start(bands);
     }
-    return service->start(bands);
+    const QString unavailable = paGainCalibrationUnavailableReason();
+    if (!unavailable.isEmpty()) {
+        return unavailable;
+    }
+    if (bands.isEmpty()) {
+        return QStringLiteral("Tick at least one band to calibrate.");
+    }
+    const IStationLink::CommandOutcome outcome =
+        m_station->requestStartPaGainCalibration(PaGainCalibrationStatus::bandsToText(bands));
+    if (!outcome.sent) {
+        return outcome.reason;
+    }
+    m_paGainCalStartCommandId = outcome.commandId;
+    if (outcome.commandId != 0) {
+        m_paGainCalCommandIds.insert(outcome.commandId);
+    }
+    return {};
+}
+
+void RadioModel::sendPaGainCalibrationAction(const QString& action)
+{
+    if (m_station == nullptr) {
+        return;
+    }
+    const IStationLink::CommandOutcome outcome = m_station->requestPaGainCalibrationAction(action);
+    if (!outcome.sent) {
+        emit paGainCalibrationRefused(outcome.reason);
+        return;
+    }
+    if (outcome.commandId != 0) {
+        m_paGainCalCommandIds.insert(outcome.commandId);
+    }
 }
 
 void RadioModel::requestPaGainCalibrationGo()
 {
-    if (m_paGainCalService) {
+    if (m_role == Role::Remote) {
+        sendPaGainCalibrationAction(QStringLiteral("go"));
+    } else if (paGainCalibrationMine()) {
         m_paGainCalService->go();
     }
 }
 
 void RadioModel::requestPaGainCalibrationSkip()
 {
-    if (m_paGainCalService) {
+    if (m_role == Role::Remote) {
+        sendPaGainCalibrationAction(QStringLiteral("skip"));
+    } else if (paGainCalibrationMine()) {
         m_paGainCalService->skip();
     }
 }
 
 void RadioModel::requestPaGainCalibrationStop()
 {
-    if (m_paGainCalService) {
+    if (m_role == Role::Remote) {
+        sendPaGainCalibrationAction(QStringLiteral("stop"));
+    } else if (m_paGainCalService) {
+        // Whoever started it: this window is at the radio.
         m_paGainCalService->stop();
     }
 }
 
 void RadioModel::answerPaGainCalibrationKeep(bool keep)
 {
-    if (m_paGainCalService) {
+    if (m_role == Role::Remote) {
+        sendPaGainCalibrationAction(keep ? QStringLiteral("keep") : QStringLiteral("revert"));
+    } else if (paGainCalibrationMine()) {
         m_paGainCalService->answerKeep(keep);
+    }
+}
+
+QString RadioModel::paGainCalibration() const
+{
+    if (m_role == Role::Remote) {
+        return m_stationPaGainCal;
+    }
+    return m_paGainCalService
+        ? PaGainCalibrationStatus::fromRun(m_paGainCalService->run()).toJson() : QString();
+}
+
+PaGainCalibrationStatus RadioModel::paGainCalibrationStatus() const
+{
+    if (m_role == Role::Remote) {
+        return PaGainCalibrationStatus::fromJson(m_stationPaGainCal)
+            .value_or(PaGainCalibrationStatus{});
+    }
+    return m_paGainCalService ? PaGainCalibrationStatus::fromRun(m_paGainCalService->run())
+                              : PaGainCalibrationStatus{};
+}
+
+bool RadioModel::paGainCalibrationMine() const
+{
+    if (m_role == Role::Remote) {
+        return m_stationPaGainCalMine && paGainCalibrationStatus().isActive();
+    }
+    return m_paGainCalService && m_paGainCalService->isActive()
+        && m_paGainCalService->starter().isStation();
+}
+
+QString RadioModel::paGainCalibrationUnavailableReason() const
+{
+    if (m_role != Role::Remote) {
+        return m_paGainCalService ? m_paGainCalService->unavailableReason()
+                                  : PaGainCalibrationService::availabilityRefusal(*this);
+    }
+    if (m_station == nullptr || m_stationPaGainCalVersion < 0) {
+        return QStringLiteral("Connect to a Core to calibrate PA gain.");
+    }
+    // The radio first: updating the Core does not help one not covered.
+    if (const QString radio = PaGainCalibrationService::availabilityRefusal(*this);
+        !radio.isEmpty()) {
+        return radio;
+    }
+    return m_stationPaGainCalVersion >= 1 ? QString()
+                                          : IStationLink::paGainCalibrationUnavailableReason();
+}
+
+bool RadioModel::applyStationPaGainCalibration(const QString& json)
+{
+    if (m_role != Role::Remote || !PaGainCalibrationStatus::fromJson(json)) {
+        return false;
+    }
+    if (json == m_stationPaGainCal) {
+        return true;
+    }
+    const bool wasActive = paGainCalibrationStatus().isActive();
+    m_stationPaGainCal = json;
+    if (wasActive && !paGainCalibrationStatus().isActive()) {
+        m_stationPaGainCalMine = false;
+    }
+    emit paGainCalStateChanged();
+    return true;
+}
+
+void RadioModel::setStationPaGainCalibrationVersion(int version)
+{
+    if (m_role != Role::Remote || m_stationPaGainCalVersion == version) {
+        return;
+    }
+    m_stationPaGainCalVersion = version;
+    emit paGainCalibrationAvailabilityChanged();
+}
+
+void RadioModel::clearStationPaGainCalibration()
+{
+    if (m_role != Role::Remote) {
+        return;
+    }
+    setStationPaGainCalibrationVersion(-1);
+    m_paGainCalStartCommandId = 0;
+    m_paGainCalCommandIds.clear();
+    m_stationPaGainCalMine = false;
+    if (!m_stationPaGainCal.isEmpty()) {
+        m_stationPaGainCal.clear();
+        emit paGainCalStateChanged();
     }
 }
 

@@ -182,6 +182,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25: PA gain calibration for a device, and every way it ends.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-07: Zero beat: zeroBeatVersion 1 and the zeroBeat gate
 //               (peerGetsZeroBeat). Simo (IU3QEZ), AI-assisted via
 //               Anthropic Claude Code.
@@ -2431,6 +2433,18 @@ private:
     static constexpr int kUnstartedTakeRecheckMs = 50;
     // Task 37: the watchdog follows who is keyed (RadioModel::keyedBy).
     void followKeyedForWatchdog();
+    /// PA gain calibration (paGainCalibrationVersion 1).
+    /// The start, or an answer, from `requester`'s session `owner`.
+    TxRefusal paGainCalibrationCommand(const QByteArray& requester, const QString& owner,
+                                       const QVector<Band>& bands, const QByteArray& action);
+    /// The device whose run is watched for a quiet link follows the run.
+    void followPaGainCalibration();
+    /// A run ends when its starter may no longer transmit, or another device
+    /// holds transmit.
+    void checkPaGainCalibrationAccess();
+    /// `deviceId`'s run ends with `reason`, its device being gone.
+    void abandonPaGainCalibrationOf(const QByteArray& deviceId, const QString& reason);
+    QByteArray m_watchedCalibrationDevice;
     // Remote transmit cut off the main thread: a keepalive the watchdog
     // counted for `deviceId`, `ageUs` after its receipt, also moves the
     // guard's last-heard when the guard is armed for that device.

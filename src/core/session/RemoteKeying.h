@@ -102,6 +102,10 @@
 //               keyer hears a device's tx.key admitted while the radio is
 //               already keyed for it. J.J. Boyd (KG4VCF), AI-assisted via
 //               Anthropic Claude Code.
+//   2026-12-25: tuneForCalibration and calibrationRefusal: the PA gain
+//               calibration a device runs keys TUNE as that device; its own
+//               key press ends the run. J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
 // =================================================================
 #pragma once
 
@@ -212,6 +216,14 @@ public:
     /// key's microphone buffer has filled or timed out. `reply` runs once
     /// per command.
     void handle(const Command& command, Reply reply);
+
+    /// PA gain calibration: why `keyer`'s device may not start or key one
+    /// now (its session's gate, another device holding transmit, a key of
+    /// its own on its way), or empty. A question; nothing changes.
+    TxRefusal calibrationRefusal(const KeyerIdentity& keyer) const;
+    /// PA gain calibration: TUNE on for `keyer`'s device, by the rules of
+    /// its own tx.tune. Empty when keyed, else the reason.
+    QString tuneForCalibration(const KeyerIdentity& keyer);
 
     /// The session ended: its commands are forgotten.
     void forgetSession(const QString& session);

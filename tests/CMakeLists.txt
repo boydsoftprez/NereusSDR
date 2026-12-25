@@ -4206,6 +4206,13 @@ nereus_add_test(tst_pa_gain_calibration_run)
 # refusals, the profile copy, TUNE keying and the radio state put back.
 nereus_add_test(tst_pa_gain_calibration_service)
 
+# PA gain calibration run by the Core for a paired device or a remote window:
+# who may start and answer it, and every way it ends (window closed or quiet,
+# permission lost, transmit taken, a key press, disconnect, Core closing).
+nereus_add_test(tst_pa_gain_calibration_station
+    fakes/LoopbackTransport.cpp
+    EXTRA_LABELS session)
+
 # Zero beat: the filter-origin bin, the peak search and the per-mode target
 # (Thetis btnZeroBeat_Click / FindPeakFreqInPassband) on synthetic frames.
 nereus_add_test(tst_zero_beat)

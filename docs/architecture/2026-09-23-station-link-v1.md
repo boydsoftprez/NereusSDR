@@ -1146,6 +1146,13 @@ sent `wattMeterCorrectionVersion` (section 6.3). The values are settings
 (section 8), so nothing else on the wire changes for a peer that does not.
 The station does not declare it; the desktop's remote window does.
 
+**`paGainCalibration` 1** (PA gain calibration from a window): the client
+starts the Core's PA gain calibration, answers its prompts and shows its
+progress. A peer at agreed minor 11 that declares it is sent
+`paGainCalibrationVersion` (section 6.3) and `radio`'s `paGainCalibration`
+(section 7). A peer that does not sees exactly the wire it was built for.
+The station does not declare it; the desktop's remote window does.
+
 **`roundtable` 1** (Roundtable plan Task 11): the client shows the Core's
 Roundtable. A peer at agreed minor 11 that declares it, on a Core that runs
 Roundtable, is sent `stationRoundtableVersion` (section 6.3), the
@@ -1368,6 +1375,7 @@ table.
 | `anfTuningVersion` | 1 |
 | `apfShapeVersion` | 1 |
 | `wattMeterCorrectionVersion` | 1 |
+| `paGainCalibrationVersion` | 1 |
 
 <!-- /surface -->
 
@@ -2636,6 +2644,14 @@ counts and volts do not carry it. With no entry a window shows the boxes
 disabled at 1.00 with "This Core does not have a watt meter correction for
 each band. Update the Core to use it.".
 
+**PA gain calibration from a window.** A client at agreed minor 11 that
+declared `paGainCalibration` 1 is sent `paGainCalibrationVersion`, an `i64`,
+1, after `wattMeterCorrectionVersion` (or after the last entry before it when
+that is absent) and before `coreBuildInfo`. At 1 the Core takes
+`startPaGainCalibration` and `paGainCalibration` (section 9) from that
+client. With no entry a window shows the panel disabled with "This Core
+cannot calibrate PA gain for this app. Update the Core to use it.".
+
 **The display codec.** A client at agreed minor 11 that declared
 `displayCodec` 2 is sent `displayCodecVersion`, an `i64`, 2, while media is
 available and the Core's `RemoteDisplayCodecV2` setting is on, after
@@ -2710,6 +2726,8 @@ available on a Core that is not itself a remote client;
 `apfShapeVersion` only for a peer that declared `apfShape`;
 `wattMeterCorrectionVersion` only for a peer that declared
 `wattMeterCorrection`;
+`paGainCalibrationVersion` only for a peer that declared
+`paGainCalibration`;
 `displayCodecVersion` only for a peer that declared `displayCodec` 2 while
 media is available and the Core's `RemoteDisplayCodecV2` setting is on;
 `stationRoundtableVersion` only for a peer that declared `roundtable` on a
@@ -2932,7 +2950,8 @@ older window sees only the values it was built for.
 | 128 | `anfTuningVersion` | `i64` |
 | 129 | `apfShapeVersion` | `i64` |
 | 130 | `wattMeterCorrectionVersion` | `i64` |
-| 131 | `coreBuildInfo` | `utf8` |
+| 131 | `paGainCalibrationVersion` | `i64` |
+| 132 | `coreBuildInfo` | `utf8` |
 
 <!-- /surface -->
 
@@ -3241,6 +3260,7 @@ resume below 250 ms remains independent of warning presentation.
 | 46 | `coreSpeakerDevices` | `utf8` | outbound |  |
 | 47 | `coreSpeakerState` | `utf8` | outbound |  |
 | 48 | `coreSpeakerDetails` | `utf8` | bidirectional |  |
+| 49 | `paGainCalibration` | `utf8` | outbound |  |
 
 **RecordingsFacade** (2 properties)
 
@@ -6961,6 +6981,8 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
 | `resetLevelCalibration` | none | `radioHardwareVersion` | 12 | 11 |
 | `startLevelCalibration` | `levelDbm` f64, `frequencyHz` f64, `sliceId` i64 | `radioHardwareVersion` | 12 | 11 |
 | `cancelLevelCalibration` | none | `radioHardwareVersion` | 12 | 11 |
+| `startPaGainCalibration` | `bands` utf8 | `paGainCalibrationVersion` | 1 | 11 |
+| `paGainCalibration` | `action` utf8 | `paGainCalibrationVersion` | 1 | 11 |
 | `zeroBeat` | `sliceId` i64 | `zeroBeatVersion` | 1 | 11 |
 | `dsp.filterResponse` | `sliceId` i64, `highResolution` bool | `dspInfoVersion` | 1 | 11 |
 | `records.subscribe` | `stream` utf8, `backlog` i64 | `recordStreamVersion` | 1 | 11 |
@@ -7597,6 +7619,27 @@ These command groups need a sentence beyond the table:
   and puts the receiver back; it is taken from any window and is accepted
   when nothing runs. "The Core could not read this request." answers
   arguments either verb does not take.
+- **PA gain calibration** (`paGainCalibrationVersion` 1).
+  `startPaGainCalibration` (`bands` utf8, the bands in order, such as
+  "160m,80m") starts the Core's calibration as the device that sent it;
+  `paGainCalibration` (`action` utf8: `go`, `skip`, `stop`, `keep` or
+  `revert`) answers its prompts. The Core keys TUNE itself, on a `go` only,
+  and every key is that device's: it needs the device's transmit permission,
+  follows the transmit holder's rules, and a refusal is the one a `tx.tune`
+  would get. The start is refused on a radio the calibration does not cover,
+  while the radio is on the air, and while a run is going on. Answers are
+  taken only from the session that started the run ("Another device is
+  running the PA gain calibration."), and the Core's own window may stop any
+  run. For the whole run, at a prompt too, the client sends `tx.keepalive` as
+  it does while keyed. When none arrives for 3 seconds, or the link closes,
+  the Core unkeys, puts the radio back, returns to the profile that was
+  active before and ends the run; the new profile stays in the list. The run
+  also ends when the device's transmit permission goes, when another device
+  takes transmit, on Stop All TX, and on any key press, which keys nothing.
+  `radio`'s `paGainCalibration` (utf8, outbound only, only for a peer that
+  declared the feature) is the run's state as compact JSON, empty before the
+  first run. "The Core could not read this request." answers arguments
+  either verb does not take.
 - **Zero beat** (`zeroBeatVersion` 1). `zeroBeat` (`sliceId` i64, the slice,
   -1 for the Core's active slice) runs Thetis's `btnZeroBeat_Click`
   (console.cs:36095-36182 [v2.10.3.15]) on the Core: it takes one spectrum

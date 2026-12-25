@@ -11,6 +11,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25: PA gain calibration from a remote window. See the header.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - Watt Meter: the correction for each band and "Reset to
 //                 defaults"; PA Values' raw forward watts take it. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -257,7 +259,9 @@
 #include "core/PaCalProfile.h"
 #include "core/PaGainProfile.h"
 #include "core/PaGainCalibrationRun.h"
-#include "core/PaGainCalibrationService.h"
+#include "core/PaGainCalibrationStatus.h"
+#include "core/AntennaLabels.h"
+#include "core/accessories/AlexAntennaFacade.h"
 #include "core/PaProfile.h"
 #include "core/PaTempUnit.h"
 #include "core/PaProfileManager.h"
@@ -735,14 +739,14 @@ PaGainByBandPage::PaGainByBandPage(RadioModel* model, QWidget* parent)
         ++row;
     }
 
-    // D25: fourteen bands by thirteen columns of fixed-width boxes cannot
-    // fit the Settings window, so the table scrolls sideways inside its own
-    // frame (the page itself never does).
-    auto* gainFrame = new SetupFit::SidewaysFrame(this);
     // A wide window's spare width goes to the right of the table, not into
     // the last column.
     grid->setColumnStretch(kColUseMaxPower + 1, 1);
 
+    // D25: fourteen bands by thirteen columns of fixed-width boxes cannot
+    // fit the Settings window, so the table scrolls sideways inside its own
+    // frame (the page itself never does).
+    auto* gainFrame = new SetupFit::SidewaysFrame(this);
     gainFrame->setObjectName(QStringLiteral("paGainTableFrame"));
     gainFrame->setWidget(gainGroup);
     contentLayout()->insertWidget(contentLayout()->count() - 1, gainFrame);
@@ -754,6 +758,15 @@ PaGainByBandPage::PaGainByBandPage(RadioModel* model, QWidget* parent)
     buildCalibrationPanel();
     connect(model, &RadioModel::paGainCalStateChanged,
             this, &PaGainByBandPage::refreshCalUi);
+    connect(model, &RadioModel::paGainCalibrationAvailabilityChanged,
+            this, &PaGainByBandPage::refreshCalUi);
+    connect(model, &RadioModel::connectionStateChanged,
+            this, &PaGainByBandPage::refreshCalUi);
+    connect(model, &RadioModel::paGainCalibrationRefused, this,
+            [this](const QString& reason) {
+                m_calMessage = reason;
+                refreshCalUi();
+            });
 
     // ── chkBypassANANPASettings (D4: ANAN-G2E port) ──────────────────────
     // From Thetis setup.cs:19921 [v2.10.3.15] //N1GP G2E added:
@@ -1104,7 +1117,6 @@ void PaGainByBandPage::applyCapabilityVisibility(const BoardCapabilities& caps)
     if (m_btnReset)            { m_btnReset->setEnabled(editorEnabled); }
     if (m_btnCopyBands)        { m_btnCopyBands->setEnabled(editorEnabled); }
     if (m_newCalCheck)         { m_newCalCheck->setEnabled(editorEnabled); }
-    if (m_calPanel)            { m_calPanel->setEnabled(editorEnabled); }
     // Model-less proxy: placeholder rides the same gate as the live editor.
     if (m_placeholderLabel)    { m_placeholderLabel->setEnabled(editorEnabled); }
 
@@ -1135,9 +1147,9 @@ void PaGainByBandPage::applyCapabilityVisibility(const BoardCapabilities& caps)
     // From Thetis setup.cs:19920 [v2.10.3.15] //N1GP G2E added:
     //   chkAutoPACalibrate.Visible = false;  (in ANAN_G2E case)
     // G2E sets allowsAutoPaCalibrate=false; all other boards default true.
-    if (m_calPanel) {
-        m_calPanel->setVisible(caps.allowsAutoPaCalibrate && calibrationAllowedHere());
-    }
+    // NereusSDR disables the panel with the reason instead of hiding it.
+    m_calBoardAllows = caps.allowsAutoPaCalibrate && caps.hasPaProfile;
+    refreshCalUi();
 
     // ── Bypass ANAN PA Settings checkbox visibility (D4) ────────────────
     // From Thetis setup.cs:19921 [v2.10.3.15] //N1GP G2E added:
@@ -1798,7 +1810,9 @@ void PaGainByBandPage::buildCalibrationPanel()
     m_calResultTable->setHorizontalHeaderLabels({tr("Band"), tr("Status"), tr("Gain before (dB)"),
                                                  tr("Gain after (dB)"), tr("Full drive (W)")});
     m_calResultTable->verticalHeader()->setVisible(false);
-    m_calResultTable->horizontalHeader()->setStretchLastSection(true);
+    // Status holds the sentence a band ended with, so it gets the spare width.
+    m_calResultTable->horizontalHeader()->setSectionResizeMode(kCalColStatus,
+                                                               QHeaderView::Stretch);
     m_calResultTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
     column->addWidget(m_calResultTable);
 
@@ -1823,20 +1837,33 @@ void PaGainByBandPage::buildCalibrationPanel()
         requestCalibration([](RadioModel& radio) { radio.answerPaGainCalibrationKeep(false); });
     });
 
-    RadioModel* radio = model();
-    const bool boardAllows = radio ? radio->boardCapabilities().allowsAutoPaCalibrate : true;
-    m_calPanel->setVisible(boardAllows && calibrationAllowedHere());
     refreshCalUi();
 }
 
-bool PaGainByBandPage::calibrationAllowedHere()
+QString PaGainByBandPage::calibrationBlockedReason()
 {
-    RadioModel* radio = model();
-    return radio == nullptr || PaGainCalibrationService::radioRefusal(*radio).isEmpty();
+    if (const RadioModel* const radio = model()) {
+        if (const QString reason = radio->paGainCalibrationUnavailableReason();
+            !reason.isEmpty()) {
+            return reason;
+        }
+    }
+    if (!m_calBoardAllows) {
+        return tr("PA gain calibration is not available on this radio.");
+    }
+    return m_calTransmitPermitted ? QString() : m_calTransmitReason;
+}
+
+void PaGainByBandPage::setTransmitPermitted(bool permitted, const QString& reason)
+{
+    m_calTransmitPermitted = permitted;
+    m_calTransmitReason = reason;
+    refreshCalUi();
 }
 
 void PaGainByBandPage::requestCalibration(const std::function<void(RadioModel&)>& request)
 {
+    m_calMessage.clear();
     if (RadioModel* radio = model()) {
         request(*radio);
     }
@@ -1854,7 +1881,43 @@ QVector<Band> PaGainByBandPage::tickedCalBands() const
     return bands;
 }
 
-bool PaGainByBandPage::confirmCalibrationLoad()
+QString PaGainByBandPage::calibrationLoadQuestion(const QVector<Band>& bands)
+{
+    const RadioModel* const radio = model();
+    const QStringList labels =
+        radio ? antennaLabels(radio->boardCapabilities()) : QStringList();
+    const AlexAntennaFacade* const antennas = radio ? radio->alexAntennaFacade() : nullptr;
+    // The bands on each port, in port order.
+    QVector<QStringList> bandsOn(labels.size());
+    int portsUsed = 0;
+    if (antennas != nullptr) {
+        for (const Band band : bands) {
+            const int port = antennas->txAnt(band) - 1;
+            if (port >= 0 && port < labels.size()) {
+                portsUsed += bandsOn[port].isEmpty() ? 1 : 0;
+                bandsOn[port].append(bandLabel(band));
+            }
+        }
+    }
+    QStringList ports;
+    for (int i = 0; i < labels.size(); ++i) {
+        if (!bandsOn[i].isEmpty()) {
+            ports.append(portsUsed == 1
+                             ? labels[i]
+                             : tr("%1 for %2").arg(labels[i],
+                                                   bandsOn[i].join(QStringLiteral(", "))));
+        }
+    }
+    // From Thetis setup.cs:9782 [v2.10.3.15] btnPAGainCalibration_Click asks
+    // the same before its run, naming no port.
+    const QString port = ports.isEmpty() ? QString()
+                                         : tr(" (%1)").arg(ports.join(QStringLiteral("; ")));
+    return tr("Is a 50 ohm dummy load connected to the correct antenna port%1?\n\n"
+              "The radio will transmit at full power on each ticked band. Without a "
+              "dummy load rated for that power the radio could be damaged.").arg(port);
+}
+
+bool PaGainByBandPage::confirmCalibrationLoad(const QVector<Band>& bands)
 {
 #ifdef NEREUS_BUILD_TESTS
     if (m_loadConfirmForTest.has_value()) {
@@ -1864,12 +1927,11 @@ bool PaGainByBandPage::confirmCalibrationLoad()
     }
 #endif
     QMessageBox box(QMessageBox::Warning, tr("PA Gain Calibration"),
-                    tr("The radio will transmit at full power on each ticked band.\n\n"
-                       "Connect a dummy load rated for the radio's full power to the "
-                       "antenna port in use, then press OK."),
-                    QMessageBox::Ok | QMessageBox::Cancel, this);
+                    calibrationLoadQuestion(bands),
+                    QMessageBox::Yes | QMessageBox::Cancel, this);
+    box.setObjectName(QStringLiteral("paGainCalibrationQuestion"));
     box.setDefaultButton(QMessageBox::Cancel);
-    return box.exec() == QMessageBox::Ok;
+    return box.exec() == QMessageBox::Yes;
 }
 
 void PaGainByBandPage::onCalStart()
@@ -1884,7 +1946,7 @@ void PaGainByBandPage::onCalStart()
         refreshCalUi();
         return;
     }
-    if (!confirmCalibrationLoad()) {
+    if (!confirmCalibrationLoad(bands)) {
         return;
     }
     m_calMessage = radio->requestStartPaGainCalibration(bands);
@@ -1897,31 +1959,59 @@ void PaGainByBandPage::refreshCalUi()
         return;
     }
     RadioModel* radio = model();
-    const PaGainCalibrationRun* run = radio ? radio->paGainCalibrationRun() : nullptr;
-    const CalState state = run ? run->state() : CalState::Idle;
-    const bool active = run && run->isActive();
+    const PaGainCalibrationStatus run =
+        radio ? radio->paGainCalibrationStatus() : PaGainCalibrationStatus{};
+    const CalState state = run.state;
+    const bool active = run.isActive();
+    const bool mine = radio != nullptr && radio->paGainCalibrationMine();
+    // This window at the radio may stop anyone's run.
+    const bool mayStop = mine || (active && radio != nullptr && radio->ownsLocalDsp());
+    const QString blocked = active ? QString() : calibrationBlockedReason();
+    const QString others = tr("Another device is running the PA gain calibration.");
     const bool prompt = state == CalState::AwaitSteps || state == CalState::AwaitFull;
     const bool keying = state == CalState::StepsKeying || state == CalState::FullKeying;
     const bool askKeep = state == CalState::AskKeep;
 
     for (QCheckBox* check : m_calBandChecks) {
         if (check) {
-            check->setEnabled(!active);
+            check->setEnabled(!active && blocked.isEmpty());
+            check->setToolTip(blocked);
         }
     }
-    m_calStartButton->setEnabled(radio != nullptr && !active);
-    m_calGoButton->setEnabled(prompt);
-    m_calSkipButton->setEnabled(prompt);
-    m_calStopButton->setEnabled(prompt || keying);
+    m_calStartButton->setEnabled(radio != nullptr && !active && blocked.isEmpty());
+    m_calStartButton->setToolTip(active ? (mine ? tr("The calibration is running.") : others)
+                                        : blocked);
+    m_calStartButton->setAccessibleDescription(m_calStartButton->toolTip());
+    m_calGoButton->setEnabled(prompt && mine);
+    m_calSkipButton->setEnabled(prompt && mine);
+    m_calStopButton->setEnabled((prompt || keying) && mayStop);
     m_calKeepButton->setVisible(askKeep);
     m_calRevertButton->setVisible(askKeep);
+    m_calKeepButton->setEnabled(mine);
+    m_calRevertButton->setEnabled(mine);
+    const QString idleTip = tr("Press Start first.");
+    for (QPushButton* button : {m_calGoButton, m_calSkipButton}) {
+        button->setToolTip(prompt && mine ? QString()
+                           : active && !mine ? others
+                           : keying ? tr("Wait for this band's readings to finish.")
+                           : !blocked.isEmpty() ? blocked
+                                                : idleTip);
+    }
+    for (QPushButton* button : {m_calKeepButton, m_calRevertButton}) {
+        button->setToolTip(mine ? QString() : others);
+    }
+    m_calStopButton->setToolTip(
+        m_calStopButton->isEnabled() ? tr("Unkey and stop the calibration (Esc).")
+        : active && !mayStop         ? others
+        : !blocked.isEmpty()         ? blocked
+                                     : idleTip);
 
-    const QString band = run ? bandLabel(run->currentBand()) : QString();
-    const QString reason = run ? run->message() : QString();
+    const QString band = bandLabel(run.band);
+    const QString reason = run.message;
     QString text;
     switch (state) {
         case CalState::Idle:
-            text = m_calMessage;
+            text = m_calMessage.isEmpty() ? blocked : m_calMessage;
             break;
         case CalState::AwaitSteps:
             text = tr("%1: drive steps. Press Go to key TUNE from 10 W up to the last step "
@@ -1930,7 +2020,7 @@ void PaGainByBandPage::refreshCalUi()
         case CalState::AwaitFull:
             text = tr("%1: full power. Press Go to key TUNE at %2 W, or Skip band to leave "
                       "this band out; its PA gain values are written only after this step.")
-                       .arg(band).arg(run->targetWatts());
+                       .arg(band).arg(run.targetWatts);
             break;
         case CalState::StepsKeying:
         case CalState::FullKeying:
@@ -1943,29 +2033,40 @@ void PaGainByBandPage::refreshCalUi()
             break;
         case CalState::Done:
             text = reason.isEmpty() ? tr("Calibration finished.") : reason;
+            if (!m_calMessage.isEmpty()) {
+                text = m_calMessage;
+            } else if (!blocked.isEmpty()) {
+                text += QLatin1Char('\n') + blocked;
+            }
             break;
     }
     if (prompt && !reason.isEmpty()) {
         text = reason + QLatin1Char('\n') + text;
     }
+    if (active && !mine) {
+        // Its prompts are for the one who started it.
+        text = askKeep && !reason.isEmpty() ? others + QLatin1Char('\n') + reason : others;
+    } else if (active && !m_calMessage.isEmpty()) {
+        text = m_calMessage + QLatin1Char('\n') + text;
+    }
     m_calPromptLabel->setText(text);
 
-    if (keying && run) {
+    if (keying) {
         const QString phase = state == CalState::FullKeying ? tr("full power") : tr("drive steps");
         m_calProgressLabel->setText(
             tr("%1 | %2 | target %3 W | forward %4 W | SWR %5 | reading %6")
                 .arg(band, phase)
-                .arg(run->targetWatts())
-                .arg(run->liveForwardWatts(), 0, 'f', 1)
-                .arg(run->liveSwr(), 0, 'f', 2)
-                .arg(run->readingCount() + 1));
+                .arg(run.targetWatts)
+                .arg(run.forwardWatts, 0, 'f', 1)
+                .arg(run.swr, 0, 'f', 2)
+                .arg(run.readingCount + 1));
     } else {
         m_calProgressLabel->clear();
     }
 
     QList<QStringList> rows;
-    if (run && state != CalState::Idle) {
-        for (const auto& r : run->results()) {
+    if (state != CalState::Idle) {
+        for (const auto& r : run.results) {
             QString status = calStatusText(r);
             if (r.status == CalStatus::HeadroomReached) {
                 status += QStringLiteral(" (%1 W)").arg(r.fullDriveWatts, 0, 'f', 1);
@@ -2000,8 +2101,9 @@ void PaGainByBandPage::hideEvent(QHideEvent* event)
 {
     SetupPage::hideEvent(event);
     RadioModel* radio = model();
-    const PaGainCalibrationRun* run = radio ? radio->paGainCalibrationRun() : nullptr;
-    if (run && run->isActive() && run->state() != CalState::AskKeep) {
+    // Only the run this window started: another device's goes on.
+    if (radio && radio->paGainCalibrationMine()
+        && radio->paGainCalibrationStatus().state != CalState::AskKeep) {
         radio->requestPaGainCalibrationStop();
     }
 }

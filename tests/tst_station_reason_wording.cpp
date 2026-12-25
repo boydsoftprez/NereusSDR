@@ -1076,11 +1076,17 @@ const QList<ReasonSource>& reasonSources()
           QStringLiteral("sliceHolderWords(taker, WordsPlace::SentenceStart), letter"),
           // Slice control plan Task 17: sliceHolderWords' kind word for a
           // device with no name (DeviceSessionRegistry::kindWord, lowercase).
-          QStringLiteral("kind")},
+          QStringLiteral("kind"),
+          // PA gain calibration: the name of the device, or the Core's own
+          // window, that took the transmitter from a run.
+          QStringLiteral("holder->name.isEmpty() ? deviceNameForStop(holder->deviceId) "
+                         ": holder->name")},
          {// listen(): the Core's own setup error (m_lastError), for its
           // console and log; never sent to an app.
           QStringLiteral("CertificateStore::tlsBackendDiagnostic()"),
           QStringLiteral("m_certificates->lastError()"),
+          // PA gain calibration: RemoteKeying's, TxRefusals' own words.
+          QStringLiteral("m_remoteKeying->calibrationRefusal(keyer)"),
           QStringLiteral("m_openingGate->errorString()"),
           // dropPeer's and sendRejected's parameter, from this file's calls.
           QStringLiteral("reason"),
@@ -1407,6 +1413,10 @@ const QList<ReasonSource>& reasonSources()
           // facade, SliceModel, AlexAntennaFacade, DspAssetService,
           // SliceStreamAllocator), and emitResult's own parameter.
           QStringLiteral("reason"), QStringLiteral("result.reason"),
+          // PA gain calibration: StationServer::paGainCalibrationCommand's
+          // and the run's, both scanned in their own entries.
+          QStringLiteral("m_transmitAccess.paGainCalibration(m_requester, m_sessionOwner, "
+                         "bands, action)"),
           QStringLiteral("refusal"), QStringLiteral("facade->lastActionError()"),
           QStringLiteral("slice->nnrLastError()"), QStringLiteral("accepted ? QString() : reason"),
           // Recording plan Task 11: voiceKeyer.listen's at-once refusal from
@@ -1488,6 +1498,37 @@ const QList<ReasonSource>& reasonSources()
           "RX1_", "DspOptionsBufferSizePhoneRx"},
          2, {},
          {QStringLiteral("m_run->start(levelDbm, frequencyHz)"), QStringLiteral("refused")}},
+        // PA gain calibration: the run's refusals and messages, sent as the
+        // two verbs' results and in radio's paGainCalibration.
+        // The first two texts left out go to the log only. Every insert is a
+        // number of watts, an SWR or a band.
+        {"src/core/PaGainCalibrationRun.cpp", {},
+         {"%1, target %2 W, gain", "[fwd/rev W@ms"}, 20,
+         {QStringLiteral("wattsText(fwd), wattsText(maxPower)"),
+          QStringLiteral("wattsText(fwd), wattsText(stepLimit)"),
+          QStringLiteral("targetWatts()"),
+          QStringLiteral("wattsText(fwd), wattsText(rev)"),
+          QStringLiteral("QString::number(m_liveSwr, 'f', 2), QString::number(limit, 'f', 2)"),
+          QStringLiteral("wattsText(m_keyPeakWatts), wattsText(fwd)"),
+          QStringLiteral("wattsText(lastWatts), wattsText(watts)"),
+          QStringLiteral("wattsText(watts)"),
+          QStringLiteral("bandLabel(band)")},
+         {// PaGainCalibrationService's, scanned below; stopFor's parameter,
+          // from its callers there, in RadioModel and in StationServer.
+          QStringLiteral("m_host->prepare()"), QStringLiteral("m_host->keyTune()"),
+          QStringLiteral("reason")}},
+        // Its words are all TxRefusals' (TxRefusal.cpp).
+        {"src/core/session/RemoteKeying.cpp", {QStringLiteral("calibrationRefusal")}, {}, 0, {},
+         {QStringLiteral("m_sessionGate(command)"),
+          QStringLiteral("m_holder->keyRefusalFor(keyer.deviceId)")}},
+        // Left out: the log's supply reading and the new profile's name.
+        {"src/core/PaGainCalibrationService.cpp", {},
+         {" %1V", " %1A", "AutoCal %1 %2", "%1 (%2)"}, 8,
+         {QStringLiteral("bandLabel(band)")},
+         {QStringLiteral("reason"), QStringLiteral("refusal"),
+          QStringLiteral("unavailableReason()"), QStringLiteral("m_run->start(bands)"),
+          // TxRefusals' own words.
+          QStringLiteral("m_modelHost->keyRefusal()")}},
         // Zero beat: the service's refusals, sent as zeroBeat's result.
         {"src/core/ZeroBeatService.cpp", {},
          {// ZeroBeatRIT's stored values, never shown.
@@ -2342,13 +2383,6 @@ const QList<AppSideReason>& appSideReasons()
         // Setup page only; never sent to an app.
         {"src/core/hotkeys/HotKeyDeviceBindings.cpp", "turnRefusal",
          "a knob binding's refusal, shown on the local Knobs Setup page only"},
-        // PA gain calibration: it runs only from the radio's own window (a
-        // Remote model is refused first), so its refusals show on that
-        // window's PA Gain page and are never sent to an app.
-        {"src/core/PaGainCalibrationService.cpp", "radioRefusal",
-         "the PA gain calibration's refusal, shown on the local PA Gain page only"},
-        {"src/core/PaGainCalibrationService.cpp", "availabilityRefusal",
-         "the PA gain calibration's refusal, shown on the local PA Gain page only"},
         {"src/core/session/RemoteTransmitClient.h", "micSourceReason",
          "this window's pending/refused source getter; Core sentences scanned at their source"},
         {"src/models/RadioModel.cpp", "micSourceChangeReason",
@@ -2438,6 +2472,11 @@ const QList<AppSideReason>& appSideReasons()
         // The same for the CW peak filter's type, bandwidth and gain.
         {"src/models/RadioModel.cpp", "apfShapeUnavailableReason",
          "a remote window's own reason its CW peak filter settings are disabled"},
+        // The same for the PA gain calibration.
+        {"src/models/RadioModel.cpp", "paGainCalibrationUnavailableReason",
+         "a window's own reason its PA gain calibration is disabled"},
+        {"src/core/session/IStationLink.h", "paGainCalibrationUnavailableReason",
+         "a remote window's own reason when its Core cannot take the request"},
         // The same for the watt meter correction for each band.
         {"src/models/RadioModel.cpp", "wattMeterCorrectionUnavailableReason",
          "a remote window's own reason its watt meter corrections are disabled"},

@@ -14,19 +14,29 @@
 #include <QCheckBox>
 #include <QDir>
 #include <QDoubleSpinBox>
+#include <QFontDatabase>
 #include <QGroupBox>
 #include <QLabel>
+#include <QScopeGuard>
+#include <QScrollArea>
+#include <QScrollBar>
+#include <QTimer>
 #include <QPushButton>
 #include <QTableWidget>
 
 #include "FakePaGainCalibrationHost.h"
+#include "fakes/FakeStationLink.h"
 #include "core/HpsdrModel.h"
 #include "core/PaGainCalibrationRun.h"
 #include "core/PaGainCalibrationService.h"
+#include "core/PaGainCalibrationStatus.h"
+#include "core/MoxController.h"
+#include "core/accessories/AlexController.h"
 #include "core/PaProfileManager.h"
 #include "core/RadioStatus.h"
 #include "gui/SetupDialog.h"
 #include "gui/setup/PaSetupPages.h"
+#include "gui/styles/AppTheme.h"
 #include "gui/styles/WorkspacePreview.h"
 #include "models/Band.h"
 #include "models/RadioModel.h"
@@ -104,6 +114,64 @@ bool waitState(const PaGainCalibrationRun& run, State s)
     return run.state() == s;
 }
 
+// The Setup dialog at its smallest size, on PA Gain, over the same bench.
+struct DialogBench {
+    FakePaHost host;
+    RadioModel model;
+    std::unique_ptr<SetupDialog> dialog;
+
+    explicit DialogBench(const PaGainCalibrationRun::Timings& timings = fastTimings())
+    {
+        model.setHpsdrModelForTest(HPSDRModel::ANVELINAPRO3);
+        model.setConnectionStateForTest(ConnectionState::Connected);
+        primeModelWithProfiles(model);
+        model.paGainCalibrationService()->setHostForTest(&host);
+        model.paGainCalibrationService()->setTimingsForTest(timings);
+        dialog = std::make_unique<SetupDialog>(&model);
+        dialog->resize(820, 600);
+        dialog->selectPage(QStringLiteral("PA Gain"));
+        dialog->show();
+        QTest::qWait(50);
+    }
+    ~DialogBench()
+    {
+        dialog.reset();
+        model.requestPaGainCalibrationStop();
+        model.answerPaGainCalibrationKeep(false);
+    }
+    PaGainByBandPage* page() const { return dialog->findChild<PaGainByBandPage*>(); }
+    void showPanel() const
+    {
+        QTest::qWait(50);
+        for (QScrollArea* area : page()->findChildren<QScrollArea*>()) {
+            if (area->objectName() != QStringLiteral("paGainTableFrame")) {
+                area->verticalScrollBar()->setValue(area->verticalScrollBar()->maximum());
+            }
+        }
+    }
+    void start(const QVector<Band>& bands) const
+    {
+        for (int i = 0; i <= int(Band::Band6m); ++i) {
+            page()->calibrationBandCheckForTest(Band(i))->setChecked(bands.contains(Band(i)));
+        }
+        page()->setLoadConfirmedForTest(true);
+        page()->calStartButtonForTest()->click();
+    }
+    // 20 m calibrated, then 17 m stopped (the keep question) or skipped (done).
+    void runOneBand(bool skipLast = false)
+    {
+        host.trueGain[int(Band::Band20m)] = 48.0;
+        start({Band::Band20m, Band::Band17m});
+        page()->calGoButtonForTest()->click();
+        QTRY_COMPARE_WITH_TIMEOUT(model.paGainCalibrationStatus().state, State::AwaitFull, 30000);
+        page()->calGoButtonForTest()->click();
+        QTRY_COMPARE_WITH_TIMEOUT(model.paGainCalibrationStatus().state, State::AwaitSteps, 30000);
+        (skipLast ? page()->calSkipButtonForTest() : page()->calStopButtonForTest())->click();
+        QTRY_COMPARE_WITH_TIMEOUT(model.paGainCalibrationStatus().state,
+                     skipLast ? State::Done : State::AskKeep, 30000);
+    }
+};
+
 }  // namespace
 
 class TstPaGainByBandPageAutoCal : public QObject {
@@ -124,7 +192,12 @@ private slots:
     void escape_is_the_stop_shortcut();
     void hiding_the_page_stops_a_run();
     void hiding_the_page_leaves_the_keep_question_open();
-    void panel_shown_on_anvelina_hidden_on_hl2();
+    void panel_open_on_anvelina_disabled_on_hl2();
+    void the_question_names_the_antenna_ports();
+    void another_devices_run_is_shown_but_not_answered();
+    void use_max_boxes_sit_under_their_heading();
+    void pa_pages_fit_the_smallest_window();
+    void captures();
 };
 
 void TstPaGainByBandPageAutoCal::band_ticks_default_to_all_but_6m()
@@ -165,10 +238,11 @@ void TstPaGainByBandPageAutoCal::core_refusal_is_shown_and_the_panel_stays_idle(
     PaGainByBandPage page(&model);
     page.setLoadConfirmedForTest(true);
     page.calStartButtonForTest()->click();
-    QCOMPARE(model.paGainCalibrationRun()->state(), State::Idle);
+    QVERIFY(!model.paGainCalibrationStatus().isActive());
     QCOMPARE(page.calPromptLabelForTest()->text(),
              QStringLiteral("Connect to the radio before calibrating PA gain."));
-    QVERIFY(page.calStartButtonForTest()->isEnabled());
+    QVERIFY(!page.calStartButtonForTest()->isEnabled());
+    QCOMPARE(page.calStartButtonForTest()->toolTip(), page.calPromptLabelForTest()->text());
     QVERIFY(!page.calGoButtonForTest()->isEnabled());
 }
 
@@ -358,7 +432,70 @@ void TstPaGainByBandPageAutoCal::hiding_the_page_leaves_the_keep_question_open()
     QVERIFY(b.page->calRevertButtonForTest()->isVisible());
 }
 
-void TstPaGainByBandPageAutoCal::panel_shown_on_anvelina_hidden_on_hl2()
+void TstPaGainByBandPageAutoCal::the_question_names_the_antenna_ports()
+{
+    RadioModel model;
+    model.setHpsdrModelForTest(HPSDRModel::ANVELINAPRO3);
+    primeModelWithProfiles(model);
+    PaGainByBandPage page(&model);
+    QString asked = page.calibrationLoadQuestionForTest({Band::Band20m, Band::Band40m});
+    QVERIFY2(asked.startsWith(QStringLiteral(
+                 "Is a 50 ohm dummy load connected to the correct antenna port (ANT1)?")),
+             qPrintable(asked));
+    model.alexControllerMutable().setTxAnt(Band::Band40m, 2);
+    asked = page.calibrationLoadQuestionForTest({Band::Band20m, Band::Band40m});
+    QVERIFY2(asked.contains(QStringLiteral("(ANT1 for 20m; ANT2 for 40m)")), qPrintable(asked));
+    QVERIFY(page.calibrationLoadQuestionForTest({Band::Band40m}).contains(QStringLiteral("(ANT2)")));
+}
+
+// A run a paired device started: this window says so, cannot answer it, and
+// can still stop it.
+void TstPaGainByBandPageAutoCal::another_devices_run_is_shown_but_not_answered()
+{
+    Bench b;
+    KeyerIdentity phone;
+    phone.deviceId = QByteArrayLiteral("some-device");
+    phone.source = PttMode::Manual;
+    b.page->show();
+    QCOMPARE(b.model.paGainCalibrationService()->startFor(phone, {Band::Band20m}), QString());
+    QVERIFY(!b.model.paGainCalibrationMine());
+    QVERIFY(b.page->calPromptLabelForTest()->text().contains(QStringLiteral("Another device")));
+    QVERIFY(!b.page->calStartButtonForTest()->isEnabled());
+    QVERIFY(!b.page->calGoButtonForTest()->isEnabled());
+    QVERIFY(!b.page->calSkipButtonForTest()->isEnabled());
+    QVERIFY(b.page->calGoButtonForTest()->toolTip().contains(QStringLiteral("Another device")));
+    // Closing Setup here does not end it.
+    b.page->hide();
+    QVERIFY(b.run().isActive());
+    b.page->show();
+    QVERIFY(b.page->calStopButtonForTest()->isEnabled());
+    b.page->calStopButtonForTest()->click();
+    QVERIFY(!b.run().isActive());
+}
+
+void TstPaGainByBandPageAutoCal::use_max_boxes_sit_under_their_heading()
+{
+    Bench b;
+    b.page->resize(1800, 900);
+    b.page->show();
+    QVERIFY(QTest::qWaitForWindowExposed(b.page.get()));
+    QLabel* heading = nullptr;
+    for (QLabel* label : b.page->findChildren<QLabel*>()) {
+        if (label->text() == QStringLiteral("Use Max")) {
+            heading = label;
+        }
+    }
+    QVERIFY(heading != nullptr);
+    const QCheckBox* const box = b.page->useMaxPowerCheckForTest(Band::Band20m);
+    const auto center = [&b](const QWidget* w) {
+        return w->mapTo(b.page.get(), w->rect().center()).x();
+    };
+    QVERIFY2(std::abs(center(heading) - center(box)) <= 4,
+             qPrintable(QStringLiteral("heading %1, box %2").arg(center(heading)).arg(center(box))));
+    QVERIFY(heading->width() < 120);
+}
+
+void TstPaGainByBandPageAutoCal::panel_open_on_anvelina_disabled_on_hl2()
 {
     {
         RadioModel model;
@@ -371,10 +508,156 @@ void TstPaGainByBandPageAutoCal::panel_shown_on_anvelina_hidden_on_hl2()
     {
         RadioModel model;
         model.setBoardForTest(HPSDRHW::HermesLite);
+        model.setConnectionStateForTest(ConnectionState::Connected);
         primeModelWithProfiles(model);
         PaGainByBandPage page(&model);
         page.applyCapabilityVisibility(model.boardCapabilities());
-        QVERIFY(!page.calibrationPanelForTest()->isVisibleTo(&page));
+        QVERIFY(page.calibrationPanelForTest()->isVisibleTo(&page));
+        QVERIFY(!page.calStartButtonForTest()->isEnabled());
+        QCOMPARE(page.calPromptLabelForTest()->text(),
+                 QStringLiteral("PA gain calibration is not available on the Hermes Lite 2."));
+        QCOMPARE(page.calStartButtonForTest()->toolTip(), page.calPromptLabelForTest()->text());
+    }
+}
+
+// PA Gain and Watt Meter at the smallest Setup window, idle and with a run's
+// prompt and results: the page never scrolls sideways.
+void TstPaGainByBandPageAutoCal::pa_pages_fit_the_smallest_window()
+{
+    if (QFontDatabase::families().isEmpty()) {
+        QSKIP("no fonts on this platform plugin, so no text widths to measure");
+    }
+    for (const bool workspace : {false, true}) {
+        WorkspacePreview::setEnabledForTest(workspace);
+        const auto undo = qScopeGuard([]() { WorkspacePreview::setEnabledForTest(false); });
+        DialogBench b;
+        const auto check = [&b](const char* when) {
+            QTest::qWait(50);
+            for (QScrollArea* area : b.dialog->findChildren<QScrollArea*>()) {
+                if (area->isVisible() && area->objectName() != QStringLiteral("paGainTableFrame")) {
+                    QVERIFY2(area->horizontalScrollBar()->maximum() == 0,
+                             qPrintable(QStringLiteral("%1: %2 scrolls %3").arg(
+                                 QLatin1String(when), QString::fromLatin1(area->metaObject()->className()))
+                                 .arg(area->horizontalScrollBar()->maximum())));
+                }
+            }
+        };
+        b.dialog->selectPage(QStringLiteral("Watt Meter"));
+        check("Watt Meter");
+        b.dialog->selectPage(QStringLiteral("PA Gain"));
+        check("PA Gain");
+        b.runOneBand();
+        check("PA Gain, asking to keep");
+    }
+}
+
+void TstPaGainByBandPageAutoCal::captures()
+{
+    const QString dir = qEnvironmentVariable("NEREUS_PA_CAL_CAPTURE_DIR");
+    if (dir.isEmpty()) {
+        QSKIP("set NEREUS_PA_CAL_CAPTURE_DIR to save pictures");
+    }
+    QVERIFY(QDir().mkpath(dir));
+    WorkspacePreview::setEnabledForTest(true);
+    applyWorkspacePalette(*qApp);
+    const auto undo = qScopeGuard([]() { WorkspacePreview::setEnabledForTest(false); });
+    const auto save = [&dir](QWidget* w, const char* name) {
+        QTest::qWait(100);
+        QVERIFY(w->grab().save(QDir(dir).filePath(QLatin1String(name) + QStringLiteral(".png"))));
+    };
+    {
+        DialogBench b;
+        b.dialog->selectPage(QStringLiteral("Watt Meter"));
+        save(b.dialog.get(), "watt-meter-820x600");
+        b.dialog->selectPage(QStringLiteral("PA Gain"));
+        save(b.dialog.get(), "pa-gain-top-820x600");
+        b.dialog->resize(1700, 1000);
+        save(b.dialog.get(), "pa-gain-wide");
+        b.dialog->resize(1000, 760);
+        b.showPanel();
+        save(b.dialog.get(), "pa-gain-idle");
+        // The question, from the real Start button, then Cancel.
+        QTimer::singleShot(200, b.dialog.get(), [&save]() {
+            QWidget* box = QApplication::activeModalWidget();
+            if (box) {
+                save(box, "pa-gain-question");
+                box->close();
+            }
+        });
+        b.page()->calStartButtonForTest()->click();
+        QVERIFY(!b.model.paGainCalibrationStatus().isActive());
+        // Copy Bands, with a second profile to copy from.
+        PaProfileManager* const profiles = b.model.paProfileManager();
+        const PaProfile second = *profiles->activeProfile();
+        QVERIFY(profiles->saveProfile(QStringLiteral("Bench 100 W"), second));
+        QTimer::singleShot(200, b.dialog.get(), [&save]() {
+            QWidget* box = QApplication::activeModalWidget();
+            if (box) {
+                save(box, "copy-bands");
+                box->close();
+            }
+        });
+        b.page()->copyBandsButtonForTest()->click();
+        b.start({Band::Band20m});
+        b.showPanel();
+        save(b.dialog.get(), "pa-gain-prompt");
+        b.page()->calStopButtonForTest()->click();
+    }
+    {
+        // Mid-run: the meter holds one reading, so the step stays keyed.
+        PaGainCalibrationRun::Timings slow = fastTimings();
+        slow.capMs = 60000;
+        DialogBench b(slow);
+        b.start({Band::Band20m});
+        b.host.frozenSample = true;
+        b.host.lastForward = 9.2;
+        b.page()->calGoButtonForTest()->click();
+        b.showPanel();
+        save(b.dialog.get(), "pa-gain-keyed");
+        b.page()->calStopButtonForTest()->click();
+    }
+    {
+        DialogBench b;
+        b.host.reflectedRatio = 0.6;
+        b.start({Band::Band20m});
+        b.page()->calGoButtonForTest()->click();
+        QTRY_VERIFY(!b.model.paGainCalibrationStatus().isActive());
+        b.showPanel();
+        save(b.dialog.get(), "pa-gain-stopped");
+    }
+    {
+        DialogBench b;
+        b.runOneBand();
+        b.showPanel();
+        save(b.dialog.get(), "pa-gain-keep");
+    }
+    {
+        DialogBench b;
+        b.runOneBand(/*skipLast=*/true);
+        b.showPanel();
+        save(b.dialog.get(), "pa-gain-finished");
+    }
+    {
+        // A remote window on a Core from before this.
+        RadioModel remote(RadioModel::Role::Remote);
+        remote.setHpsdrModelForTest(HPSDRModel::ANVELINAPRO3);
+        remote.setConnectionStateForTest(ConnectionState::Connected);
+        Test::FakeStationLink link;
+        remote.attachStation(&link);
+        remote.setStationPaGainCalibrationVersion(0);
+        SetupDialog dialog(&remote);
+        dialog.setTransmitPermitted(true, QString());
+        dialog.setStationSettingsAvailable(true, QString());
+        dialog.resize(1000, 760);
+        dialog.selectPage(QStringLiteral("PA Gain"));
+        dialog.show();
+        auto* page = dialog.findChild<PaGainByBandPage*>();
+        QVERIFY(page);
+        QTest::qWait(100);
+        if (auto* area = page->findChild<QScrollArea*>()) {
+            area->ensureWidgetVisible(page->calPromptLabelForTest(), 0, 120);
+        }
+        save(&dialog, "pa-gain-older-core");
     }
 }
 

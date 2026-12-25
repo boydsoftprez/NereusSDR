@@ -29,6 +29,8 @@
 //   coreBuildInfo at 123. Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
 // 2026-12-18: Pin RADE receive selection after the receive leveler.
 //   J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+// 2026-12-25: PA gain calibration: paGainCalibrationVersion at 130,
+//   coreBuildInfo at 131. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-12-25: The watt meter correction: wattMeterCorrectionVersion at 129,
 //   coreBuildInfo at 130. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-12-25: The CW peak filter: apfShapeVersion at 128, coreBuildInfo at 129.
@@ -134,7 +136,8 @@ import Testing
             (127, "anfTuningVersion", "i64"),
             (128, "apfShapeVersion", "i64"),
             (129, "wattMeterCorrectionVersion", "i64"),
-            (130, "coreBuildInfo", "utf8"),
+            (130, "paGainCalibrationVersion", "i64"),
+            (131, "coreBuildInfo", "utf8"),
         ]
         // Core trunk b26112687: sliceAccessVersion reads 3 (the Core's own
         // slice can be taken); nothing moved.

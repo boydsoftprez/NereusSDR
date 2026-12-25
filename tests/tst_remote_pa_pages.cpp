@@ -437,7 +437,7 @@ void TstRemotePaPages::paKeysRefusedOnTheAirForAWindowThatDoesNotTransmit()
 // B5.15: PA Gain in a remote window shows the Core's bank and changes it;
 // the Core's own change shows on the page; on the air a change is refused
 // and the page goes back to the Core's value; the PA gain calibration
-// panel stays hidden.
+// needs the transmit permission.
 void TstRemotePaPages::remotePaGainPageShowsAndChangesTheCoresBank()
 {
     Session s(m_securityDir.path(), this, /*coreUsesProcessSettings=*/false);
@@ -454,8 +454,8 @@ void TstRemotePaPages::remotePaGainPageShowsAndChangesTheCoresBank()
     QDoubleSpinBox* max20 = page.maxPowerSpinForTest(Band::Band20m);
     QGroupBox* autoCal = page.calibrationPanelForTest();
     QVERIFY(combo && gain20 && max20 && autoCal);
-    // The calibration keys the Core's radio: a remote window never shows it.
-    QVERIFY(!autoCal->isVisibleTo(&page));
+    // The calibration panel is there; this page pushed no transmit gate.
+    QVERIFY(autoCal->isVisibleTo(&page));
 
     // Closed until the dialog pushes the version 6 gate, with its reason.
     QVERIFY(!gain20->isEnabled());
@@ -464,9 +464,15 @@ void TstRemotePaPages::remotePaGainPageShowsAndChangesTheCoresBank()
     page.setTransmitPermitted(false, kTransmitReason);
     QVERIFY(gain20->isEnabled() && combo->isEnabled() && !max20->isEnabled());
     QVERIFY(page.newButtonForTest()->isEnabled());
-    // A capability pass does not show the calibration panel.
+    // Without the transmit permission the calibration says so.
     page.applyCapabilityVisibility(s.window.boardCapabilities());
-    QVERIFY(!autoCal->isVisibleTo(&page));
+    QVERIFY(autoCal->isVisibleTo(&page));
+    QTRY_COMPARE(s.window.paGainCalibrationUnavailableReason(), QString());
+    QVERIFY(!page.calStartButtonForTest()->isEnabled());
+    QCOMPARE(page.calStartButtonForTest()->toolTip(), kTransmitReason);
+    page.setTransmitPermitted(true, QString());
+    QVERIFY(page.calStartButtonForTest()->isEnabled());
+    page.setTransmitPermitted(false, kTransmitReason);
     QVERIFY(gain20->isEnabled());
 
     // The Core's values.

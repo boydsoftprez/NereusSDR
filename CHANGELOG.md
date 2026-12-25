@@ -67,21 +67,27 @@
   Power. Each step has its own power limit, and the run unkeys and stops on
   high SWR, too much power, no power, or power that disappears. The results go
   into a new profile, never the one you started from. Thanks to Simo (IU3QEZ).
+- Run **PA Gain Calibration** from a remote window that may transmit. The Core
+  does the work and stops, unkeys and puts everything back if that window goes
+  away, loses permission, or another device takes transmit. It needs an
+  updated Core. Pressing MOX, TUNE, PTT or a key also ends the run without
+  transmitting. Before it starts, it names the antenna port that needs the
+  dummy load.
 - **Copy Bands** on the same page copies the bands you choose from another PA
   profile into the active one. Thanks to Simo (IU3QEZ).
 - The old **Auto-Calibrate** box on that page is gone. While ticked, it saved
   any forward power reading into the gain table, so it could leave the table
   wrong. If you ever ticked it, check your table. **Reset Defaults** brings
   back the factory values. Thanks to Joe Torrey (WD5Y).
+- In a wide window, the **Use Max** heading on that page sits over its boxes.
+  The line that said PureSignal can re-tune the gain table is gone, because it
+  never does.
 - **Max W** and **Use Max** on the same page are grayed out. They never
   limited power. The RF Power and Tune limits do. Your saved values are kept.
 
 ### Radio control
 
 - **Switch CW break-in and QSK, and set the CW speed**, from a key, a MIDI
-- In a wide window, the **Use Max** heading on that page sits over its boxes.
-  The line that said PureSignal can re-tune the gain table is gone, because it
-  never does.
   controller or a deck. New actions also cover the peak filter, RIT, XIT, the
   filter's width, shift and edges, and CWL and CWU. None has a default key.
   Thanks to Simo (IU3QEZ).

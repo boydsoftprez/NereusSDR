@@ -86,6 +86,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25: startPaGainCalibration and paGainCalibration.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-07  Simo / IU3QEZ       Zero beat: the zeroBeat verb
 //                                    (zeroBeatVersion 1), a slice verb.
 //                                    AI-assisted via Anthropic Claude Code.
@@ -275,6 +277,7 @@
 #include <QHash>
 #include <QJsonObject>
 #include <QSet>
+#include <QVector>
 
 #include <functional>
 #include <optional>
@@ -282,6 +285,7 @@
 
 #include "core/SupportBundle.h"
 #include "core/session/RemoteKeying.h"
+#include "models/Band.h"
 #include "core/session/RemoteMicSource.h"
 #include "core/session/SessionMessages.h"
 #include "core/session/StationDevicesFacade.h"
@@ -551,6 +555,13 @@ public:
         std::function<SessionMessage(const SessionMessage& invoke, const QString& owner,
                                      const QByteArray& requester, const CwRequest& request)>
             cw;
+        /// PA gain calibration (paGainCalibrationVersion 1): the start
+        /// (`bands` not empty) or an answer (`action`) from `requester` on
+        /// the session `owner`. Empty when done, or why not. Unset, both
+        /// are refused stationReceiveOnly.
+        std::function<TxRefusal(const QByteArray& requester, const QString& owner,
+                                const QVector<Band>& bands, const QByteArray& action)>
+            paGainCalibration;
     };
     void setTransmitAccess(TransmitAccess access) { m_transmitAccess = std::move(access); }
     /// iPhone app Task 74 (R-IOS-30): the Core's confirm step, which
@@ -764,6 +775,8 @@ private:
     // requestCancelLevelCalibration).
     void handleStartLevelCalibration(const NereusSDR::SessionMessage& invoke);
     void handleCancelLevelCalibration(const NereusSDR::SessionMessage& invoke);
+    // PA gain calibration: startPaGainCalibration and paGainCalibration.
+    void handlePaGainCalibration(const NereusSDR::SessionMessage& invoke);
     // Zero beat (zeroBeatVersion 1): Thetis's zero beat on a slice
     // (RadioModel::requestZeroBeat).
     void handleZeroBeat(const NereusSDR::SessionMessage& invoke);

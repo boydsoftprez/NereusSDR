@@ -1,6 +1,8 @@
 // 2026-09-27: validate transmit-region writes and shared confirmations.
 // J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // Modification history (NereusSDR):
+//   2026-12-25: PA gain calibration for a device, and every way it ends.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - The watt meter correction for each band
 //                (wattMeterCorrectionVersion 1), and its value check. J.J.
 //                Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -1333,6 +1335,7 @@
 #include "core/recordings/RecordingService.h"
 #include "core/session/RecordingsFacade.h"
 #include "core/session/PaProfilesFacade.h"
+#include "core/PaGainCalibrationService.h"
 #include "core/PaProfileManager.h"
 #include "core/session/StationDevicesFacade.h"
 #include "core/session/CoreAddresses.h"
@@ -1928,6 +1931,8 @@ constexpr PeerOnlyProperty kPeerOnlyProperties[] = {
     {"RadioModel", "radio", false, "levelCalPercent", "levelCalibration"},
     {"RadioModel", "radio", false, "levelCalMessage", "levelCalibration"},
     {"RadioModel", "radio", false, "levelCalSucceeded", "levelCalibration"},
+    // The Core's PA gain calibration run (paGainCalibrationVersion 1).
+    {"RadioModel", "radio", false, "paGainCalibration", "paGainCalibration"},
     // Why the receive low-pass on chain 0's input is held, and the slice
     // holding it (rxFilterLowPassVersion 1, shared-input filters ruling (d)).
     {"RadioModel", "radio", false, "rxFilter0LowPassReason", "rxFilterLowPass"},
@@ -3455,6 +3460,15 @@ StationServer::StationServer(RadioModel* radioModel, AppSettings& settings,
                 &RadioModel::reportTransmitHolderChanged);
         connect(m_remoteKeying.get(), &RemoteKeying::pendingKeyEnded, m_radioModel,
                 &RadioModel::retryOwedAmpRestore);
+        // PA gain calibration: a run a device started keys as that device,
+        // and is watched as its keys are.
+        if (PaGainCalibrationService* calibration = m_radioModel->paGainCalibrationService()) {
+            calibration->setRemoteKey([this](const KeyerIdentity& keyer) {
+                return m_remoteKeying->tuneForCalibration(keyer);
+            });
+            connect(m_radioModel, &RadioModel::paGainCalStateChanged, this,
+                    &StationServer::followPaGainCalibration);
+        }
         // Task 77 fix round 4: a device's tunerTune that ended without
         // keying: that device is told why (about its own request: no `by`
         // keys, no Take it back).
@@ -3520,6 +3534,8 @@ StationServer::StationServer(RadioModel* radioModel, AppSettings& settings,
                     m_radioModel->cancelRemoteCw(epoch);
                     m_radioModel->catchUpTransmitCut(message);
                 }
+                // PA gain calibration: its run ends keyed or at a prompt.
+                abandonPaGainCalibrationOf(deviceId, message);
                 disarmVoxArmedBy(deviceId, m_watchdogVoxOffWhy != nullptr
                                                ? m_watchdogVoxOffWhy
                                                : "its link went quiet");
@@ -3764,6 +3780,8 @@ StationServer::StationServer(RadioModel* radioModel, AppSettings& settings,
         if (!stopText.isEmpty() && m_radioModel) {
             m_radioModel->stopAllTx(stopText);
         }
+        abandonPaGainCalibrationOf(
+            id, QStringLiteral("Stopped: the device running it was removed from the Core."));
         // iPhone app plan Task 34 (ruling 8.15): a revoked device's hold
         // on transmit is released through a transfer to nobody.
         if (m_transmitHolder) {
@@ -4863,6 +4881,11 @@ StationServer::StationServer(RadioModel* radioModel, AppSettings& settings,
                                     waitUs / 1000, watched);
             }
         };
+        // PA gain calibration: the start and the answers.
+        access.paGainCalibration = [this](const QByteArray& requester, const QString& owner,
+                                          const QVector<Band>& bands, const QByteArray& action) {
+            return paGainCalibrationCommand(requester, owner, bands, action);
+        };
         // Task 77 (ruling 7.7): the transmitter's own settings are the
         // holder's while transmit is held.
         // On the air, ruling 7.4's words come first. A receive-only Core
@@ -5190,6 +5213,17 @@ StationServer::StationServer(RadioModel* radioModel, AppSettings& settings,
 
 StationServer::~StationServer()
 {
+    // PA gain calibration: a device's run ends with the server its device is
+    // on, while the server can still stop it.
+    if (m_radioModel) {
+        disconnect(m_radioModel, &RadioModel::paGainCalStateChanged, this, nullptr);
+        if (PaGainCalibrationService* calibration = m_radioModel->paGainCalibrationServiceOrNull()) {
+            if (calibration->isActive() && !calibration->starter().isStation()) {
+                calibration->abandon(QStringLiteral("Stopped: the Core closed its connections."));
+            }
+            calibration->setRemoteKey({});
+        }
+    }
     // Remote transmit cut off the main thread: nothing the guard's cut
     // reaches may go first. The cut lets go of this object and the line,
     // then the guard stops and joins its thread. A receipt hook still
@@ -11869,6 +11903,7 @@ TxDecision StationServer::txDecisionFor(SessionTransport* transport) const
 
 void StationServer::publishTxPermitted()
 {
+    checkPaGainCalibrationAccess();
     // A session learns its txPermitted in `capabilities`, sent again (as
     // the display allowance's are, section 5.2) only when the value
     // changed. Not before its snapshot is complete: until then it is false
@@ -11893,6 +11928,117 @@ void StationServer::publishTxPermitted()
 }
 
 // ── iPhone app plan Task 37: the watchdog, starvation and VOX ─────────────
+
+// ── PA gain calibration (paGainCalibrationVersion 1) ─────────────────────
+
+TxRefusal StationServer::paGainCalibrationCommand(const QByteArray& requester,
+                                                  const QString& owner,
+                                                  const QVector<Band>& bands,
+                                                  const QByteArray& action)
+{
+    const auto plain = [](const QString& text) {
+        TxRefusal refusal;
+        refusal.text = text;
+        return refusal;
+    };
+    PaGainCalibrationService* const calibration =
+        m_radioModel ? m_radioModel->paGainCalibrationService() : nullptr;
+    if (calibration == nullptr || !m_remoteKeying || requester.isEmpty()) {
+        return TxRefusals::notReady();
+    }
+    KeyerIdentity keyer;
+    keyer.deviceId = requester;
+    keyer.source = PttMode::Manual;
+    keyer.session = owner;
+    if (!bands.isEmpty()) {
+        if (const TxRefusal refusal = m_remoteKeying->calibrationRefusal(keyer);
+            !refusal.isEmpty()) {
+            return refusal;
+        }
+        return plain(calibration->startFor(keyer, bands));
+    }
+    if (!calibration->isActive()) {
+        return plain(QStringLiteral("No PA gain calibration is running."));
+    }
+    if (!calibration->startedBy(keyer)) {
+        return plain(QStringLiteral("Another device is running the PA gain calibration."));
+    }
+    if (action == "go") {
+        // Its own refusal, if any, is the run's message at the prompt.
+        calibration->go();
+    } else if (action == "skip") {
+        calibration->skip();
+    } else if (action == "stop") {
+        calibration->stop();
+    } else {
+        calibration->answerKeep(action == "keep");
+    }
+    return {};
+}
+
+void StationServer::followPaGainCalibration()
+{
+    const PaGainCalibrationService* const calibration =
+        m_radioModel ? m_radioModel->paGainCalibrationServiceOrNull() : nullptr;
+    if (calibration == nullptr || !m_txWatchdog) {
+        return;
+    }
+    const QByteArray device = calibration->isActive() && !calibration->starter().isStation()
+        ? calibration->starter().deviceId
+        : QByteArray();
+    if (device == m_watchedCalibrationDevice) {
+        return;
+    }
+    const QByteArray was = std::exchange(m_watchedCalibrationDevice, device);
+    m_txWatchdog->setRunActive(was, false);
+    m_txWatchdog->setRunActive(device, true);
+}
+
+void StationServer::abandonPaGainCalibrationOf(const QByteArray& deviceId, const QString& reason)
+{
+    PaGainCalibrationService* const calibration =
+        m_radioModel ? m_radioModel->paGainCalibrationServiceOrNull() : nullptr;
+    if (calibration != nullptr && calibration->isActive() && !deviceId.isEmpty()
+        && calibration->starter().deviceId == deviceId) {
+        calibration->abandon(reason);
+    }
+}
+
+void StationServer::checkPaGainCalibrationAccess()
+{
+    PaGainCalibrationService* const calibration =
+        m_radioModel ? m_radioModel->paGainCalibrationServiceOrNull() : nullptr;
+    if (calibration == nullptr || !calibration->isActive()) {
+        return;
+    }
+    const KeyerIdentity starter = calibration->starter();
+    if (m_transmitHolder) {
+        const auto holder = m_transmitHolder->holder();
+        if (holder && holder->deviceId != starter.deviceId) {
+            calibration->stopFor(QStringLiteral("Stopped: %1 took the transmitter.")
+                                     .arg(holder->name.isEmpty()
+                                              ? deviceNameForStop(holder->deviceId)
+                                              : holder->name));
+            return;
+        }
+    }
+    if (starter.isStation()) {
+        return;
+    }
+    const quint64 sessionId = sessionIdOfOwner(starter.session);
+    for (auto it = m_peers.cbegin(); it != m_peers.cend(); ++it) {
+        if (it->sessionId == sessionId && it->sessionDeviceId == starter.deviceId) {
+            StationTxGate sessionOnly;
+            sessionOnly.setRemoteTransmitAllowed(m_txGate.remoteTransmitAllowed());
+            const TxDecision decision = sessionOnly.decide(peerInfoFor(it.key()));
+            if (!decision.permitted) {
+                calibration->abandon(QStringLiteral("Stopped: ") + decision.refusal.text);
+            }
+            return;
+        }
+    }
+    calibration->abandon(RemoteTxWatchdog::stopMessage(deviceNameForStop(starter.deviceId)));
+}
 
 void StationServer::followKeyedForWatchdog()
 {
@@ -12755,7 +12901,14 @@ void StationServer::watchUnstartedTake(quint64 epoch)
             m_radioModel ? m_radioModel->twoToneController() : nullptr;
         // Task 77: a Tuner Genius autotune keys once the amplifier is in
         // standby (up to 1.5 s), so its take is still starting meanwhile.
-        const bool starting = (twoTone != nullptr && twoTone->isActivationInFlight())
+        // PA gain calibration: its device keeps transmit from the start to
+        // the first Go, and between two readings.
+        const PaGainCalibrationService* calibration =
+            m_radioModel ? m_radioModel->paGainCalibrationServiceOrNull() : nullptr;
+        const bool calibrating = calibration != nullptr && calibration->isActive()
+            && m_transmitHolder->isHeldBy(calibration->starter().deviceId);
+        const bool starting = calibrating
+            || (twoTone != nullptr && twoTone->isActivationInFlight())
             || (m_radioModel && m_radioModel->isTgxlAutotuneInProgress());
         if (moxOn || starting) {
             QTimer::singleShot(kUnstartedTakeRecheckMs, this,
@@ -16028,6 +16181,8 @@ StationCapabilities StationServer::buildCapabilitiesFor(SessionTransport* transp
                 peerGetsFeatureProperties(transport, QByteArrayLiteral("apfShape")) ? 1 : 0;
             caps.wattMeterCorrectionVersion =
                 peerGetsFeatureProperties(transport, QByteArrayLiteral("wattMeterCorrection")) ? 1 : 0;
+            caps.paGainCalibrationVersion =
+                peerGetsFeatureProperties(transport, QByteArrayLiteral("paGainCalibration")) ? 1 : 0;
             caps.rxMeterStampsVersion =
                 peerGetsFeatureProperties(transport, QByteArrayLiteral("rxMeterStamps")) ? 1 : 0;
             caps.usbBcdVersion = peerGetsFeatureProperties(transport, QByteArrayLiteral("usbBcd"))

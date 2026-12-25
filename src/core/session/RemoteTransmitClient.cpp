@@ -6,6 +6,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25: PA gain calibration: keepalives for a run of this window.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-05: Hot keys (R-HK-13), remote dot and dash: setCwPaddle.
 //               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-10-27: Add approved remote CW hold/activity integration for
@@ -195,6 +197,15 @@ void RemoteTransmitClient::setVoiceMessageSending(bool sending)
     refreshKeepalive();
 }
 
+void RemoteTransmitClient::setCalibrationRunning(bool running)
+{
+    if (m_calibrationRunning == running) {
+        return;
+    }
+    m_calibrationRunning = running;
+    refreshKeepalive();
+}
+
 quint32 RemoteTransmitClient::keepaliveEpoch() const
 {
     if (m_screen.phase == Phase::On && m_screen.epoch != 0) {
@@ -212,7 +223,7 @@ void RemoteTransmitClient::refreshKeepalive()
 {
     const bool wanted = m_available
         && (micKeyDown() || holdsTransmit() || m_tuneAsked || m_twoToneAsked || m_voxArmed || m_cwPending || m_cwEpoch != 0
-            || m_voiceMessageSending);
+            || m_voiceMessageSending || m_calibrationRunning);
     if (wanted == m_keepaliveTimer.isActive()) {
         return;
     }

@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25: PA gain calibration run by the Core for this window.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - The watt meter correction for each band: declares
 //                wattMeterCorrection. J.J. Boyd (KG4VCF), AI-assisted via
 //                Anthropic Claude Code.
@@ -1152,6 +1154,9 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
     // Setup > PA > Watt Meter shows and sets the watt meter correction for
     // each band (wattMeterCorrectionVersion 1).
     m_declaredFeatures.insert(QByteArrayLiteral("wattMeterCorrection"), 1);
+    // Setup > PA > PA Gain starts and answers the Core's PA gain
+    // calibration (paGainCalibrationVersion 1).
+    m_declaredFeatures.insert(QByteArrayLiteral("paGainCalibration"), 1);
     m_declaredFeatures.insert(QByteArrayLiteral("hfAuto"), 1);
     if (auto* input = radioModel ? radioModel->findChild<HfAutoMonitor*>() : nullptr) {
         connect(input, &HfAutoMonitor::readCore, this, [this, input] {
@@ -1425,6 +1430,8 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
         // the Core's watchdog does not cut it (a dead window still is).
         connect(radioModel->recordingsFacade(), &RecordingsFacade::changed, this,
                 [this]() { followVoiceMessageSending(); });
+        connect(radioModel, &RadioModel::paGainCalStateChanged, this,
+                [this]() { followPaGainCalibration(); });
         // A refused press is shown in the Core's words, where a local
         // refusal shows (MainWindow's toast; the buttons follow the Core).
         const QPointer<RadioModel> model(radioModel);
@@ -2499,6 +2506,7 @@ void StationClient::attachTransport(SessionTransport* transport, const QString& 
     m_capabilities.anfTuningVersion = 0;
     m_capabilities.apfShapeVersion = 0;
     m_capabilities.wattMeterCorrectionVersion = 0;
+    m_capabilities.paGainCalibrationVersion = 0;
     if (m_radioModel) {
         m_radioModel->setStationRadeAutoEnabled(false);
         m_radioModel->setStationRadeV2Enabled(false);
@@ -2734,6 +2742,7 @@ void StationClient::endSession(const QString& reason, bool attemptReconnect,
     m_capabilities.anfTuningVersion = 0;
     m_capabilities.apfShapeVersion = 0;
     m_capabilities.wattMeterCorrectionVersion = 0;
+    m_capabilities.paGainCalibrationVersion = 0;
     if (m_radioModel) {
         m_radioModel->setStationRadeAutoEnabled(false);
         m_radioModel->setStationRadeV2Enabled(false);
@@ -2958,6 +2967,7 @@ void StationClient::endSession(const QString& reason, bool attemptReconnect,
         m_radioModel->clearStationBandOutputs();
         m_radioModel->clearStationAlexLpf();
         m_radioModel->clearStationLevelCal();
+        m_radioModel->clearStationPaGainCalibration();
         m_radioModel->clearStationRadioSpeaker();
         m_radioModel->clearStationCoreSpeaker();
         for (SliceModel* slice : m_radioModel->slices()) {
@@ -5823,6 +5833,9 @@ bool StationClient::applyClientOnlyProperty(QObject* target, const QByteArray& c
         if (m_radioModel->applyStationLevelCalValue(propertyName, native)) {
             return true;
         }
+        if (propertyName == "paGainCalibration") {
+            return m_radioModel->applyStationPaGainCalibration(native.toString());
+        }
         // Radio speaker (radioSpeakerVersion 1): the two reports, read-only
         // on the wire, set as the Core sent them.
         if (m_radioModel->applyStationRadioSpeakerValue(propertyName, native)) {
@@ -6979,6 +6992,30 @@ StationClient::CommandOutcome StationClient::requestCancelLevelCalibration()
     }
     return sendCommand("cancelLevelCalibration", -1, {},
                        QStringLiteral("the level calibration cancel"));
+}
+
+bool StationClient::paGainCalibrationAvailable() const
+{
+    return stationLinkReady() && m_agreedMinor >= kRadioIdentitySessionProtocolMinor
+        && m_capabilities.paGainCalibrationVersion >= 1;
+}
+
+StationClient::CommandOutcome StationClient::requestStartPaGainCalibration(const QString& bands)
+{
+    if (!paGainCalibrationAvailable()) {
+        return IStationLink::requestStartPaGainCalibration(bands);
+    }
+    return sendCommand("startPaGainCalibration", -1, { stringArgument("bands", bands) },
+                       QStringLiteral("the PA gain calibration"));
+}
+
+StationClient::CommandOutcome StationClient::requestPaGainCalibrationAction(const QString& action)
+{
+    if (!paGainCalibrationAvailable()) {
+        return IStationLink::requestPaGainCalibrationAction(action);
+    }
+    return sendCommand("paGainCalibration", -1, { stringArgument("action", action) },
+                       QStringLiteral("the PA gain calibration"));
 }
 
 bool StationClient::dspInfoAvailable() const
@@ -10080,6 +10117,16 @@ QList<QByteArray> StationClient::mirroredObjectKeys() const
 QObject* StationClient::mirroredObject(const QByteArray& objectKey) const
 {
     return m_objects.value(objectKey).data();
+}
+
+void StationClient::followPaGainCalibration()
+{
+    // The Core keys the radio as this window for the whole calibration,
+    // prompts and pauses included, and ends it when the window goes quiet.
+    if (m_remoteTransmit != nullptr) {
+        m_remoteTransmit->setCalibrationRunning(
+            m_radioModel != nullptr && m_radioModel->paGainCalibrationMine());
+    }
 }
 
 void StationClient::followVoiceMessageSending()

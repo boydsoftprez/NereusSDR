@@ -847,6 +847,10 @@ std::optional<QList<QByteArray>> liveSessionWire(
                                   // The watt meter correction:
                                   // wattMeterCorrectionVersion.
                                   {"wattMeterCorrection", 1},
+                                  // PA gain calibration from a window:
+                                  // paGainCalibrationVersion and radio's
+                                  // paGainCalibration.
+                                  {"paGainCalibration", 1},
                                   {"hfAuto", 1}, {"audioTools", 1}, {"usbBcd", 1},
                                   {"nnrLoadWarning", 1},
                                   // NSDC v2: displayCodecVersion and the
@@ -980,6 +984,8 @@ QJsonArray captureCapabilities()
     // The watt meter correction: sent to a peer that declared
     // wattMeterCorrection.
     caps.wattMeterCorrectionVersion = 1;
+    // PA gain calibration: sent to a peer that declared paGainCalibration.
+    caps.paGainCalibrationVersion = 1;
     // Capture the maximum negotiated surface. An individual Core can
     // omit the optional providers in its StationServer capabilities.
     caps.hfAutoVersion = 1;

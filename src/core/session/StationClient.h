@@ -208,6 +208,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25: PA gain calibration run by the Core for this window.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-07: Zero beat: declares zeroBeat; zeroBeatAvailable and
 //               requestZeroBeat (verb zeroBeat, zeroBeatVersion 1). Simo
 //               (IU3QEZ), AI-assisted via Anthropic Claude Code.
@@ -1639,6 +1641,12 @@ public:
     CommandOutcome requestStartLevelCalibration(float levelDbm, double frequencyHz,
                                                 int sliceId) override;
     CommandOutcome requestCancelLevelCalibration() override;
+    /// PA gain calibration: the Core runs it for this window
+    /// (paGainCalibrationVersion 1, sent only to one that declared
+    /// paGainCalibration).
+    bool paGainCalibrationAvailable() const override;
+    CommandOutcome requestStartPaGainCalibration(const QString& bands) override;
+    CommandOutcome requestPaGainCalibrationAction(const QString& action) override;
     /// Zero beat: the Core offers the zeroBeat verb (zeroBeatVersion 1, sent
     /// only to a window that declared zeroBeat).
     bool zeroBeatAvailable() const override;
@@ -2140,6 +2148,8 @@ private:
     // Recording plan Task 11: keepalives while the Core's voice keyer sends
     // this window's message (voiceKeyer.sending names it).
     void followVoiceMessageSending();
+    // PA gain calibration: the same for a run this window started.
+    void followPaGainCalibration();
     bool m_tokenSliceAccessForTest = false;
     /// Take-over parity: the sliceAccess version the hello declares.
     /// Core-slice take-over: 3, the Core's own slice may be taken.

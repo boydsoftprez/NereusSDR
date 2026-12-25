@@ -7,6 +7,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25: setRunActive: a PA gain calibration is watched as a key is.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-27: Add approved remote CW hold/activity integration for
 //               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-09-25: original implementation for NereusSDR by J.J. Boyd
@@ -133,7 +135,7 @@ void RemoteTxWatchdog::setKeyed(const QByteArray& deviceId, bool keyed, quint32 
 void RemoteTxWatchdog::releaseRead(const QByteArray& deviceId)
 {
     const auto it = m_devices.find(deviceId);
-    if (it == m_devices.end() || it->keyed || it->cwActive || !it->voxArmed) {
+    if (it == m_devices.end() || it->keyed || it->cwActive || !(it->voxArmed || it->runActive)) {
         return;
     }
     // Maintainer's ruling, 2026-11-05, narrowing G-73's "no arriving packet
@@ -147,6 +149,26 @@ void RemoteTxWatchdog::releaseRead(const QByteArray& deviceId)
 void RemoteTxWatchdog::setVoxArmed(const QByteArray& deviceId, bool armed)
 {
     update(deviceId, false, false, 0, armed, true);
+}
+
+void RemoteTxWatchdog::setRunActive(const QByteArray& deviceId, bool active)
+{
+    if (deviceId.isEmpty()) {
+        return;
+    }
+    auto it = m_devices.find(deviceId);
+    if (it == m_devices.end()) {
+        if (!active) {
+            return;
+        }
+        Watch watch;
+        watch.lastMs = now();
+        it = m_devices.insert(deviceId, watch);
+    } else if (it->runActive == active) {
+        return;
+    }
+    it->runActive = active;
+    update(deviceId, false, false, 0, false, false);
 }
 
 void RemoteTxWatchdog::update(const QByteArray& deviceId, bool keyed, bool keyedChanged,
@@ -176,7 +198,7 @@ void RemoteTxWatchdog::update(const QByteArray& deviceId, bool keyed, bool keyed
     if (holdEnds) {
         watch.held = false;
     }
-    if (!watch.keyed && !watch.voxArmed && !watch.cwActive) {
+    if (!watch.keyed && !watch.voxArmed && !watch.cwActive && !watch.runActive) {
         if (wasWatched) {
             m_devices.erase(it);
             qCDebug(lcDsp) << "Transmit watchdog: no longer watching" << deviceId.toHex().constData();

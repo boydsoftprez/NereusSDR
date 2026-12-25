@@ -22,7 +22,9 @@
 
 #include <QtTest/QtTest>
 #include <QCheckBox>
+#include <QGroupBox>
 #include <QLabel>
+#include <QPushButton>
 
 #include "core/BoardCapabilities.h"
 #include "core/HpsdrModel.h"
@@ -62,7 +64,7 @@ private slots:
     // ── D3: chkAutoPACalibrate visibility per allowsAutoPaCalibrate ────────
     // From Thetis setup.cs:19920 [v2.10.3.15] //N1GP G2E added:
     //   chkAutoPACalibrate.Visible = false  (G2E case)
-    void anan_g2e_hides_auto_calibrate_checkbox();
+    void anan_g2e_disables_the_calibration();
     void standard_board_shows_auto_calibrate_checkbox();
 
     // ── D4: chkBypassANANPASettings visibility per showsBypassPaSettingsUi ─
@@ -317,11 +319,11 @@ void TstPaSetupPerSkuVisibility::andromeda_sku_shows_ganymede_warning()
 //
 // From Thetis setup.cs:19920 [v2.10.3.15] //N1GP G2E added:
 //   chkAutoPACalibrate.Visible = false  (in the ANAN_G2E radio-model case)
-// G2E: allowsAutoPaCalibrate=false  → calibration panel hidden.
+// G2E: allowsAutoPaCalibrate=false  → calibration panel disabled.
 // Standard boards: allowsAutoPaCalibrate=true (default) → panel visible.
 
-// G2E-like caps (allowsAutoPaCalibrate=false) must hide the checkbox.
-void TstPaSetupPerSkuVisibility::anan_g2e_hides_auto_calibrate_checkbox()
+// G2E-like caps (allowsAutoPaCalibrate=false) must disable the panel.
+void TstPaSetupPerSkuVisibility::anan_g2e_disables_the_calibration()
 {
     PaGainByBandPage page(/*model=*/nullptr);
     BoardCapabilities caps = makeCapsForVisibility(/*hasPa=*/true, /*rxOnly=*/false,
@@ -332,10 +334,12 @@ void TstPaSetupPerSkuVisibility::anan_g2e_hides_auto_calibrate_checkbox()
 
     auto* check = page.calibrationPanelForTest();
     QVERIFY2(check != nullptr, "m_calPanel must exist");
-    // Use isVisibleTo(&page) so we test visibility relative to the page
-    // widget rather than the full ancestor chain (page is unshown in tests).
-    QVERIFY2(!check->isVisibleTo(&page),
-             "G2E (allowsAutoPaCalibrate=false) must hide the PA gain calibration panel");
+    // NereusSDR disables it with the reason instead of hiding it.
+    QVERIFY(check->isVisibleTo(&page));
+    QVERIFY(!page.calStartButtonForTest()->isEnabled());
+    QCOMPARE(page.calPromptLabelForTest()->text(),
+             QStringLiteral("PA gain calibration is not available on this radio."));
+    QCOMPARE(page.calStartButtonForTest()->toolTip(), page.calPromptLabelForTest()->text());
 }
 
 // Standard board (allowsAutoPaCalibrate=true) must leave the checkbox visible.

@@ -3310,6 +3310,10 @@ void MoxController::onMicPttFromRadio(bool pressed)
         if (transmitBlocked()) {
             const TxRefusal blocked = transmitBlockRefusal();
             reportRefusal(blocked.text, blocked, /*quiet=*/false);
+        } else if (interceptKey()) {
+            // PA gain calibration: the press ends the other device's run. It
+            // takes nothing and keys nothing; the next press takes transmit.
+            if (!scopeOwner) { return; }
         } else {
             const KeyingAnswer answer =
                 m_keyingGate(PttMode::Mic, KeyerIdentity::station(PttMode::Mic));

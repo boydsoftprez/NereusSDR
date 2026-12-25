@@ -6,6 +6,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25: startPaGainCalibration and paGainCalibration.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-07  Simo / IU3QEZ       Zero beat: the zeroBeat verb
 //                                    (zeroBeatVersion 1), a slice verb.
 //                                    AI-assisted via Anthropic Claude Code.
@@ -456,6 +458,7 @@
 #include <optional>
 #include "core/SpotSourceHost.h"
 #include "core/LogCategories.h"
+#include "core/PaGainCalibrationStatus.h"
 #include "core/station/StationRadios.h"
 #include "core/AppSettings.h"
 #include "core/SettingsHygiene.h"
@@ -1324,6 +1327,12 @@ const QList<CommandVerbSpec>& SessionCommandDispatcher::verbSpecs()
          "radioHardwareVersion", 12, kRadioIdentitySessionProtocolMinor},
         {"cancelLevelCalibration", {}, "radioHardwareVersion", 12,
          kRadioIdentitySessionProtocolMinor},
+        // PA gain calibration: the Core's run over the named bands, and the
+        // answers of the device that started it.
+        {"startPaGainCalibration", {arg("bands", kUtf8)}, "paGainCalibrationVersion", 1,
+         kRadioIdentitySessionProtocolMinor},
+        {"paGainCalibration", {arg("action", kUtf8)}, "paGainCalibrationVersion", 1,
+         kRadioIdentitySessionProtocolMinor},
         // Zero beat: Thetis's zero beat on one slice, run by the Core.
         {"zeroBeat", {arg("sliceId", kInt)}, "zeroBeatVersion", 1,
          kRadioIdentitySessionProtocolMinor},
@@ -2068,6 +2077,9 @@ void SessionCommandDispatcher::dispatch(const SessionMessage& invoke)
         handleStartLevelCalibration(invoke);
     } else if (invoke.commandVerb == "cancelLevelCalibration") {
         handleCancelLevelCalibration(invoke);
+    } else if (invoke.commandVerb == "startPaGainCalibration"
+               || invoke.commandVerb == "paGainCalibration") {
+        handlePaGainCalibration(invoke);
     } else if (invoke.commandVerb == "zeroBeat") {
         handleZeroBeat(invoke);
     } else if (invoke.commandVerb == "dsp.filterResponse") {
@@ -2278,6 +2290,47 @@ void SessionCommandDispatcher::handleTxMicSource(const SessionMessage& invoke)
     const QString owner = m_sessionOwner;
     const auto result = m_transmitAccess.micSource(invoke, owner, m_requester, source);
     emitResultAs(owner, result);
+}
+
+// PA gain calibration (paGainCalibrationVersion 1): the Core keys TUNE on
+// each band as the device that started it, by that device's own transmit
+// rules (StationServer, RemoteKeying). This reads the arguments.
+void SessionCommandDispatcher::handlePaGainCalibration(const SessionMessage& invoke)
+{
+    QVector<Band> bands;
+    QByteArray action;
+    bool readable = false;
+    QString text;
+    if (invoke.commandVerb == "startPaGainCalibration") {
+        if (hasExactlyArguments(invoke.arguments, {"bands"})
+            && findUtf8Argument(invoke.arguments, "bands", &text)) {
+            if (const auto read = PaGainCalibrationStatus::bandsFromText(text)) {
+                bands = *read;
+                readable = true;
+            }
+        }
+    } else if (hasExactlyArguments(invoke.arguments, {"action"})
+               && findUtf8Argument(invoke.arguments, "action", &text)) {
+        action = text.toUtf8();
+        readable = action == "go" || action == "skip" || action == "stop" || action == "keep"
+            || action == "revert";
+    }
+    if (!readable) {
+        emitResult(invoke.commandVerb, invoke.commandId, false,
+                   QStringLiteral("The Core could not read this request."), {});
+        return;
+    }
+    if (!m_transmitAccess.paGainCalibration) {
+        emitRefusal(invoke.commandVerb, invoke.commandId, TxRefusals::stationReceiveOnly());
+        return;
+    }
+    const TxRefusal refusal =
+        m_transmitAccess.paGainCalibration(m_requester, m_sessionOwner, bands, action);
+    if (!refusal.code.isEmpty()) {
+        emitRefusal(invoke.commandVerb, invoke.commandId, refusal);
+        return;
+    }
+    emitResult(invoke.commandVerb, invoke.commandId, refusal.text.isEmpty(), refusal.text, {});
 }
 
 void SessionCommandDispatcher::handleTxKeying(const SessionMessage& invoke)

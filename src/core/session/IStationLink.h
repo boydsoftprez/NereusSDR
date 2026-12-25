@@ -46,6 +46,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25: PA gain calibration: its availability, start and answers.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-07: Zero beat: zeroBeatAvailable and requestZeroBeat (zeroBeatVersion 1).
 //               Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
 //   2026-11-17: requestTxProfileImport. Brian Sutton (W4KZO), AI-assisted
@@ -888,6 +890,19 @@ public:
     { return { false, levelCalibrationRunUnavailableReason() }; }
     virtual CommandOutcome requestCancelLevelCalibration()
     { return { false, levelCalibrationRunUnavailableReason() }; }
+    // PA gain calibration (paGainCalibrationVersion 1), verbs
+    // "startPaGainCalibration" (bands: "160m,80m") and "paGainCalibration"
+    // (action: go, skip, stop, keep, revert). The Core runs it and keys as
+    // this device; its progress comes back as the radio's paGainCalibration
+    // property. The default refuses, and the window shows the calibration
+    // disabled with the reason.
+    virtual bool paGainCalibrationAvailable() const { return false; }
+    static QString paGainCalibrationUnavailableReason()
+    { return QStringLiteral("This Core cannot calibrate PA gain for this app. Update the Core to use it."); }
+    virtual CommandOutcome requestStartPaGainCalibration(const QString& /*bands*/)
+    { return { false, paGainCalibrationUnavailableReason() }; }
+    virtual CommandOutcome requestPaGainCalibrationAction(const QString& /*action*/)
+    { return { false, paGainCalibrationUnavailableReason() }; }
     // Level Cal (radioHardwareVersion 12): the Core's stepAtt carries
     // rx2PreampMode, RX2's own preamp mode, which a slice on the other ADC
     // uses. The default says no, and the window shows that slice's preamp

@@ -6,6 +6,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25: PA gain calibration: radio's paGainCalibration.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25: The CW peak filter's type, bandwidth and gain gated on
 //               apfShape (apfShapeVersion 1). J.J. Boyd (KG4VCF), AI-assisted
 //               via Anthropic Claude Code.
@@ -1374,6 +1376,10 @@ const MirrorPolicy::Entry kEntries[] = {
     { "RadioModel", "levelCalPercent", MirrorDirection::Outbound },
     { "RadioModel", "levelCalMessage", MirrorDirection::Outbound },
     { "RadioModel", "levelCalSucceeded", MirrorDirection::Outbound },
+    // PA gain calibration (paGainCalibrationVersion 1): the Core's run as it
+    // goes, Core to window only; only to a peer that declared
+    // paGainCalibration (StationServer::fitPeerOnlyProperties).
+    { "RadioModel", "paGainCalibration", MirrorDirection::Outbound },
     // Shared-input filters, ruling (d) (rxFilterLowPassVersion 1): why the
     // receive low-pass on chain 0's input is held, and the slice holding
     // it, Core to window only; only to a peer that declared rxFilterLowPass
@@ -1529,6 +1535,9 @@ const QList<MirrorPolicy::FeatureGate>& MirrorPolicy::featureGates()
         {"RadioModel", "levelCalPercent", "levelCalibration", 1},
         {"RadioModel", "levelCalMessage", "levelCalibration", 1},
         {"RadioModel", "levelCalSucceeded", "levelCalibration", 1},
+        // paGainCalibrationVersion 1: the Core's PA gain calibration, to a
+        // peer that declared paGainCalibration 1.
+        {"RadioModel", "paGainCalibration", "paGainCalibration", 1},
         // Shared-input filters, ruling (d) (rxFilterLowPassVersion 1): the
         // receive low-pass reason and the slice holding it, to a peer that
         // declared rxFilterLowPass 1.

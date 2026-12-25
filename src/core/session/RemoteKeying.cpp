@@ -7,6 +7,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25: PA gain calibration: its refusals and TUNE for its device.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-09-25: original implementation for NereusSDR by J.J. Boyd
 //               (KG4VCF), iPhone app plan Task 35 (R-IOS-13), with
 //               AI-assisted implementation via Anthropic Claude Code.
@@ -287,6 +289,21 @@ void RemoteKeying::handle(const Command& command, Reply reply)
         reply(result);
         return;
     }
+    // PA gain calibration: its TUNE is this device's own key, so a press
+    // would be answered as the key already on. It ends the calibration. (At
+    // a prompt nothing is keyed, and MoxController sees the press.)
+    if ((startsSynchronousKey || (command.verb == Verb::TunerTune && command.on))
+        && moxKeyedFor(command.deviceId)) {
+        const QPointer<RemoteKeying> self(this);
+        MoxController* const mox = m_model->moxController();
+        if (mox->interceptKey()) {
+            if (!self) { return; }
+            const Result result = refused(mox->lastRefusal());
+            remember(command, result);
+            reply(result);
+            return;
+        }
+    }
     // Task 77 fix wave, I3: while this device's Tuner Genius autotune waits
     // for the amplifier's standby, its own key, TUNE and two-tone are
     // refused: the cycle keys the tune carrier itself, and its pending
@@ -446,6 +463,45 @@ void RemoteKeying::endAutotuneFor(const QByteArray& deviceId)
         m_pending.reset();
     }
     qCInfo(lcDsp) << "Tuner autotune of" << deviceId.toHex().constData() << "ended: transmit is being taken";
+}
+
+TxRefusal RemoteKeying::calibrationRefusal(const KeyerIdentity& keyer) const
+{
+    if (m_model.isNull() || m_model->moxController() == nullptr || m_holder.isNull()) {
+        return TxRefusals::notReady();
+    }
+    Command command;
+    command.verb = Verb::Tune;
+    command.deviceId = keyer.deviceId;
+    command.session = keyer.session;
+    if (m_sessionGate) {
+        if (const TxRefusal refusal = m_sessionGate(command); !refusal.isEmpty()) {
+            return refusal;
+        }
+    }
+    if (const TxRefusal refusal = m_holder->keyRefusalFor(keyer.deviceId); !refusal.isEmpty()) {
+        return refusal;
+    }
+    if (m_synchronousAdmission || m_pending.has_value() || m_waiting.contains(keyer.deviceId)) {
+        return TxRefusals::changingHands();
+    }
+    return {};
+}
+
+QString RemoteKeying::tuneForCalibration(const KeyerIdentity& keyer)
+{
+    if (const TxRefusal refusal = calibrationRefusal(keyer); !refusal.isEmpty()) {
+        return refusal.text;
+    }
+    Command command;
+    command.verb = Verb::Tune;
+    command.deviceId = keyer.deviceId;
+    command.session = keyer.session;
+    const Result result = tune(command);
+    if (result.accepted) {
+        return {};
+    }
+    return result.refusal.isEmpty() ? result.reason : result.refusal.text;
 }
 
 void RemoteKeying::forgetSession(const QString& session)

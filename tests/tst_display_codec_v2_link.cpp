@@ -435,6 +435,9 @@ QStringList expectedAfterCodecField(const QStringList& names)
     if (names.contains(QStringLiteral("wattMeterCorrectionVersion"))) {
         tail.insert(tail.indexOf(QStringLiteral("coreBuildInfo")), QStringLiteral("wattMeterCorrectionVersion"));
     }
+    if (names.contains(QStringLiteral("paGainCalibrationVersion"))) {
+        tail.insert(tail.indexOf(QStringLiteral("coreBuildInfo")), QStringLiteral("paGainCalibrationVersion"));
+    }
     return expected + tail;
 }
 

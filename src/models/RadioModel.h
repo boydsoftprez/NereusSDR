@@ -15,6 +15,11 @@
 //   2026-12-25 - The PA gain calibration ends with Stop All TX and with any
 //                key press. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                Claude Code.
+//   2026-12-25 - PA gain calibration from a remote window: the
+//                paGainCalibration property, paGainCalibrationStatus,
+//                paGainCalibrationMine, paGainCalibrationUnavailableReason
+//                and paGainCalibrationRefused. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - wattMeterCorrection, rawForwardPowerWatts: the watt
 //                 meter's correction for the transmit band, in one place;
 //                 wattMeterCorrectionUnavailableReason. J.J. Boyd (KG4VCF),
@@ -1449,6 +1454,11 @@ class NEREUS_CORE_EXPORT RadioModel : public QObject, public RotorCommandSink {
     Q_PROPERTY(QString coreSpeakerDevices READ coreSpeakerDevices NOTIFY coreSpeakerDevicesChanged)
     Q_PROPERTY(QString coreSpeakerState READ coreSpeakerState NOTIFY coreSpeakerStateChanged)
     Q_PROPERTY(QString coreSpeakerDetails READ coreSpeakerDetails WRITE setCoreSpeakerDetails NOTIFY coreSpeakerDetailsChanged)
+    // PA gain calibration (paGainCalibrationVersion 1): the Core's run as
+    // PaGainCalibrationStatus text, empty before the first one. Core to
+    // window only, and only to a peer that declared paGainCalibration.
+    // Declared last so every earlier property keeps its wire ordinal.
+    Q_PROPERTY(QString paGainCalibration READ paGainCalibration NOTIFY paGainCalStateChanged)
 
 
 public:
@@ -5352,19 +5362,39 @@ public:
     void clearStationLevelCal();
     // The Core's run (created on first use). Null on a Remote model.
     class LevelCalibrationService* levelCalibrationServiceForTest();
-    // PA gain calibration (local window only): the Core's run over the
-    // ticked bands, answered at each band's prompts. Empty when it started,
-    // otherwise the reason it did not.
+    // PA gain calibration: the Core's run over the ticked bands, answered at
+    // each band's prompts. The calls both windows make; the one that started
+    // the run answers it, and the Core's own window may always stop it.
+    // Empty when it started or was sent, otherwise the reason it was not. A
+    // refusal the Core sends later arrives as paGainCalibrationRefused.
     QString requestStartPaGainCalibration(const QVector<Band>& bands);
     void requestPaGainCalibrationGo();
     void requestPaGainCalibrationSkip();
     void requestPaGainCalibrationStop();
     void answerPaGainCalibrationKeep(bool keep);
+    // What a window shows of the run, local or the Core's.
+    struct PaGainCalibrationStatus paGainCalibrationStatus() const;
+    // True while a run this window started is going on.
+    bool paGainCalibrationMine() const;
+    // Why this window cannot calibrate now: the radio is not covered, there
+    // is no connection, or the Core is older. Empty when it can.
+    QString paGainCalibrationUnavailableReason() const;
+    QString paGainCalibration() const;
+    // Remote window: the Core's value, its version (-1: no Core), and the
+    // end of the session.
+    bool applyStationPaGainCalibration(const QString& json);
+    void setStationPaGainCalibrationVersion(int version);
+    void clearStationPaGainCalibration();
     // The run's state and results; null on a Remote model or before the
     // first start.
     const class PaGainCalibrationRun* paGainCalibrationRun() const;
     // The Core's service (created on first use). Null on a Remote model.
     class PaGainCalibrationService* paGainCalibrationService();
+    // The same, but null until something has used it.
+    class PaGainCalibrationService* paGainCalibrationServiceOrNull() const
+    {
+        return m_paGainCalService.get();
+    }
     // What ~RadioModel does first: a run is unkeyed and the radio put back.
     void closePaGainCalibrationForTest();
     // A count that changes on every PA telemetry sample, transmitting or not.
@@ -5423,6 +5453,10 @@ signals:
     void levelCalStateChanged();
     // The PA gain calibration run changed state, prompt, reading or result.
     void paGainCalStateChanged();
+    // Remote window: the Core refused a start or an answer it was sent.
+    void paGainCalibrationRefused(const QString& reason);
+    // paGainCalibrationUnavailableReason() may have changed.
+    void paGainCalibrationAvailabilityChanged();
     // Remote window: the Core refused a start this window sent.
     void levelCalibrationRefused(const QString& reason);
     // Remote window: the Core refused a zero beat this window sent.
@@ -9571,6 +9605,14 @@ private:
     // use and destroyed first in ~RadioModel, since its teardown reaches
     // this model.
     std::unique_ptr<class PaGainCalibrationService> m_paGainCalService;
+    // A remote window's copy of the Core's PA gain calibration, whether this
+    // window started it, and the commands whose answers it waits for.
+    void sendPaGainCalibrationAction(const QString& action);
+    QString m_stationPaGainCal;
+    int m_stationPaGainCalVersion{-1};
+    bool m_stationPaGainCalMine{false};
+    quint32 m_paGainCalStartCommandId{0};
+    QSet<quint32> m_paGainCalCommandIds;
     // A remote window's copy of the Core's run.
     bool m_stationLevelCalRunning{false};
     int m_stationLevelCalPercent{0};

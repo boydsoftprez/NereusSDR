@@ -140,6 +140,11 @@
 //   2026-12-09 - Copy Bands (NereusSDR-original): onCopyBands,
 //                 differingBands, m_btnCopyBands and its test seams. Simo
 //                 (IU3QEZ), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - PA gain calibration from a remote window: the panel is
+//                always shown and says why it cannot run, the question
+//                before a run names the antenna port, and the PureSignal
+//                line under the table is gone. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - PA Gain: Auto-Calibrate is disabled and its sweep removed.
 //                 It took any forward power reading as the next table cell's,
 //                 with the sign reversed, and saved it. Max W and Use Max are
@@ -307,6 +312,10 @@ public:
     void setTransmitSettingsPermittedAt(int version, bool permitted,
                                         const QString& reason) override;
 
+    // The calibration keys the radio, so a remote window needs the transmit
+    // permission for it.
+    void setTransmitPermitted(bool permitted, const QString& reason) override;
+
 #ifdef NEREUS_BUILD_TESTS
     QComboBox*       profileComboForTest()       const { return m_profileCombo; }
     QDoubleSpinBox*  gainSpinForTest(Band b)     const;
@@ -316,6 +325,9 @@ public:
     // PA gain calibration panel.
     QGroupBox*       calibrationPanelForTest()        const { return m_calPanel; }
     QCheckBox*       calibrationBandCheckForTest(Band b) const;
+    /// The question asked before a run over `bands`.
+    QString          calibrationLoadQuestionForTest(const QVector<Band>& bands)
+        { return calibrationLoadQuestion(bands); }
     QPushButton*     calStartButtonForTest()          const { return m_calStartButton; }
     QPushButton*     calGoButtonForTest()             const { return m_calGoButton; }
     QPushButton*     calSkipButtonForTest()           const { return m_calSkipButton; }
@@ -433,10 +445,12 @@ protected:
 private:
     void buildCalibrationPanel();
     QVector<Band> tickedCalBands() const;
-    /// Whether this window may run a calibration: the radio's own window,
-    /// not the HL2. A page with no model leaves it to the board flag.
-    bool calibrationAllowedHere();
-    bool confirmCalibrationLoad();
+    /// Why this window cannot start a calibration now; empty when it can.
+    QString calibrationBlockedReason();
+    /// The dummy-load question, naming the transmit antenna port each of
+    /// `bands` uses.
+    QString calibrationLoadQuestion(const QVector<Band>& bands);
+    bool confirmCalibrationLoad(const QVector<Band>& bands);
     /// Pass a panel button's request to the model, then refresh the panel.
     void requestCalibration(const std::function<void(RadioModel&)>& request);
 
@@ -540,8 +554,13 @@ private:
     QLabel*       m_calPromptLabel{nullptr};
     QLabel*       m_calProgressLabel{nullptr};
     QTableWidget* m_calResultTable{nullptr};
-    /// The last start refusal, shown until the next start.
+    /// The last refusal of a button here, shown until the next press.
     QString       m_calMessage;
+    /// The board's own flag (applyCapabilityVisibility), and the transmit
+    /// permission SetupDialog pushes.
+    bool          m_calBoardAllows{true};
+    bool          m_calTransmitPermitted{true};
+    QString       m_calTransmitReason;
     /// A run is active: the profile editor is locked (applyPaSettingsGate).
     bool          m_calRunActive{false};
     /// The cells the results table shows, so a refresh with the same

@@ -97,7 +97,6 @@ struct Fixture {
     explicit Fixture(HPSDRModel hw = HPSDRModel::ANVELINAPRO3)
     {
         AppSettings::instance().clear();
-        model.setCapsForTest(/*hasAlex=*/false);
         model.setHpsdrModelForTest(hw);
         conn = new MockConnection();
         model.injectConnectionForTest(conn);
@@ -621,7 +620,7 @@ private slots:
     }
 
     // The radio is already on the air: Go keys and moves nothing.
-    void goIsRefusedWhileTheRadioIsOnTheAir()
+    void startIsRefusedWhileTheRadioIsOnTheAir()
     {
         Fixture f;
         const double before = f.slice()->frequency();
@@ -629,14 +628,13 @@ private slots:
         pump();
         QVERIFY(f.model.isTransmitting());
         PaGainCalibrationService* s = f.service();
-        QCOMPARE(s->start({Band::Band40m}), QString());
-        s->go();
-        QCOMPARE(s->run().state(), State::AwaitSteps);
-        QVERIFY(!s->run().message().isEmpty());
+        const QStringList profiles = f.bank()->profileNames();
+        QVERIFY(!s->start({Band::Band40m}).isEmpty());
+        QVERIFY(!s->isActive());
+        QCOMPARE(f.bank()->profileNames(), profiles);
         QVERIFY(!f.model.isTune());
         QCOMPARE(f.slice()->frequency(), before);
         f.model.moxController()->onMoxButton(false);
-        s->stop();
     }
 
     // Closing the program mid-run: the radio is off and set back before the

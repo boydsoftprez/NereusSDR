@@ -30,6 +30,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25: A take ends another one's PA gain calibration.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-09-26: original implementation for NereusSDR by J.J. Boyd
 //               (KG4VCF), iPhone app plan Task 77 (R-IOS-02, R-IOS-03),
 //               with AI-assisted implementation via Anthropic Claude Code.
@@ -104,6 +106,7 @@
 
 #include "core/LogCategories.h"
 #include "core/MoxController.h"
+#include "core/PaGainCalibrationService.h"
 #include "core/safety/StationTxGate.h"
 #include "core/safety/TransmitHolder.h"
 #include "core/safety/TxRefusal.h"
@@ -282,6 +285,15 @@ void StationServer::runTake(const QByteArray& taker, TransmitHolder::Source sour
         } else if (m_radioModel) {
             m_radioModel->cancelTgxlAutotuneFor(old->deviceId);
         }
+    }
+    // PA gain calibration: another one's run ends before the transfer, so it
+    // is unkeyed and the radio put back, and it keys nothing afterwards. The
+    // one who started it still answers whether to keep the finished bands.
+    if (PaGainCalibrationService* calibration =
+            m_radioModel ? m_radioModel->paGainCalibrationServiceOrNull() : nullptr;
+        calibration != nullptr && calibration->isActive()
+        && calibration->starter().deviceId != taker) {
+        calibration->stopFor(QStringLiteral("Stopped: %1 took the transmitter.").arg(takerName));
     }
     TransmitHolder::Holder next;
     next.deviceId = taker;

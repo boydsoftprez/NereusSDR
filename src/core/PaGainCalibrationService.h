@@ -17,13 +17,15 @@
 //                the run (interceptKey); a transmit stop ends it
 //                (transmitStopped); the calibration frequency follows the
 //                region's band plan; Max Power is held to the radio's
-//                rating. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                rating; a remote device can start and answer a run
+//                (startFor), which ends when that device is gone (abandon). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                Claude Code.
 // =================================================================
 
 #pragma once
 
 #include "core/HpsdrModel.h"
+#include "core/MoxController.h"
 #include "core/PaGainCalibrationRun.h"
 #include "core/safety/BandPlanGuard.h"
 #include "models/Band.h"
@@ -33,6 +35,7 @@
 #include <QStringList>
 #include <QVector>
 
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -49,14 +52,33 @@ public:
     // Empty when `model`'s radio and Core can run a calibration now,
     // otherwise the reason it cannot.
     static QString availabilityRefusal(const RadioModel& model);
-    // Empty when `model` is a local, transmit-capable radio other than the
-    // HL2, otherwise the reason it is not. Board flags and the connection
-    // are not checked.
+    // Empty when `model`'s radio (its Core's, in a remote window) is one the
+    // calibration covers, otherwise the reason it is not: the Hermes Lite 2,
+    // the ANAN-G2E, a board with no PA or forward power reading, and a Core
+    // that only receives. The connection is not checked.
     static QString radioRefusal(const RadioModel& model);
+
+    // availabilityRefusal for this service's own radio.
+    QString unavailableReason() const;
 
     // Starts a run over `bands`. Empty when it started, otherwise the
     // reason it did not.
     QString start(const QVector<Band>& bands);
+    // The same for `starter`, a remote device's session or the Core's own
+    // window: every key is that one's, by the Core's rules for who
+    // transmits.
+    QString startFor(const KeyerIdentity& starter, const QVector<Band>& bands);
+    const KeyerIdentity& starter() const { return m_starter; }
+    // True when `who` started the run: its Go, Skip and keep are answered.
+    bool startedBy(const KeyerIdentity& who) const
+    {
+        return m_starter.deviceId == who.deviceId && m_starter.session == who.session;
+    }
+    bool isActive() const { return m_run->isActive(); }
+    // Keys TUNE for a remote device: empty when keyed, else the reason.
+    // StationServer installs it (RemoteKeying::tuneForCalibration).
+    using RemoteKeyFn = std::function<QString(const KeyerIdentity& keyer)>;
+    void setRemoteKey(RemoteKeyFn key) { m_remoteKey = std::move(key); }
     void go();
     void skip();
     void stop();
@@ -68,6 +90,12 @@ public:
     // Stop All TX ran (the STOP button, a protection, the watchdog): the run
     // ends with it, at a prompt too, so nothing keys again by itself.
     void transmitStopped(const QString& reason);
+    // Stops with `reason`, keeping the question about the finished bands for
+    // the one who started the run.
+    void stopFor(const QString& reason);
+    // The one who started the run is gone: stop, and answer that question
+    // with the previous profile. The calibration profile stays in the list.
+    void abandon(const QString& reason);
     // MoxController's key intercept: an admitted key press of another source
     // is about to act. True when it was used up ending the run (or while the
     // radio is still being put back after one); false for the run's own key.
@@ -102,6 +130,8 @@ private:
     class ModelHost;
 
     void rebuildRun();
+    KeyerIdentity m_starter = KeyerIdentity::station(PttMode::Manual);
+    RemoteKeyFn m_remoteKey;
 
     RadioModel* m_model = nullptr;
     std::unique_ptr<ModelHost> m_modelHost;
