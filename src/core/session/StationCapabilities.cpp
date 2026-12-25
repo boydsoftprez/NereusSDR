@@ -7,6 +7,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25: The CW peak filter's shape: apfShapeVersion, after
+//               anfTuningVersion, for a peer that declared apfShape. J.J.
+//               Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25: The automatic notch: anfTuningVersion, after manualRadioModel
 //               and before coreBuildInfo, for a peer that declared anfTuning.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -710,6 +713,9 @@ QList<MirrorUpdate> StationCapabilities::toUpdates() const
     if (anfTuningVersion > 0) {
         updates.append(intEntry("anfTuningVersion", anfTuningVersion));
     }
+    if (apfShapeVersion > 0) {
+        updates.append(intEntry("apfShapeVersion", apfShapeVersion));
+    }
     if (coreBuildInfo) {
         const QByteArray json = coreBuildInfo->toJson();
         if (!json.isEmpty()) updates.append(stringEntry("coreBuildInfo", QString::fromUtf8(json)));
@@ -737,6 +743,7 @@ StationCapabilities StationCapabilities::fromUpdates(const QList<MirrorUpdate>& 
     int audioToolsEntries = 0;
     int rxMeterStampsEntries = 0;
     int anfTuningEntries = 0;
+    int apfShapeEntries = 0;
     int nnrLoadWarningEntries = 0;
     int usbBcdEntries = 0;
     int displayCodecEntries = 0;
@@ -844,6 +851,15 @@ StationCapabilities StationCapabilities::fromUpdates(const QList<MirrorUpdate>& 
                 && u.value.typeId() == QMetaType::LongLong) {
                 const qlonglong version = u.value.toLongLong();
                 caps.anfTuningVersion = version > 0 && version <= 65535
+                    ? static_cast<int>(version) : 0;
+            }
+        } else if (u.name == "apfShapeVersion") {
+            // The CW peak filter's shape: one entry, an Int64 of 1 or more.
+            if (++apfShapeEntries == 1 && u.ordinal == 0
+                && u.kind == MirrorWireKind::Int64
+                && u.value.typeId() == QMetaType::LongLong) {
+                const qlonglong version = u.value.toLongLong();
+                caps.apfShapeVersion = version > 0 && version <= 65535
                     ? static_cast<int>(version) : 0;
             }
         } else if (u.name == "rxMeterStampsVersion") {

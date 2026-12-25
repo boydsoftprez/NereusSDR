@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Modification history (NereusSDR):
+//   2026-12-25 - The peak filter's type, width and gain keys say why on an
+//                older Core. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                Claude Code.
 //   2026-12-23 - The band, mode, noise, AGC, squelch, audio, CTUN and 100 kHz
 //                actions. Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
 //   2026-12-23 - Break-in, QSK, CW speed, APF, RIT, XIT, filter and CW mode
@@ -193,7 +196,7 @@ constexpr double kZoomInFactor = 1.0 / 1.5;
 // buttons light (RxApplet::updateFilterButtons).
 constexpr int kPresetMatchHz = 50;
 
-// RIT and XIT move this much a step, as Thetis's MIDI wheel does
+// RIT and XIT move this much a step, as Thetis's MIDI wheel does.
 // From Thetis Midi2CatCommands.cs:338, 345 [v2.10.3.15]:
 //   freq = freq + 10;  //-W2PA Changed to operate in all modes.
 constexpr int kRitStepHz = 10;
@@ -736,6 +739,12 @@ QString MainWindowHotKeyTargets::unavailableReason(const QString& id) const
         const IStationLink* const link = m_window->m_radioModel != nullptr
             ? m_window->m_radioModel->stationLink() : nullptr;
         return link != nullptr ? link->band2mUnavailableReason() : QString();
+    }
+    // An older Core has the peak filter's switch and tune, not its shape.
+    if (id == QLatin1String("apf.type.next") || id.startsWith(QLatin1String("apf.width."))
+        || id.startsWith(QLatin1String("apf.gain."))) {
+        return m_window->m_radioModel != nullptr
+            ? m_window->m_radioModel->apfShapeUnavailableReason() : QString();
     }
     // The CW settings' own gate in a remote window (PhoneCwApplet's).
     if (HotKeyActionList::isCwSetting(id)) {

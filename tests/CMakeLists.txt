@@ -9471,6 +9471,16 @@ if(TARGET wdsp_static)
     target_compile_definitions(tst_anf_tuning PRIVATE NEREUS_BUILD_TESTS WDSP_STATIC_BUILD)
 endif()
 
+# The CW peak filter's type, bandwidth and gain in a remote window: set on
+# the Core, or disabled with the reason on an older one. A fake radio and
+# loopback only, no RF.
+nereus_add_test(tst_apf_shape
+    fakes/P1FakeRadio.cpp
+    fakes/ConnectableRadioModel.cpp
+    fakes/LoopbackTransport.cpp
+    EXTRA_LABELS core session gui)
+target_compile_definitions(tst_apf_shape PRIVATE NEREUS_BUILD_TESTS)
+
 # Remote Daemon R2, Task 13: AppSettings mutator funnel. Before this task
 # only setValue()/remove()/clear() touched the m_settings map directly;
 # everything else (setHardwareValue/hardwareValue/hardwareValues/

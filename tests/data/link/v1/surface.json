@@ -640,6 +640,11 @@
             "value": 1
         },
         {
+            "kind": "i64",
+            "name": "apfShapeVersion",
+            "value": 1
+        },
+        {
             "kind": "utf8",
             "name": "coreBuildInfo",
             "value": "{\"productVersion\":\"0.5.2\",\"sourceTag\":\"link-surface@fixture\"}"

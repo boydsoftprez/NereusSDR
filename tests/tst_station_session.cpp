@@ -1537,7 +1537,8 @@ void TstStationSession::remoteWindowSeesNoSchemaSkewFromTheCurrentCore()
     // receive low-pass is set for another slice; radioSpeaker: the
     // header's RADIO group and Setup's radio speaker; rxMeterStamps: the
     // time each RX meter reading was measured, diversityControl: the
-    // remote Diversity dialog, anfTuning: Setup's ANF rows) arrive.
+    // remote Diversity dialog, anfTuning: Setup's ANF rows, apfShape: the CW
+    // peak filter's type, bandwidth and gain) arrive.
     const QSet<QByteArray> declaredGatedFeatures{QByteArrayLiteral("radeStatus"),
                                                  QByteArrayLiteral("txInhibitReason"),
                                                  QByteArrayLiteral("alexLpf"),
@@ -1548,7 +1549,8 @@ void TstStationSession::remoteWindowSeesNoSchemaSkewFromTheCurrentCore()
                                                  QByteArrayLiteral("radioSpeaker"),
                                                  QByteArrayLiteral("diversityControl"),
                                                  QByteArrayLiteral("rxMeterStamps"),
-                                                 QByteArrayLiteral("anfTuning")};
+                                                 QByteArrayLiteral("anfTuning"),
+                                                 QByteArrayLiteral("apfShape")};
     QSet<QByteArray> arrivedGatedFeatures;
     bool sawTransmitSchema = false;
     for (const QByteArray& wire : peer->received()) {

@@ -887,7 +887,8 @@ private:
     Q_PROPERTY(NereusSDR::NrPosition anfPosition READ anfPosition WRITE setAnfPosition NOTIFY anfPositionChanged)
     // APF filter type (ControlRanges::kApfType*), bandwidth in Hz and gain in
     // tenths of a dB. Appended after every earlier property so each keeps
-    // its wire ordinal; apfEnabled and apfTuneHz are above.
+    // its wire ordinal; apfEnabled and apfTuneHz are above. They go only to a
+    // peer that declared apfShape (apfShapeVersion 1).
     Q_PROPERTY(int apfType READ apfType WRITE setApfType NOTIFY apfTypeChanged)
     Q_PROPERTY(int apfBandwidthHz READ apfBandwidthHz WRITE setApfBandwidthHz NOTIFY apfBandwidthHzChanged)
     Q_PROPERTY(int apfGain READ apfGain WRITE setApfGain NOTIFY apfGainChanged)

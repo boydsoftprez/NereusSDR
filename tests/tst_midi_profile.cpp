@@ -296,6 +296,30 @@ private slots:
         QVERIFY(loaded.bindings().isEmpty());
     }
 
+    // A profile as the last release stored it, one of each kind of control.
+    void profile_savedBeforeTheNewActionsLoadsUnchanged()
+    {
+        AppSettings& settings = AppSettings::instance();
+        const QString at = QStringLiteral("HotKeys/Midi/Profiles/Desk/");
+        settings.setValue(at + QStringLiteral("Count"), 2);
+        settings.setValue(at + QStringLiteral("Binding0/ControlKey"), kNote60);
+        settings.setValue(at + QStringLiteral("Binding0/Kind"), QStringLiteral("Button"));
+        settings.setValue(at + QStringLiteral("Binding0/ActionId"), QStringLiteral("tx.hold"));
+        settings.setValue(at + QStringLiteral("Binding1/ControlKey"), kKnob);
+        settings.setValue(at + QStringLiteral("Binding1/Kind"), QStringLiteral("RelativeKnob"));
+        settings.setValue(at + QStringLiteral("Binding1/ActionId"), QStringLiteral("band.next"));
+        settings.setValue(at + QStringLiteral("Binding1/ActionIdDown"), QStringLiteral("band.previous"));
+        MidiProfile loaded(QStringLiteral("Desk"));
+        loaded.load();
+        QCOMPARE(loaded.bindings().size(), 2);
+        QCOMPARE(loaded.bindings().at(0).controlKey, kNote60);
+        QCOMPARE(loaded.bindings().at(0).kind, MidiControlKind::Button);
+        QCOMPARE(loaded.bindings().at(0).actionId, QStringLiteral("tx.hold"));
+        QCOMPARE(loaded.bindings().at(1).kind, MidiControlKind::RelativeKnob);
+        QCOMPARE(loaded.bindings().at(1).actionId, QStringLiteral("band.next"));
+        QCOMPARE(loaded.bindings().at(1).actionIdDown, QStringLiteral("band.previous"));
+    }
+
     void profile_deletedActionIsDroppedWithAWarning()
     {
         MidiProfile saved(QStringLiteral("Desk"));

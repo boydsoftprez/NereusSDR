@@ -146,6 +146,27 @@ private slots:
         QTRY_COMPARE(core->frequency(), 14'200'100.0);
     }
 
+    // The peak filter's type, width and gain keys say why on a Core without
+    // them; its switch and tune stay.
+    void anOlderCoresPeakFilterKeysSayWhy()
+    {
+        RemoteWindowHarness h(twoSlicesTwoPans());
+        QVERIFY(h.start());
+        QVERIFY(connectSharing(h));
+        const MainWindowHotKeyTargets targets(h.window());
+        const QStringList shape = {QStringLiteral("apf.type.next"), QStringLiteral("apf.width.up"),
+                                   QStringLiteral("apf.gain.down")};
+        for (const QString& id : shape) { QCOMPARE(targets.unavailableReason(id), QString()); }
+        StationCapabilities caps = h.client()->capabilities();
+        caps.apfShapeVersion = 0;
+        h.remoteModel()->applyStationCapabilities(caps);
+        const QString reason = h.remoteModel()->apfShapeUnavailableReason();
+        QVERIFY(!reason.isEmpty());
+        for (const QString& id : shape) { QCOMPARE(targets.unavailableReason(id), reason); }
+        QCOMPARE(targets.unavailableReason(QStringLiteral("apf.toggle")), QString());
+        QCOMPARE(targets.unavailableReason(QStringLiteral("apf.tune.up")), QString());
+    }
+
     void aListenedSliceRefusesTuneAndVolumeAsksForThisDevicesLevel()
     {
         RemoteWindowHarness h(twoSlicesTwoPans());

@@ -101,9 +101,8 @@ import Testing
         }
         #expect(store.objects(ofClass: "SliceModel").map(\.key) == ["slice:0"])
         #expect(store.objects(ofClass: "RadioModel").map(\.key) == ["radio"])
-        // This negotiated snapshot includes both CW model availability flags
-        // and the CW peak filter's type, bandwidth and gain.
-        #expect(store.propertyNames(ofClass: "SliceModel")?.count == 162)
+        // This negotiated snapshot includes both CW model availability flags.
+        #expect(store.propertyNames(ofClass: "SliceModel")?.count == 159)
 
         // Enum values are numbers, as the Core sent them.
         let slice = try #require(store.object("slice:0"))

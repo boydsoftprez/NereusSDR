@@ -678,6 +678,28 @@ private slots:
         QVERIFY(storedHotKeySettings().isEmpty());
     }
 
+    // Keys saved by the last release load as they were beside the actions
+    // added since, and those start with no key.
+    void keysSavedBeforeTheNewActionsLoadUnchanged()
+    {
+        AppSettings& s = AppSettings::instance();
+        s.setValue("HotKeys/Binding/band.next", "Ctrl+Y");
+        s.setValue("HotKeys/Binding/zoom.in", "");
+        s.setValue("HotKeys/Pin/tune.up", "C");
+        HotKeyBindings b;
+        b.load();
+        QCOMPARE(b.keysFor("band.next"), QStringList{"Ctrl+Y"});
+        QVERIFY(b.keysFor("zoom.in").isEmpty());
+        QCOMPARE(b.pinFor("tune.up"), QLatin1Char('C'));
+        for (const char* added : {"cw.breakin", "cw.qsk", "apf.toggle", "band.80m", "mode.usb"}) {
+            QVERIFY2(HotKeyActionList::find(QLatin1String(added)) != nullptr, added);
+            QVERIFY2(b.keysFor(QLatin1String(added)).isEmpty(), added);
+        }
+        b.save();
+        QCOMPARE(storedHotKeySettings(),
+                 (QStringList{"HotKeys/Binding/band.next", "HotKeys/Binding/zoom.in", "HotKeys/Pin/tune.up"}));
+    }
+
     void changedDefaultYieldsToASavedKey()
     {
         // A saved key on a default another action holds, the shape a later

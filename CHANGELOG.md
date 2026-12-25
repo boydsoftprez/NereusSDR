@@ -36,9 +36,10 @@
 - **Choose the CW peak filter's type, bandwidth and gain** in Setup → DSP → CW
   or, in CW with APF on, in the slice flag's DSP tab: Double Pole, Matched,
   Gaussian or Bi-Quad, 10 to 150 Hz, 0 to 10 dB, kept by each receiver. It
-  now starts as Gaussian at 150 Hz, which sounds narrower than before. Tune
-  spans 250 Hz either side of your pitch, as in Thetis. Thanks to Simo
-  (IU3QEZ).
+  now starts as Gaussian at 150 Hz, which cuts signals more than 100 Hz away
+  much harder than before. Tune spans 250 Hz either side of your pitch, as in
+  Thetis. A remote window needs an updated Core for the three new settings.
+  Thanks to Simo (IU3QEZ).
 - **Fixed:** the peak filter could turn unstable when its center was below
   about 507 Hz. Thanks to Simo (IU3QEZ).
 

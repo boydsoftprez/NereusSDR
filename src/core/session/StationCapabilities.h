@@ -377,6 +377,12 @@ struct StationCapabilities {
     /// peer at minor 11 whose hello declared `anfTuning` 1. 0 (absent): the
     /// controls are disabled.
     int anfTuningVersion = 0;
+    /// The CW peak filter's shape: 1 means every slice carries apfType,
+    /// apfBandwidthHz and apfGain and takes writes of them. Sent after
+    /// anfTuningVersion and before coreBuildInfo, only to a peer at minor 11
+    /// whose hello declared `apfShape` 1. 0 (absent): the controls are
+    /// disabled.
+    int apfShapeVersion = 0;
     /// ProtocolVersion as an integer: 1 or 2. 0: not reported.
     int radioProtocol = 0;
     /// The radio's LAN address as the Core sees it. Empty: not reported.

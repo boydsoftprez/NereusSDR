@@ -9,6 +9,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - The CW peak filter's shape: declares apfShape, and keeps it
+//                home on a Core without apfShapeVersion 1. J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - The automatic notch's tuning: declares anfTuning, and
 //                keeps it home on a Core without anfTuningVersion 1. J.J.
 //                Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -1140,6 +1143,9 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
     // Setup > DSP > NR/ANF shows and sets each slice's automatic notch
     // tuning (anfTuningVersion 1).
     m_declaredFeatures.insert(QByteArrayLiteral("anfTuning"), 1);
+    // Setup > DSP > CW and the VFO flag show and set each slice's CW peak
+    // filter type, bandwidth and gain (apfShapeVersion 1).
+    m_declaredFeatures.insert(QByteArrayLiteral("apfShape"), 1);
     m_declaredFeatures.insert(QByteArrayLiteral("hfAuto"), 1);
     if (auto* input = radioModel ? radioModel->findChild<HfAutoMonitor*>() : nullptr) {
         connect(input, &HfAutoMonitor::readCore, this, [this, input] {
@@ -1456,12 +1462,16 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
                     slice != nullptr && slice->isReadOnlyListener()) {
                     return;
                 }
-                // An older Core has no automatic notch tuning to write.
+                // An older Core has no automatic notch tuning and no CW peak
+                // filter shape to write.
                 const auto heldFromOlderCore = [this, &className](const QByteArray& name) {
                     const MirrorPolicy::FeatureGate* gate =
                         MirrorPolicy::featureGateFor(className, name);
-                    return gate != nullptr && qstrcmp(gate->feature, "anfTuning") == 0
-                        && m_capabilities.anfTuningVersion < gate->minVersion;
+                    if (gate == nullptr) { return false; }
+                    return (qstrcmp(gate->feature, "anfTuning") == 0
+                            && m_capabilities.anfTuningVersion < gate->minVersion)
+                        || (qstrcmp(gate->feature, "apfShape") == 0
+                            && m_capabilities.apfShapeVersion < gate->minVersion);
                 };
                 for (const MirrorUpdate& update : updates) {
                     // OUTBOUND is MirrorPolicy-gated: this is the exact
@@ -2481,6 +2491,7 @@ void StationClient::attachTransport(SessionTransport* transport, const QString& 
     m_capabilitiesThisSession = false;
     m_capabilities.radeStatusVersion = 0;
     m_capabilities.anfTuningVersion = 0;
+    m_capabilities.apfShapeVersion = 0;
     if (m_radioModel) {
         m_radioModel->setStationRadeAutoEnabled(false);
         m_radioModel->setStationRadeV2Enabled(false);
@@ -2714,6 +2725,7 @@ void StationClient::endSession(const QString& reason, bool attemptReconnect,
     m_capabilitiesThisSession = false;
     m_capabilities.radeStatusVersion = 0;
     m_capabilities.anfTuningVersion = 0;
+    m_capabilities.apfShapeVersion = 0;
     if (m_radioModel) {
         m_radioModel->setStationRadeAutoEnabled(false);
         m_radioModel->setStationRadeV2Enabled(false);
@@ -4808,6 +4820,11 @@ void StationClient::compareSchema(const QByteArray& className,
                 && m_capabilities.anfTuningVersion < gate->minVersion) {
                 continue;
             }
+            // Nor the CW peak filter's shape (apfShapeVersion).
+            if (gate != nullptr && qstrcmp(gate->feature, "apfShape") == 0
+                && m_capabilities.apfShapeVersion < gate->minVersion) {
+                continue;
+            }
             // The Core speaker's properties come only from a Core that has
             // its own speaker (StationServer::peerGetsCoreSpeaker). A
             // desktop that hosts a station leaves them out for every
@@ -5076,6 +5093,16 @@ void StationClient::handleObjectCreate(const SessionMessage& message)
         slice->setAnfGain(ControlRanges::kAnfGain.defaultValue);
         slice->setAnfLeakage(ControlRanges::kAnfLeak.defaultValue);
         slice->setAnfPosition(static_cast<NrPosition>(ControlRanges::kAnfPositionDefault));
+    }
+    // And the CW peak filter's shape: an older Core runs the bi-quad at no
+    // gain. Its fixed 600 Hz is past this control's range, so the width
+    // shows the widest.
+    if (auto* slice = qobject_cast<SliceModel*>(target);
+        slice && m_capabilities.apfShapeVersion < 1) {
+        InboundGuard guard(m_applyingInbound);
+        slice->setApfType(ControlRanges::kApfTypeBiQuad);
+        slice->setApfBandwidthHz(ControlRanges::kApfBandwidthMaxHz);
+        slice->setApfGain(ControlRanges::kApfGainMin);
     }
     applyUpdates(target, message.objectKey, message.updates);
 }

@@ -2424,6 +2424,9 @@ const QList<AppSideReason>& appSideReasons()
         // Core without them.
         {"src/models/RadioModel.cpp", "anfTuningUnavailableReason",
          "a remote window's own reason its ANF settings are disabled"},
+        // The same for the CW peak filter's type, bandwidth and gain.
+        {"src/models/RadioModel.cpp", "apfShapeUnavailableReason",
+         "a remote window's own reason its CW peak filter settings are disabled"},
         // transmitSettingsVersion 11: why Disable HF PA is disabled on a
         // radio without the switch, the window's own words.
         {"src/models/RadioModel.cpp", "hfPaSwitchUnavailableReason",

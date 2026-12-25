@@ -841,6 +841,9 @@ std::optional<QList<QByteArray>> liveSessionWire(
                                   // The automatic notch's tuning:
                                   // anfTuningVersion and each slice's five.
                                   {"anfTuning", 1},
+                                  // The CW peak filter's shape:
+                                  // apfShapeVersion and each slice's three.
+                                  {"apfShape", 1},
                                   {"hfAuto", 1}, {"audioTools", 1}, {"usbBcd", 1},
                                   {"nnrLoadWarning", 1},
                                   // NSDC v2: displayCodecVersion and the
@@ -969,6 +972,8 @@ QJsonArray captureCapabilities()
     caps.rxMeterStampsVersion = 1;
     // The automatic notch's tuning: sent to a peer that declared anfTuning.
     caps.anfTuningVersion = 1;
+    // The CW peak filter's shape: sent to a peer that declared apfShape.
+    caps.apfShapeVersion = 1;
     // Capture the maximum negotiated surface. An individual Core can
     // omit the optional providers in its StationServer capabilities.
     caps.hfAutoVersion = 1;

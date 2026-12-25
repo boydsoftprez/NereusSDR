@@ -11498,6 +11498,8 @@ void RadioModel::applyStationCapabilities(const NereusSDR::StationCapabilities& 
     setStationDspInfoVersion(caps.dspInfoVersion);
     // Whether the Core has the ANF settings (issue 785).
     setStationAnfTuningVersion(caps.anfTuningVersion);
+    // And the CW peak filter's type, bandwidth and gain.
+    setStationApfShapeVersion(caps.apfShapeVersion);
     setStationRadeAutoEnabled(caps.radeStatusVersion >= 3);
     // Parity Task 30: whether the Core applies TX Display's settings.
     setStationTxDisplayVersion(caps.txDisplayVersion);
@@ -11749,6 +11751,26 @@ QString RadioModel::anfTuningUnavailableReason() const
     return m_stationAnfTuningVersion < 0
         ? QStringLiteral("Connect to a Core to change this.")
         : QStringLiteral("This Core does not have these ANF settings. Update the Core to use them.");
+}
+
+void RadioModel::setStationApfShapeVersion(int version)
+{
+    if (m_role != Role::Remote || m_stationApfShapeVersion == version) {
+        return;
+    }
+    m_stationApfShapeVersion = version;
+    emit apfShapeAvailabilityChanged();
+}
+
+QString RadioModel::apfShapeUnavailableReason() const
+{
+    if (m_role != Role::Remote || m_stationApfShapeVersion >= 1) {
+        return {};
+    }
+    return m_stationApfShapeVersion < 0
+        ? QStringLiteral("Connect to a Core to change this.")
+        : QStringLiteral("This Core does not have these CW peak filter settings. "
+                         "Update the Core to use them.");
 }
 
 void RadioModel::setStationDspInfoVersion(int version)

@@ -6,6 +6,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25: The CW peak filter's type, bandwidth and gain gated on
+//               apfShape (apfShapeVersion 1). J.J. Boyd (KG4VCF), AI-assisted
+//               via Anthropic Claude Code.
 //   2026-12-25: The automatic notch: SliceModel anfTaps, anfDelay, anfGain,
 //               anfLeakage and anfPosition Bidirectional, gated on anfTuning
 //               (anfTuningVersion 1). J.J. Boyd (KG4VCF), AI-assisted via
@@ -1512,6 +1515,11 @@ const QList<MirrorPolicy::FeatureGate>& MirrorPolicy::featureGates()
         {"SliceModel", "anfGain", "anfTuning", 1},
         {"SliceModel", "anfLeakage", "anfTuning", 1},
         {"SliceModel", "anfPosition", "anfTuning", 1},
+        // The CW peak filter's shape (apfShapeVersion 1), to a peer that
+        // declared apfShape 1 (StationServer::fitPeerOnlyProperties).
+        {"SliceModel", "apfType", "apfShape", 1},
+        {"SliceModel", "apfBandwidthHz", "apfShape", 1},
+        {"SliceModel", "apfGain", "apfShape", 1},
         // radioHardwareVersion 10: radio's Alex-1 low-pass in use, to a peer
         // that declared alexLpf 1 (StationServer::fitPeerOnlyProperties).
         {"RadioModel", "alexLpfBits", "alexLpf", 1},

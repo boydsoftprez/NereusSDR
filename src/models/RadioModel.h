@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - apfShapeUnavailableReason: whether the Core a window is on
+//                has the CW peak filter's type, bandwidth and gain.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - anfTuningUnavailableReason: whether the Core a window is on
 //                has the automatic notch settings (issue 785).
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -2301,6 +2304,9 @@ public:
     // be changed here, or empty when they can: a remote window needs a Core
     // with anfTuningVersion 1.
     QString anfTuningUnavailableReason() const;
+    // The same for the CW peak filter's type, bandwidth and gain
+    // (apfShapeVersion 1).
+    QString apfShapeUnavailableReason() const;
     // Remote-window parity Task 30: the Core's txDisplayVersion as a remote
     // window last heard it (0 on a local model, or before the Core says).
     // At 2 the Core applies Setup > Display > TX Display's analyzer
@@ -2370,6 +2376,7 @@ public:
     // Remote window: capabilities or the link changed.
     void setStationDspInfoVersion(int version);
     void setStationAnfTuningVersion(int version);
+    void setStationApfShapeVersion(int version);
     void setStationDspAssetVersion(int version);
     // Remote window: the link closed with a curve request unanswered.
     void failStationFilterResponse();
@@ -7327,6 +7334,8 @@ signals:
     void stationDspInfoVersionChanged();
     // anfTuningUnavailableReason() changed.
     void anfTuningAvailabilityChanged();
+    // apfShapeUnavailableReason() changed.
+    void apfShapeAvailabilityChanged();
     // Remote-window parity Task 30: stationTxDisplayVersion() changed.
     void stationTxDisplayVersionChanged();
     // nrCannotRunReason may have changed for a reason DspAssetService's own
@@ -10500,6 +10509,8 @@ private:
     int m_stationDspInfoVersion{0};
     // The Core's anfTuningVersion; -1 until a Core has said.
     int m_stationAnfTuningVersion{-1};
+    // The Core's apfShapeVersion; -1 until a Core has said.
+    int m_stationApfShapeVersion{-1};
     // Remote-window parity Task 30: the Core's txDisplayVersion.
     int m_stationTxDisplayVersion{0};
     // Remote-window parity Task 33: the Core's txReadingsVersion and the

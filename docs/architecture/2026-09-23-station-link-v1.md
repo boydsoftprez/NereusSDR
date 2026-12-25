@@ -1129,6 +1129,16 @@ built for, and a write of any of the five from it is refused with "Update
 this app to change the ANF settings on this Core.". The station does not
 declare it; the desktop's remote window does.
 
+**`apfShape` 1** (the CW peak filter's shape): the client shows and sets each
+slice's CW peak filter type, bandwidth and gain. A peer at agreed minor 11
+that declares it is sent `apfShapeVersion` (section 6.3) and each slice's
+`apfType`, `apfBandwidthHz` and `apfGain` (section 7). A peer that does not
+sees exactly the wire it was built for, and a write of any of the three from
+it is refused with "Update this app to change the CW peak filter settings on
+this Core.". `apfEnabled` and `apfTuneHz` need no declaration; the Core holds
+the tune to -250 to 250 Hz. The station does not declare the feature; the
+desktop's remote window does.
+
 **`roundtable` 1** (Roundtable plan Task 11): the client shows the Core's
 Roundtable. A peer at agreed minor 11 that declares it, on a Core that runs
 Roundtable, is sent `stationRoundtableVersion` (section 6.3), the
@@ -1349,6 +1359,7 @@ table.
 | `audioToolsVersion` | 1 |
 | `usbBcdVersion` | 1 |
 | `anfTuningVersion` | 1 |
+| `apfShapeVersion` | 1 |
 
 <!-- /surface -->
 
@@ -2596,6 +2607,15 @@ controls disabled with "This Core does not have these ANF settings. Update
 the Core to use them.", sends no write of them, and holds the values an older
 Core runs: the defaults in section 7.4.
 
+**The CW peak filter's shape.** A client at agreed minor 11 that declared
+`apfShape` 1 is sent `apfShapeVersion`, an `i64`, 1, after `anfTuningVersion`
+(or after the last entry before it when that is absent) and before
+`coreBuildInfo`. At 1 each `slice:<id>` object carries `apfType`,
+`apfBandwidthHz` and `apfGain`, and the Core takes writes of them from that
+client. With no entry a window shows the three controls disabled with "This
+Core does not have these CW peak filter settings. Update the Core to use
+them." and sends no write of them.
+
 **The display codec.** A client at agreed minor 11 that declared
 `displayCodec` 2 is sent `displayCodecVersion`, an `i64`, 2, while media is
 available and the Core's `RemoteDisplayCodecV2` setting is on, after
@@ -2667,6 +2687,7 @@ for a peer that declared `spectrumPicture` while media is available;
 available on a Core that is not itself a remote client;
 `rxMeterStampsVersion` only for a peer that declared `rxMeterStamps`;
 `anfTuningVersion` only for a peer that declared `anfTuning`;
+`apfShapeVersion` only for a peer that declared `apfShape`;
 `displayCodecVersion` only for a peer that declared `displayCodec` 2 while
 media is available and the Core's `RemoteDisplayCodecV2` setting is on;
 `stationRoundtableVersion` only for a peer that declared `roundtable` on a
@@ -2887,7 +2908,8 @@ older window sees only the values it was built for.
 | 126 | `usbBcdVersion` | `i64` |
 | 127 | `manualRadioModel` | `bool` |
 | 128 | `anfTuningVersion` | `i64` |
-| 129 | `coreBuildInfo` | `utf8` |
+| 129 | `apfShapeVersion` | `i64` |
+| 130 | `coreBuildInfo` | `utf8` |
 
 <!-- /surface -->
 
@@ -4098,6 +4120,11 @@ Notes on the keys:
   `noiseReduction.anf`). `anfPosition` moves the automatic notch alone; each
   noise reduction keeps its own position. Sent only to a peer that declared
   `anfTuning` 1.
+- **`slice:<id>` CW peak filter shape.** `apfType` (i64: 0 Double Pole,
+  1 Matched, 2 Gaussian, 3 Bi-Quad), `apfBandwidthHz` (i64, 10 to 150) and
+  `apfGain` (i64, 0 to 100, tenths of a dB), bidirectional;
+  `apfShapeVersion` 1. The Core holds a value outside its range to the
+  nearest end. Sent only to a peer that declared `apfShape` 1.
 - **Max Bin is measured by the client, not sent.** The S-meter's Max Bin
   mode (and a container meter bound to Max Bin) reads the strongest point
   of the slice's passband on the slice's own panadapter, from the trace as

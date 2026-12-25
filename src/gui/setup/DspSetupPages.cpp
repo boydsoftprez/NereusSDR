@@ -8,6 +8,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25: The CW page's APF type, bandwidth and gain say why they are
+//               disabled on an older Core. J.J. Boyd (KG4VCF), AI-assisted
+//               via Anthropic Claude Code.
 //   2026-12-25: The ANF tab's Taps, Delay, Gain, Leak and Position (issue
 //               785). J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
 //               Code.
@@ -165,6 +168,7 @@
 //============================================================================================//
 
 #include "DspSetupPages.h"
+#include "gui/StyleConstants.h"
 #include "gui/setup/SetupFit.h"
 #include "gui/QtCocoaAccessibleTableCache.h"
 
@@ -2501,12 +2505,16 @@ CwSetupPage::CwSetupPage(RadioModel* model, QWidget* parent,
     for (const char* name : ControlRanges::kApfTypeNames) {
         apfType->addItem(QString::fromLatin1(name));
     }
-    apfType->setToolTip(QStringLiteral(
+    const QString apfTypeTip = QStringLiteral(
         "Double Pole: gentle skirts, nearby signals stay audible. Matched: best "
         "signal to noise when the width in Hz is about the speed in WPM. "
         "Gaussian: steep skirts, no ringing. Bi-Quad: a recursive filter, "
-        "uneven around its center."));
+        "uneven around its center.");
     addLabeledCombo(apfLay, "Type", apfType);
+    // Disabled on an older Core, and it must look it.
+    apfType->setStyleSheet(QLatin1String(Style::kComboStyle)
+                           + QStringLiteral("QComboBox:disabled { color: %1; }")
+                                 .arg(QLatin1String(Style::kDisabledText)));
 
     auto* apfBw = new QSlider(Qt::Horizontal);
     apfBw->setRange(ControlRanges::kApfBandwidthMinHz, ControlRanges::kApfBandwidthMaxHz);
@@ -2514,9 +2522,9 @@ CwSetupPage::CwSetupPage(RadioModel* model, QWidget* parent,
     apfBw->setProperty("nereusSetupId", "dsp.cw.apfBandwidth");
     // From Thetis setup.designer.cs:41289 [v2.10.3.15]; only the bi-quad's
     // width is the -3 dB one, the other three's is about -6 dB.
-    apfBw->setToolTip(QStringLiteral(
+    const QString apfBwTip = QStringLiteral(
         "Approximate bandwidth of Audio Peaking Filter: -3 dB for Bi-Quad, "
-        "-6 dB for the others. Narrow filters delay the audio more."));
+        "-6 dB for the others. Narrow filters delay the audio more.");
     auto* apfBwValue = new QLabel;
     addLabeledSlider(apfLay, "Bandwidth", apfBw, apfBwValue);
 
@@ -2525,20 +2533,39 @@ CwSetupPage::CwSetupPage(RadioModel* model, QWidget* parent,
     apfGain->setObjectName(QStringLiteral("apfGainSlider"));
     apfGain->setProperty("nereusSetupId", "dsp.cw.apfGain");
     // From Thetis setup.designer.cs:41273 [v2.10.3.15]
-    apfGain->setToolTip(QStringLiteral("Gain of Audio Peaking Filter"));
+    const QString apfGainTip = QStringLiteral("Gain of Audio Peaking Filter");
     auto* apfGainValue = new QLabel;
     addLabeledSlider(apfLay, "Gain", apfGain, apfGainValue);
 
     bindToActiveSlice(this, model, receiverSelection(),
                       [model, apfPitchHz, apfEnable, apfCenter, apfCenterValue,
-                       apfType, apfBw, apfBwValue, apfGain, apfGainValue](SliceModel* s) {
+                       apfType, apfBw, apfBwValue, apfGain, apfGainValue,
+                       apfTypeTip, apfBwTip, apfGainTip](SliceModel* s) {
         SliceBindings conns;
         setSliceAvailable(apfEnable, s != nullptr);
         setSliceAvailable(apfCenter, s != nullptr);
-        setSliceAvailable(apfType, s != nullptr);
-        setSliceAvailable(apfBw, s != nullptr);
-        setSliceAvailable(apfGain, s != nullptr);
+        // A Core without the type, bandwidth and gain leaves them disabled
+        // with the reason; Enable and Center Freq still work there.
+        const auto showShapeAvailable = [model, apfType, apfBw, apfGain, typeTip = apfTypeTip,
+                                         bwTip = apfBwTip, gainTip = apfGainTip](bool hasSlice) {
+            const QString reason = model && hasSlice ? model->apfShapeUnavailableReason() : QString();
+            const auto show = [&reason, hasSlice](QWidget* w, const QString& tip) {
+                setSliceAvailable(w, hasSlice, tip);
+                if (!reason.isEmpty()) {
+                    w->setEnabled(false);
+                    w->setToolTip(reason);
+                }
+            };
+            show(apfType, typeTip);
+            show(apfBw, bwTip);
+            show(apfGain, gainTip);
+        };
+        showShapeAvailable(s != nullptr);
         if (!s) { return conns; }
+        if (model) {
+            conns << connect(model, &RadioModel::apfShapeAvailabilityChanged, apfType,
+                             [showShapeAvailable] { showShapeAvailable(true); });
+        }
         const auto showType = [apfType](int type) {
             QSignalBlocker block(apfType);
             apfType->setCurrentIndex(type);

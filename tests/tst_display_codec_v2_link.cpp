@@ -429,6 +429,9 @@ QStringList expectedAfterCodecField(const QStringList& names)
     if (names.contains(QStringLiteral("anfTuningVersion"))) {
         tail.insert(tail.indexOf(QStringLiteral("coreBuildInfo")), QStringLiteral("anfTuningVersion"));
     }
+    if (names.contains(QStringLiteral("apfShapeVersion"))) {
+        tail.insert(tail.indexOf(QStringLiteral("coreBuildInfo")), QStringLiteral("apfShapeVersion"));
+    }
     return expected + tail;
 }
 
