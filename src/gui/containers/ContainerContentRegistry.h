@@ -1,6 +1,8 @@
 #pragma once
 // no-port-check: NereusSDR-original content catalog and lossless meter adapter.
 // Modification history (NereusSDR):
+//   2026-12-25 - kPanelMenuActionProperty, a panel's own items in its menu.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-05 - Button colours for container items (ButtonColours): TX
 //                 Keying, VOX and Chain and Roundtable controls take the RX
 //                 Filter item's five colour choices. J.J. Boyd (KG4VCF),
@@ -121,6 +123,9 @@ public:
     explicit ContainerContentRegistry(QObject* parent = nullptr);
     ~ContainerContentRegistry() override;
     void attachSingleton(const QString& typeId, QWidget* liveWidget);
+    // A live panel's QActions carrying this property (true) lead its own
+    // menu, above Move Up and the rest (ContainerContentHost).
+    static constexpr const char* kPanelMenuActionProperty = "panelMenuAction";
     QWidget* singletonView(const QString& typeId) const;
     QSize singletonCanvasMinimum(const QString& typeId) const;
     QSize singletonCanvasSizeHint(const QString& typeId) const;

@@ -57,6 +57,12 @@
   transmit from VAX. It did nothing before. If yours was saved below 100%,
   you will see less drive after this update. Raise the slider to get it
   back. Thanks to Joe Torrey (WD5Y).
+- **Audio stage lights**: five small lights on the transmit panel show the
+  level of the leveler, EQ, CFC, compressor and ALC while you talk, and turn
+  red with a **!** at 0 dBFS or more. Click one to open **Audio Chain**. Turn
+  them on with **Show audio stage lights** in the panel's **⋯** menu. They
+  start off. A remote window needs a Core of 2026.12.1 or later. Thanks to
+  Joe Torrey (WD5Y).
 - **DEXP**, the noise gate, now lowers the background noise you transmit
   between words. It only moved its meter before. While it is on, your voice
   goes out up to about 60 ms later at the standard Look Ahead setting. DIGU,

@@ -4311,6 +4311,7 @@ nereus_add_test(tst_tx_applet_vox_toggle)
 # TxCfcDialog).  PROC moved to PhoneCwApplet — see tst_phone_applet_proc.
 # (Renamed from tst_tx_applet_lev_eq_proc.cpp during the post-bench cleanup.)
 nereus_add_test(tst_tx_applet_lev_eq_cfc)
+nereus_add_test(tst_tx_stage_lights)
 
 # ── The TX applet's rows as independent container content ───────────────────
 # A container can hold the TX Monitor controls (or any other row) on their own.
