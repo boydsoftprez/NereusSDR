@@ -30,6 +30,7 @@
 #include <limits>
 #include "core/mmio/ExternalVariableEngine.h"
 #include "core/mmio/MmioEndpoint.h"
+#include "core/accessories/WaveNodeUsb.h"
 
 namespace NereusSDR {
 namespace {
@@ -163,10 +164,9 @@ QJsonObject AudioTools::waveNode(int sensor, bool request)
             m_waveRequests[sensor] = now;
             emit remoteRead(-2, sensor);
         }
-        if (!m_waveTimes.contains(sensor)) { return {}; }
         const qint64 elapsed = now - m_waveTimes.value(sensor);
-        if (elapsed > kWaveCacheMs) { return {}; }
-        auto providers = m_wave.value(sensor);
+        const bool fresh = m_waveTimes.contains(sensor) && elapsed <= kWaveCacheMs;
+        auto providers = fresh ? m_wave.value(sensor) : QJsonObject{};
         for (const auto& guid : providers.keys()) {
             auto entry = providers.value(guid).toObject();
             const auto ages = entry.value("ageMs").toObject();
@@ -182,8 +182,11 @@ QJsonObject AudioTools::waveNode(int sensor, bool request)
                     entry.insert(key, -1.0);
                 }
             }
+            if (entry.value("fwdpwr").toDouble(-1.0) < 0) { entry.insert("peakpwr", -1.0); }
             providers.insert(guid, entry);
         }
+        // A WaveNode or a replay on this computer needs nothing from the Core.
+        if (auto* usb = m_model->findChild<WaveNodeUsb*>()) { usb->addReadings(providers, sensor, true); }
         return providers;
     }
     QJsonObject providers;
@@ -205,6 +208,7 @@ QJsonObject AudioTools::waveNode(int sensor, bool request)
             providers.insert(source->guid().toString(), data);
         }
     }
+    if (auto* usb = m_model->findChild<WaveNodeUsb*>()) { usb->addReadings(providers, sensor, false); }
     return providers;
 }
 QString AudioTools::snapshot(int channel, int flags, quint64 session, quint64 holderEpoch)
@@ -216,6 +220,7 @@ QString AudioTools::snapshot(int channel, int flags, quint64 session, quint64 ho
     if (channel == kTx && session && checking()) { return QStringLiteral("{}"); }
     if (channel == -2) {
         reply = waveNode(flags);
+        reply.remove(WaveNodeUsb::replayId());
     } else {
         const bool spectrum = flags & 1;
         const bool meters = flags & 2;

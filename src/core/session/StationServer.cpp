@@ -3,6 +3,8 @@
 // Modification history (NereusSDR):
 //   2026-12-25: PA gain calibration for a device, and every way it ends.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25: Power limits for each band (powerLimitsVersion 1).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - The watt meter correction for each band
 //                (wattMeterCorrectionVersion 1), and its value check. J.J.
 //                Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -1331,6 +1333,7 @@
 #include "core/session/StationCatalog.h"
 #include "core/session/BandStackFacade.h"
 #include "core/accessories/UsbBcdOutput.h"
+#include "core/accessories/WaveNodeUsb.h"
 #include "core/recordings/OnAirSource.h"
 #include "core/recordings/RecordingService.h"
 #include "core/session/RecordingsFacade.h"
@@ -1359,6 +1362,7 @@
 #include "core/AudioEngine.h"
 #include "models/RadioModel.h"
 #include "core/accessories/HfAutoMonitor.h"
+#include "core/accessories/HfAutoControl.h"
 #include "models/AudioTools.h"
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
@@ -1933,6 +1937,9 @@ constexpr PeerOnlyProperty kPeerOnlyProperties[] = {
     {"RadioModel", "radio", false, "levelCalSucceeded", "levelCalibration"},
     // The Core's PA gain calibration run (paGainCalibrationVersion 1).
     {"RadioModel", "radio", false, "paGainCalibration", "paGainCalibration"},
+    // Each band's RF Power and Tune limit (powerLimitsVersion 1).
+    {"TransmitModel", "transmit", false, "limitPowerByBandJson", "powerLimits"},
+    {"TransmitModel", "transmit", false, "limitTunePowerByBandJson", "powerLimits"},
     // Why the receive low-pass on chain 0's input is held, and the slice
     // holding it (rxFilterLowPassVersion 1, shared-input filters ruling (d)).
     {"RadioModel", "radio", false, "rxFilter0LowPassReason", "rxFilterLowPass"},
@@ -2294,6 +2301,7 @@ bool isTransmitDspOptionsKey(const QString& key)
 //   hardware/<mac>/tx/...               TransmitModel, User Dig Out, mic profiles
 //   hardware/<mac>/pa/...               PA profiles (PaProfileManager)
 //   hardware/<mac>/powerByBand/..., tunePowerByBand/...   (TransmitModel)
+//   hardware/<mac>/limitPowerByBand/..., limitTunePowerByBand/...  (TransmitModel)
 //   any .../oc/extPa/...                the external PA group (OcOutputsHfTab)
 //   any .../oc/allowHotSwitching        OC lines switching while transmitting
 //   any .../alex/master/{hpfBypassOnTx,hpfBypassOnPs,disable6mLnaOnTx,
@@ -2352,7 +2360,9 @@ bool isTransmitHardwareKey(const QString& rawKey)
         return item == QLatin1String("ptthangms") || item == QLatin1String("txlatencyms");
     }
     return area == QLatin1String("tx") || area == QLatin1String("pa")
-        || area == QLatin1String("powerbyband") || area == QLatin1String("tunepowerbyband");
+        || area == QLatin1String("powerbyband") || area == QLatin1String("tunepowerbyband")
+        || area == QLatin1String("limitpowerbyband")
+        || area == QLatin1String("limittunepowerbyband");
 }
 
 // R-R3-49 (parity Task 5): Setup > Transmit > Power's SWR Protection and
@@ -6824,6 +6834,39 @@ void StationServer::onTransportText(SessionTransport* transport, const QByteArra
             send(transport, SessionMessages::commandResult(message.commandVerb, message.commandId,
                 ok, ok ? QString() : QStringLiteral("USB band output unavailable. Refresh and try again."), {},
                 {{0, "adapter", MirrorWireKind::Utf8, reply}}));
+            break;
+        }
+        if (message.commandVerb == "hfAuto.control") {
+            // The Core's tuner and its transmit state decide. The same
+            // permission as the USB band adapter: a paired device.
+            const auto& args = message.arguments;
+            const bool permitted = it->snapshotComplete && peerSeesPairingCode(transport)
+                && peerGetsHfAuto(transport)
+                && peerGetsFeatureProperties(transport, QByteArrayLiteral("hfAutoControl"))
+                && args.size() == 1 && args.front().name == "request" && args.front().ordinal == 0
+                && args.front().kind == MirrorWireKind::Utf8;
+            auto* tuner = permitted ? m_radioModel->findChild<HfAutoMonitor*>() : nullptr;
+            const QString reply = tuner ? tuner->control()->answer(args.front().value.toString()) : QString();
+            const bool ok = !reply.isEmpty();
+            send(transport, SessionMessages::commandResult(message.commandVerb, message.commandId,
+                ok, ok ? QString() : QStringLiteral("The Core's tuner cannot be controlled now."), {},
+                {{0, "tuner", MirrorWireKind::Utf8, reply}}));
+            break;
+        }
+        if (message.commandVerb == "waveNode.meter") {
+            // The same permission as the USB band adapter: a paired device.
+            // Choosing a meter only opens it for reading.
+            const auto& args = message.arguments;
+            const bool permitted = it->snapshotComplete && peerSeesPairingCode(transport)
+                && peerGetsFeatureProperties(transport, QByteArrayLiteral("waveNodeUsb"))
+                && args.size() == 1 && args.front().name == "request" && args.front().ordinal == 0
+                && args.front().kind == MirrorWireKind::Utf8;
+            auto* meter = permitted ? m_radioModel->findChild<WaveNodeUsb*>() : nullptr;
+            const QString reply = meter ? meter->answer(args.front().value.toString()) : QString();
+            const bool ok = !reply.isEmpty();
+            send(transport, SessionMessages::commandResult(message.commandVerb, message.commandId,
+                ok, ok ? QString() : QStringLiteral("The WaveNode meter is unavailable on this Core."), {},
+                {{0, "meter", MirrorWireKind::Utf8, reply}}));
             break;
         }
         if (message.commandVerb == "tx.watchRelay") {
@@ -16172,6 +16215,8 @@ StationCapabilities StationServer::buildCapabilitiesFor(SessionTransport* transp
             if (peerGetsHfAuto(transport)) {
                 const auto* input = m_radioModel->findChild<HfAutoMonitor*>();
                 caps.hfAutoVersion = input && input->serving() ? 1 : 0;
+                caps.hfAutoControlVersion = caps.hfAutoVersion && peerSeesPairingCode(transport)
+                    && peerGetsFeatureProperties(transport, QByteArrayLiteral("hfAutoControl")) ? 1 : 0;
             }
             caps.audioToolsVersion =
                 peerGetsFeatureProperties(transport, QByteArrayLiteral("audioTools")) ? 1 : 0;
@@ -16183,10 +16228,17 @@ StationCapabilities StationServer::buildCapabilitiesFor(SessionTransport* transp
                 peerGetsFeatureProperties(transport, QByteArrayLiteral("wattMeterCorrection")) ? 1 : 0;
             caps.paGainCalibrationVersion =
                 peerGetsFeatureProperties(transport, QByteArrayLiteral("paGainCalibration")) ? 1 : 0;
+            caps.powerLimitsVersion =
+                peerGetsFeatureProperties(transport, QByteArrayLiteral("powerLimits")) ? 1 : 0;
             caps.rxMeterStampsVersion =
                 peerGetsFeatureProperties(transport, QByteArrayLiteral("rxMeterStamps")) ? 1 : 0;
             caps.usbBcdVersion = peerGetsFeatureProperties(transport, QByteArrayLiteral("usbBcd"))
                 && peerSeesPairingCode(transport) && m_radioModel->findChild<UsbBcdOutput*>() ? 1 : 0;
+            if (peerGetsFeatureProperties(transport, QByteArrayLiteral("waveNodeUsb"))
+                && peerSeesPairingCode(transport)) {
+                const auto* meter = m_radioModel->findChild<WaveNodeUsb*>();
+                caps.waveNodeUsbVersion = meter && meter->available(false) ? 1 : 0;
+            }
             caps.nnrLoadWarningVersion =
                 peerGetsFeatureProperties(transport, QByteArrayLiteral("nnrLoadWarning")) ? 1 : 0;
             // Display codec v2 (NSDC v2): for a minor-11 peer that declared

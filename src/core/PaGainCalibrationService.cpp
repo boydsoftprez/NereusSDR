@@ -8,6 +8,10 @@
 // NereusSDR-original. See PaGainCalibrationService.h.
 //
 // Modification history (NereusSDR):
+//   2026-12-25 - holdsTuneSettings: the Tune limit cannot be set meanwhile.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - Fixes after the feature's review. See the header.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-08 - Written by Simo (IU3QEZ), with AI-assisted transformation
 //                via Anthropic Claude Code.
 //   2026-12-25 - See PaGainCalibrationService.h. J.J. Boyd (KG4VCF),
@@ -70,6 +74,9 @@ public:
         : m_model(model)
         , m_service(service)
     {
+        // A hold can begin and end between two meter polls.
+        QObject::connect(model, &RadioModel::remoteRfHoldChanged, m_timerContext.get(),
+                         [this](bool held) { m_remoteHeld = m_remoteHeld || held; });
     }
     ~ModelHost() override
     {
@@ -146,7 +153,6 @@ public:
         m_saved.mode = slice->dspMode();
         m_saved.xit = slice->xitEnabled();
         m_saved.tuneSource = tx.tuneDrivePowerSource();
-        m_saved.tuneLimit = tx.tunePowerLimit();
         if (PureSignal* ps = m_model->pureSignal()) {
             m_saved.psEnabled = ps->isEnabled();
             m_saved.psAuto = ps->isAutoCalEnabled();
@@ -194,20 +200,25 @@ public:
     {
         m_restorePending = false;
         TransmitModel& tx = m_model->transmitModel();
-        for (const auto& [index, band] : m_visited) {
-            const Band b = static_cast<Band>(index);
-            tx.setTunePowerForBand(b, band.tunePower);
-            tx.setLimitTunePowerForBand(b, band.tuneLimit);
+        for (const auto& [index, tunePower] : m_visited) {
+            tx.setTunePowerForBand(static_cast<Band>(index), tunePower);
         }
         if (m_slice) {
+            // A lock set during the run would keep the slice on the
+            // calibration frequency; it is set again afterwards.
+            const bool locked = m_slice->locked();
+            m_slice->setLocked(false);
             m_slice->setFrequency(m_saved.frequencyHz);
+            m_slice->setLocked(locked);
             if (m_slice->dspMode() != m_saved.mode) {
                 m_slice->setDspMode(m_saved.mode);
             }
             m_slice->setXitEnabled(m_saved.xit);
         }
         tx.setTuneDrivePowerSource(m_saved.tuneSource);
-        tx.setTunePowerLimit(m_saved.tuneLimit);
+        // Transmit may be on another band by now, when another device took it:
+        // the limit in use is always the transmit band's own.
+        tx.setTunePowerLimit(tx.limitTunePowerForBand(m_model->driveTxBand()));
         if (PureSignal* ps = m_model->pureSignal()) {
             if (m_saved.psEnabled) {
                 ps->setEnabled(true);
@@ -217,6 +228,9 @@ public:
             }
         }
         m_visited.clear();
+        if (m_onRestored) {
+            m_onRestored();
+        }
     }
 
     void endCopy(CopyOutcome outcome) override
@@ -262,11 +276,11 @@ public:
         TransmitModel& tx = m_model->transmitModel();
         const int index = static_cast<int>(band);
         if (m_visited.find(index) == m_visited.end()) {
-            m_visited[index] = Visited{tx.tunePowerForBand(band), tx.limitTunePowerForBand(band)};
+            m_visited[index] = tx.tunePowerForBand(band);
         }
-        if (tx.limitTunePowerForBand(band) < watts) {
-            tx.setLimitTunePowerForBand(band, watts);
-        }
+        // Again before every key-down: another window may have changed it.
+        tx.setTuneDrivePowerSource(DrivePowerSource::TuneSlider);
+        // The limit in use only; the operator's own for the band stays.
         if (tx.tunePowerLimit() < watts) {
             tx.setTunePowerLimit(watts);
         }
@@ -294,6 +308,10 @@ public:
 
     bool ownKey() const { return m_ownKey; }
     bool restorePending() const { return m_restorePending; }
+
+    // Called when the radio is as it was before the run. A run that ended
+    // under a carrier restores after its last stateChanged.
+    void setOnRestored(std::function<void()> onRestored) { m_onRestored = std::move(onRestored); }
     void setTransmitStopped(bool stopped) { m_transmitStopped = stopped; }
 
     bool keyOn() const override
@@ -333,6 +351,7 @@ public:
                 [&moxRefusal](const TxRefusal& refusal) { moxRefusal = refusal; });
         }
         m_unkeyRequested = false;
+        m_remoteHeld = false;
         m_ownKey = true;
         const KeyerIdentity& starter = m_service->starter();
         QString remoteReason;
@@ -351,7 +370,7 @@ public:
             // are for this one only.
             if (m_model->txBoundSlice() != m_slice) {
                 const QString moved = QStringLiteral(
-                    "The transmit slice changed. Make it the transmit slice again, then press Go.");
+                    "The transmit slice changed. Make it the transmit slice again.");
                 cutTune(moved);
                 return moved;
             }
@@ -377,6 +396,10 @@ public:
         }
     }
 
+    bool remoteHeld() const override { return m_remoteHeld || m_model->isRemoteRfHeld(); }
+
+    double measuredForwardWatts() const override { return m_model->paMeasuredForwardWatts(); }
+    double measuredReflectedWatts() const override { return m_model->paMeasuredReflectedWatts(); }
     double forwardWatts() const override { return m_model->radioStatus().forwardPowerWatts(); }
     double reflectedWatts() const override
     {
@@ -456,7 +479,7 @@ private:
 
     void scheduleRestoreCheck()
     {
-        QTimer::singleShot(kRestorePollMs, m_restoreTimerContext.get(), [this]() {
+        QTimer::singleShot(kRestorePollMs, m_timerContext.get(), [this]() {
             if (!m_restorePending) {
                 return;
             }
@@ -478,13 +501,8 @@ private:
         DSPMode mode = DSPMode::USB;
         bool xit = false;
         DrivePowerSource tuneSource = DrivePowerSource::DriveSlider;
-        int tuneLimit = 100;
         bool psEnabled = false;
         bool psAuto = false;
-    };
-    struct Visited {
-        int tunePower = 0;
-        int tuneLimit = 0;
     };
 
     RadioModel* m_model = nullptr;
@@ -495,15 +513,18 @@ private:
     PaProfile m_work{QStringLiteral("AutoCal"), HPSDRModel::FIRST, false};
     std::array<double, kHfBandCount> m_maxPower{};
     Saved m_saved;
-    std::map<int, Visited> m_visited;
+    std::map<int, int> m_visited;    // band index to its own tune power
     bool m_ownKey = false;           // in the run's own setTune(true)
     bool m_transmitStopped = false;  // the stop comes from Stop All TX
     bool m_unkeyRequested = false;
+    bool m_remoteHeld = false;       // the RF was held since the last key-down
     bool m_restoreAtOnce = false;
     bool m_restorePending = false;
+    std::function<void()> m_onRestored;
     int m_restoreWaitedMs = 0;
-    // Owns the restore poll timers: they die with the host.
-    std::unique_ptr<QObject> m_restoreTimerContext = std::make_unique<QObject>();
+    // Owns the restore poll timers and the hold connection: they end with the
+    // host.
+    std::unique_ptr<QObject> m_timerContext = std::make_unique<QObject>();
 };
 
 PaGainCalibrationService::PaGainCalibrationService(RadioModel* model, QObject* parent)
@@ -511,6 +532,7 @@ PaGainCalibrationService::PaGainCalibrationService(RadioModel* model, QObject* p
     , m_model(model)
     , m_modelHost(std::make_unique<ModelHost>(model, this))
 {
+    m_modelHost->setOnRestored([this]() { emit tuneSettingsReleased(); });
     rebuildRun();
 }
 
@@ -518,6 +540,7 @@ PaGainCalibrationService::~PaGainCalibrationService()
 {
     // The run's teardown unkeys and restores through the host, so it goes
     // first, and the model is going away, so the restore cannot wait.
+    m_modelHost->setOnRestored({});
     m_modelHost->setRestoreAtOnce(true);
     m_run.reset();
 }
@@ -722,6 +745,11 @@ void PaGainCalibrationService::abandon(const QString& reason)
     if (m_run->state() == PaGainCalibrationRun::State::AskKeep) {
         m_run->answerKeep(false);
     }
+}
+
+bool PaGainCalibrationService::holdsTuneSettings() const
+{
+    return m_run->isActive() || m_modelHost->restorePending();
 }
 
 bool PaGainCalibrationService::interceptKey()

@@ -46,7 +46,9 @@ bool isAntennaListProperty(const QString& name)
 // TransmitModel's per-band watts: a JSON object keyed by bandKeyName.
 bool isBandWattsProperty(const QString& name)
 {
-    return name == QLatin1String("powerByBandJson") || name == QLatin1String("tunePowerByBandJson");
+    return name == QLatin1String("powerByBandJson") || name == QLatin1String("tunePowerByBandJson")
+        || name == QLatin1String("limitPowerByBandJson")
+        || name == QLatin1String("limitTunePowerByBandJson");
 }
 
 bool is2mNumber(const QJsonValue& v)

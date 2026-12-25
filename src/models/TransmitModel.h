@@ -121,6 +121,9 @@
 // Migrated to VS2026 - 18/12/25 MW0LGE v2.10.3.12
 
 // Modification history (NereusSDR):
+//   2026-12-25 - Power limits: each band's two limits announced and carried
+//                 to a window (limitPowerByBandJson, limitTunePowerByBandJson).
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-25 - pureSignalActive() is the PS-A state
 //                (PureSignal::isAutoCalEnabled), as Thetis console.cs:
 //                46819-46826 [v2.10.3.15] gates on chkFWCATUBypass.Checked.
@@ -618,6 +621,13 @@ public:
     int  limitTunePowerForBand(Band band) const;
     /// Store a band's tune slider limit, clamped to 0..100.
     void setLimitTunePowerForBand(Band band, int watts);
+    /// A limit of 100 is off: the slider's own top. Every band starts there.
+    static constexpr int kPowerLimitOff = 100;
+    QString limitPowerByBandJson() const;
+    QString limitTunePowerByBandJson() const;
+    /// A remote window with no Core, or one without power limits: every
+    /// band shows its limit off. Saves nothing.
+    void clearStationPowerLimits();
 
     /// The PWR slider's current limit (ptbPWR.LimitValue).  The band change
     /// assigns it from limitPowerForBand; setPowerUsingTargetDbm constrains
@@ -1647,6 +1657,15 @@ public:
     // last so every earlier property keeps its wire ordinal.
     Q_PROPERTY(QString cwQskUnavailableReason READ cwQskUnavailableReason
                WRITE setCwQskUnavailableReason NOTIFY cwQskUnavailableReasonChanged)
+    // Power limits (powerLimitsVersion 1): each band's RF Power and Tune
+    // limit, as powerByBandJson carries the powers. Outbound only
+    // (MirrorPolicy): a window sets one with setPowerLimit. Sent only to a
+    // peer that declared powerLimits 1. Declared last so every earlier
+    // property keeps its wire ordinal.
+    Q_PROPERTY(QString limitPowerByBandJson READ limitPowerByBandJson
+               NOTIFY limitPowerByBandJsonChanged)
+    Q_PROPERTY(QString limitTunePowerByBandJson READ limitTunePowerByBandJson
+               NOTIFY limitTunePowerByBandJsonChanged)
 
     /// Bypass PA settings flag. false (default) = use board-specific table.
     bool paSettingsBypass() const noexcept { return m_paSettingsBypass; }
@@ -2974,6 +2993,9 @@ signals:
     void cwxMemory7Changed(const QString& text);
     void cwxMemory8Changed(const QString& text);
     void cwQskUnavailableReasonChanged(const QString& reason);
+    /// A band's RF Power or Tune limit changed, or all were loaded.
+    void limitPowerByBandJsonChanged(const QString& json);
+    void limitTunePowerByBandJsonChanged(const QString& json);
 
     // ── DEXP envelope signals (3M-3a-iii Task 7) ──────────────────────────
     void dexpEnabledChanged(bool on);

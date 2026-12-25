@@ -34,7 +34,10 @@ Use this chapter to locate common commands and distinguish which part of the sta
 | Filter bank | **File > Settings... > DSP > Filter Presets** | Offered Core-described Setup page; quick presets in Modes | Shared Core bank; choosing a preset applies to one slice |
 | Advanced receive DSP | **File > Settings... > DSP > AGC/ALC, NR/ANF, NB/SNB, CW, TNF, Options** | **Modes**, then offered Core Setup pages | Core receive processing; some pages include separate TX groups |
 | Antennas and radio hardware | **File > Settings... > Hardware > Hardware Config** | **Radio**, **Setup > Hardware** as offered | Physical radio/front end, often shared by several slices |
-| PA calibration and readings | **File > Settings... > PA > PA Gain / Watt Meter / PA Values** | Offered Core Setup pages | Radio/Core; compatible PA profile required |
+| PA calibration and readings | **File > Settings... > PA > PA Gain / Watt Meter / PA Values** | Offered Core Setup pages; no calibration run and no band correction boxes | Radio/Core; compatible PA profile required |
+| PA gain calibration into a dummy load | **File > Settings... > PA > PA Gain > PA Gain Calibration** | Desktop only | Keys TUNE; a remote window needs transmit permission. See [Calibrate PA gain](17-hardware-antennas-calibration.md#calibrate-pa-gain-into-a-dummy-load). |
+| Noise reduction models and ANF settings | **DSP > NR**; VFO **NNR** popup; **File > Settings... > DSP > NR/ANF** | **Modes**, **RX** panel, offered Core Setup pages | Per receiver; see [Receiver DSP](13-receiver-dsp.md). |
+| Container text | **Containers > New / Edit Container**, **Text** and **Text box** | No desktop container designer on phone | Desktop layout |
 | Voice processor, expander, VOX | **File > Settings... > Transmit > Speech Processor / DEXP/VOX**; **File > Settings... > DSP > CFC** | Offered Core controls, Modes transmit section | Core TX, subject to transmit-settings permission |
 | External amplifiers and tuners | **File > Settings... > CAT & Network > 4O3A / RF-Kit**, accessory applets | **Radio** accessory pages, offered Core Setup | Core station accessories |
 | Waterfall history and 3D | Band display; **File > Settings... > Display > Waterfall / View** | Main Display; **Setup > Display > On this phone** | Local picture/history; Core capability governs feeds |

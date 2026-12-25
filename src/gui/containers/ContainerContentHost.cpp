@@ -1,5 +1,8 @@
 // no-port-check: NereusSDR-original mixed-content projection, no radio actions.
 // Modification history (NereusSDR):
+//   2026-12-25 - A panel's own switches lead its menu
+//                 (kPanelMenuActionProperty). J.J. Boyd (KG4VCF), AI-assisted
+//                 via Anthropic Claude Code.
 //   2026-12-25 - "Edit text…" on a text item's right-click menu, and a double
 //                 click on it while arranging. Idea by Joe Torrey (WD5Y).
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -2074,6 +2077,19 @@ void ContainerContentHost::addEntryActions(QMenu &menu, const QString &id)
     }
     for (const auto& row : std::as_const(m_rows)) {
         if (row.entryId == id) { addAnanActions(menu, row); break; }
+    }
+    // The panel's own switches, such as the transmit panel's stage lights.
+    if (QWidget* panel = m_registry.singletonView(m_document.contents[index].typeId)) {
+        bool added = false;
+        for (QAction* action : panel->actions()) {
+            if (!action->property(ContainerContentRegistry::kPanelMenuActionProperty).toBool()) { continue; }
+            menu.addAction(action);
+            added = true;
+        }
+        if (added) {
+            menu.setToolTipsVisible(true);
+            menu.addSeparator();
+        }
     }
     auto *up = menu.addAction(tr("Move Up"), this, [this, id, index, invoke] {
         invoke(m_arrange->move(id, m_document.id, index - 1));

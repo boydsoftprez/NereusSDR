@@ -39,6 +39,7 @@
 //
 
 #include "UsbBcdOutput.h"
+#include "WaveNodeUsb.h"
 
 #include "core/AppSettings.h"
 #include "models/RadioModel.h"
@@ -157,7 +158,10 @@ public:
             DWORD flags{}, type{}, id{}, location{};
             char serial[16]{}, description[64]{};
             void* handle{};
-            if (m_info(i, &flags, &type, &id, &location, serial, description, &handle) == 0 && serial[0]) {
+            // A WaveNode meter is only ever read. This output writes, so it
+            // must never be offered one.
+            if (m_info(i, &flags, &type, &id, &location, serial, description, &handle) == 0 && serial[0]
+                && id != WaveNodeInput::kUsbId) {
                 serial[sizeof(serial) - 1] = '\0';
                 result.append(QString::fromLatin1(serial));
             }

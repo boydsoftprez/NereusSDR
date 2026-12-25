@@ -12,6 +12,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - paMeasuredForwardWatts, paMeasuredReflectedWatts; driveTxBand
+//                 is public. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-12-25 - Power limits for each band: requestPowerLimit and why not.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - The PA gain calibration ends with Stop All TX and with any
 //                key press. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                Claude Code.
@@ -5119,6 +5124,22 @@ public:
     /// are taken while the radio is on the air, as the local controls are;
     /// otherwise they wait for it to stop, as before.
     bool setTunePowerForTxBandForStation(int watts, QString* reason, bool takenOnAir = false);
+    // Power limits: the most the RF Power slider (`tune` false) or the Tune
+    // slider (`tune` true) can send on each band, 0 to 100, 100 off. They
+    // only lower power. Read them with TransmitModel::limitPowerForBand and
+    // limitTunePowerForBand. requestPowerLimit sets one, on this radio or,
+    // from a remote window, on the Core (powerLimitsVersion 1); it returns
+    // why not, or empty. A refusal the Core sends later arrives as
+    // powerLimitRefused.
+    QString requestPowerLimit(bool tune, Band band, int watts);
+    // Why this window cannot set the limit now; empty when it can.
+    QString powerLimitUnavailableReason(bool tune) const;
+    // Remote window: true while the Core has yet to answer a request.
+    bool powerLimitRequestPending() const { return !m_powerLimitCommandIds.isEmpty(); }
+    // The Core's side of a window's setPowerLimit.
+    QString setPowerLimitForStation(bool tune, Band band, int watts, bool takenOnAir);
+    // Remote window: the Core's powerLimitsVersion; -1 with no Core.
+    void setStationPowerLimitsVersion(int version);
     // R-R3-49 (parity Task 3, transmitSettingsVersion 3): a window's TX
     // profile combos and Setup > Audio > TX Profile. Select applies the
     // profile as the local combo does; save stores the Core's current
@@ -5399,6 +5420,13 @@ public:
     void closePaGainCalibrationForTest();
     // A count that changes on every PA telemetry sample, transmitting or not.
     quint64 paTelemetrySampleCount() const { return m_paTelemetrySamples; }
+    // The latest forward and reflected watts before the operator's watt meter
+    // corrections, the pair SWR protection reads; 0 while not transmitting.
+    double paMeasuredForwardWatts() const { return m_paMeasuredForwardWatts; }
+    double paMeasuredReflectedWatts() const { return m_paMeasuredReflectedWatts; }
+    // m_txBand once known, else transmitSliceBand(): the band the drive math
+    // reads and saves PWR to (Thetis _tx_band).
+    Band driveTxBand() const;
     // Zero beat, Thetis btnZeroBeat_Click (console.cs:36095-36182
     // [v2.10.3.15]) on one slice (-1: the active slice). Available always
     // locally, in a remote window when its Core offers zeroBeat. Empty when
@@ -5457,6 +5485,12 @@ signals:
     void paGainCalibrationRefused(const QString& reason);
     // paGainCalibrationUnavailableReason() may have changed.
     void paGainCalibrationAvailabilityChanged();
+    // powerLimitUnavailableReason() may have changed.
+    void powerLimitAvailabilityChanged();
+    // Remote window: the Core answered the last limit request this window
+    // sent; and it refused one, with its reason.
+    void powerLimitRequestsAnswered();
+    void powerLimitRefused(const QString& reason);
     // Remote window: the Core refused a start this window sent.
     void levelCalibrationRefused(const QString& reason);
     // Remote window: the Core refused a zero beat this window sent.
@@ -7721,9 +7755,6 @@ private:
     // loads the new band's stored power into PWR. `initializing` is the
     // connect-time call after the per-band store loads. Local role only.
     void applyTransmitBand(Band band, bool initializing);
-    // m_txBand once known, else transmitSliceBand(): the band the drive math
-    // reads and saves PWR to (Thetis _tx_band).
-    Band driveTxBand() const;
     // The first-MOX audioVolume seed: PWR's drive, pushed once the TxChannel
     // exists so the first key is not silent (txSetup in connectToRadio).
     void seedInitialAudioVolume();
@@ -9610,6 +9641,9 @@ private:
     void sendPaGainCalibrationAction(const QString& action);
     QString m_stationPaGainCal;
     int m_stationPaGainCalVersion{-1};
+    // The Core's powerLimitsVersion; -1 until a Core has said.
+    int m_stationPowerLimitsVersion{-1};
+    QSet<quint32> m_powerLimitCommandIds;
     bool m_stationPaGainCalMine{false};
     quint32 m_paGainCalStartCommandId{0};
     QSet<quint32> m_paGainCalCommandIds;
@@ -10615,6 +10649,8 @@ private:
     // The watt meter correction the last raw reading was announced with.
     double m_paRawWattCorrection{1.0};
     quint64 m_paTelemetrySamples{0};
+    double m_paMeasuredForwardWatts{0.0};
+    double m_paMeasuredReflectedWatts{0.0};
     int m_stationDspAssetVersion{0};
     qint64 m_dspOptionsLastApplyMs{0};
     bool m_stationRadioChangeUnderway{false};

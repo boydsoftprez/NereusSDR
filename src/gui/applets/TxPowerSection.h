@@ -13,6 +13,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - Power limits: a red mark on each slider and a right-click menu.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-25 - The row's parts (SectionParts), which a container copy
 //                 hides and orders from its entry config. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -89,6 +91,7 @@
 //   NereusSDR is also GPLv3. Attribution follows GPLv3 §5 requirements.
 
 #include <QMargins>
+#include <QSlider>
 #include <QString>
 #include <QWidget>
 
@@ -115,6 +118,26 @@ class MainPowerMeter;
 // The section owns its widgets, the smoothed forward-power reading and the
 // SKU the sliders were last rescaled for. The applet keeps the wiring to
 // the model and to the radio.
+// A power slider with a red mark at its limit. The slider may stand past the
+// mark, as Thetis's PrettyTrackBar may; the power sent stops there.
+class PowerLimitSlider : public QSlider
+{
+public:
+    using QSlider::QSlider;
+    // At or above the slider's top there is no limit, and no mark.
+    void setLimit(int limit);
+    int limit() const { return m_limit; }
+    bool limitShown() const { return m_limit < maximum(); }
+    // Where the mark is drawn; empty with no limit.
+    QRect limitMarkRect() const;
+
+protected:
+    void paintEvent(QPaintEvent* event) override;
+
+private:
+    int m_limit = 100;
+};
+
 class TxPowerSection : public QWidget
 {
     Q_OBJECT
@@ -128,9 +151,9 @@ public:
 
     BarInstrument* fwdPowerGauge() const { return m_fwdPowerGauge; }
     BarInstrument* swrGauge() const { return m_swrGauge; }
-    QSlider* rfPowerSlider() const { return m_rfPowerSlider; }
+    PowerLimitSlider* rfPowerSlider() const { return m_rfPowerSlider; }
     QLabel*  rfPowerLabel() const { return m_rfPowerValue; }
-    QSlider* tunePowerSlider() const { return m_tunePwrSlider; }
+    PowerLimitSlider* tunePowerSlider() const { return m_tunePwrSlider; }
     QLabel*  tunePowerLabel() const { return m_tunePwrValue; }
 
     // Per-SKU scale for the forward-power gauge. The meter is the model's
@@ -145,6 +168,19 @@ public:
     // Per-SKU slider ranges, steps and tooltips (Issue #175 Task 7).
     void rescalePowerSlidersForModel(HPSDRModel model);
     void updatePowerSliderLabels();
+    // The transmit band's limits, in slider steps: the red marks, and the
+    // most the numbers beside the sliders show.
+    void setPowerLimits(int rfPower, int tune);
+
+signals:
+    // Right-click on the RF Power slider, or on the Tune slider (`tune`),
+    // grayed or not.
+    void powerLimitMenuRequested(bool tune, const QPoint& globalPos);
+
+protected:
+    void contextMenuEvent(QContextMenuEvent* event) override;
+
+public:
 
     // The smoothed forward-power reading, so the applet can carry it across
     // a model swap without a jump.
@@ -167,9 +203,9 @@ private:
 
     BarInstrument* m_fwdPowerGauge = nullptr;
     BarInstrument* m_swrGauge = nullptr;
-    QSlider* m_rfPowerSlider = nullptr;
+    PowerLimitSlider* m_rfPowerSlider = nullptr;
     QLabel*  m_rfPowerValue = nullptr;
-    QSlider* m_tunePwrSlider = nullptr;
+    PowerLimitSlider* m_tunePwrSlider = nullptr;
     QLabel*  m_tunePwrValue = nullptr;
 
     double m_fwdPowerSmoothedW = 0.0;

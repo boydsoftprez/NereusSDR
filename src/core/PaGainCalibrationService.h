@@ -18,8 +18,12 @@
 //                (transmitStopped); the calibration frequency follows the
 //                region's band plan; Max Power is held to the radio's
 //                rating; a remote device can start and answer a run
-//                (startFor), which ends when that device is gone (abandon). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
-//                Claude Code.
+//                (startFor), which ends when that device is gone (abandon).
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - The operator's Tune limits are never written: only the limit
+//                in use is lifted, and the transmit band's own is put back. A
+//                locked slice goes back to its frequency. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #pragma once
@@ -75,6 +79,9 @@ public:
         return m_starter.deviceId == who.deviceId && m_starter.session == who.session;
     }
     bool isActive() const { return m_run->isActive(); }
+    // True while the run holds the tune power and Tune limit of the bands it
+    // visited: until they are put back, which can be after the run ended.
+    bool holdsTuneSettings() const;
     // Keys TUNE for a remote device: empty when keyed, else the reason.
     // StationServer installs it (RemoteKeying::tuneForCalibration).
     using RemoteKeyFn = std::function<QString(const KeyerIdentity& keyer)>;
@@ -125,6 +132,8 @@ public:
 
 signals:
     void stateChanged();
+    // The run has put the Tune settings back.
+    void tuneSettingsReleased();
 
 private:
     class ModelHost;

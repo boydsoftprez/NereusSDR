@@ -11,6 +11,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - PA gain calibration: Esc stops the run from any window.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - Max W and Use Max say where the power limits are.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25: PA gain calibration from a remote window. See the header.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - Watt Meter: the correction for each band and "Reset to
@@ -279,6 +283,7 @@
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
@@ -290,6 +295,7 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QHideEvent>
+#include <QKeyEvent>
 #include <QKeySequence>
 #include <QInputDialog>
 #include <QLabel>
@@ -723,14 +729,16 @@ PaGainByBandPage::PaGainByBandPage(RadioModel* model, QWidget* parent)
         m_maxPowerSpins[n] = buildSpin(0.0, 1500.0, 0.1, 1, gainGroup);
         m_maxPowerSpins[n]->setFixedWidth(kMaxPowerSpinWidth);
         disableUnusedPowerCell(m_maxPowerSpins[n], QStringLiteral(
-            "Max W does not limit power on %1. The RF Power and Tune limits do.")
+            "Max W does not limit power on %1. To set a limit, use the menu of the RF Power or "
+            "Tune slider, or Setup > Transmit > Power.")
             .arg(bandLabel(band)));
         grid->addWidget(m_maxPowerSpins[n], row, kColMaxPower);
         wireMaxPowerSpin(m_maxPowerSpins[n], band);
 
         m_useMaxPowerChecks[n] = new QCheckBox(gainGroup);
         disableUnusedPowerCell(m_useMaxPowerChecks[n], QStringLiteral(
-            "Use Max does not limit power on %1. The RF Power and Tune limits do.")
+            "Use Max does not limit power on %1. To set a limit, use the menu of the RF Power or "
+            "Tune slider, or Setup > Transmit > Power.")
             .arg(bandLabel(band)));
         // Under its heading, however wide the column is.
         grid->addWidget(m_useMaxPowerChecks[n], row, kColUseMaxPower, Qt::AlignCenter);
@@ -1985,6 +1993,15 @@ void PaGainByBandPage::refreshCalUi()
     m_calGoButton->setEnabled(prompt && mine);
     m_calSkipButton->setEnabled(prompt && mine);
     m_calStopButton->setEnabled((prompt || keying) && mayStop);
+    const bool watchEscape = (prompt || keying) && mine;
+    if (watchEscape != m_calWatchesEscape) {
+        m_calWatchesEscape = watchEscape;
+        if (watchEscape) {
+            qApp->installEventFilter(this);
+        } else {
+            qApp->removeEventFilter(this);
+        }
+    }
     m_calKeepButton->setVisible(askKeep);
     m_calRevertButton->setVisible(askKeep);
     m_calKeepButton->setEnabled(mine);
@@ -2095,6 +2112,27 @@ void PaGainByBandPage::refreshCalUi()
         m_calRunActive = active;
         applyPaSettingsGate();
     }
+}
+
+bool PaGainByBandPage::eventFilter(QObject* watched, QEvent* event)
+{
+    if (m_calWatchesEscape
+        && (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress)) {
+        auto* key = static_cast<QKeyEvent*>(event);
+        if (key->key() == Qt::Key_Escape
+            && (key->modifiers() & ~Qt::KeypadModifier) == Qt::NoModifier) {
+            event->accept();
+            // An accepted ShortcutOverride comes back as the key press, ahead
+            // of any shortcut that uses Esc.
+            if (event->type() == QEvent::KeyPress) {
+                if (RadioModel* radio = model()) {
+                    radio->requestPaGainCalibrationStop();
+                }
+            }
+            return true;
+        }
+    }
+    return SetupPage::eventFilter(watched, event);
 }
 
 void PaGainByBandPage::hideEvent(QHideEvent* event)

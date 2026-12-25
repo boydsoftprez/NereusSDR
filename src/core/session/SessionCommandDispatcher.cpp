@@ -8,6 +8,8 @@
 // Modification history (NereusSDR):
 //   2026-12-25: startPaGainCalibration and paGainCalibration.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25: setPowerLimit.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-07  Simo / IU3QEZ       Zero beat: the zeroBeat verb
 //                                    (zeroBeatVersion 1), a slice verb.
 //                                    AI-assisted via Anthropic Claude Code.
@@ -1333,6 +1335,9 @@ const QList<CommandVerbSpec>& SessionCommandDispatcher::verbSpecs()
          kRadioIdentitySessionProtocolMinor},
         {"paGainCalibration", {arg("action", kUtf8)}, "paGainCalibrationVersion", 1,
          kRadioIdentitySessionProtocolMinor},
+        // Power limits: one band's RF Power or Tune limit.
+        {"setPowerLimit", {arg("slider", kUtf8), arg("band", kUtf8), arg("watts", kInt)},
+         "powerLimitsVersion", 1, kRadioIdentitySessionProtocolMinor},
         // Zero beat: Thetis's zero beat on one slice, run by the Core.
         {"zeroBeat", {arg("sliceId", kInt)}, "zeroBeatVersion", 1,
          kRadioIdentitySessionProtocolMinor},
@@ -2080,6 +2085,8 @@ void SessionCommandDispatcher::dispatch(const SessionMessage& invoke)
     } else if (invoke.commandVerb == "startPaGainCalibration"
                || invoke.commandVerb == "paGainCalibration") {
         handlePaGainCalibration(invoke);
+    } else if (invoke.commandVerb == "setPowerLimit") {
+        handleSetPowerLimit(invoke);
     } else if (invoke.commandVerb == "zeroBeat") {
         handleZeroBeat(invoke);
     } else if (invoke.commandVerb == "dsp.filterResponse") {
@@ -4885,6 +4892,41 @@ void SessionCommandDispatcher::handleTunePowerForTxBand(const SessionMessage& in
     // saveSliceState), which nothing else asks for here.
     m_radioModel->requestSettingsSave();
     emitResult(verb, invoke.commandId, true, QString(), {});
+}
+
+// Power limits (powerLimitsVersion 1): one band's RF Power or Tune limit.
+// The Core saves it and holds its drive to it, by the same rules as the
+// tune power above. It can only lower power, and keys nothing.
+void SessionCommandDispatcher::handleSetPowerLimit(const SessionMessage& invoke)
+{
+    const QByteArray& verb = invoke.commandVerb;
+    QString slider;
+    QString bandName;
+    int watts = 0;
+    const bool readable = hasExactlyArguments(invoke.arguments, { "slider", "band", "watts" })
+        && findUtf8Argument(invoke.arguments, "slider", &slider)
+        && findUtf8Argument(invoke.arguments, "band", &bandName)
+        && hasWireKind(invoke.arguments, "watts", MirrorWireKind::Int64)
+        && findIntArgument(invoke.arguments, "watts", &watts) == ArgumentStatus::Ok;
+    const auto* const band = std::find_if(
+        kPerBandStateBands.cbegin(), kPerBandStateBands.cend(),
+        [&bandName](Band value) { return bandKeyName(value) == bandName; });
+    const bool tune = slider == QLatin1String("tune");
+    if (!readable || band == kPerBandStateBands.cend()
+        || (!tune && slider != QLatin1String("rfPower"))) {
+        emitResult(verb, invoke.commandId, false,
+                   QStringLiteral("The Core could not read this request."), {});
+        return;
+    }
+    if (refusedForTheHolder(verb, invoke.commandId)) {
+        return;
+    }
+    const QString reason = m_radioModel->setPowerLimitForStation(
+        tune, *band, watts, m_transmitSettingsOnAir);
+    if (reason.isEmpty()) {
+        m_radioModel->requestSettingsSave();
+    }
+    emitResult(verb, invoke.commandId, reason.isEmpty(), reason, {});
 }
 
 // R-R3-49 (parity Task 3, transmitSettingsVersion 3): the TX profile

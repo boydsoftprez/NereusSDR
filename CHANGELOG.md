@@ -53,10 +53,22 @@
   transmit do not change. If you had already changed the calibration points on
   that page, every band stays at 1.00 until you change it or press **Reset to
   defaults**.
+- **Limit the power on each band.** Right-click the **RF Power** or **Tune**
+  slider and choose **Limit** to set the most it can send on the band you are
+  on. A red mark on the slider shows where the limit is. **Setup > Transmit >
+  Power** lists both limits for every band. A limit only lowers power, and
+  every band starts with none. A remote window sets the Core's limits; an
+  older Core needs an update first.
 - The **TX** gain slider on the VAX panel now sets the level of the audio you
   transmit from VAX. It did nothing before. If yours was saved below 100%,
   you will see less drive after this update. Raise the slider to get it
   back. Thanks to Joe Torrey (WD5Y).
+- **Audio stage lights**: five small lights on the transmit panel show the
+  level of the leveler, EQ, CFC, compressor and ALC while you talk, and turn
+  red with a **!** at 0 dBFS or more. Click one to open **Audio Chain**. Turn
+  them on with **Show audio stage lights** in the panel's **⋯** menu. They
+  start off. A remote window needs a Core of 2026.12.1 or later. Thanks to
+  Joe Torrey (WD5Y).
 - **DEXP**, the noise gate, now lowers the background noise you transmit
   between words. It only moved its meter before. While it is on, your voice
   goes out up to about 60 ms later at the standard Look Ahead setting. DIGU,
@@ -72,7 +84,7 @@
   away, loses permission, or another device takes transmit. It needs an
   updated Core. Pressing MOX, TUNE, PTT or a key also ends the run without
   transmitting. Before it starts, it names the antenna port that needs the
-  dummy load.
+  dummy load. Esc stops it from any NereusSDR window.
 - **Copy Bands** on the same page copies the bands you choose from another PA
   profile into the active one. Thanks to Simo (IU3QEZ).
 - The old **Auto-Calibrate** box on that page is gone. While ticked, it saved
@@ -83,7 +95,8 @@
   The line that said PureSignal can re-tune the gain table is gone, because it
   never does.
 - **Max W** and **Use Max** on the same page are grayed out. They never
-  limited power. The RF Power and Tune limits do. Your saved values are kept.
+  limited power. The new RF Power and Tune limits do. Your saved values are
+  kept.
 
 ### Radio control
 
@@ -100,6 +113,11 @@
   list and type part of a name. Thanks to Simo (IU3QEZ).
 - **CAT** answers `ZZAA`, `ZZAB` and `ZZAY` (peak filter gain, bandwidth and
   type) and `ZZCM` (the radio's sidetone). Thanks to Simo (IU3QEZ).
+- **A switch on a serial port can key the radio.** NereusSDR now turns on the
+  RTS and DTR lines of the port you choose under **Input PTT**, so a foot
+  switch or switch box wired to them works. Other CAT ports are left alone.
+  With no slice chosen for that CAT channel, the switch keys the transmit
+  slice. Thanks to Joe Torrey (WD5Y).
 - The wait between keying up and RF is now a steady 30 ms. On Windows the
   coarse system clock could make it shorter or longer. Thanks to Joe Torrey
   (WD5Y).
@@ -137,6 +155,14 @@
 - A new **slice flag** shows the slice's real settings from the start. RIT,
   XIT, lock and the rest could show their factory positions until you
   changed them. Thanks to Joe Torrey (WD5Y).
+- **Keep this width** in the menu of a panel docked at the top or bottom holds
+  the panel at the width it has now. When the window changes size, the other
+  panels there take up the change. The choice is kept when you restart.
+- **Turn the wheel over a digit** of the frequency on a slice flag to tune by
+  that digit. The digit under the pointer lights up. Elsewhere on the flag
+  the wheel still tunes by the step. Turn it on with **Wheel over a digit
+  tunes that digit** in **Setup > General > Options**. It starts off. Thanks
+  to Joe Torrey (WD5Y).
 - Readings from an **external meter** that sends XML no longer carry the
   outer tag in their names, as in Thetis. Meters you already set up keep
   working. Thanks to Joe Torrey (WD5Y).
@@ -165,6 +191,25 @@
 - The bottom of a remote window says **No Core name** when the Core has none,
   and shows the name to a window signed in with a token too. Both said "Core
   name not reported".
+
+### Meters and tuners
+
+- **Read a WaveNode power meter directly over USB**, on Windows, macOS and
+  Linux, plugged into this computer or into the Core. Open **Tools > WaveNode…**
+  and pick the meter. It shows forward, peak and reflected power and SWR, in a
+  remote window too. NereusSDR only reads: it never sends anything to the
+  meter. **This has not been tried on a real meter, and the watts have not been
+  checked.** Compare them with a power you know. **Capture…** saves a
+  short recording you can send us. Thanks to Joe Torrey (WD5Y) for the
+  meter's USB details.
+
+- **Work a Palstar HF-Auto from NereusSDR.** **Tools > HF-Auto…** has Auto,
+  Bypass, ANT 1 to 3 and **Set to my transmit frequency**, and can follow your
+  transmit frequency when you stop tuning. Turn on **Allow control** first.
+  Nothing is sent while you transmit. A remote window works the Core's tuner.
+  **The buttons have not been tried on a real tuner.** Check the tuner's own
+  display.
+- The HF-Auto panel shows the tuner's frequency and antenna in bypass too.
 
 ## [2026.12.2] - 2026-12-19
 

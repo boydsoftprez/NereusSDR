@@ -152,6 +152,10 @@ current committed state while retaining unrelated draft edits. Inspect the
 result and retry Apply. A storage/save failure leaves a reason and is not a
 successful commit; do not assume the preview is now the persisted layout.
 
+### Put your own words in a container
+
+**Text** and **Text box** are under **Available** in **Container Settings**. **Text** is plain words; **Text box** has a filled background that stands out from the panel. They work in a vertical stack and on a canvas. To change the words, right-click the item and choose **Edit text…**, or double-click it while arranging. New items show the same words in receive and transmit. The item that shows a live reading as text is now named **Text readout**; items you already had keep their names.
+
 ### Fit a dock and group applets
 
 Open **Containers > Edit Container** and choose **Vertical stack**.
@@ -415,7 +419,7 @@ or the optional second-axis selector does not provide missing telemetry.
 
 ### Adjust the LongPath Filter passband
 
-Add **Filter passband** to a container and select the receiver slice. Drag either edge to change the cutoffs or drag the band to shift it. Double-click the plot to choose a mode preset or enter **Low**, **Width**, **High** and **Centre** in Hz. The edges are signed offsets from the VFO. For example, −3,000 to −100 Hz gives a 2,900 Hz lower-sideband filter. In USB and LSB, editing the width holds the last cutoff you edited in the popup, within the receiver’s limits. Changes apply as you confirm each field.
+Add **Filter passband** to a container and select the receiver slice. Drag either edge to change the cutoffs or drag the band to shift it. Double-click the plot to choose a mode preset or enter **Low**, **Width**, **High** and **Centre** in Hz. The edges are signed offsets from the VFO. For example, −3,000 to −100 Hz gives a 2,900 Hz lower-sideband filter. In USB and LSB, editing the width holds the last cutoff you edited in the popup, within the receiver’s limits. Changes apply as you confirm each field. In CWL and CWU the passband, its handles and the response line are drawn around your dial frequency, as on the panadapter; the numbers stay audio offsets.
 
 Select **Filter passband** in **Contents** to set **Display span (Hz)** from 2,000 to 20,000 Hz. This changes the view only. **Show WDSP filter shape** draws a bright green line over the passband. Hover over either blue edge handle in a sufficiently large pane to inspect the response within 100 Hz of the cutoff. The dashed line marks the selected cutoff. It shows the main WDSP receive filter design before notch edits and phase conversion, with its peak at the top and −120 dB at the bottom. The signal trace uses the separate dBm scale. If the Core cannot provide the slice spectrum, the pane falls back to the panadapter trace and omits the response.
 
@@ -445,7 +449,7 @@ The **SWR --** label means the intersection cannot be used. On the black alloy f
 
 ### Add and tune a Filter Display
 
-**Filter Display** is implemented and can be added from **Available > FilterDisplay** in the catalog (older editors group it under **Special**). It is a compact receiver display that draws a panadapter, waterfall, or both, with the current receive/transmit filter edges and notch markers. It needs live analyzer frames to show signal detail; without a feed it can still appear as a blank configured item. The display follows its effective source: the container's **Slice** unless **Advanced bindings > Source** overrides it. Check both before tuning its item.
+**Filter Display** is implemented and can be added from **Available > FilterDisplay** in the catalog (older editors group it under **Special**). It is a compact receiver display that draws a panadapter, waterfall, or both, with the current receive/transmit filter edges and notch markers. It needs live analyzer frames to show signal detail; without a feed it can still appear as a blank configured item. The display follows its effective source: the container's **Slice** unless **Advanced bindings > Source** overrides it. Check both before tuning its item. A Filter Display in its own container updates by itself, fills the container's height and follows a resize. In CWL and CWU its receive window is centered on your dial frequency.
 
 1. Create or edit a container, choose its **Slice** association, then add **Filter Display**. Select it in **Contents** to show its properties.
 2. Set **Display mode** to **Panadapter**, **Waterfall**, or **Panafall**; **None** hides the rendering while retaining the item. For a spectrum view, enable **Fill spectrum** if desired and set **Padding**, **Min dB**, and **Max dB** using the live preview to frame the signal detail. Keep Min below Max so the displayed level scale remains useful; the exact padding effect depends on the item's rendered geometry.

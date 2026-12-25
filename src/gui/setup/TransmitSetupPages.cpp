@@ -52,6 +52,8 @@
 //============================================================================================//
 
 // Modification history (NereusSDR):
+//   2026-12-25 - Power page: Power Limits, each band's RF Power and Tune limit.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -253,6 +255,7 @@
 #include <QSignalBlocker>
 
 #include <cmath>
+#include <optional>
 
 namespace NereusSDR {
 
@@ -272,6 +275,7 @@ void PowerPage::buildUI()
 
     buildPowerGroup();
     buildTuneGroup();           // Issue #175 Task 8 — grpPATune
+    buildPowerLimitsGroup();
     buildSwrProtectionGroup();
     buildExternalTxInhibitGroup();
     buildHfPaGroup();
@@ -284,6 +288,7 @@ void PowerPage::buildUI()
         connect(model(), &RadioModel::currentRadioChanged, this,
                 [this](const NereusSDR::RadioInfo&) {
             applyHpsdrModel(model()->hardwareProfile().model);
+            refreshPowerLimits();
             applyHfPaGate();
         });
         applyHpsdrModel(model()->hardwareProfile().model);
@@ -774,6 +779,208 @@ void PowerPage::setTransmitSettingsPermittedAt(int version, bool permitted,
                           m_chkWindBackPowerSWR, m_chkTXInhibit, m_chkTXInhibitReverse},
                          permitted, m_settingsReason);
     applyFixedTuneSpinGate();
+    applyPowerLimitsGate();
+}
+
+// ---------------------------------------------------------------------------
+// Power Limits: the most each band's RF Power and Tune slider can send.
+// Thetis keeps the same two limits per band (console.cs limitPower_by_band,
+// limitTunePower_by_band [v2.10.3.15]) and sets them only by dragging the
+// slider with the right button; NereusSDR shows them here and in the
+// sliders' right-click menu (JJ, 2026-12-25).
+// ---------------------------------------------------------------------------
+namespace {
+
+// A limit in slider steps, shown as the slider's own number is: 0 to 99 (dB
+// on the Hermes Lite 2), and Off at the slider's top.
+class PowerLimitSpin : public QSpinBox {
+public:
+    PowerLimitSpin(bool tune, QWidget* parent)
+        : QSpinBox(parent)
+        , m_tune(tune)
+    {
+        setKeyboardTracking(false);
+        applyRadio(HPSDRModel::FIRST);
+    }
+
+    void applyRadio(HPSDRModel radio)
+    {
+        m_radio = radio;
+        setRange(0, m_tune ? tuneSliderMaxFor(radio) : rfPowerSliderMaxFor(radio));
+        setSingleStep(m_tune ? tuneSliderStepFor(radio) : rfPowerSliderStepFor(radio));
+        updateGeometry();
+    }
+
+    // What TransmitModel stores: the slider's top is no limit.
+    int storedLimit() const { return value() >= maximum() ? TransmitModel::kPowerLimitOff : value(); }
+
+protected:
+    QString textFromValue(int value) const override
+    {
+        if (value >= maximum()) {
+            return PowerPage::tr("Off");
+        }
+        const QString unit = QString::fromLatin1(powerSliderShownUnitFor(m_radio));
+        const QString number = QString::number(shown(value), 'f', powerSliderShownDecimalsFor(m_radio));
+        return unit.isEmpty() ? number : number + QLatin1Char(' ') + unit;
+    }
+
+    int valueFromText(const QString& text) const override
+    {
+        const std::optional<double> number = numberIn(text);
+        if (!number) {
+            return maximum();   // "Off"
+        }
+        int best = maximum();
+        for (int value = 0; value <= maximum(); value += singleStep()) {
+            if (std::abs(shown(value) - *number) < std::abs(shown(best) - *number)) {
+                best = value;
+            }
+        }
+        return best;
+    }
+
+    QValidator::State validate(QString& text, int&) const override
+    {
+        const QString typed = text.trimmed();
+        const QString off = PowerPage::tr("Off");
+        if (typed.compare(off, Qt::CaseInsensitive) == 0) {
+            return QValidator::Acceptable;
+        }
+        if (typed.isEmpty() || typed == QLatin1String("-")
+            || off.startsWith(typed, Qt::CaseInsensitive)) {
+            return QValidator::Intermediate;
+        }
+        const std::optional<double> number = numberIn(typed);
+        if (!number || *number > shown(maximum())) {
+            return QValidator::Invalid;
+        }
+        return *number >= shown(0) ? QValidator::Acceptable : QValidator::Invalid;
+    }
+
+private:
+    double shown(int value) const
+    {
+        return m_tune ? tuneSliderShownFor(m_radio, value) : rfPowerShownFor(m_radio, value);
+    }
+
+    std::optional<double> numberIn(const QString& text) const
+    {
+        QString digits = text.trimmed();
+        const QString unit = QString::fromLatin1(powerSliderShownUnitFor(m_radio));
+        if (!unit.isEmpty() && digits.endsWith(unit, Qt::CaseInsensitive)) {
+            digits.chop(unit.size());
+        }
+        bool ok = false;
+        const double number = digits.trimmed().toDouble(&ok);
+        return ok ? std::optional<double>(number) : std::nullopt;
+    }
+
+    bool m_tune;
+    HPSDRModel m_radio{HPSDRModel::FIRST};
+};
+
+} // namespace
+
+void PowerPage::buildPowerLimitsGroup()
+{
+    auto* group = new QGroupBox(tr("Power Limits"), this);
+    group->setObjectName(QStringLiteral("grpPowerLimits"));
+    auto* layout = new QVBoxLayout(group);
+    layout->setSpacing(6);
+
+    auto* note = new QLabel(tr("The most the RF Power and Tune sliders can send on each band. "
+                               "A red mark on the slider shows the limit."), group);
+    note->setWordWrap(true);
+    layout->addWidget(note);
+
+    // The bands in two blocks side by side, so the page stays short.
+    auto* grid = new QGridLayout;
+    grid->setHorizontalSpacing(8);
+    grid->setVerticalSpacing(4);
+    layout->addLayout(grid);
+    constexpr int kBlockColumns = 4;   // band, RF Power, Tune, gap
+    constexpr int kRowsPerBlock = (kPerBandStateCount + 1) / 2;
+    for (int block = 0; block < 2; ++block) {
+        const int column = block * kBlockColumns;
+        grid->addWidget(new QLabel(tr("Band"), group), 0, column);
+        grid->addWidget(new QLabel(tr("RF Power"), group), 0, column + 1);
+        grid->addWidget(new QLabel(tr("Tune"), group), 0, column + 2);
+        grid->setColumnMinimumWidth(column + 3, 16);
+    }
+    grid->setColumnStretch(2 * kBlockColumns, 1);
+
+    for (int slot = 0; slot < kPerBandStateCount; ++slot) {
+        const Band band = bandFromPerBandStateSlot(slot);
+        const int row = 1 + slot % kRowsPerBlock;
+        const int column = (slot / kRowsPerBlock) * kBlockColumns;
+        grid->addWidget(new QLabel(bandLabel(band), group), row, column);
+        for (const bool tune : {false, true}) {
+            auto* spin = new PowerLimitSpin(tune, group);
+            spin->setObjectName((tune ? QStringLiteral("tuneLimit_%1") : QStringLiteral("rfPowerLimit_%1"))
+                                    .arg(bandKeyName(band)));
+            const QString what = (tune ? tr("The most the Tune slider can send on %1.")
+                                       : tr("The most the RF Power slider can send on %1."))
+                                     .arg(bandLabel(band));
+            spin->setToolTip(what);
+            spin->setAccessibleName((tune ? tr("Tune limit, %1") : tr("RF Power limit, %1"))
+                                        .arg(bandLabel(band)));
+            grid->addWidget(spin, row, column + (tune ? 2 : 1));
+            (tune ? m_tuneLimitSpins : m_rfPowerLimitSpins).append(spin);
+            connect(spin, &QSpinBox::valueChanged, this, [this, spin, tune, band] {
+                if (model() && !model()->requestPowerLimit(tune, band, spin->storedLimit()).isEmpty()) {
+                    // Refused: back to the limit in force, and why not.
+                    refreshPowerLimits();
+                    applyPowerLimitsGate();
+                }
+            });
+        }
+    }
+    addContent(group);
+
+    if (model()) {
+        const TransmitModel& tx = model()->transmitModel();
+        connect(&tx, &TransmitModel::limitPowerByBandJsonChanged, this, &PowerPage::refreshPowerLimits);
+        connect(&tx, &TransmitModel::limitTunePowerByBandJsonChanged,
+                this, &PowerPage::refreshPowerLimits);
+        connect(model(), &RadioModel::powerLimitRequestsAnswered, this, &PowerPage::refreshPowerLimits);
+        connect(model(), &RadioModel::powerLimitAvailabilityChanged,
+                this, &PowerPage::applyPowerLimitsGate);
+        connect(model(), &RadioModel::paGainCalStateChanged, this, &PowerPage::applyPowerLimitsGate);
+    }
+    refreshPowerLimits();
+    applyPowerLimitsGate();
+}
+
+void PowerPage::refreshPowerLimits()
+{
+    // While the Core has yet to answer, the boxes keep what was typed; an
+    // earlier step's value does not come back over it.
+    if (!model() || model()->powerLimitRequestPending()) {
+        return;
+    }
+    const TransmitModel& tx = model()->transmitModel();
+    const HPSDRModel radio = model()->hardwareProfile().model;
+    for (int slot = 0; slot < m_tuneLimitSpins.size(); ++slot) {
+        const Band band = bandFromPerBandStateSlot(slot);
+        for (const bool tune : {false, true}) {
+            auto* spin = static_cast<PowerLimitSpin*>((tune ? m_tuneLimitSpins
+                                                            : m_rfPowerLimitSpins).at(slot));
+            const QSignalBlocker blocker(spin);
+            spin->applyRadio(radio);
+            spin->setValue(tune ? tx.limitTunePowerForBand(band) : tx.limitPowerForBand(band));
+        }
+    }
+}
+
+void PowerPage::applyPowerLimitsGate()
+{
+    for (const bool tune : {false, true}) {
+        const QString reason = !m_settingsPermitted ? m_settingsReason
+            : model() ? model()->powerLimitUnavailableReason(tune) : QString();
+        const QVector<QSpinBox*>& spins = tune ? m_tuneLimitSpins : m_rfPowerLimitSpins;
+        gateTransmitControls(QList<QWidget*>(spins.cbegin(), spins.cend()), reason.isEmpty(), reason);
+    }
 }
 
 void PowerPage::refreshStationKeys(const QString& key)
