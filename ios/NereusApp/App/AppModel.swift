@@ -190,6 +190,8 @@ final class AppModel: ObservableObject {
     /// Setup > Hardware > Calibration's Level Cal run and the band's line
     /// while one goes (Level Cal 2).
     lazy var levelCal = LevelCalModel(store: mirror, commands: commands, slices: main.slices)
+    /// Setup > PA > Watt Meter's correction for each band.
+    lazy var wattMeter = WattMeterCorrectionModel(store: mirror, settings: settings)
     lazy var setupControls: SetupControlDispatcher = {
         let dispatcher = SetupControlDispatcher(
             store: mirror, feed: setupFeed, settings: settings, commands: commands,

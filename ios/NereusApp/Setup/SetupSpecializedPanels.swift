@@ -16,6 +16,8 @@ struct SetupSpecializedPanels {
     let make: Make
     var makePa: MakePa?
     var paValues: PaValuesModel?
+    /// The Watt Meter page's correction for each band.
+    var wattMeter: WattMeterCorrectionModel?
     /// Told when this device edits the region, so the Core's new region can ask (spec V1).
     var bandStackRegion: BandStackRegionPrompt?
 
@@ -63,6 +65,7 @@ struct SetupSpecializedPanels {
                                            pages: app.setupPages, dispatcher: dispatcher))
         }
         panels.paValues = app.paValues
+        panels.wattMeter = app.wattMeter
         panels.bandStackRegion = app.main.bandStackRegion
         return panels
     }

@@ -130,6 +130,13 @@ struct DescribedPage: View {
                         }
                     }
                 }
+                // The two PA groups the Core does not describe, below its rows.
+                if category == "pa", pageId == PaGainCalibrationSection.pageId {
+                    PaGainCalibrationSection()
+                }
+                if category == "pa", pageId == WattMeterCorrectionModel.pageId, let model = specialized.wattMeter {
+                    WattMeterCorrectionSection(model: model)
+                }
                 if let main {
                     ForEach(phoneGroups(.end), id: \.title) { phone in
                         DisplayPhoneGroupSection(group: phone, main: main)
