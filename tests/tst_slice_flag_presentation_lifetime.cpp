@@ -138,6 +138,9 @@ private slots:
         slice.setSnbEnabled(true);
         slice.setApfEnabled(true);
         slice.setApfTuneHz(95);
+        slice.setApfType(1);
+        slice.setApfBandwidthHz(35);
+        slice.setApfGain(60);
         slice.setMuted(true);
         slice.setAudioPan(0.75);
         slice.setSsqlEnabled(true);
@@ -163,7 +166,7 @@ private slots:
         watch(&slice, SliceModel::staticMetaObject);
         QVERIFY(writes.size() > 28);
 
-        QCOMPARE(wireSliceFlagPresentation(&slice, &flag).size(), 14);
+        QCOMPARE(wireSliceFlagPresentation(&slice, &flag).size(), 17);
 
         for (const char* text : {"RIT", "XIT", "SNB", "APF", "Mute", "SQL", "BIN"}) {
             QPushButton* button = buttonWithText(&flag, QLatin1String(text));
@@ -177,6 +180,9 @@ private slots:
         QVERIFY(offsets.contains(125));
         QVERIFY(offsets.contains(-80));
         QCOMPARE(sliderWithTooltipPrefix(&flag, QStringLiteral("Sets the CW APF"))->value(), 95);
+        QCOMPARE(flag.findChild<QComboBox*>(QStringLiteral("apfFlagTypeCombo"))->currentIndex(), 1);
+        QCOMPARE(flag.findChild<QSlider*>(QStringLiteral("apfFlagBandwidthSlider"))->value(), 35);
+        QCOMPARE(flag.findChild<QSlider*>(QStringLiteral("apfFlagGainSlider"))->value(), 60);
         QCOMPARE(sliderWithTooltipPrefix(&flag, QStringLiteral("Audio pan:"))->value(), 75);
         QCOMPARE(agcThresholdSlider(&flag)->value(), -67);
         bool squelchShown = false;
@@ -203,7 +209,7 @@ private slots:
 
         const QList<QMetaObject::Connection> connections =
             wireSliceFlagPresentation(&slice, flag);
-        QCOMPARE(connections.size(), 14);
+        QCOMPARE(connections.size(), 17);
 
         QPointer<VfoWidget> retiredFlag(flag);
         spectrum.removeVfoWidget(slice.sliceIndex());
@@ -248,7 +254,20 @@ private slots:
         QVERIFY(replacement);
         const QList<QMetaObject::Connection> replacementConnections =
             wireSliceFlagPresentation(&slice, replacement);
-        QCOMPARE(replacementConnections.size(), 14);
+        QCOMPARE(replacementConnections.size(), 17);
+
+        // The peak filter's type, bandwidth and gain: shown on the new flag
+        // from the start, then followed.
+        slice.setApfType(1);
+        slice.setApfBandwidthHz(40);
+        slice.setApfGain(30);
+        auto* apfType = replacement->findChild<QComboBox*>(QStringLiteral("apfFlagTypeCombo"));
+        auto* apfWidth = replacement->findChild<QSlider*>(QStringLiteral("apfFlagBandwidthSlider"));
+        auto* apfGain = replacement->findChild<QSlider*>(QStringLiteral("apfFlagGainSlider"));
+        QVERIFY(apfType && apfWidth && apfGain);
+        QCOMPARE(apfType->currentIndex(), 1);
+        QCOMPARE(apfWidth->value(), 40);
+        QCOMPARE(apfGain->value(), 30);
 
         slice.setRitEnabled(false);
         slice.setXitEnabled(false);

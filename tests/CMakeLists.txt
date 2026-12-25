@@ -589,6 +589,8 @@ if(TARGET wdsp_static)
     set_source_files_properties(WdspRecoveryProbe.c PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
     target_include_directories(tst_wdsp_recovery PRIVATE ${FFTW3_INCLUDE_DIRS})
     target_compile_definitions(tst_wdsp_recovery PRIVATE WDSP_STATIC_BUILD)
+    # The APF's bi-quad stays stable over the whole range its controls allow.
+    nereus_add_test(tst_wdsp_apf_stability EXTRA_LABELS core)
     # One profile's close never deletes the impulse cache another profile
     # saved in the shared DSP folder.
     nereus_add_test(tst_wdsp_impulse_cache_profiles EXTRA_LABELS core)

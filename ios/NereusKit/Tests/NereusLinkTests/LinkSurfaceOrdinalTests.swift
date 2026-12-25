@@ -21,6 +21,8 @@
 // 2026-11-16: Recordings: recordingsVersion at 120, after bandStackVersion and
 //   before txSsbModMonitorVersion (now 121), which goes after every other entry;
 //   coreBuildInfo at 122. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-23: The slice's APF type, bandwidth and gain pinned at 173 to 175.
+// Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
 // 2026-11-22: Receive leveler: the slice's RXL properties pinned at 156 to 162.
 //   J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-12-07: Zero beat: zeroBeatVersion at 122, after txSsbModMonitorVersion;
@@ -427,9 +429,23 @@ import Testing
             #expect(entry["kind"] as? String == kind, "\(name)")
             #expect(entry["direction"] as? String == direction, "\(name)")
         }
+    }
+
+    /// The CW peak filter's type, bandwidth and gain are appended after the
+    /// automatic notch, 173 to 175, so no earlier ordinal moves.
+    @Test func slicePeakFilterPropertiesAreAppendedLast() throws {
+        let classes = try #require(try Self.surface()["mirrorClasses"] as? [String: Any])
+        let slice = try #require(classes["SliceModel"] as? [String: Any])
+        let properties = try #require(slice["properties"] as? [[String: Any]])
+        for (name, ordinal) in [("apfType", 173), ("apfBandwidthHz", 174), ("apfGain", 175)] {
+            let entry = try #require(properties.first { $0["name"] as? String == name }, "\(name)")
+            #expect((entry["ordinal"] as? NSNumber)?.intValue == ordinal, "\(name)")
+            #expect(entry["kind"] as? String == "i64", "\(name)")
+            #expect(entry["direction"] as? String == "bidirectional", "\(name)")
+        }
         let ordinals = properties.compactMap { ($0["ordinal"] as? NSNumber)?.intValue }
-        #expect(properties.count == 173)
-        #expect(ordinals.sorted() == Array(0...172))
+        #expect(properties.count == 176)
+        #expect(ordinals.sorted() == Array(0...175))
     }
 
     /// The CFC profile the band editor reads (`cfcProfile` 1): the Core's

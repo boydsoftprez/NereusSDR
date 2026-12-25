@@ -3331,7 +3331,7 @@ resume below 250 ms remains independent of warning presentation.
 | 12 | `streamIndex` | `i64` | outbound |  |
 | 13 | `psPaused` | `bool` | outbound |  |
 
-**SliceModel** (173 properties)
+**SliceModel** (176 properties)
 
 | Ordinal | Property | Wire kind | Direction | Enum values |
 | --- | --- | --- | --- | --- |
@@ -3508,6 +3508,9 @@ resume below 250 ms remains independent of warning presentation.
 | 170 | `anfGain` | `f64` | bidirectional |  |
 | 171 | `anfLeakage` | `f64` | bidirectional |  |
 | 172 | `anfPosition` | `enum` | bidirectional | 0, 1 |
+| 173 | `apfType` | `i64` | bidirectional |  |
+| 174 | `apfBandwidthHz` | `i64` | bidirectional |  |
+| 175 | `apfGain` | `i64` | bidirectional |  |
 
 **SpotSourceHost** (13 properties)
 

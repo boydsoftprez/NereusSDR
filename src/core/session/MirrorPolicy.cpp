@@ -10,6 +10,8 @@
 //               anfLeakage and anfPosition Bidirectional, gated on anfTuning
 //               (anfTuningVersion 1). J.J. Boyd (KG4VCF), AI-assisted via
 //               Anthropic Claude Code.
+//   2026-12-23 - APF type, bandwidth and gain. Simo (IU3QEZ), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-11-22: Receive leveler: rxLevelerMaxCutDb in place of the pause
 //               hold, and rxLevelerGainDb Outbound (the live gain). J.J.
 //               Boyd (KG4VCF), AI-assisted via Claude Code.
@@ -484,6 +486,9 @@ const MirrorPolicy::Entry kEntries[] = {
     { "SliceModel", "snbOutputBandwidthHz", MirrorDirection::Bidirectional },
     { "SliceModel", "apfEnabled", MirrorDirection::Bidirectional },
     { "SliceModel", "apfTuneHz", MirrorDirection::Bidirectional },
+    { "SliceModel", "apfType", MirrorDirection::Bidirectional },
+    { "SliceModel", "apfBandwidthHz", MirrorDirection::Bidirectional },
+    { "SliceModel", "apfGain", MirrorDirection::Bidirectional },
     { "SliceModel", "binauralEnabled", MirrorDirection::Bidirectional },
     { "SliceModel", "fmCtcssMode", MirrorDirection::Bidirectional },
     { "SliceModel", "fmCtcssValueHz", MirrorDirection::Bidirectional },

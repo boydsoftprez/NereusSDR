@@ -11,6 +11,8 @@
 //   2026-12-25: The ANF tab's Taps, Delay, Gain, Leak and Position (issue
 //               785). J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
 //               Code.
+//   2026-12-23 - CW page: APF type, bandwidth and gain are live. Simo
+//                 (IU3QEZ), AI-assisted via Anthropic Claude Code.
 //   2026-11-14: RX Leveler section (Brian Sutton, W4KZO, AI-assisted via
 //               xAI Grok): maximum cut in
 //               place of pause hold, new ranges, and the live gain read
@@ -2481,8 +2483,8 @@ CwSetupPage::CwSetupPage(RadioModel* model, QWidget* parent,
     // as RadioModel sends it: From Thetis setup.cs:17112 [v2.10.3.15] --
     // freq = CWPitch + tuneOffset, with RadioModel's pitch
     // (RadioModel::cwPitchHz, R-CW-27). The range is the flag slider's
-    // -500..+500 Hz around it, and follows a pitch change.
-    static constexpr int kApfCenterSpanHz = 500;
+    // -250..+250 Hz around it, and follows a pitch change.
+    static constexpr int kApfCenterSpanHz = ControlRanges::kApfTuneMaxHz;
     const auto apfPitchHz = [model]() {
         return model ? model->cwPitchHz() : kCwPitchDefaultHz;
     };
@@ -2493,28 +2495,73 @@ CwSetupPage::CwSetupPage(RadioModel* model, QWidget* parent,
     auto* apfCenterValue = new QLabel;
     addLabeledSlider(apfLay, "Center Freq", apfCenter, apfCenterValue);
 
-    // No slice setting holds these two yet; they stay as they were.
+    auto* apfType = new QComboBox;
+    apfType->setObjectName(QStringLiteral("apfTypeCombo"));
+    apfType->setProperty("nereusSetupId", "dsp.cw.apfType");
+    for (const char* name : ControlRanges::kApfTypeNames) {
+        apfType->addItem(QString::fromLatin1(name));
+    }
+    apfType->setToolTip(QStringLiteral(
+        "Double Pole: gentle skirts, nearby signals stay audible. Matched: best "
+        "signal to noise when the width in Hz is about the speed in WPM. "
+        "Gaussian: steep skirts, no ringing. Bi-Quad: a recursive filter, "
+        "uneven around its center."));
+    addLabeledCombo(apfLay, "Type", apfType);
+
     auto* apfBw = new QSlider(Qt::Horizontal);
-    apfBw->setRange(10, 500);
-    apfBw->setEnabled(false);
+    apfBw->setRange(ControlRanges::kApfBandwidthMinHz, ControlRanges::kApfBandwidthMaxHz);
     apfBw->setObjectName(QStringLiteral("apfBandwidthSlider"));
-    // R-R3-49: hidden until a slice setting holds them.
-    UnbuiltFeatures::hideLayoutUnlessBuilt(addLabeledSlider(apfLay, "Bandwidth", apfBw),
-                                           UnbuiltFeature::ApfParams);
+    apfBw->setProperty("nereusSetupId", "dsp.cw.apfBandwidth");
+    // From Thetis setup.designer.cs:41289 [v2.10.3.15]; only the bi-quad's
+    // width is the -3 dB one, the other three's is about -6 dB.
+    apfBw->setToolTip(QStringLiteral(
+        "Approximate bandwidth of Audio Peaking Filter: -3 dB for Bi-Quad, "
+        "-6 dB for the others. Narrow filters delay the audio more."));
+    auto* apfBwValue = new QLabel;
+    addLabeledSlider(apfLay, "Bandwidth", apfBw, apfBwValue);
 
     auto* apfGain = new QSlider(Qt::Horizontal);
-    apfGain->setRange(0, 100);
-    apfGain->setEnabled(false);
+    apfGain->setRange(ControlRanges::kApfGainMin, ControlRanges::kApfGainMax);
     apfGain->setObjectName(QStringLiteral("apfGainSlider"));
-    UnbuiltFeatures::hideLayoutUnlessBuilt(addLabeledSlider(apfLay, "Gain", apfGain),
-                                           UnbuiltFeature::ApfParams);
+    apfGain->setProperty("nereusSetupId", "dsp.cw.apfGain");
+    // From Thetis setup.designer.cs:41273 [v2.10.3.15]
+    apfGain->setToolTip(QStringLiteral("Gain of Audio Peaking Filter"));
+    auto* apfGainValue = new QLabel;
+    addLabeledSlider(apfLay, "Gain", apfGain, apfGainValue);
 
     bindToActiveSlice(this, model, receiverSelection(),
-                      [model, apfPitchHz, apfEnable, apfCenter, apfCenterValue](SliceModel* s) {
+                      [model, apfPitchHz, apfEnable, apfCenter, apfCenterValue,
+                       apfType, apfBw, apfBwValue, apfGain, apfGainValue](SliceModel* s) {
         SliceBindings conns;
         setSliceAvailable(apfEnable, s != nullptr);
         setSliceAvailable(apfCenter, s != nullptr);
+        setSliceAvailable(apfType, s != nullptr);
+        setSliceAvailable(apfBw, s != nullptr);
+        setSliceAvailable(apfGain, s != nullptr);
         if (!s) { return conns; }
+        const auto showType = [apfType](int type) {
+            QSignalBlocker block(apfType);
+            apfType->setCurrentIndex(type);
+        };
+        const auto showBandwidth = [apfBw, apfBwValue](int hz) {
+            QSignalBlocker block(apfBw);
+            apfBw->setValue(hz);
+            apfBwValue->setText(QStringLiteral("%1 Hz").arg(hz));
+        };
+        const auto showGain = [apfGain, apfGainValue](int gain) {
+            QSignalBlocker block(apfGain);
+            apfGain->setValue(gain);
+            apfGainValue->setText(QStringLiteral("%1 dB").arg(gain / 10.0, 0, 'f', 1));
+        };
+        showType(s->apfType());
+        showBandwidth(s->apfBandwidthHz());
+        showGain(s->apfGain());
+        conns << connect(apfType, &QComboBox::currentIndexChanged, s, &SliceModel::setApfType);
+        conns << connect(apfBw, &QSlider::valueChanged, s, &SliceModel::setApfBandwidthHz);
+        conns << connect(apfGain, &QSlider::valueChanged, s, &SliceModel::setApfGain);
+        conns << connect(s, &SliceModel::apfTypeChanged, apfType, showType);
+        conns << connect(s, &SliceModel::apfBandwidthHzChanged, apfBw, showBandwidth);
+        conns << connect(s, &SliceModel::apfGainChanged, apfGain, showGain);
         // R-CW-27: the range and the centre follow the pitch; the slice's
         // tune offset stays.
         const auto showCenter = [apfPitchHz, apfCenter, apfCenterValue](int tune) {

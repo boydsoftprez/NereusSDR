@@ -20,6 +20,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - The APF takes the slice's type, bandwidth and gain in place
+//                 of the bi-quad fixed at 600 Hz, which before WDSP 2.2.0
+//                 went unstable below about 507 Hz. Simo (IU3QEZ), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-12-17 - RADE desktop and Reporter updates. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-17 - Carry each station's reported sideband with its dial.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
@@ -13656,19 +13660,19 @@ bool RadioModel::pushSliceStateToChannel(SliceModel* slice, RxChannel* rxCh, boo
     // setter is cached and the channel starts with ANF off, so this does
     // nothing for a slice whose ANF is off.
     rxCh->setAnfEnabled(slice->anfEnabled());
-    // APF sub-parameter defaults — From Thetis radio.cs:1986,1948,1967,1929
-    // These are set-and-forget on channel creation; run flag follows slice.
-    // selection=3 (bi-quad), bw=600Hz, gain=1.0, freq=600.0Hz
-    rxCh->setApfSelection(3);       // radio.cs:1986 _rx_apf_type = 3 (bi-quad)
-    rxCh->setApfBandwidth(600.0);   // radio.cs:1948 rx_apf_bw = 600.0 Hz
-    rxCh->setApfGain(1.0);          // radio.cs:1967 rx_apf_gain = 1.0
-    rxCh->setApfFreq(600.0);        // radio.cs:1929 rx_apf_freq = 600.0 Hz
-    // The station CW pitch plus the slice's APF tune offset, on top of the
-    // 600 Hz above. The offset was never saved before 2026-10-11, so it was
-    // always 0 here; a restored offset has to reach the channel the way the
+    // APF: the slice's filter, as Thetis's Setup form pushes its own controls
+    // at start (setup.cs:2711-2725 [v2.10.3.15]). Not radio.cs's fields: their
+    // 600 Hz bandwidth never reaches WDSP there, and with the bi-quad of
+    // WDSP before 2.2.0 it went unstable below about 507 Hz. The type goes last, so the chosen filter
+    // is designed once.
+    rxCh->setApfBandwidth(static_cast<double>(slice->apfBandwidthHz()));
+    rxCh->setApfGain(ControlRanges::apfGainLinear(slice->apfGain()));
+    // The station CW pitch plus the slice's APF tune offset. The offset was
+    // never saved before 2026-10-11, so it was always 0 here; a restored offset has to reach the channel the way the
     // apfTuneHzChanged handler sends it. R-CW-27: the pitch is cwPitchHz().
     // From Thetis setup.cs:17112 [v2.10.3.15] - freq = CWPitch + tuneOffset
     rxCh->setApfFreq(static_cast<double>(m_cwPitchHz) + static_cast<double>(slice->apfTuneHz()));
+    rxCh->setApfSelection(slice->apfType());
     rxCh->setApfEnabled(slice->apfEnabled());
     // Squelch initial push — From Thetis radio.cs:1185,1164,1274,1293,1312
     rxCh->setSsqlEnabled(slice->ssqlEnabled());
@@ -28406,6 +28410,28 @@ void RadioModel::wireSliceSignals(SliceModel* slice)
         if (rxCh) {
             // From Thetis setup.cs:17112 [v2.10.3.15] — freq = CWPitch + tuneOffset
             rxCh->setApfFreq(static_cast<double>(m_cwPitchHz) + static_cast<double>(hz));
+        }
+        scheduleSettingsSave(slice);
+    });
+
+    // APF type, bandwidth and gain → WDSP
+    // From Thetis Project Files/Source/Console/setup.cs:35556, 17136, 17088 [v2.10.3.15]
+    // WDSP: third_party/wdsp/src/apfshadow.c:54, 161, 190
+    connect(slice, &SliceModel::apfTypeChanged, this, [this, slice](int type) {
+        if (RxChannel* rxCh = m_wdspEngine->rxChannel(slice->sliceIndex())) {
+            rxCh->setApfSelection(type);
+        }
+        scheduleSettingsSave(slice);
+    });
+    connect(slice, &SliceModel::apfBandwidthHzChanged, this, [this, slice](int hz) {
+        if (RxChannel* rxCh = m_wdspEngine->rxChannel(slice->sliceIndex())) {
+            rxCh->setApfBandwidth(static_cast<double>(hz));
+        }
+        scheduleSettingsSave(slice);
+    });
+    connect(slice, &SliceModel::apfGainChanged, this, [this, slice](int gain) {
+        if (RxChannel* rxCh = m_wdspEngine->rxChannel(slice->sliceIndex())) {
+            rxCh->setApfGain(ControlRanges::apfGainLinear(gain));
         }
         scheduleSettingsSave(slice);
     });

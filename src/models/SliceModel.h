@@ -16,6 +16,8 @@
 //   2026-12-25 - The automatic notch's Taps, Delay, Gain, Leak and Position
 //                (issue 785). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                Claude Code.
+//   2026-12-23 - apfType, apfBandwidthHz, apfGain, last on the wire. Simo
+//                 (IU3QEZ), AI-assisted via Anthropic Claude Code.
 //   2026-12-12 - Track the pending WDSP gain source.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Track a Max Gain edit awaiting its threshold.
@@ -883,6 +885,12 @@ private:
     Q_PROPERTY(double anfGain     READ anfGain     WRITE setAnfGain     NOTIFY anfGainChanged)
     Q_PROPERTY(double anfLeakage  READ anfLeakage  WRITE setAnfLeakage  NOTIFY anfLeakageChanged)
     Q_PROPERTY(NereusSDR::NrPosition anfPosition READ anfPosition WRITE setAnfPosition NOTIFY anfPositionChanged)
+    // APF filter type (ControlRanges::kApfType*), bandwidth in Hz and gain in
+    // tenths of a dB. Appended after every earlier property so each keeps
+    // its wire ordinal; apfEnabled and apfTuneHz are above.
+    Q_PROPERTY(int apfType READ apfType WRITE setApfType NOTIFY apfTypeChanged)
+    Q_PROPERTY(int apfBandwidthHz READ apfBandwidthHz WRITE setApfBandwidthHz NOTIFY apfBandwidthHzChanged)
+    Q_PROPERTY(int apfGain READ apfGain WRITE setApfGain NOTIFY apfGainChanged)
 
 public:
     // Receive-layout admission bounds: general receive defaults, not a
@@ -1614,6 +1622,12 @@ public:
 
     int    apfTuneHz()       const { return m_apfTuneHz; }
     void   setApfTuneHz(int hz);
+    int    apfType()         const { return m_apfType; }
+    void   setApfType(int type);
+    int    apfBandwidthHz()  const { return m_apfBandwidthHz; }
+    void   setApfBandwidthHz(int hz);
+    int    apfGain()         const { return m_apfGain; }
+    void   setApfGain(int gain);
 
     bool   binauralEnabled() const { return m_binauralEnabled; }
     void   setBinauralEnabled(bool v);
@@ -2078,6 +2092,9 @@ signals:
     void snbOutputBandwidthHzChanged(int v);
     void apfEnabledChanged(bool v);
     void apfTuneHzChanged(int hz);
+    void apfTypeChanged(int type);
+    void apfBandwidthHzChanged(int hz);
+    void apfGainChanged(int gain);
     void binauralEnabledChanged(bool v);
     void fmCtcssModeChanged(int mode);
     void fmCtcssValueHzChanged(double hz);
@@ -2371,6 +2388,9 @@ private:
     int    m_snbOutputBandwidthHz{6000};
     bool   m_apfEnabled{false};       // Neutral default — feature off at start
     int    m_apfTuneHz{0};            // Neutral default — zero tune offset
+    int    m_apfType{ControlRanges::kApfTypeDefault};
+    int    m_apfBandwidthHz{ControlRanges::kApfBandwidthDefaultHz};
+    int    m_apfGain{ControlRanges::kApfGainDefault};
     bool   m_binauralEnabled{false};  // Neutral default — feature off at start
     int    m_fmCtcssMode{0};          // Neutral default — Off (0 = disabled)
     double m_fmCtcssValueHz{100.0};   // From Thetis console.cs:40500 — ctcss_freq = 100.0; radio.cs:2899 — ctcss_freq_hz = 100.0

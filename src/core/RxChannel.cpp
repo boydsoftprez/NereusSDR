@@ -2228,6 +2228,7 @@ void RxChannel::setApfFreq(double hz)
 
 void RxChannel::setApfBandwidth(double hz)
 {
+    m_apfBandwidthHz = hz;
 #ifdef HAVE_WDSP
     runKeyed(laneParameter("setApfBandwidth"), 0, [=, this]() {
         // From Thetis Project Files/Source/Console/radio.cs:1948-1965
@@ -2243,6 +2244,7 @@ void RxChannel::setApfBandwidth(double hz)
 
 void RxChannel::setApfGain(double gain)
 {
+    m_apfGainLinear = gain;
 #ifdef HAVE_WDSP
     runKeyed(laneParameter("setApfGain"), 0, [=, this]() {
         // From Thetis Project Files/Source/Console/radio.cs:1967-1984
@@ -2258,6 +2260,7 @@ void RxChannel::setApfGain(double gain)
 
 void RxChannel::setApfSelection(int selection)
 {
+    m_apfSelection = selection;
 #ifdef HAVE_WDSP
     runKeyed(laneParameter("setApfSelection"), 0, [=, this]() {
         // From Thetis Project Files/Source/Console/radio.cs:1986-2008

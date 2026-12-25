@@ -9143,6 +9143,24 @@
                     "kind": "enum",
                     "name": "anfPosition",
                     "ordinal": 172
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "apfType",
+                    "ordinal": 173
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "apfBandwidthHz",
+                    "ordinal": 174
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "apfGain",
+                    "ordinal": 175
                 }
             ]
         },
