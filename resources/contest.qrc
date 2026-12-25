@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/">
+        <file>contest/sections.json</file>
+    </qresource>
+</RCC>

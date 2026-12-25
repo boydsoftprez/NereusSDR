@@ -1,6 +1,7 @@
 // NereusSDR for iOS: visible saved-Core removal and its local confirmation
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 
+import UIKit
 import XCTest
 
 final class RemoveCoreUITests: XCTestCase {
@@ -22,8 +23,9 @@ final class RemoveCoreUITests: XCTestCase {
         XCTAssertTrue(remove.isEnabled)
         try save("remove-core-menu")
         remove.tap()
+        let here = UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "phone"
         XCTAssertTrue(app.staticTexts[
-            "This removes the saved Core and its addresses from this phone. It does not remove this phone from the Core's Devices list."
+            "This removes the saved Core and its addresses from this \(here). It does not remove this \(here) from the Core's Devices list."
         ].waitForExistence(timeout: 10))
         try save("remove-core-confirmation")
         app.alerts.buttons["Cancel"].tap()

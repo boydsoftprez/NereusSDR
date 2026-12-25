@@ -833,6 +833,113 @@ nereus_add_test(tst_container_document)
 nereus_add_test(tst_container_picker_catalog)
 # QRZ callsign lookup: the XML session, an encoded password, and the applet card.
 nereus_add_test(tst_qrz_lookup)
+# As nereusd is built: the core library and the photo code, and no window.
+nereus_add_test(tst_qrz_lookup_service CORE_ONLY fakes/FakeHttpService.cpp
+    ${CMAKE_SOURCE_DIR}/src/photo/SmallPhoto.cpp)
+nereus_add_test(tst_wavelog_sync fakes/FakeHttpService.cpp fakes/FakeWavelogServer.cpp)
+nereus_add_test(tst_wavelog_v2 fakes/FakeHttpService.cpp fakes/FakeWavelogServer.cpp)
+nereus_add_test(tst_wavelog_mirror fakes/FakeHttpService.cpp fakes/FakeWavelogServer.cpp)
+nereus_split_test(tst_wavelog_mirror ENV NEREUS_WAVELOG_MIRROR_GROUP GROUPS refilled matched)
+nereus_add_test(tst_wavelog_compare)
+target_compile_definitions(tst_wavelog_compare PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+nereus_add_test(tst_logbook_store)
+# Station logbook: schema 2, permanent identities and the upgrade of an
+# operator's log, with a forced failure after each step.
+nereus_add_test(tst_logbook_schema)
+target_compile_definitions(tst_logbook_schema PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+# Station logbook: change sets, history, undo, and two devices at odds.
+nereus_add_test(tst_logbook_changes)
+# Station logbook: filters, pages, totals, dupes, questions and saved rows.
+nereus_add_test(tst_logbook_queries)
+target_compile_definitions(tst_logbook_queries PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+# Station logbook: its own thread, the service around it, and the backups.
+nereus_add_test(tst_logbook_worker)
+nereus_add_test(tst_logbook_backups)
+# Station logbook: a Core that lost its log, and devices that still have it.
+nereus_add_test(tst_logbook_lost_log fakes/LoopbackTransport.cpp EXTRA_LABELS session)
+# Station logbook: service sign-ins, their requests, and what waits to be sent.
+nereus_add_test(tst_logbook_sign_ins fakes/FakeHttpService.cpp)
+target_link_libraries(tst_logbook_sign_ins PRIVATE nereus_sodium) # Reads the first version's file on its own.
+nereus_add_test(tst_logbook_service_queue fakes/FakeHttpService.cpp)
+nereus_add_test(tst_eqsl_service CORE_ONLY fakes/FakeHttpService.cpp)
+nereus_add_test(tst_qrz_logbook fakes/FakeHttpService.cpp)
+# Station logbook: LoTW, with a stand-in for the ARRL's program and one for its
+# website. The real ones are never used.
+add_executable(fake_tqsl EXCLUDE_FROM_ALL fakes/fake_tqsl.cpp)
+target_link_libraries(fake_tqsl PRIVATE Qt6::Core)
+nereus_add_test(tst_tqsl_runner)
+nereus_add_test(tst_lotw_service fakes/FakeHttpService.cpp)
+# Station logbook: what a support bundle says of it, and what it must not.
+nereus_add_test(tst_logbook_support_bundle fakes/FakeHttpService.cpp fakes/FakeWavelogServer.cpp)
+foreach(_lotw_test tst_tqsl_runner tst_lotw_service tst_logbook_support_bundle)
+    add_dependencies(${_lotw_test} fake_tqsl)
+    target_compile_definitions(${_lotw_test} PRIVATE NEREUS_FAKE_TQSL="$<TARGET_FILE:fake_tqsl>")
+endforeach()
+nereus_add_test(tst_contact_fields)
+target_compile_definitions(tst_contact_fields PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+# Station logbook: the messages a device and the Core exchange, and who may.
+nereus_add_test(tst_logbook_wire)
+target_compile_definitions(tst_logbook_wire PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+nereus_add_test(tst_logbook_link fakes/LoopbackTransport.cpp EXTRA_LABELS session)
+# Station logbook: a device's copy and outbox, and its access against a Core.
+nereus_add_test(tst_logbook_access fakes/LoopbackTransport.cpp EXTRA_LABELS session)
+# Station logbook: two devices and a Core at odds, from the cases Swift reads too.
+nereus_add_test(tst_logbook_merge fakes/LoopbackTransport.cpp EXTRA_LABELS session)
+target_compile_definitions(tst_logbook_merge PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+nereus_add_test(tst_logbook_sync fakes/LoopbackTransport.cpp EXTRA_LABELS session)
+nereus_add_test(tst_contact_in_progress)
+nereus_add_test(tst_logbook_entry_panels fakes/RemoteWindowHarness.cpp)
+# Station logbook: the map, its geometry and its panel.
+nereus_add_test(tst_map_geometry)
+nereus_add_test(tst_map_panel)
+target_compile_definitions(tst_map_panel PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+# Station logbook: the Log panel, editing, and ADIF and CSV files.
+nereus_add_test(tst_log_files)
+target_compile_definitions(tst_log_files PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+nereus_add_test(tst_log_table_panel)
+target_compile_definitions(tst_log_table_panel PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+# Station logbook: Check log, and confirmations with the picture of a card.
+nereus_add_test(tst_log_checks)
+target_compile_definitions(tst_log_checks PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+nereus_add_test(tst_confirmations)
+target_compile_definitions(tst_confirmations PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+# Station logbook: awards, from cases worked out by hand that Swift reads too.
+nereus_add_test(tst_awards)
+target_compile_definitions(tst_awards PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+nereus_add_test(tst_awards_panel)
+target_compile_definitions(tst_awards_panel PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+# Station logbook: what is chosen or filtered in one panel shows in the others.
+nereus_add_test(tst_logbook_links)
+# Station logbook: the flags beside its countries, and that their pictures are safe.
+nereus_add_test(tst_country_flags)
+# Station logbook: spots by what the log lacks, and where they are shown.
+nereus_add_test(tst_spot_ranking)
+nereus_add_test(tst_logbook_on_air fakes/RemoteWindowHarness.cpp)
+# Station logbook: statistics against a file worked out by hand, and their panel.
+nereus_add_test(tst_log_statistics)
+target_compile_definitions(tst_log_statistics PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+# Station logbook: spots that the operator sends, and names of parks and summits.
+nereus_add_test(tst_spot_sender)
+nereus_add_test(tst_park_summit_names fakes/FakeHttpService.cpp)
+target_compile_definitions(tst_park_summit_names PRIVATE NEREUS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+# Station logbook: operating from parks and summits, and their files.
+nereus_add_test(tst_activations)
+nereus_add_test(tst_activation_files)
+target_compile_definitions(tst_activation_files PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+# Station logbook: its window, the ten layouts and the panels in them.
+nereus_add_test(tst_logbook_window)
+target_compile_definitions(tst_logbook_window PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+# Station logbook: contests, their score, and their Cabrillo files.
+nereus_add_test(tst_contests fakes/LoopbackTransport.cpp EXTRA_LABELS session)
+target_compile_definitions(tst_contests PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+nereus_add_test(tst_cabrillo)
+target_compile_definitions(tst_cabrillo PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+nereus_add_test(tst_qso_log_applet)
+# Station logbook: Sync and history with its questions, locations and backups,
+# and the strip that says what is wrong.
+nereus_add_test(tst_logbook_sync_panel)
+nereus_add_test(tst_logbook_problem_strip)
+nereus_add_test(tst_logbook_backup_file fakes/LoopbackTransport.cpp EXTRA_LABELS session)
 # Container item colours and button grid styling survive a save and reload;
 # records saved before those fields existed still load.
 nereus_add_test(tst_container_item_persistence)
@@ -901,6 +1008,8 @@ nereus_add_test(tst_free_canvas_extent)
 # The visual preview waits for a quiet layout, not a fixed time, before it
 # freezes, feeds and grabs (offscreen; tests/visual/PreviewData.cpp).
 nereus_add_test(tst_visual_preview_quiet_layout visual/PreviewData.cpp)
+target_compile_definitions(tst_visual_preview_quiet_layout PRIVATE NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data")
+target_include_directories(tst_visual_preview_quiet_layout PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 # R-R3-49: container title bar and filter passband use native hand cursors
 # (Qt 6.11.0 crashes drawing SizeAllCursor on macOS).
 nereus_add_test(tst_native_cursors EXTRA_LABELS gui)
@@ -3700,7 +3809,8 @@ nereus_add_test(tst_workspace_colour_sweep
     visual/ControlsSheet.cpp
     visual/PreviewData.cpp
     fakes/RemoteWindowHarness.cpp)
-target_compile_definitions(tst_workspace_colour_sweep PRIVATE NEREUS_BUILD_TESTS)
+target_compile_definitions(tst_workspace_colour_sweep PRIVATE NEREUS_BUILD_TESTS
+    NEREUS_TEST_DATA_DIR="${CMAKE_SOURCE_DIR}/tests/data") # The invented log.
 # visual/PreviewScenes.cpp includes "fakes/..." headers, which resolve from
 # tests/ only, as on nereus_visual_preview (tests/visual/CMakeLists.txt).
 target_include_directories(tst_workspace_colour_sweep PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -4572,6 +4682,8 @@ target_compile_definitions(tst_setup_pages_start_at_top PRIVATE NEREUS_BUILD_TES
 # check box, radio button, push button or group title is cut short or
 # clipped by a parent. At 1440 x 900 the rows that stacked at 900 x 650 are
 # side by side again.
+# Setup's logbook pages, with every service played by a stand-in.
+nereus_add_test(tst_setup_logbook_pages fakes/FakeHttpService.cpp fakes/FakeWavelogServer.cpp)
 nereus_add_test(tst_setup_pages_fit_window)
 target_compile_definitions(tst_setup_pages_fit_window PRIVATE NEREUS_BUILD_TESTS)
 # The matrix is four rows (today and workspace look, 900 x 650 and 820 x 600)
@@ -7469,6 +7581,8 @@ nereus_add_test(tst_dx_cluster_parser)
 # skipsLowConfidence, extractsCallsign (data-driven, 7 rows). Source:
 # AetherSDR src/core/WsjtxClient.cpp [@0cd4559].
 nereus_add_test(tst_wsjtx_decoder)
+# Station logbook: contacts from WSJT-X, logged, held and shown.
+nereus_add_test(tst_wsjtx_logging)
 
 # ── Phase 3J-2 Task B5: FreeDVReporterClient Engine.IO/Socket.IO parser ─────
 # Pins the contract that FreeDVReporterClient implements the Engine.IO v4 /
@@ -12504,6 +12618,35 @@ foreach(_entry IN LISTS _nereus_dir_tests)
         endif()
     endif()
 endforeach()
+
+# Not a test: run.sh in tests/live/wavelog runs it against a real Wavelog in a
+# container. Nothing builds or runs it unasked.
+add_executable(wavelog_live_check EXCLUDE_FROM_ALL
+    live/wavelog/wavelog_live_check.cpp
+    fakes/FakeHttpService.cpp
+    fakes/FakeWavelogServer.cpp
+    $<TARGET_OBJECTS:nereus_test_sandbox>
+    $<TARGET_OBJECTS:nereus_test_home_guard>
+    $<TARGET_OBJECTS:nereus_test_shared_tls_key>)
+target_include_directories(wavelog_live_check PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(wavelog_live_check PRIVATE NereusSDRLib Qt6::Test)
+
+# Not a test: measures the station logbook with a large log
+# (docs/development/logbook-speed.md). Nothing builds or runs it unasked.
+add_executable(logbook_bench EXCLUDE_FROM_ALL
+    bench/logbook_bench.cpp
+    fakes/FakeHttpService.cpp
+    fakes/FakeWavelogServer.cpp
+    fakes/LoopbackTransport.cpp
+    fakes/P1FakeRadio.cpp
+    $<TARGET_OBJECTS:nereus_test_sandbox>
+    $<TARGET_OBJECTS:nereus_test_home_guard>
+    $<TARGET_OBJECTS:nereus_test_shared_tls_key>)
+if(TARGET nereus_test_fftw_wisdom)
+    target_sources(logbook_bench PRIVATE $<TARGET_OBJECTS:nereus_test_fftw_wisdom>)
+endif()
+target_include_directories(logbook_bench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(logbook_bench PRIVATE NereusSDRLib Qt6::Test)
 
 # Workspace visual preview tool (not a test): tests/visual/.
 add_subdirectory(visual)

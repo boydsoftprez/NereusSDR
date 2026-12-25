@@ -167,6 +167,7 @@ const Expected kExpected[] = {
     {"applet:recordings", "Recordings", kPanels},
     {"applet:voice_keyer", "Voice keyer", kPanels},
     {"applet:qrz", "QRZ", kPanels},
+    {"applet:qso_log", "QSO Log", kPanels},
     {"applet:tci", "TCI Server", kPanels},
     {"applet:tci_clients", "TCI Clients", kPanels},
     {"applet:amp", "4O3A Power Genius", kPanels},

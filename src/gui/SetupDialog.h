@@ -53,6 +53,7 @@ class TciServer;
 class CatTciServerPage;
 class RemoteRigctlServer;
 class RemoteRigctldPage;
+class WavelogSync;
 class AudioVaxPage;
 class SettingsProxy;
 class RemoteStationPage;
@@ -94,7 +95,8 @@ enum class SetupScope {
 class NEREUS_GUI_EXPORT SetupDialog : public QDialog {
     Q_OBJECT
 public:
-    explicit SetupDialog(RadioModel* model, QWidget* parent = nullptr);
+    explicit SetupDialog(RadioModel* model, QWidget* parent = nullptr,
+                         WavelogSync* wavelog = nullptr);
 
     // Navigate to a page by its label text (e.g. "AGC/ALC").
     void selectPage(const QString& label);
@@ -264,6 +266,8 @@ signals:
     // 2026-10-15: forwarded from CAT & Network > rigctld (remote window
     // only). MainWindow applies the new settings to its rigctld.
     void remoteRigctldSettingsChanged();
+    // From the Logbook pages: a panel of the logbook window, by its id.
+    void logbookPanelWanted(const QString& id);
 
     // Task 3.6: forwarded from GeneralOptionsPage — CPU meter rate spinbox.
     // MainWindow::setCpuTimerIntervalHz() is the handler.
@@ -485,6 +489,7 @@ private:
     std::function<QString(const QString&)> m_hotKeyUnavailableReason;
     QPointer<KeyboardPage> m_keyboardPage;
     ControllerHost* m_controllerHost{nullptr};
+    WavelogSync* m_wavelog{nullptr};
     QPointer<MidiSetupPage> m_midiPage;
     QPointer<KnobsSetupPage> m_knobsPage;
     AndromedaPanel* m_andromedaPanel{};

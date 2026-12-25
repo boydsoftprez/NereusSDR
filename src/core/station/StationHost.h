@@ -30,6 +30,13 @@ namespace NereusSDR {
 class AppSettings;
 class DaemonMediaHub;
 class DaemonTelemetryController;
+class LogbookService;
+class EqslService;
+class QrzLogbook;
+class LotwService;
+class ParkNames;
+class QrzLookupService;
+class SummitList;
 class RadioModel;
 class SharedHostSampler;
 class StationRadios;
@@ -104,6 +111,8 @@ public:
     void stop();
 
     StationServer* server() const { return m_stationServer.get(); }
+    // The station log. The window's own when a desktop window hosts this Core.
+    LogbookService* logbook() const;
     StationStatusPage* statusPage() const { return m_statusPage.get(); }
     QString coreLabel() const;
     StationRadioStatus radioStatus() const;
@@ -134,6 +143,7 @@ public:
 #endif
 
 private:
+    void startLogbook();
     void startRendezvous();
     void attemptStationServerListen();
     void scheduleStationServerListenRetry();
@@ -148,6 +158,13 @@ private:
 
     QPointer<RadioModel> m_radioModel;
     StationHostOptions m_options;
+    std::unique_ptr<LogbookService> m_logbook; // Null when the model came with one.
+    std::unique_ptr<QrzLookupService> m_qrz;   // With m_logbook.
+    std::unique_ptr<EqslService> m_eqsl;       // The same.
+    std::unique_ptr<QrzLogbook> m_qrzLogbook;  // The same.
+    std::unique_ptr<LotwService> m_lotw;       // The same.
+    std::unique_ptr<ParkNames> m_parks;
+    std::unique_ptr<SummitList> m_summits;
     bool m_started {false};
     bool m_quiescing {false};
     bool m_quiescingInProgress {false};

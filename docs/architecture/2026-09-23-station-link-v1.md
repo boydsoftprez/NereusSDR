@@ -1073,6 +1073,17 @@ when the peer declares the feature and the connected radio explicitly
 selected the reported model. Absence means no confirmed override. Changing
 the saved model for the next connection does not change this flag.
 
+**`logbook` 2** (design 2026-12-22-station-logbook-design.md): the client
+keeps a copy of the Core's station log and changes the log with
+`logbook.exchange.v2`. A peer that declares it at agreed minor 11 and signs
+in with a paired device's own key (section 3.5), on a Core that runs its own
+radio, is sent `logbookVersion` 2 (section 6.3) and the read-only `logbook`
+object (section 7.1), and the Core takes the verb. Any other peer sees
+exactly the wire it was built for, with none of them; a paired device that
+declares nothing still has `logbook.exchange.v1`, which only adds contacts.
+There was no 1 to declare. The station does not declare it; the desktop's
+remote window does.
+
 **`firmwareBeta` 1** (the radio's second firmware number): the client words
 the firmware release of the Core's radio in full, as a window running that
 radio does. A release is two numbers (22 and 14 read "22.14"), and
@@ -1339,6 +1350,7 @@ table.
 | `hfAutoVersion` | 1 |
 | `audioToolsVersion` | 1 |
 | `usbBcdVersion` | 1 |
+| `logbookVersion` | 2 |
 
 <!-- /surface -->
 
@@ -2338,6 +2350,15 @@ When a feature is off, its version is 0:
   window on a Core that sends no entry refuses its own zero beat with "This
   Core cannot zero beat for this app. Updating the Core may help.".
 
+- `logbookVersion`: optional, sent at 2 only at agreed minor 11 to a paired
+  device, signed in with its own key, whose hello declared `logbook` 2, on a
+  Core that runs its own radio. It follows `manualRadioModel` and comes
+  immediately before `coreBuildInfo`. At 2 the Core has one station log for
+  every device: it sends `logbook` (read-only, section 7.1) and takes
+  `logbook.exchange.v2` (section 9.1). The session protocol minor did not
+  change. With no entry a device shares contacts through
+  `logbook.exchange.v1`, which adds contacts and never changes one.
+
 - `mediaTunnelVersion` (Task 29 step 2b): 1 when media is on, after every
   previously emitted minor-11 entry (including conditional transmit
   readings). This unpublished field was ordered here at trunk integration
@@ -2649,7 +2670,8 @@ available on a Core that is not itself a remote client;
 `displayCodecVersion` only for a peer that declared `displayCodec` 2 while
 media is available and the Core's `RemoteDisplayCodecV2` setting is on;
 `stationRoundtableVersion` only for a peer that declared `roundtable` on a
-Core that runs Roundtable. A
+Core that runs Roundtable; `logbookVersion` only for a paired device that
+declared `logbook` 2. A
 client ignores a capability it does not know
 (`StationCapabilities::fromUpdates`).
 
@@ -2865,7 +2887,8 @@ older window sees only the values it was built for.
 | 125 | `audioToolsVersion` | `i64` |
 | 126 | `usbBcdVersion` | `i64` |
 | 127 | `manualRadioModel` | `bool` |
-| 128 | `coreBuildInfo` | `utf8` |
+| 128 | `logbookVersion` | `i64` |
+| 129 | `coreBuildInfo` | `utf8` |
 
 <!-- /surface -->
 
@@ -3069,6 +3092,13 @@ resume below 250 ms remains independent of warning presentation.
 | 1 | `hardwareVersion` | `i64` | outbound |  |
 | 2 | `registers` | `utf8` | outbound |  |
 | 3 | `outputs` | `i64` | outbound |  |
+
+**LogbookFacade** (2 properties)
+
+| Ordinal | Property | Wire kind | Direction | Enum values |
+| --- | --- | --- | --- | --- |
+| 0 | `json` | `utf8` | outbound |  |
+| 1 | `revision` | `i64` | outbound |  |
 
 **NotchModel** (4 properties)
 
@@ -3860,6 +3890,7 @@ destroyed during the session.
 | `catalog` | `StationCatalog` |
 | `paProfiles` | `PaProfilesFacade` |
 | `bandStack` | `BandStackFacade` |
+| `logbook` | `LogbookFacade` |
 | `recordings` | `RecordingsFacade` |
 | `setup` | `SetupDescription` |
 | `spotSources` | `SpotSourceHost` |
@@ -3945,6 +3976,25 @@ Notes on the keys:
   own view when `seq` moves. `json` is empty until the Core knows a radio.
   `revision` moves by one each time `json` changes and at no other time.
   A window keeps no copy when the session ends.
+- **`logbook`** (`LogbookFacade`, `logbookVersion` 2). The state of the Core's
+  station log, read-only (a write is refused; `logbook.exchange.v2` changes
+  the log), sent only to a paired device at agreed minor 11 that declared
+  `logbook` 2. `json` is the document: `version` 2, `book` (the log's
+  identity, a UUID), `head` (the number of the last change), `contacts` (how
+  many, without those in Deleted), `questions` (how many wait for an answer),
+  `services` (`wavelog` first, and `qrz` once the Core knows how it is), each
+  `id`, `state` (`ok`, `off`, `waiting` or
+  `broken`, which only the operator can put right), `problem` (words for the
+  operator, or empty), `waiting` (contacts still to be sent) and `lastOk`,
+  and `backup` (`last` and `problem`). Times are ISO 8601 or empty. `logProblem`
+  is there only while the Core's own log is missing, damaged or older than it
+  can use, in words for the operator.
+  A device never asks on a timer: it asks for changes when `head` is not the
+  last number it holds. `book` is empty while the Core's log cannot be
+  shared. The document holds no contact, address, name of an account or key.
+  `json` is empty until the Core has read its log. `revision` moves by one
+  each time `json` changes and at no other time. A window keeps no copy of it
+  when the session ends.
 - **`roundtable`** (`RoundtableState`, `stationRoundtableVersion` 1). The
   Core's Roundtable connection, read-only (a write is refused; the
   `roundtable.*` verbs change it), sent only to a peer at agreed minor 11
@@ -6198,7 +6248,7 @@ the Core keeps:
 
 | Stream | Capacity | Record |
 | --- | --- | --- |
-| `spots` | 500 | One spot the Core holds (its SpotModel: the station sources' spots, and FreeDV Reporter's once the Core runs it), `id` its index: `timeUtc` (string, ISO 8601 UTC), `frequencyHz` (number, whole Hz), `call`, `mode`, `source` (the source's label: `Cluster`, `RBN`, `POTA`, `PSK`, `FreeDV`), `spotter`, `comment` (strings), `band` (number, the Band as the catalogue's `bands` numbers it: 11 for GEN, 27 for 2 m; a peer without `band2mVersion` 1 reads 11 for 2 m, section 6.1), `dxccColour` (string, `#rrggbb`, empty when the Core does not colour it) and `dxccPriority` (number: 4 a new DXCC entity, 3 a new band, 2 a new mode, 1 worked before, 0 not known or colouring off); `bearingDeg` (number, the short-path great-circle bearing in degrees from the Core's grid square to the spot's cty.dat position, 0 to under 360 to one decimal, -1 when not known: no grid square, one that cannot be read, or a call cty.dat cannot place; never 0 for not known; sent by a Core of this build whatever the window advertises, and read by a window only when the Core advertises `remoteRotorControlVersion` 1, docs/architecture/2026-10-07-remote-rotor-control-v1.md); with `recordStreamVersion` 2, `resolvedMode` (number, the slice's `dspMode` value 0 to 13 a click on the spot selects, as the desktop resolves it: `CWU` 4 or `CWL` 3 for CW by the 10 MHz rule, `USB` 1, `LSB` 0, `DIGU` 7, `DIGL` 9, `AM` 6, `SAM` 10, `FM` 5 (NFM too), `RADE_U` 12 or `RADE_L` 13 for a FreeDV spot; absent when the resolver has none: the spot or its comment names a mode it does not map, or names none and the spot is below 1.8 MHz or in a band's digital segment, whose inferred `DIGU` the resolver's table does not map) |
+| `spots` | 500 | One spot the Core holds (its SpotModel: the station sources' spots, and FreeDV Reporter's once the Core runs it), `id` its index: `timeUtc` (string, ISO 8601 UTC), `frequencyHz` (number, whole Hz), `call`, `mode`, `source` (the source's label: `Cluster`, `RBN`, `POTA`, `PSK`, `FreeDV`), `spotter`, `comment` (strings), `band` (number, the Band as the catalogue's `bands` numbers it: 11 for GEN, 27 for 2 m; a peer without `band2mVersion` 1 reads 11 for 2 m, section 6.1), `dxccColour` (string, `#rrggbb`, empty when the Core does not colour it) and `dxccPriority` (number: 4 a new DXCC entity, 3 a new band, 2 a new mode, 1 worked before, 0 not known or colouring off); `bearingDeg` (number, the short-path great-circle bearing in degrees from the Core's grid square to the spot's cty.dat position, 0 to under 360 to one decimal, -1 when not known: no grid square, one that cannot be read, or a call cty.dat cannot place; never 0 for not known; sent by a Core of this build whatever the window advertises, and read by a window only when the Core advertises `remoteRotorControlVersion` 1, docs/architecture/2026-10-07-remote-rotor-control-v1.md); `park` (string, the POTA parks a comment on the station names, `US-0001` or several with commas) and `summit` (string, a SOTA summit, `W1/AM-001`), each absent when no comment names one; with `recordStreamVersion` 2, `resolvedMode` (number, the slice's `dspMode` value 0 to 13 a click on the spot selects, as the desktop resolves it: `CWU` 4 or `CWL` 3 for CW by the 10 MHz rule, `USB` 1, `LSB` 0, `DIGU` 7, `DIGL` 9, `AM` 6, `SAM` 10, `FM` 5 (NFM too), `RADE_U` 12 or `RADE_L` 13 for a FreeDV spot; absent when the resolver has none: the spot or its comment names a mode it does not map, or names none and the spot is below 1.8 MHz or in a band's digital segment, whose inferred `DIGU` the resolver's table does not map) |
 | `spotConsole:<source>` | 200 | One console line of a station source (`dxCluster`, `rbn`, `pota`, `pskReporter`, and with `stationFreedvVersion` 1 `freedvReporter`), `id` a rising number: `line` (string). A command typed from any device shows as `> <command>` |
 | `freedvQsy` | 0 | With `stationFreedvVersion` 3, each live upsert has id `invitation` and fields `callsign`, `frequencyHz`, `message` and `sideband`. No retained rows or replay. The recipient chooses whether to tune. |
 | `freedvStations` | 1000 | With `stationFreedvVersion` 1: one station FreeDV Reporter lists, as the Core hears it, `id` its FreeDV Reporter session id: the FreeDV Reporter dialog's 14 columns, `callsign`, `gridSquare` (strings), `distanceKm` and `headingDeg` (numbers, from the Core's own grid square; 0 with `headingCardinal` empty while either grid square is not known), `headingCardinal` (string, `N` to `NNW`), `version` (string), `frequencyHz` (number, whole Hz, 0 not known), `txMode` (string), `status` (string: `Active`, `TX` or `RX Only`), `userMessage` (string), `lastTxUtc` (string, ISO 8601 UTC, empty when never), `lastRxCallsign`, `lastRxMode` (strings), `snrDb` (number, -99 not known) and `lastUpdateUtc` (string, ISO 8601 UTC, empty when not known); then `transmitting` (boolean), `receivingFrom` (string: whom its latest receive report heard, the last callsign it named, while that report stands; empty once a frequency change clears it), `messageChangedAtMs` (number, the Core's clock in ms since the epoch when `userMessage` last changed, 0 never) and `lastRxUtc` (string, ISO 8601 UTC, when its latest receive report came, empty when none stands); with `stationFreedvVersion` 2, `band` (number, the Band as the `spots` record numbers it: 0 160 m, 1 80 m, 2 60 m, 3 40 m, 4 30 m, 5 20 m, 6 17 m, 7 15 m, 8 12 m, 9 10 m, 10 6 m, 11 GEN for a frequency outside those bands, 12 WWV within 5 kHz of 2.5, 5, 10, 15, 20 or 25 MHz, 27 2 m (144 to 148 MHz; a peer without `band2mVersion` 1 reads 11, section 6.1); each band's edges belong to it; absent while `frequencyHz` is 0). The list starts again (a reset) each time the Core's connection to FreeDV Reporter connects or ends |
@@ -6934,6 +6984,9 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
 | `audioTools.read` | `channel` i64, `flags` i64 | `audioToolsVersion` | 1 | 11 |
 | `audioTools.resetGuards` | `token` utf8 | `audioToolsVersion` | 1 | 11 |
 | `usbBcd.adapter` | `request` utf8 | `usbBcdVersion` | 1 | 11 |
+| `logbook.exchange.v1` | `batch` utf8 | none | 0 | 0 |
+| `wavelog.configure.v1` | `batch` utf8 | none | 0 | 0 |
+| `logbook.exchange.v2` | `batch` utf8 | `logbookVersion` | 2 | 11 |
 
 <!-- /surface -->
 
@@ -7518,6 +7571,432 @@ These command groups need a sentence beyond the table:
   that did not declare `zeroBeat` is answered "Update this app to zero beat
   on this Core.". "The Core could not read this request." answers
   arguments the verb does not take.
+- **The station log** (`logbookVersion` 2). `logbook.exchange.v2` (`batch`
+  utf8) carries one JSON message, and an accepted result carries the answer
+  in its own `batch`. The Core takes it only from a paired device signed in
+  with its own key, in a complete session, that declared `logbook` 2, on a
+  Core that runs its own radio. Anyone else is answered "Core logbook
+  unavailable." and learns nothing. The answer comes when the log has been
+  read or changed; a command id sent again before that is not run twice, and
+  a session that ends first gets no answer, though its changes are kept.
+
+  Every message has `v` 2 and a `type`. `{"v":2,"error":"..."}`, in words
+  for the operator, answers a message that cannot be read, is too large, is
+  of a type this Core does not know, comes while the Core is busy, or finds a
+  log that cannot be shared. It says nothing about single changes, so a device
+  keeps them and may send them again. One paired device may have 4 requests
+  waiting, over all its sessions. A command id that is still waiting and is
+  sent again with another verb or message is answered with an error as well.
+  What a device still waits for when it is removed from the Core is not done.
+
+  `exchange` sends a device's changes and asks for everyone else's:
+  `book` and `after`, the last change it holds, and `changes`, each with
+  `op` (a UUID made once, so a change sent again is applied once), `group`
+  (what Undo takes back as one, or empty), `undoes` (the group it takes
+  back, or empty; it then names no contacts), `title` (cut at 200
+  characters), `at` (when it was made, or empty), `source` (`operator`, which
+  is meant when it is left out, or `import`, whose contacts are never sent to
+  a service; nothing else is taken), `offline` (true when it was made while the
+  device had no connection to the Core; left out otherwise) and `contacts`:
+  `uid`, `action` (`add`,
+  `edit`, `delete` or `restore`), `base` (the revision it was made on, or 0)
+  and `fields`, by ADIF name, only what changed, with an empty value for a
+  field taken away. A `group` belongs to the device and source that began it.
+  A change that names another's is refused.
+
+  The answer has `head`, `results` in the same order (`op`, `status` and
+  `reason`) and `changes` after `after`, in order. `status` is one of:
+
+  - `applied`, or `already` when it was sent before.
+  - `kept`: saved, but a contact it deletes was not deleted, because another
+    device had changed that contact first; `reason` says so. The device puts
+    the contact back. A change sent again is told the same again.
+  - `refused`: it will not be saved. The device gives it up and shows
+    `reason`.
+  - `failed`: it was not saved, and neither were those after it. The device
+    sends them again later.
+
+  Each of the answer's `changes` has `seq`, `uid`, `rev`, `action`, `fields`
+  (each `[before, after]`), `at` (when it was made), `received` (when the Core
+  saved it), `device`, `source`, `group`, `op`, `undoes` and `title`. `at` is
+  only for showing, and is `received` when the device gave no time or one
+  still to come. `seq` alone is the order. `more` is true when others remain.
+  The next `after` is then the `seq` of the last change in this answer, not
+  `head`. The Core names the device in the history by its pairing. Nothing in
+  the message does. Two devices of one name are still two devices to the Core.
+
+  When `more` is false the answer also has `questions`, those that are open,
+  oldest first and up to 100: `id`, `kind`, `contacts` (the `uid` of each),
+  `details` and `at`. They replace the ones a device held. A `same-contact`
+  question asks whether two contacts are one: the same callsign, band and mode
+  group within 10 minutes, logged on two devices of which at least one was
+  `offline`. The first of its `contacts` is the one that raised it, and
+  `details` has the `call`.
+
+  `both-changed` is about one contact with the same detail changed here and in
+  Wavelog. Its `details` have `call`, `at` (the time of the contact in UTC),
+  `lines`, each with `field` (the ADIF name), `ours` and `theirs` (at most 200
+  letters of each), and `state`, which stands for what the lines say.
+  `gone-from-wavelog` is about contacts that Wavelog has no more. Its
+  `details` have `count` and, for one contact, `call` and `at`. When 20 or
+  more went missing at once they are one question, whose `details` have
+  `checkFirst` true, `words` for the operator that say to check Wavelog first,
+  and `calls`, up to 20 of the callsigns. `contacts` has at most 20 of them.
+  One of these with `refilled` true in its `details` is another question: 20
+  or more contacts have another callsign or start time in Wavelog at once, so
+  Wavelog may have been replaced or filled again. It has `checkFirst`, `words`,
+  `count` and `calls` like the others, so a device that does not know
+  `refilled` shows it with its text and can answer it. Until it is answered,
+  or a whole reading finds Wavelog as it was, nothing is changed here because
+  of Wavelog and nothing is sent there.
+  `account` in the `details` of both stands for the Wavelog account, and never
+  is its address.
+
+  An `edit` with no `fields` is a note: nothing about the contact changed, its
+  `rev` is the one it had, and `title` says why, as when a delete was kept. A
+  device shows it in the contact's history.
+
+  `snapshot` copies the log: `after` 0, then each answer's `next` until that
+  is 0. `rows` have `n`, `uid`, `rev`, `deleted` (when, or empty) and `adif`.
+  Contacts may change meanwhile. A device then asks for the changes after the
+  first page's `head`, does not apply one whose `rev` it already has to the
+  contact, but keeps every one, notes too, in its history, and holds the
+  Core's exact log.
+
+  A `book` that is not this log's, or an `after` past its `head`, is
+  answered with an error and `"resync": true`, and no change is applied: the
+  device copies the log again.
+
+  A device should also send `last`, the `op` of the change with the number
+  `after`, when it has that change and its `op` is not empty. A Core that has
+  another change under that number, or whose `head` is below `after`, has an
+  older file than the device copied from. It gives its log another `book` and
+  answers the same way. So does a Core when it opens its log and cannot tell
+  that it is the one it had before. A device that is given another `book`
+  keeps its contacts that the new copy lacks until the operator has said
+  whether they are to be added. It adds them as an ordinary change, each with
+  the `uid` it had, and only those with neither that `uid` nor the same
+  callsign, time, band and mode in the new copy, where Deleted counts too.
+
+  `history` has the `uid` of a contact, and answers `ok` and its `changes`,
+  each as above but newest first. `more` is true when older ones were left
+  out. A device whose copy is new has no history of its own.
+
+  `send` has `uids`, up to 64 contacts that the operator chose to send to the
+  Core's logging services, as after an import. The answer has `ok`, the
+  `services` they go to, and how many of them are now `waiting`, were `there`
+  already, or are `missing`: not in the Core's log yet, as when the device's
+  changes are still on their way. One in Deleted is left out. With no service
+  set up `ok` is false. Asked again, it adds nothing twice. The `services` are
+  all that are turned on, a contact counts once however many it goes to, and
+  `to` names those that get at least one. With `names` true instead of `uids`
+  nothing is sent and only `services` is answered, which may be empty. An older
+  Core refuses that.
+
+  `contest` is about the contest the station is in, which every device
+  shares. `do` is `state`, `start`, `change`, `end`, `resume` or `number`. The
+  answer has `ok` and always the newest `contest`: its `id`, `rev`, `contest`
+  (as ADIF's CONTEST_ID), `started`, `ended` (empty while it runs), `call`,
+  `sent` (what is sent, without the report), `power` and `bonus` (both for
+  ARRL Field Day). `start` and `change` have such a `contest`. The device makes
+  its `id`, so that asking again starts nothing twice; the Core sets the
+  start, and refuses while another one runs. The rest have its `id`. `number`
+  answers a `number` for one contact, which the Core gives to nobody else,
+  also after a restart; one that is not used is a gap. The contacts of a
+  contest are those with its CONTEST_ID since `started`. The mirrored document
+  has the newest as `contest`, and none before the first.
+
+  `lookup`, `answer`, `service`, `confirmations`, `backup`, `locations` and `spot` ask the Core for
+  something else; their answers have the same `type`, `ok`, and `reason` when
+  that is false. `answer` has `question`, its `id`, and `choice`. For
+  `same-contact` that is `keepOne`, which fills only what is blank in the
+  first contact from the second and moves the second to Deleted, or
+  `keepBoth`. Either is a group of its own, and undoing it opens the question
+  again. The same answer sent again is accepted, and another one is not.
+  For `both-changed` it is `merge`, with `fields`, an object that has `ours` or
+  `theirs` for the `field` of every line, and may have the `state` that was
+  shown. For `gone-from-wavelog` it is `putBack`, which adds the contacts to
+  Wavelog again, or `deleteHere`, which moves them to Deleted as one group.
+  When its `details` have `refilled`, it is `firstLook`: every contact stays,
+  nothing is sent, and the logs count as never matched, so the next step is a
+  new `firstLook` and `match`. `putBack`, which an older device sends, does the
+  same there, and `deleteHere` is refused. For 20 or more contacts, `putBack`
+  and `deleteHere` make a backup first and do nothing without one. `merge`,
+  `putBack` and `deleteHere` ask Wavelog first, and are refused with the `reason` when it
+  cannot be reached, when its key lacks a permission, or when the contact was
+  changed meanwhile, in which case the question has the new values. Contacts
+  that Wavelog has again are left as they are, and a `note` says so. A right
+  answer has `headSeq`.
+  `backup` has `action` `list`, `make`, `preview` or `restore`,
+  the last two with the backup's `id`. A `restore` may carry `opId`, a UUID
+  made once. Sent again with it after a lost answer, it restores nothing more
+  and is answered as it was the first time, with `headSeq` and `groupId`, the
+  group that Undo takes back. A `preview` has `sampleWords`, one text for each
+  of its `samples`. When the Core's log is missing or damaged, `list` has
+  `replace`, and `missing` when there is none. `useInstead`, with an `id`, then
+  puts that backup in its place, and `startNew` starts an empty log where one is
+  missing. Both are refused while the log works. `contacts`, with an `id` and
+  `after`, reads a backup for a file and changes nothing: `records` has the next
+  contacts outside Deleted as ADIF, within the limits of a `snapshot`,
+  `unreadable` counts those that are no contact any more, and `next` is the
+  `after` of the next request, or 0 when there are no more. A damaged backup is
+  refused with the `reason`. An older Core does not know `contacts` and says so.
+
+  `locations` has `action` `list`, `save` with a `location`, or `remove` with
+  its `id`. Each answers `locations`, all of them, with how many `contacts` were
+  logged from each. One that has contacts is not removed. The one in use is
+  each device's own choice and is not sent.
+
+  `service` has `service`, the id of one (`wavelog`, `qrz`, `qrzLogbook`,
+  `eqsl`, `lotw`, `wsjtx`, `cluster`, `pota` or `sota`), and `do`. One this
+  Core does not run answers `state` with `off` and refuses the rest. For
+  `wavelog`, `state` answers `state` as the mirrored document has it,
+  `problem`, `waiting`, `refused` (contacts Wavelog will not take: `uid`,
+  `call`, `attempts` and `reason`), `waitingElsewhere` (how many
+  wait for another address or station), `lastOk`, `nextTry`, `signedIn`,
+  `canSignIn`, `address` (the name of the computer only), `station` and
+  `enabled`. With an older key, which can only add contacts, a `note` says so.
+  `test` tries `server` and `key`, or without them the ones in use,
+  and answers `stations` (`id` and `name`). With a key of version 2 the answer
+  has the key's `permissions` too, by Wavelog's own names, also when it is
+  refused for one that is missing. A refusal of `test` or `signIn` with `busy`
+  true, here and at the other services, only says that something else is being
+  done with that service, so the same can be asked again in a
+  moment. `signIn` also has `station` and
+  may have `enabled`. It tries the sign-in first, and until that works the
+  one before stays in use. `enabled` counts for the first sign-in only. After
+  that the operator's choice stays, and the answer has it as `enabled`. A key
+  that can do less than the one in use is not kept: `ok` is false, `weaker` is
+  true, `missing` has the names of what it lacks, and the same `signIn` with
+  `weaker` true keeps it. `set` changes `station`, `enabled` or both,
+  `retry` tries everything again now, or with a `note` once what is being done
+  is done, and `signOut` forgets the sign-in and ends the live radio updates.
+  After `signIn`, `waitingElsewhere` and a `note` say what still waits for an
+  earlier address or station.
+
+  With a key of Wavelog's version 2, `state` also has `check`: `compared`
+  (whether both logs were matched), `lastLook`, `lastReading`, `unsure` (how
+  many of Wavelog's contacts could be more than one of ours) and `problem`, why
+  the last reading did not count. These need such a key, but for the two about
+  locations, and are done one after
+  the other. `checkNow` reads and compares the whole log and answers how many
+  were `added`, `corrected` and `broughtBack`, how many `questions` there are
+  now for the first time, and `unsure`. When it would correct 20 or more
+  contacts here, it changes nothing and asks a `gone-from-wavelog` question whose `details`
+  have `refilled` and `corrected`. The answer `useWavelog`, which only that one
+  takes, reads Wavelog again and does it if the same would change. It is refused
+  otherwise. Contacts that the log would not take
+  are in `notTaken`, up to 20 with `call`, `at` and `reason`, with all of them
+  in `notTakenCount` and a `note` in words. When 20 or more contacts would
+  change and no backup can be made, nothing is changed and it is refused.
+  `firstLook` compares both logs and
+  changes neither. It answers `compared`, `here` and `wavelog` (contacts in
+  each log), `same`, `different`, `onlyHere`, `onlyWavelog`, `unsure` (`here`
+  and `wavelog`), `doNotSend`, `unmapped` (locations nobody has mapped: `id`,
+  `name` and `contacts`) and `samples`, up to 20 each of `different` (with
+  `lines` as in a question), `onlyHere` and `onlyWavelog`, and up to 100 each
+  of `unsureHere` and `unsureWavelog`. A contact in them has `call`, `at`,
+  `band`, `mode`, and `uid` or Wavelog's `number`. `match` does what was
+  shown: `bringIn` adds what only Wavelog has and fills blanks here, `send`
+  does the same there, and what differs becomes questions. It makes a backup
+  first and does nothing without one. When it is undone before it is finished
+  it stops and is refused. It needs a `firstLook` before it, and
+  when Wavelog's log is another by now it is refused, with the new one in
+  `look`. It answers `linked`, `broughtIn`, `queued`, `questions`, `unsure`
+  and, like `checkNow`, `notTaken`, and what is unsure is left alone. Undoing
+  it sends nothing to Wavelog: what it brought in is taken out here only and
+  stays out, until a new `firstLook` lists it under `onlyWavelog` and `match`
+  brings it in again. Nothing goes either way before
+  `match`. `locations` answers `locations` (`id`, `name`, `callsign`, `grid`,
+  `park`, `summit` and `wavelog`, the number of a station location there,
+  `doNotSend`, or 0 when nobody has said) and `stations`, Wavelog's own (`id`,
+  `name`, `callsign`, `grid`, `park` and `summit`). `mapLocations` has `map`,
+  which gives the `id` of a location of ours such a number, `doNotSend`, or
+  null for neither. A contact from a location that is not mapped waits in
+  `refused`.
+
+  With an older key, these two are answered as well. Its `stations` have only
+  `id` and `name`. `listed` is false when Wavelog did not list them for that
+  key, and then they are the ones known from before. While nobody has said
+  anything, each location has the chosen `station`, where its contacts go.
+
+  Nothing is kept or removed for a device that was
+  unpaired meanwhile. No
+  answer ever holds a key, a password or a whole address.
+
+  For `qrz`, `state` answers `state` (`off`, `ok`, `waiting` or `broken`),
+  `problem`, `signedIn` and `canSignIn`. `signIn` and `test` take `user` and
+  `password`; `retry` and `signOut` are as above. No answer has the user.
+
+  For `eqsl`, `state` answers `state` (`off` too while nothing is sent),
+  `problem`, `waiting`, `refused`, `lastOk`, `nextTry`, `signedIn`,
+  `canSignIn` and `enabled` as for `wavelog`, and `locations` (each
+  `location`, empty for contacts that name none, its `nickname` at eQSL,
+  `waiting`, and `unknown` when eQSL has no such nickname), `older` (contacts
+  from before today, UTC, that eQSL has not had), `inboxAt` (when the inbox was
+  last read), `confirmed` and `notInLog` (what came of that since the Core
+  started). `signIn` and `test` take `user` and `password`; `signOut` also
+  turns sending off. `set` takes `location` and `nickname`, an empty one to
+  send nothing from there, or `enabled`. To turn it on it also needs `older`,
+  true to send the contacts from before today too. Without that nothing
+  changes, `ok` is false, and the answer has `needsStart` and the count as
+  `older`. While sending is on, `state` also has `before`, how many contacts
+  stay here because they are from before `beforeDay`, the day it was turned on,
+  here and at `qrzLogbook` and `lotw`. `signIn` here and at `qrzLogbook` answers
+  `newAccount` true when it is another account than before. Sending is off then,
+  and what was sent is remembered for each account.
+  `retry` tries everything again, and `checkInbox` reads the inbox
+  now, with `all` true from the beginning. Both answer before that is done. No
+  answer has the user.
+
+  For `qrzLogbook`, the operator's own logbook at QRZ, `state` answers `state`
+  (`off` too while nothing is sent), `problem`, `waiting`, `refused`, `lastOk`,
+  `nextTry`, `signedIn`, `canSignIn`, `enabled`, `older`, `confirmed` and
+  `notInLog` as for `eqsl`, and `keyRefused`, `callsign` (whose logbook the key
+  is for, when QRZ says so), `otherCallsign` (true while that is not the
+  station's: nothing is sent or read then), `nightly`, `confirmationsAt` and
+  `changedSinceSent`, how many contacts were corrected or deleted after they
+  were sent, which QRZ is not told. `signIn` and `test` take the logbook's own
+  `key`, and answer `callsign`; `signIn` also `otherCallsign`. `signOut` turns
+  sending off too. `set` takes `enabled`, with `older` as for `eqsl`, or
+  `confirmations` (whether they come every night), or `acceptCallsign` true to
+  use a key of another callsign for this station. `retry` tries everything again,
+  and `checkConfirmations` asks for them now, with `all` true from the beginning.
+
+  `compare` begins to read the whole logbook at QRZ and answers its id as
+  `compare` before that is done. While there is one, `state` has `compare`:
+  `id`, `phase` (`reading`, `comparing`, `done` or `failed`), `read` (contacts so
+  far), `problem`, and when it is done `at`, `onlyThere`, `onlyHere`,
+  `different`, `confirmations` (new ones), `confirmedCalls` (some of those),
+  `same`, `deletedHere` and `unreadable`, all counts but the first and the
+  calls. It changes nothing. `compared` has that id as `compare`, a `list` and
+  `after`, and answers `total`, up to 64 `rows` and `next`, where to go on, when
+  there are more. In `onlyThere` a row has `row`, `call`, `at`, `band`, `mhz`,
+  `mode`, `country` and `confirmed`; in `onlyHere` `row`, `uid`, `call`, `at`,
+  `band` and `mode`; in `different` `row`, `uid`, `call`, `at` and `fields`,
+  each with the ADIF `name` and what `here` and `there` say. The lists `added`
+  (each `uid` of the last bringing in) and `changed` (those of
+  `changedSinceSent`, with `deleted`) need no `compare`. `stop` forgets the
+  comparison.
+
+  `bringIn` has `compare`, `contacts` (`all` true with the rows of `onlyThere`
+  that are left out as `except`, or `all` false with those wanted as `only`),
+  `confirmations`, whether to take the new ones, and `use`, each a `row` of
+  `different` and the `fields` for which QRZ is right. It answers before it is
+  done, and the comparison is over. `state` then has `bringIn`: `phase`
+  (`running`, `done` or `failed`), `asked`, `added`, `confirmed`, `changed`,
+  `left` (that the log had already, or that changed meanwhile), `problem` and
+  `group`, which Undo takes back as one. From 20 contacts on the log is backed
+  up first, and nothing is changed when it cannot be. Contacts that come this way
+  never go back to QRZ, and to another service only with `send`. No answer ever
+  holds the key.
+
+  `confirmations` has an `action`. `list` answers `total` and `confirmations`,
+  up to 200 of those that fit no contact in the log, or more than one: `id`,
+  `service` (`lotw`, `eqsl` or `qrzLogbook`), `call`, `at` (or empty), `band`,
+  `mode`, `several` (true when it is more than one) and `withStation`, how many
+  contacts the log has with that callsign. `hide` takes an `id` off that list,
+  or puts it back with `hidden` false. Neither changes a contact.
+
+  For `lotw`, contacts are signed by the ARRL's TQSL on a computer that has the
+  operator's certificate, so the Core lends them to a NereusSDR there. `state`
+  answers `state`, `problem`, `waiting` (without those never to be sent),
+  `refused`, `lastOk`, `nextTry`, `signedIn`, `canSignIn` and `enabled` as for
+  `wavelog`, `older` (contacts from before today, UTC, that were not sent), and
+  `locations`: each `location`, empty for contacts that name none, `tqsl`, the
+  station location in TQSL, `chosen`, `send`, `waiting`, and once it was tried
+  `result`, `lastOk` and `nextTry`. It also has `since` (the last date LoTW
+  gave), `confirmationsAt` (when they were last read), `confirmed` and
+  `notInLog` (what came of that since the Core started). `set` takes `location`
+  and `tqsl`, or `send` false for "Do not send", or neither to choose later; or
+  `enabled`. To turn it on it also needs `older`, true to send the contacts
+  from before today too. Without that nothing changes, `ok` is false, and the
+  answer has `needsStart` and the count as `older`. Sending needs no sign-in.
+  With `tqsl`, `set` also takes the `callsign` and `grid` of that TQSL location,
+  so that one of the same name on another computer is not taken for it. `state`
+  has `leftOut`, how many contacts TQSL may have left out of what it sent, with
+  `leftOutWords` for the operator and the latest as `leftOutContacts` (`uid`,
+  `call` and `at`). `retry` with `leftOut` true sends those again.
+  Contacts of a location that is not chosen, or not to be sent, are never lent.
+
+  `take` has `locations`, the names of the station locations in that computer's
+  TQSL, and may have `stations`, each with `name`, `callsign` and `grid`, or `tqsl` false when it has no TQSL. Without either any location will
+  do. The answer has `lease`, `location`, `contacts` (up to 500, all of that
+  location), `adif`, `until` (15 minutes on) and `waitSec` 0, or an empty
+  `lease` and `waitSec`, when to ask again. No contact is lent twice at a time,
+  and what is there at 3 in the morning, the Core's time, goes that day.
+  `report` has the `lease` and `outcome`: `sent`, `all-duplicates` and
+  `some-duplicates` mean that LoTW has the contacts, and `cancelled`,
+  `rejected`, `unexpected-answer`, `program-error`, `library-error`,
+  `input-file`, `output-file`, `syntax`, `no-connection`,
+  `certificate-expired`, `program-missing`, `not-started`, `crashed`,
+  `too-long`, `no-final-line`, `disagrees` and `unknown-code` that they still
+  wait. A report after `until` counts while none of the contacts was lent again;
+  otherwise `counted` is false and nothing is marked. A contact that changed
+  meanwhile is sent again. The same report sent again changes nothing more.
+  `retry` lets everything go now, contacts that were refused too, and reads the
+  confirmations.
+
+  `signIn` and `test` take the `user` and `password` of LoTW's website, which
+  only the confirmations need, and `signOut` forgets them. `since` reads the
+  confirmations now, from `date` (`2026-12-22`) on when there is one, or all of
+  them when it is empty. It answers before that is done. No answer has the user
+  or an address of LoTW, because LoTW takes the password in the address.
+
+  `lookup` has a `call`, and asks QRZ with the Core's own sign-in. The answer
+  has `found`, `source` (`qrz` or `cache`), `problem`, `signedIn` and
+  `record`, whose fields are all text: `call`, `name`, `attn`, `street`,
+  `city`, `state`, `zip`, `county`, `country`, `grid`, `lat`, `lon`, `class`,
+  `previousCall`, `born`, `email`, `web`, `qslVia`, `lotw`, `eqsl` and
+  `mailQsl` (these three `yes`, `no` or empty), and `photoUrl`. A callsign that
+  QRZ does not have is `ok` with `found` false. `ok` is false when QRZ could
+  not be asked or gave no answer. With `photo` true the answer has `photo`
+  instead: a JPEG in base64 of at most 480 px a side and 96 KiB, or nothing. A
+  device never loads `photoUrl` itself.
+
+  `spot` sends a spot to the DX cluster that the Core runs: `call`, `hz` (a
+  whole number), `comment` and `to`, a list with `cluster`. The Core refuses it,
+  with `ok` false and the `reason`, when the callsign is not one, the frequency
+  is outside the amateur bands, or the comment has more than 30 characters, a
+  semicolon, a control character or anything but plain English letters, numbers
+  and signs. Otherwise `ok` is true and `results` has `to`, `ok` and `text` for
+  each place. `text` says why the spot was not sent there, or that this is not
+  known because the connection ended with it. A spot is public and carries the
+  station's callsign. The Core sends it once or not at all, and never later; a
+  device sends the request only when the operator presses Send, does not send it
+  again by itself, and says that the spot may have been sent when no answer
+  comes. A Core that does not know `spot` answers with the error for an unknown
+  request, and the device says that this Core does not offer sending spots.
+
+  For `pota` and `sota`, `do` `places` names parks and summits. With `country`,
+  a callsign prefix such as `K`, and `after`, a reference or nothing, the answer
+  has `places`, rows of reference, name, latitude and longitude for the whole
+  country in the order of the references, and `next`, the `after` of the next
+  page or empty on the last. A device asks for its operator's whole country and
+  so never says where it is. With `references`, a list of at most 100, the
+  answer has the rows that are known, with null for a place that is not.
+  `ok` is false while the Core has no list; `soon` is then true when it is
+  fetching one. `state` answers `on` or `off`, `problem` and `count`. The Core
+  fetches the list of parks itself, at most once in 30 days. The list of summits
+  is a file that the operator downloads. `sota` takes it with `do` `put`, in
+  parts: `id`, a UUID for all of them, `part` from 0, `parts`, and `data`, in
+  base64. Together they are a list with the columns `SummitCode`, `SummitName`,
+  `Latitude` and `Longitude`, compressed with zlib behind its own size as a
+  big-endian 32-bit number. The last part answers `count`. The list before it
+  stays in use until then, and when the new one is damaged.
+
+  A message is at most 256 KiB, its changes 64 contacts and 192 KiB together;
+  more is answered with an error and `"tooLarge": true`, and the device sends
+  fewer changes at a time. A single change is never held up that way: one
+  contact may take more than 192 KiB, and one change that is too large in any
+  other way is `refused` by itself. When a message with one change in it is
+  over 256 KiB, `tooLarge` means that this change is refused. An answer's
+  rows or changes stop at 64 and 192 KiB, but one is always sent.
+- **The station log for older devices.** `logbook.exchange.v1` (`batch`
+  utf8) adds a device's contacts and returns the Core's new ones, and never
+  carries an edit or a delete. The history names the paired device. `wavelog.configure.v1` (`batch` utf8) sets up
+  the Core's Wavelog uploads. Both are taken from any paired device signed in
+  with its own key, with no declaration, and refused to anyone else.
 - **The amp's and tuner's own settings.** `setPgxlName`,
   `setPgxlHardware`, `setPgxlNetwork`, `savePgxlSettings` and
   `readPgxlSettings`, and `setTgxlName`, `setTgxlNetwork`,

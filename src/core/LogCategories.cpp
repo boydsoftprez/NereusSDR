@@ -36,6 +36,7 @@ Q_LOGGING_CATEGORY(lcHotKeys,    "nereus.hotkeys")
 // QT_LOGGING_RULES="nereus.hotkeys.device.debug=true".
 Q_LOGGING_CATEGORY(lcHotKeyDevice, "nereus.hotkeys.device", QtInfoMsg)
 Q_LOGGING_CATEGORY(lcRecordings, "nereus.recordings")
+Q_LOGGING_CATEGORY(lcLogbook,    "nereus.logbook")
 
 // --- LogManager ---
 

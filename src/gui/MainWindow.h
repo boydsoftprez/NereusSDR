@@ -406,6 +406,8 @@ namespace NereusSDR {
 enum class ToastSeverity : int;
 
 class RadioModel;
+class WavelogSync;
+struct WavelogRadio;
 class TxHeldIndicator;
 class StartupSplash;
 enum class StartupStep;
@@ -553,6 +555,9 @@ public:
     CoreSettingsContext coreSettingsSnapshot() const;
     void setSavedCoreName(const QString& name);
     RadioModel* radioModel() const { return m_radioModel; }
+    // A panel of the logbook window, by its LogbookLayouts id. The operator can
+    // have it there or in the main window.
+    void addLogbookPanel(const QString& id, std::function<class LogbookPanel*(QWidget* parent)> make);
     // Caller owns the controller and model; local windows only.
     void setDesktopStationController(DesktopStationController* controller);
     void refreshDesktopStationState();
@@ -1477,6 +1482,34 @@ private slots:
     void pushSpectrumCalToPans();
 
 private:
+    void showLogbook();
+    void setupLogbookPanels();
+    // Opens where this is put right: a service as serviceName() has it, or "core".
+    void fixLogbook(const QString& service);
+    void showWsjtxProblem();
+    void setupLiveSpots(const std::function<QString(int spotIndex)>& toSpot);
+    // To the layout of the logbook window that it was sent from.
+    void putLogbookPanelBack(const QString& id);
+    void showSentPanel(const QString& id); // One that is in this window.
+    void showLogbookPanel(const QString& id);
+    // Why this window may not tune the slice there now, in the words that it
+    // has for it. Empty when it may.
+    QString tuneRefusal(const SliceModel* slice, double hz) const;
+    // The one way to a frequency or a spot from a logbook panel: tunes the
+    // window's slice, and for a spot takes its mode and fills in its callsign.
+    // Returns why not, and then nothing has changed. Never turns the beam.
+    QString tuneWindowSlice(double hz);
+    QString goToSpot(int spotIndex);
+    void fillContact(const QString& call);
+    void fillContactFromSpot(const QString& call, int spotIndex); // With its park or summit.
+    // The dialog that sends a spot, for the station on the form.
+    void openSendSpot();
+    // The same for a callsign and a park or summit that are not on the form.
+    void openSendSpotOf(const QString& call, const QString& reference);
+    std::optional<WavelogRadio> logRadioSnapshot();
+    // For the contacts that are logged: the transmit frequency has XIT in it.
+    std::optional<WavelogRadio> logbookRadio();
+    void ensureWavelog();
     friend class MiniDisplayTestAccess;
     friend class ImdPanelTestAccess;
     friend class MainWindowHotKeyTargets;
@@ -1796,6 +1829,7 @@ private:
     RemoteStationOptions m_station;
 
     RadioModel* m_radioModel{nullptr};
+    WavelogSync* m_wavelog{nullptr};
     QPointer<DesktopStationController> m_desktopStationController;
     QPointer<class TakeTransmitDialog> m_desktopTakeDialog;
     QPointer<class StationServer> m_desktopBoundServer;
@@ -2668,9 +2702,17 @@ private:
     // with the recording to select (empty for none).
     void openRecordingsWindow(const QString& recordingId);
     class VoiceKeyerApplet* m_voiceKeyerApplet{nullptr};  // Recording plan Task 12
+    class QsoLogApplet* m_qsoLog{nullptr};
+    class SentPanels* m_sentPanels{nullptr};
+    class LogbookLinks* m_logbookLinks{nullptr};
+    class StationPlaces* m_stationPlaces{nullptr};
+    class WsjtxLogging* m_wsjtxLogging{nullptr};
+    class LiveSpots* m_liveSpots{nullptr}; // For every logbook panel that shows spots.
+    QMap<QString, std::function<class LogbookPanel*(QWidget*)>> m_logbookPanels; // By LogbookLayouts id.
     class QrzApplet*        m_qrzApplet{nullptr};
     void showQrzLookup(const QString& call);
     void showQrzPanelLookup(const QString& call);
+    void showQrzPanel();
     // The QRZ position of a call, for turning the rotor: asks the QRZ
     // panel's client without showing anything, when a username and
     // password are at hand (the same rule as Lookup on QRZ).

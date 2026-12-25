@@ -302,6 +302,34 @@ A rotor or serial CAT on the Core also needs the `dialout` group, through a
 `serial.conf` drop-in that the `.deb` packages do not ship. The
 [SBC install guide](https://nereussdr.com/guides/install-core-sbc.html) has it.
 
+#### Shared logbook and Wavelog on a paired Core
+
+The [station logbook](docs/manual/22-logbook.md) is not in a released version
+yet. The Core keeps one log for all your devices. Open **Tools > Logbook...**
+and set up Wavelog, QRZ, LoTW and eQSL under **Settings > Logbook**.
+
+On the Linux Core, the optional systemd credential `nereusd.wavelog-store`
+holds a random 32-byte storage key. It protects every logbook sign-in the
+Core keeps. Provision it once on a host with systemd-creds before setting up
+a service from the desktop. Keep the existing
+key when upgrading. Replacing it makes the saved configuration unreadable.
+
+```sh
+sudo sh -ec '
+  umask 077
+  mkdir -p /etc/credstore.encrypted
+  file=/etc/credstore.encrypted/nereusd.wavelog-store
+  test ! -e "$file"
+  head -c 32 /dev/urandom | systemd-creds encrypt --with-key=host --name=nereusd.wavelog-store - "$file"
+'
+```
+
+Restart the Core when idle. An optional `nereusd.wavelog` systemd credential
+can supply an initial Wavelog JSON object with `server`, `key` and a numeric
+`station`. A saved sign-in takes precedence. Protect the host key and backups.
+Host-based encryption does not protect against access to the full disk or root
+account.
+
 #### The system setting the Core's installer changes
 
 The `nereusd` packages and the Pi 4 scripts change one system-wide Linux

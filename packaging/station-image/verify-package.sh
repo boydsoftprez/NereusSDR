@@ -24,6 +24,9 @@ case "$deps" in
     *libmp3lame0*) ;;
     *) echo 'Package lacks the libmp3lame0 dependency (MP3 recordings)' >&2; exit 1 ;;
 esac
+bash "$script_root/packaging/deb/check-sql-driver.sh" "$deb"
+# QRZ's photos are JPEG or GIF, and Debian has both of Qt's plugins for them in libqt6gui6.
+case "$deps" in *libqt6gui6*) ;; *) echo 'Package lacks the libqt6gui6 dependency (JPEG and GIF photos)' >&2; exit 1 ;; esac
 contents=$(dpkg-deb --contents "$deb")
 printf '%s\n' "$contents" | grep -q 'usr/bin/nereusd$'
 printf '%s\n' "$contents" | grep -q 'systemd/system/nereusd.service$'

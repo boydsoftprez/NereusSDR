@@ -404,7 +404,9 @@ void AboutDialog::buildUI()
         QStringLiteral("Also built with RADE, Opus, PortAudio, RtMidi, hidapi, r8brain, rnnoise, "
                        "DeepFilterNet, libspecbleach, libdatachannel, libjuice, "
                        "usrsctp, libsrtp, plog, nlohmann json, OpenSSL and zlib. "
-                       "Their licenses ship with NereusSDR in its licenses folder."),
+                       "The logbook keeps its contacts with SQLite, and its flags are from flag-icons. "
+                       "Countries are found with cty.dat by Jim Reisert, AD1C. "
+                       "Their licenses and notices ship with NereusSDR in its licenses folder."),
         this);
     alsoBuiltWith->setAlignment(Qt::AlignCenter);
     alsoBuiltWith->setWordWrap(true);

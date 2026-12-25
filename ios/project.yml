@@ -52,6 +52,19 @@ targets:
       - path: NereusApp/Resources/Shaders
         type: folder
         buildPhase: resources
+      # The country file the desktop and the Core build in too
+      # (ios/THIRD-PARTY.md, Data).
+      - path: ../cty.dat
+        buildPhase: resources
+      # Which flag each of its countries has (ios/THIRD-PARTY.md, Data).
+      - path: ../resources/dxcc-flags.csv
+        buildPhase: resources
+      # The outlines of land and of the United States that the desktop's
+      # logbook map draws too (ios/THIRD-PARTY.md, Data).
+      - path: ../resources/maps/land.json
+        buildPhase: resources
+      - path: ../resources/maps/states.json
+        buildPhase: resources
       - path: Shared
     dependencies:
       - package: NereusKit

@@ -19,6 +19,8 @@
 // AI-assisted via Claude Code.
 // 2026-12-12: Isolate the two-pan UI fixture from saved pan layouts.
 // J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+// 2026-12-22: Station logbook plan Task 34, an invented log for the iPad's keyboard tests.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 #if DEBUG
 import Combine
@@ -144,6 +146,9 @@ enum UITestBand {
     /// With ``roundtableArgument``: a server that reads frequencies, with two more
     /// frequencies on the band, and slice A's frequency writes taken as a drag makes them.
     static let roundtableFrequencyArgument = "-NereusRoundtableFrequency"
+    /// Beside ``roundtableArgument``, whose record of asks to key it needs:
+    /// an invented log of a Core that is not in reach, in a temporary folder.
+    static let logArgument = "-NereusLogFixture"
     static let roundtableRoomId = "lsb-7236400"
     static let roundtableViewedRoom = "lsb-7225000"
     static let roundtableViewedHz = 7_225_000.0
@@ -377,6 +382,9 @@ enum UITestBand {
             holdLog = UITestHoldLog()
             let keys = UITestKeyLog()
             keyLog = keys
+            if arguments.contains(logArgument) {
+                Task { await fillLog(app.logbook) }
+            }
             app.main.transmit.keyObserver = { [weak keys] ask in keys?.record(ask) }
             let now = Int64(Date().timeIntervalSince1970 * 1000)
             // The model wants the band list and slice A's room once it reads the object.
@@ -597,6 +605,17 @@ enum UITestBand {
     @MainActor static var holdLog: UITestHoldLog?
     /// With ``roundtableArgument``: every ask to key, for the swipes' never-key tests.
     @MainActor static var keyLog: UITestKeyLog?
+
+    /// Three invented contacts.
+    @MainActor
+    private static func fillLog(_ logbook: LogbookModel) async {
+        await logbook.use(core: "invented core")
+        for (call, time, band, mode) in [("K4QSH", "184400", "40m", "SSB"), ("K7QRC", "185100", "20m", "CW"),
+                                         ("W1QRA", "190200", "40m", "SSB")] {
+            let fields = ["CALL": call, "QSO_DATE": "20261220", "TIME_ON": time, "BAND": band, "MODE": mode]
+            _ = try? await logbook.save(ChangeSet(title: "Logged \(call)", ContactChange(uid: UUID(), action: .add, fields: fields)))
+        }
+    }
 
     /// Slice A's room on the band list: four stations, K4ABC talking.
     private static func roundtableSummary(now: Int64) -> LinkMessage.RecordBatch.Record {

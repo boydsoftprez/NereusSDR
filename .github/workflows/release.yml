@@ -174,7 +174,7 @@ jobs:
         run: |
           sudo apt-get install -y qt6-base-dev qt6-multimedia-dev \
             qt6-base-private-dev qt6-shadertools-dev qt6-svg-dev \
-            qt6-websockets-dev qt6-serialport-dev
+            qt6-websockets-dev qt6-serialport-dev libqt6sql6-sqlite
 
       - name: Install Qt 6.8 via aqtinstall (x86_64)
         if: matrix.use_aqt == true
@@ -396,6 +396,14 @@ jobs:
           fi
           export LD_LIBRARY_PATH="$PWD/AppDir/usr/lib:$LD_LIBRARY_PATH"
 
+          # The logbook uses Qt's SQLite driver only. The Qt SDK also has
+          # drivers for database clients that are not on this runner, and
+          # linuxdeploy stops when it cannot find their libraries.
+          if [ "${{ matrix.use_aqt }}" = "true" ]; then
+            find "$("$QMAKE" -query QT_INSTALL_PLUGINS)/sqldrivers" -type f \
+              ! -name 'libqsqlite.so' -delete
+          fi
+
           ./linuxdeploy-${{ matrix.arch }}.AppImage \
             --appdir AppDir \
             --executable AppDir/usr/bin/nereusd \
@@ -423,6 +431,13 @@ jobs:
           chmod +x "$LDAI_OUTPUT"
           "./$LDAI_OUTPUT" --appimage-extract >/dev/null
           test -x squashfs-root/usr/bin/nereusd
+          DRIVERS="$(ls squashfs-root/usr/plugins/sqldrivers 2>/dev/null || true)"
+          if [ "$DRIVERS" != "libqsqlite.so" ]; then
+            echo "ERROR: the AppImage must carry Qt's SQLite driver and no other; found: ${DRIVERS:-none}" >&2
+            exit 1
+          fi
+          # QRZ's photos are JPEG or GIF.
+          ls squashfs-root/usr/plugins/imageformats/{libqjpeg,libqgif}.so
           test -f squashfs-root/usr/lib/libNereusSDRLib.so
           test -f squashfs-root/usr/lib/libNereusCore.so
           test -s squashfs-root/usr/lib/libftdi1.so.2
@@ -562,6 +577,7 @@ jobs:
           grep -q 'usr/lib/sysctl.d/10-nereusd.conf$' package-contents.txt
           grep -q 'usr/libexec/nereusd/raise-receive-buffer-limit$' package-contents.txt
           dpkg-deb --info "nereusd_${VERSION}_${ARCH}.deb"
+          bash packaging/deb/check-sql-driver.sh "nereusd_${VERSION}_${ARCH}.deb"
           test "$(dpkg-deb --field "nereusd_${VERSION}_${ARCH}.deb" Version)" = "$DEBIAN_VERSION"
       - name: Upload Debian package
         uses: actions/upload-artifact@v4
@@ -653,6 +669,13 @@ jobs:
           apt-get install -y --no-install-recommends "/packages/nereusd_${NEREUS_VERSION}_arm64_trixie.deb"
           test "$(dpkg-query -W -f='${Status}' nereusd)" = 'install ok installed'
           test "$(dpkg-query -W -f='${Version}' nereusd)" = "$NEREUS_DEBIAN_VERSION"
+          drivers=$(ls /usr/lib/aarch64-linux-gnu/qt6/plugins/sqldrivers)
+          if [ "$drivers" != libqsqlite.so ]; then
+            echo "Expected Qt's SQLite driver and no other; found: $drivers" >&2
+            exit 1
+          fi
+          # QRZ's photos are JPEG or GIF.
+          ls /usr/lib/aarch64-linux-gnu/qt6/plugins/imageformats/{libqjpeg,libqgif}.so
           env -u LD_LIBRARY_PATH ldd /usr/bin/nereusd > /tmp/nereusd-ldd.txt
           cat /tmp/nereusd-ldd.txt
           if grep -q 'not found' /tmp/nereusd-ldd.txt; then
@@ -1108,8 +1131,19 @@ jobs:
             echo "::error::nereus-audio-capture missing from Contents/Helpers; PC microphone capture would not work" >&2
             exit 1
           fi
+          # The logbook uses Qt's SQLite driver only. macdeployqt would also
+          # bundle the SDK's drivers for other databases, which need client
+          # libraries the app does not ship.
+          find "$QT_ROOT_DIR/plugins/sqldrivers" -type f ! -name 'libqsqlite.dylib' -delete
           "$MACDEPLOYQT" build/NereusSDR.app -verbose=1 -always-overwrite \
             "-executable=$HELPER" "-executable=$STATION"
+          DRIVERS="$(ls build/NereusSDR.app/Contents/PlugIns/sqldrivers 2>/dev/null || true)"
+          if [ "$DRIVERS" != "libqsqlite.dylib" ]; then
+            echo "::error::the app must carry Qt's SQLite driver and no other; found: ${DRIVERS:-none}" >&2
+            exit 1
+          fi
+          # QRZ's photos are JPEG or GIF.
+          ls build/NereusSDR.app/Contents/PlugIns/imageformats/{libqjpeg,libqgif}.dylib
           if otool -L "$HELPER" | grep -qE '/(opt/homebrew|usr/local)/.*Qt|/Qt/6\.'; then
             echo "::error::nereus-audio-capture still references Qt outside the bundle:" >&2
             otool -L "$HELPER" | grep -E '/(opt/homebrew|usr/local)/.*Qt|/Qt/6\.' >&2
@@ -1822,10 +1856,23 @@ jobs:
           # has been staged. v2026.10.0 ran windeployqt on NereusSDR.exe
           # alone and shipped without Qt6WebSockets.dll, Qt6Multimedia.dll
           # and Qt6SerialPort.dll: the .exe failed to start on every install.
+          # The logbook uses Qt's SQLite driver only. The SDK's drivers for
+          # other databases import client DLLs the artifact does not ship.
+          $sqlDrivers = Join-Path (& qmake -query QT_INSTALL_PLUGINS) "sqldrivers"
+          Get-ChildItem $sqlDrivers -File -ErrorAction Stop |
+            Where-Object { $_.Name -ne 'qsqlite.dll' } | Remove-Item
           windeployqt --release --no-translations --no-system-d3d-compiler `
             deploy\NereusSDR.exe deploy\NereusSDRLib.dll deploy\NereusCore.dll `
             deploy\nereus-audio-capture.exe deploy\nereusd.exe
           if ($LASTEXITCODE -ne 0) { Write-Error "windeployqt failed"; exit 1 }
+          $drivers = @(Get-ChildItem deploy\sqldrivers -File -ErrorAction SilentlyContinue |
+            ForEach-Object { $_.Name })
+          if ($drivers.Count -ne 1 -or $drivers[0] -ne 'qsqlite.dll') {
+            Write-Error "Windows artifact must carry Qt's SQLite driver and no other; found: $($drivers -join ', ')"
+            exit 1
+          }
+          # QRZ's photos are JPEG or GIF.
+          if (-not (Test-Path deploy\imageformats\qjpeg.dll) -or -not (Test-Path deploy\imageformats\qgif.dll)) { Write-Error "Windows artifact lacks Qt's JPEG or GIF plugin"; exit 1 }
           # Every DLL a shipped binary imports must be in deploy\ or be a
           # Windows system DLL / API set; anything else means the artifact
           # would fail to launch with "<name>.dll was not found".

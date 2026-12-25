@@ -9,11 +9,17 @@
 // 2026-12-01: a settings name containing "sessionkey" is redacted, so the
 // QRZ stay-logged-in key stays out of a support bundle. Brian Sutton
 // (W4KZO), AI-assisted via xAI Grok.
+// 2026-12-23: logbook.json, counts and error kinds of the station log, by
+// J.J. Boyd (KG4VCF) with Claude Code (Anthropic) assistance.
 #include "SupportBundle.h"
 #include "LogCategories.h"
 #include "AppSettings.h"
 #include "RadioConnection.h"
+#include "core/logbook/LogbookCounts.h"
+#include "core/logbook/LogbookService.h"
+#include "core/logbook/LogbookWorker.h"
 #include "models/RadioModel.h"
+#include "models/logbook/LogbookAccess.h"
 
 #include <QCoreApplication>
 #include <QSysInfo>
@@ -35,6 +41,7 @@
 #include <QTextStream>
 #include <QThread>
 #include <QTemporaryDir>
+#include <exception>
 #include <QUuid>
 #include <QXmlStreamReader>
 #include <QXmlStreamWriter>
@@ -42,6 +49,7 @@
 #include "ZipArchive.h"
 #include "core/security/PairingCode.h"
 
+#include <chrono>
 #include <memory>
 #include <optional>
 #include <algorithm>
@@ -98,6 +106,42 @@ QString SupportBundle::bundleDirPath()
            + QStringLiteral("/NereusSDR/support");
 }
 
+namespace {
+
+// Asks the log's thread, which this one does not wait for.
+std::shared_future<QJsonObject> askLogbook(const RadioModel* model)
+{
+    if (!model) { return {}; }
+    // A Core's log or a window's own, and otherwise this computer's copy of one.
+    const LogbookService* const service = model->logbookService();
+    const LogbookAccess* const access = model->logbook();
+    LogbookWorker* const worker = service ? service->worker() : access ? access->log() : nullptr;
+    if (!worker) { return {}; }
+    QJsonObject about{{"copyOfTheCoresLog", service == nullptr}};
+    if (service) {
+        const QJsonObject document = service->document();
+        for (const char* name : {"ready", "usable", "readable"}) {
+            about.insert(QLatin1StringView(name), document.value(QLatin1StringView(name)).toBool());
+        }
+        const QJsonObject backup = document.value("backup").toObject();
+        about.insert("backups", backup.value("count").toInt());
+        about.insert("backupsFail", !backup.value("problem").toString().isEmpty());
+        about.insert("lastBackup", backup.value("last").toObject().value("at").toString());
+    } else {
+        about.insert("waitingForTheCore", access->waiting());
+    }
+    const auto promise = std::make_shared<std::promise<QJsonObject>>();
+    worker->ask<bool>(worker, [promise, about](LogbookStore& store) {
+        QJsonObject counts = LogbookCounts::in(store);
+        for (auto it = about.constBegin(); it != about.constEnd(); ++it) { counts.insert(it.key(), it.value()); }
+        promise->set_value(counts);
+        return true;
+    }, {});
+    return promise->get_future().share();
+}
+
+} // namespace
+
 SupportBundle::Inputs SupportBundle::gatherInputs(const RadioModel* model)
 {
     Inputs inputs;
@@ -106,6 +150,7 @@ SupportBundle::Inputs SupportBundle::gatherInputs(const RadioModel* model)
     inputs.categories = LogManager::instance().categories();
     inputs.logDir = LogManager::instance().logDirPath();
     inputs.settingsPath = AppSettings::instance().filePath();
+    inputs.logbook = askLogbook(model);
     inputs.stamp = QDateTime::currentDateTime();
     return inputs;
 }
@@ -116,6 +161,9 @@ QString SupportBundle::createBundle(const RadioModel* model)
 }
 
 namespace {
+
+// The bundle goes on without the log's figures after this.
+constexpr std::chrono::seconds kLogbookWait{10};
 
 QByteArray readPrefix(const QString& path, qint64 limit, bool* truncated = nullptr)
 {
@@ -396,6 +444,23 @@ QByteArray SupportBundle::radioInfoJson(const RadioDiagInfo& radio)
     return QJsonDocument(obj).toJson(QJsonDocument::Indented);
 }
 
+QByteArray SupportBundle::logbookJson(const Inputs& inputs)
+{
+    QJsonObject obj;
+    if (!inputs.logbook.valid()) {
+        obj[QStringLiteral("note")] = QStringLiteral("There was no logbook here.");
+    } else if (inputs.logbook.wait_for(kLogbookWait) != std::future_status::ready) {
+        obj[QStringLiteral("note")] = QStringLiteral("The logbook was busy and did not answer in time.");
+    } else {
+        try {
+            obj = inputs.logbook.get();
+        } catch (const std::exception&) { // Whoever was to answer is gone.
+            obj[QStringLiteral("note")] = QStringLiteral("The logbook could not answer.");
+        }
+    }
+    return QJsonDocument(obj).toJson(QJsonDocument::Indented);
+}
+
 QByteArray SupportBundle::enabledCategoriesText(const QList<LogCategoryInfo>& categories)
 {
     QByteArray out;
@@ -429,6 +494,7 @@ QByteArray SupportBundle::buildCoreBundle(const Inputs& inputs)
     zip.add(QStringLiteral("system-info.json"), systemInfoJson(inputs.system));
     zip.add(QStringLiteral("radio-info.json"), radioInfoJson(safeRadio));
     zip.add(QStringLiteral("enabled-categories.txt"), enabledCategoriesText(inputs.categories));
+    zip.add(QStringLiteral("logbook.json"), logbookJson(inputs));
     QJsonObject telemetry = inputs.telemetry;
     if (telemetry.isEmpty()) {
         telemetry.insert(QStringLiteral("note"),
@@ -543,6 +609,7 @@ QString SupportBundle::writeBundle(const Inputs& inputs, const CoreAttachment& c
     }
     writeFile(tempDir + QStringLiteral("/enabled-categories.txt"),
               enabledCategoriesText(inputs.categories));
+    writeFile(tempDir + QStringLiteral("/logbook.json"), logbookJson(inputs));
 
     // A remote window: the Core's bundle beside this computer's, and the
     // radio this window runs is the Core's.

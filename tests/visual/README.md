@@ -479,6 +479,51 @@ python3 tests/visual/capture.py --out <dir> --scenes 'strip-fit-*' \
     --profiles 'mac-1512x869@2,laptop-1280x800@1'
 ```
 
+### Logbook window scenes
+
+The `look-logbook-*` scenes show the logbook window (Tools > Logbook) over
+the invented contacts of `tests/data/logbook/invented.adi`, never a real log.
+Each writes the window at 1512 x 869 (`<scene>`) and 900 x 600
+(`<scene>--small`), whatever the profile, so one profile is enough. There is a
+scene for each of the ten layouts, and `-no-panels` (no radio and no panels),
+`-dx-chase-quiet` (its alerts dismissed), `-trouble` (a service that needs the operator), `-filled` (the map fills the
+window) and `-menus`. `-contest` has a contest running over the invented
+contacts of `cqww.adi`; `-contest-none`, `-contest-field-day` and
+`-contest-offline` have the rest of it, with its forms. New contact, Station, Map, Log, Check log,
+Confirmations, Your QRZ logbook, Contest, On the air, Band map, Alerts and
+Parks and summits are the real panels, with an invented callsign entered, invented spots and three alerts. `-map-beam` shows beam headings with a contact
+chosen, `-chosen` and `-chosen-review` a contact chosen in the Log panel and shown in Station, then all of them
+(`-several`) and one just deleted there (`-deleted`), and `-map-sizes` the map panel by itself at its smallest, at half the
+window and as a wide strip, its grid squares, and the small beam map of the Station panel.
+The Log panel has scenes of its own: `-log-filtered` (and `-first`, the first contacts on each band), `-log-choosing` (its
+filters in a narrow panel), `-log-menus`, `-log-edit-1`, `-5` and `-24` (contacts
+at once) and `-log-import`. `-check` is Check log with some contacts made wrong,
+and `-cards` who to ask for a card (`-ask`), the three designs of the card, and
+the confirmations that fit no contact (`-not-in-log`, `-not-mine`, `-none-left`).
+WSJT-X, in `-digital`, is the real panel too, with invented contacts logged and
+waiting, and the invented FT8 spots that the log needs.
+`-stats` is the Statistics panel in the window, `-stats-opened` after one of its
+figures opened its contacts, and `-stats-sizes` the panel by itself at its
+smallest, whole at several widths, and without contacts.
+`-awards` has the real Awards panel, and `-awards-sizes` shows it by itself at
+its smallest, in half and in a whole window, and with each award.
+`-qrz` is Your QRZ logbook in each of its states, from `-off` and `-older` to
+`-comparing`, `-compared`, `-subscription` and `-key-refused`.
+A panel that the window does not have yet is a plain one
+with its smallest size written in it (`tests/fakes/PlainLogbookPanels.h`),
+except in Operate, Map, Digital, DX chase and Review, which leave those out.
+`look-logbook-send-spot` is the dialog that sends a spot, an image for each of
+its states; nothing connects or sends.
+`look-logbook-parks` is the Parks and summits layout during an activation, and
+`look-logbook-parks-states` that panel by itself, an image for each state.
+`look-logbook-main-window` is the main window with the QSO Log and QRZ panels
+and the same station.
+
+```
+python3 tests/visual/capture.py --out <dir> --scenes 'look-logbook-*' \
+    --profiles 'mac-1512x869@2' --jobs 4
+```
+
 ### Container item parity scenes
 
 The `container-parity-*` scenes show the container items and editors the

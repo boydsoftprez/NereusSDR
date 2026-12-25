@@ -291,7 +291,11 @@ final class ConnectionFlow: ObservableObject {
     @Published private(set) var linkLost: LinkLost?
     @Published private(set) var backOnAir = false
     @Published private(set) var radioOff: RadioOff?
-    @Published private(set) var offline = false
+    @Published private(set) var offline = false {
+        didSet {
+            if offline != oldValue { app.logbook.noSignal = offline }
+        }
+    }
     /// One of the band's covers is up (NO NETWORK, LINK LOST or
     /// DISCONNECTED): the band fades almost away under it.
     var coversBand: Bool {
@@ -299,6 +303,48 @@ final class ConnectionFlow: ObservableObject {
     }
     /// The connected Core's label when it is one major behind this app.
     @Published private(set) var olderCore: String?
+
+    // Reading a Core's logbook from Your Cores, also with no signal.
+    /// The Core whose logbook is open over Your Cores.
+    @Published private(set) var readingLogbook: CoreRow?
+
+    /// This phone has a copy of the Core's log.
+    func hasLogbook(_ row: CoreRow) -> Bool {
+        app.logbook.hasLog(core: Base64URL.encode(row.id))
+    }
+
+    /// Why a Core's logbook cannot be opened now, or nil. The log in use is
+    /// always the one of the Core this phone is signing in to.
+    func logbookDisabledReason(_ row: CoreRow) -> String? {
+        connectingTo.map { $0 != row.id } ?? false ? "This phone is connecting to another Core." : nil
+    }
+
+    func openLogbook(of row: CoreRow) {
+        guard logbookDisabledReason(row) == nil else { return }
+        readingLogbook = row
+        useLogbook(of: row.id)
+    }
+
+    /// Back to Your Cores, and to the log of the Core this phone was last on.
+    func closeLogbook() {
+        guard let row = readingLogbook else { return }
+        readingLogbook = nil
+        if let current, current.identityKey != row.id {
+            useLogbook(of: current.identityKey)
+        }
+    }
+
+    private func useLogbook(of identityKey: Data?) {
+        let core = identityKey.map(Base64URL.encode)
+        // One after the other, so the last one asked for is the one in use.
+        let before = choosingLogbook
+        choosingLogbook = Task { [logbook = app.logbook] in
+            await before?.value
+            await logbook.use(core: core)
+        }
+    }
+
+    private var choosingLogbook: Task<Void, Never>?
 
     // Renaming a Core (D76).
     /// The Core Rename's sheet is up for, by its identity key.
@@ -315,6 +361,8 @@ final class ConnectionFlow: ObservableObject {
     /// The Core named in the local-removal confirmation, and a failed save
     /// that can be retried from Your Cores.
     @Published private(set) var removeCandidate: CoreRow?
+    /// Contacts with changes that wait to be sent to that Core.
+    private(set) var waitingToSend = 0
     struct RemoveProblem: Equatable {
         let id: Data
         let core: String
@@ -385,7 +433,7 @@ final class ConnectionFlow: ObservableObject {
         core.isEmpty ? "That address reaches another Core." : "That address reaches another Core, not \(core)."
     }
     static let couldNotKeepText = "This phone couldn't keep the pairing. Try again."
-    static let offlineWaitText = "This phone is offline. It connects as soon as Wi-Fi or cellular is back."
+    static let offlineWaitText = "This \(LogbookText.here) is offline. It connects as soon as Wi-Fi or cellular is back."
     // Renaming a Core (D76).
     static let renameTitle = "Rename this Core"
     static let renameRule = "Your callsign, then / and a name, like KG4VCF/shack."
@@ -393,9 +441,17 @@ final class ConnectionFlow: ObservableObject {
     static let renameNoAnswerText = "The Core didn't answer. Try again."
     static let renameNeedsPairingText = "Pair with this Core again first."
     static let renameBusyText = "Wait until this connection is made."
-    static let removeConfirmationText =
-        "This removes the saved Core and its addresses from this phone. It does not remove this phone from the Core's Devices list."
-    static let removeSaveFailedText = "This phone couldn't remove the saved Core. It is still listed. Try again."
+    static let removeConfirmationText = "This removes the saved Core and its addresses from this \(LogbookText.here). "
+        + "It does not remove this \(LogbookText.here) from the Core's Devices list."
+    /// The question, with what this phone has for that Core's log and could not send.
+    static func removeConfirmation(waiting: Int) -> String {
+        guard waiting > 0 else { return removeConfirmationText }
+        let here = LogbookText.here
+        return removeConfirmationText + (waiting == 1
+            ? " Changes to 1 contact still wait to be sent to its log. They stay on this \(here), and go when you pair with the Core again."
+            : " Changes to \(waiting) contacts still wait to be sent to its log. They stay on this \(here), and go when you pair with the Core again.")
+    }
+    static let removeSaveFailedText = "This \(LogbookText.here) couldn't remove the saved Core. It is still listed. Try again."
     static let removeTransmitText = "Stop transmitting before removing this Core."
     static let removeBusyText = "Wait for the current Core action to finish."
     // Finding a Core (picture 06, Looking on this Wi-Fi and Found it; picture 24).
@@ -518,7 +574,18 @@ final class ConnectionFlow: ObservableObject {
 
     private var phase = Phase.idle
     /// The Core the session is for.
-    private var current: PairedStation?
+    private var current: PairedStation? {
+        didSet {
+            // The logbook of the Core this phone goes to; it stays after a disconnect.
+            let readsAnother = readingLogbook.map { $0.id != current?.identityKey } ?? false
+            guard readsAnother || current?.identityKey != oldValue?.identityKey else { return }
+            if readsAnother {
+                // A session never writes to another Core's log.
+                readingLogbook = nil
+            }
+            useLogbook(of: current?.identityKey)
+        }
+    }
     /// The selected Core while a fresh dial is still retiring its old session.
     private var dialTarget: Data?
     /// One way a connect tries to reach a Core.
@@ -1922,6 +1989,7 @@ final class ConnectionFlow: ObservableObject {
     func requestRemove(identityKey id: Data) {
         guard removeDisabledReason(identityKey: id) == nil,
               let row = cores.first(where: { $0.id == id }) else { return }
+        waitingToSend = app.logbook.waiting(core: Base64URL.encode(id))
         removeCandidate = row
     }
 

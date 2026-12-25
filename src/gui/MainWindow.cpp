@@ -449,6 +449,11 @@
 //               AI-assisted via OpenAI Codex.
 //   2026-10-12: Refresh CTUN container state on mirrored pan changes without
 //               a new pin request. J.J. Boyd / KG4VCF, AI-assisted via Codex.
+//   2026-12-22 - A window with its own radio starts the station logbook's
+//                 service, and one with a paired Core the copy of that Core's
+//                 log. What the Core did not do is shown as a toast. Tools >
+//                 Logbook opens the logbook window. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-07 - Zero beat (step 4): RadioModel::zeroBeatRefused is toasted
 //                 as a container button's refusal. Simo (IU3QEZ), AI-assisted
 //                 via Anthropic Claude Code.
@@ -1641,6 +1646,7 @@ warren@wpratt.com
 #include "gui/recordings/RecordingsWindow.h"
 #include "gui/applets/VoiceKeyerApplet.h"
 #include "gui/applets/QrzApplet.h"
+#include "gui/applets/QsoLogApplet.h"
 #include "gui/recordings/LocalMicClipRecorder.h"
 #include "SessionEndSave.h"
 #include "gui/multidevice/DeviceWords.h"
@@ -1843,6 +1849,7 @@ warren@wpratt.com
 #include "core/FreeDVReporterClient.h"
 #include "core/DxClusterClient.h"
 #include "core/WsjtxClient.h"
+#include "core/logbook/WsjtxLogging.h"
 #include "core/SpotCollectorClient.h"
 #include "core/PotaClient.h"
 #include "core/PskReporterClient.h"
@@ -1887,6 +1894,54 @@ warren@wpratt.com
 #endif
 #include "SpectrumOverlayPanel.h"
 #include "SetupDialog.h"
+#include "setup/logbook/WavelogLogPage.h"
+#include "core/wavelog/WavelogSync.h"
+#include "core/wavelog/WavelogUploads.h"
+#include "core/wavelog/WavelogCredentials.h"
+#include "logbook/LogbookLayouts.h"
+#include "logbook/LogbookLinks.h"
+#include "logbook/LogbookPanel.h"
+#include "logbook/LogWorkBar.h"
+#include "logbook/LogbookWindow.h"
+#include "logbook/PanelArea.h"
+#include "logbook/SendSpotDialog.h"
+#include "logbook/SentPanels.h"
+#include "logbook/panels/AwardsPanel.h"
+#include "logbook/panels/BackupsPanel.h"
+#include "logbook/panels/CheckLogPanel.h"
+#include "logbook/panels/ConfirmationsPanel.h"
+#include "logbook/panels/LocationsPanel.h"
+#include "logbook/panels/QrzLogbookPanel.h"
+#include "logbook/panels/ContestPanel.h"
+#include "logbook/panels/LogTablePanel.h"
+#include "logbook/panels/MapPanel.h"
+#include "logbook/panels/NewContactPanel.h"
+#include "logbook/panels/StationPanel.h"
+#include "logbook/panels/StatisticsPanel.h"
+#include "logbook/panels/SyncPanel.h"
+#include "logbook/panels/WsjtxPanel.h"
+#include "logbook/panels/AlertsPanel.h"
+#include "logbook/panels/BandMapPanel.h"
+#include "logbook/panels/OnAirPanel.h"
+#include "logbook/panels/ParksPanel.h"
+#include "models/logbook/ActivationInProgress.h"
+#include "models/logbook/PlaceNames.h"
+#include "models/logbook/LiveSpots.h"
+#include "models/logbook/ContactInProgress.h"
+#include "core/logbook/EqslService.h"
+#include "core/logbook/QrzLogbook.h"
+#include "core/logbook/LogbookService.h"
+#include "core/logbook/ServiceQueue.h"
+#include "core/logbook/ParkNames.h"
+#include "core/logbook/SummitList.h"
+#include "core/logbook/LogbookWorker.h"
+#include "core/logbook/LotwService.h"
+#include "models/logbook/LotwSigner.h"
+#include "core/qrz/QrzLookupService.h"
+#include "models/logbook/RemoteLogbookAccess.h"
+#include "models/logbook/SecondCopy.h"
+#include "models/logbook/StationPlaces.h"
+#include "photo/SmallPhoto.h"
 #include "UnbuiltFeatures.h"
 // Remote-daemon R2 Task 20: the wss client and the settings backend it
 // writes through. Both are used only on the m_station.isRemote() path.
@@ -2307,6 +2362,32 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
 #endif
 
     traceStartup("before building UI");
+    if (!m_station.isRemote()) {
+        // Before anything in the window opens the log, so that an upgrade of it
+        // never keeps the window waiting.
+        const LogbookPlaces places = LogbookPlaces::beside(AppSettings::instance().filePath());
+        if (!places.logPath.isEmpty()) {
+            m_radioModel->setLogbookService(new LogbookService(
+                places, [] { return QDateTime::currentDateTime(); }, m_radioModel));
+            // For this window and the devices paired with it.
+            QrzLookupService::setPhotoMaker(smallPhoto);
+            new QrzLookupService(m_radioModel->logbookService(), SignInStore::forDesktop(), m_radioModel);
+            new EqslService(m_radioModel->logbookService(), SignInStore::forDesktop(), m_radioModel);
+            new QrzLogbook(m_radioModel->logbookService(), SignInStore::forDesktop(), m_radioModel);
+            new LotwService(m_radioModel->logbookService(), SignInStore::forDesktop(), m_radioModel);
+            new ParkNames(m_radioModel->logbookService(), [] { return QDateTime::currentDateTimeUtc(); }, m_radioModel);
+            new SummitList(m_radioModel->logbookService(), m_radioModel);
+        }
+    } else if (m_station.identityFingerprint.size() == 32) {
+        auto* copy = new RemoteLogbookAccess(LogbookStore::replicaPath(m_station.identityFingerprint),
+                                             m_station.identityFingerprint, m_radioModel);
+        m_radioModel->setLogbook(copy);
+        connect(copy, &RemoteLogbookAccess::notice, this, [this](const QString& words) {
+            showToast(words, ToastSeverity::Warning, 6000);
+        });
+    }
+    // Contacts go to LoTW through TQSL on this computer, whichever Core has them.
+    new LotwSigner(m_radioModel->logbook(), m_radioModel);
     buildUI();
 #if defined(Q_OS_WIN) || defined(NEREUS_HAVE_LIBFTDI)
     if (DeviceInput::realDevicesAllowed()) {
@@ -2504,6 +2585,13 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
     if (WorkspacePreview::enabled()) {
         WorkspacePreview::themeSubtree(m_chromeBarWidget);
     }
+
+    if (!m_station.isRemote()) {
+        if (const LogbookService* logbook = m_radioModel->logbookService()) {
+            connect(logbook->worker(), &LogbookWorker::opened, m_qsoLog, &QsoLogApplet::refreshHistory);
+        }
+    }
+    if (WavelogCredentials::remembered()) { ensureWavelog(); }
 
     // Wire connection state changes to status bar
     connect(m_radioModel, &RadioModel::connectionStateChanged,
@@ -5945,6 +6033,11 @@ void MainWindow::ensureRemoteSession()
         }
 
         m_stationClient = new StationClient(m_radioModel, proxy, this);
+        if (m_station.identityFingerprint.size() == 32) {
+            if (auto* copy = qobject_cast<RemoteLogbookAccess*>(m_radioModel->logbook())) {
+                copy->setClient(m_stationClient);
+            }
+        }
         // Hot keys: the dot and dash this window reported end with its CW.
         if (RemoteTransmitClient* const remote = m_stationClient->remoteTransmit()) {
             connect(remote, &RemoteTransmitClient::cwActivityEnded, this, [this] {
@@ -10205,6 +10298,19 @@ void MainWindow::wireSpectrumSliceControls(SpectrumWidget* sw,
             m_radioModel->spotModel()->reportClick(slice->sliceIndex(), index, call, hz);
         }
     });
+    // The station logbook: the station a spot tuned to is the next contact.
+    connect(sw, &SpectrumWidget::spotTuned, this, [this, panId](const QString& call, double, int index, double hz) {
+        const SliceModel* const slice = sliceForPan(panId);
+        if (slice && std::abs(slice->frequency() - hz) < 1.0) {
+            fillContactFromSpot(call, index);
+        } else {
+            const QString refusal = tuneRefusal(slice, hz);
+            showToast(refusal.isEmpty() ? tr("Could not tune to this frequency.") : refusal, ToastSeverity::Warning, 4000);
+        }
+    });
+    connect(sw, &SpectrumWidget::spotHeldForTransmit, this, [this] {
+        showToast(tr("Wait until the radio is receiving to tune."), ToastSeverity::Warning, 4000);
+    });
     connect(sw, &SpectrumWidget::spotTriggered, this,
             [this, panId](int spotIndex) {
         applySpotModeToSlice(m_radioModel, sliceForPan(panId), spotIndex);
@@ -11964,16 +12070,26 @@ void MainWindow::buildUI()
             activeSpectrumWidget()->setSpotMarkers(markers);
         };
 
-        connect(spotModel, &SpotModel::spotAdded,
-                this, [refreshSpots](const SpotData&) { refreshSpots(); });
-        connect(spotModel, &SpotModel::spotUpdated,
-                this, [refreshSpots](const SpotData&) { refreshSpots(); });
-        connect(spotModel, &SpotModel::spotRemoved,
-                this, [refreshSpots](int) { refreshSpots(); });
+        // Each spot used to rebuild every marker. Hundreds in a second now
+        // rebuild them a few times.
+        constexpr int kSpotsSettleMs = 50;
+        auto* spotsSoon = new QTimer(this);
+        spotsSoon->setSingleShot(true);
+        spotsSoon->setInterval(kSpotsSettleMs);
+        connect(spotsSoon, &QTimer::timeout, this, refreshSpots);
+        const auto refreshSoon = [spotsSoon] {
+            if (!spotsSoon->isActive()) { spotsSoon->start(); }
+        };
+        connect(spotModel, &SpotModel::spotAdded, this, refreshSoon);
+        connect(spotModel, &SpotModel::spotUpdated, this, refreshSoon);
+        connect(spotModel, &SpotModel::spotRemoved, this, refreshSoon);
         connect(spotModel, &SpotModel::spotsCleared,
                 this, refreshSpots);
         connect(spotModel, &SpotModel::spotsRefreshed,
                 this, refreshSpots);
+        if (auto* colors = m_radioModel->dxccColorProvider()) {
+            connect(colors, &DxccColorProvider::colorsChanged, this, refreshSpots);
+        }
 
         // 2026-05-12 bench fix (Gap #3 follow-on).  Right-click → Remove
         // Spot on the panadapter emits spotRemoveRequested(idx) → purge
@@ -12723,13 +12839,9 @@ void MainWindow::buildUI()
     // without it every spot resolved to no country.
     // Rotor control plan Task 4a: the resource is now NereusCore's
     // (resources/cty.qrc), and the window shares the one table the Core's
-    // rotor and spot bearings read; ensureCtyDatLoaded parses it only once.
-    if (DxccColorProvider* dxcc = m_radioModel->dxccColorProvider()) {
-        if (!dxcc->ensureCtyDatLoaded()) {
-            qCWarning(lcSpots) << "DXCC country table (:/cty.dat) did not load;"
-                               << "spots will not be colored by country";
-        }
-    }
+    // rotor and spot bearings read; it is parsed only once, and the window
+    // does not wait for it.
+    if (DxccColorProvider* dxcc = m_radioModel->dxccColorProvider()) { dxcc->loadCtyDatSoon(); }
 
     // Default splitter sizes on first run: ~80% spectrum, ~20% panel
     // (Workspace preview: the edge area sizes its strips itself.)
@@ -15199,7 +15311,22 @@ void MainWindow::populateDefaultMeter()
     // This operator's QRZ login. Hidden until a lookup or the panels list
     // asks for it. The session key stays in the client.
     m_qrzApplet = new QrzApplet(m_radioModel, nullptr);
+    connect(m_qrzApplet, &QrzApplet::setupWanted, this, [this] { openSetupAtPage(QStringLiteral("QRZ")); });
     panel->addApplet(m_qrzApplet);
+    m_radioModel->contactInProgress()->setRadioReader([this] { return RadioNow::from(logbookRadio()); });
+    m_qsoLog = new QsoLogApplet(m_radioModel, m_radioModel->contactInProgress());
+    panel->addApplet(m_qsoLog);
+    m_qsoLog->startHistory(m_radioModel->dxccColorProvider());
+    // Nothing is asked for what nobody sees.
+    m_radioModel->contactInProgress()->setLookupShown([self = QPointer<MainWindow>(this)] {
+        if (!self) { return true; }
+        const auto* const window = self->findChild<LogbookWindow*>(QStringLiteral("logbookWindow"));
+        return (self->m_qsoLog && self->m_qsoLog->isVisible()) || (self->m_qrzApplet && self->m_qrzApplet->isVisible())
+            || (window && window->isVisible());
+    });
+    if (m_wavelog && !m_station.isRemote()) { m_qsoLog->setUploads(m_wavelog->uploads()); }
+    connect(m_qsoLog, &QsoLogApplet::openLogbook, this, &MainWindow::showLogbook);
+    connect(m_qsoLog, &QsoLogApplet::openSpot, this, &MainWindow::openSendSpot);
 
     // ── Applet visibility controller (Containers > Applets + ☰ menus) ──
     // NereusSDR-original. Backs the show/hide menu surfaces.
@@ -15261,6 +15388,7 @@ void MainWindow::populateDefaultMeter()
     m_appletsById[QStringLiteral("Cwx")]        = m_cwxApplet;
     m_appletsById[QStringLiteral("Recordings")] = m_recordingsApplet;
     m_appletsById[QStringLiteral("VoiceKeyer")] = m_voiceKeyerApplet;
+    m_appletsById[QStringLiteral("QsoLog")]     = m_qsoLog;
     m_appletsById[QStringLiteral("Qrz")]        = m_qrzApplet;
 #ifdef HAVE_WEBSOCKETS
     if (m_tciApplet) {
@@ -15346,6 +15474,7 @@ void MainWindow::populateDefaultMeter()
     m_appletVis->registerApplet(QStringLiteral("VoiceKeyer"),
                                 QStringLiteral("Voice keyer"),  false);
     // Hidden until Lookup on QRZ, or Containers > Applets, asks for it.
+    m_appletVis->registerApplet(QStringLiteral("QsoLog"), tr("QSO Log"), false);
     m_appletVis->registerApplet(QStringLiteral("Qrz"),
                                 QStringLiteral("QRZ"),          false);
 #ifdef HAVE_WEBSOCKETS
@@ -15562,6 +15691,7 @@ void MainWindow::populateDefaultMeter()
         registry->declareProperties(QStringLiteral("applet:roundtable_controls"), ButtonColours::properties());
         registry->setButtonColoured(QStringLiteral("applet:roundtable_controls"));
     }
+    setupLogbookPanels();
     runtimeBatch.reset();
     if (auto* host = m_containerManager->contentHost(c0->id())) { host->setBannerMenu(m_bannerAppletsMenu); }
     if (!m_containerManager->storageError().isEmpty()) {
@@ -17065,6 +17195,10 @@ void MainWindow::buildMenuBar()
     // =========================================================================
     QMenu* toolsMenu = menuBar()->addMenu(QStringLiteral("&Tools"));
 
+    QAction* logbook = toolsMenu->addAction(tr("&Logbook..."));
+    logbook->setObjectName(QStringLiteral("actLogbook"));
+    connect(logbook, &QAction::triggered, this, &MainWindow::showLogbook);
+
     // Phase 3J-2 H1: Spot Hub (DX cluster / RBN / POTA / WSJT-X / FreeDV /
     // PSK Reporter). Modeless singleton dialog; lazy-constructed in
     // openSpotHub() with all 7 clients + SpotModel + DxccColorProvider
@@ -17286,6 +17420,15 @@ void MainWindow::buildMenuBar()
         whatsNewAction->setToolTip(QStringLiteral("Open the NereusSDR release notes"));
         connect(whatsNewAction, &QAction::triggered, this, []() {
             QDesktopServices::openUrl(AboutDialog::releaseNotesUrl());
+        });
+
+        // Chapter 22 of the manual. docs/manual/build_preview.py --website
+        // names the page after its file, 22-logbook.md.
+        QAction* logbookGuideAction = helpMenu->addAction(QStringLiteral("&Logbook Guide"));
+        logbookGuideAction->setObjectName(QStringLiteral("helpLogbookGuide"));
+        logbookGuideAction->setToolTip(QStringLiteral("Open the logbook chapter of the manual on the NereusSDR website"));
+        connect(logbookGuideAction, &QAction::triggered, this, []() {
+            QDesktopServices::openUrl(QUrl(QStringLiteral("https://nereussdr.com/manual/22-logbook.html")));
         });
     }
 
@@ -21358,9 +21501,9 @@ void MainWindow::resizeEvent(QResizeEvent* event)
     restackToasts();
 }
 
-// Lookup on QRZ from a spot. With this operator's QRZ username and password
-// at hand, shows the QRZ container and looks the call up; otherwise opens
-// the call's QRZ page in the browser.
+// Lookup on QRZ from a spot. With a QRZ sign-in on the Core or here, shows the
+// QRZ container and looks the call up; otherwise opens the call's QRZ page in
+// the browser.
 void MainWindow::showQrzLookup(const QString& call)
 {
     const QrzApplet* qrz = (m_appletVis != nullptr) ? m_qrzApplet : nullptr;
@@ -21373,12 +21516,18 @@ void MainWindow::showQrzLookup(const QString& call)
 void MainWindow::showQrzPanelLookup(const QString& call)
 {
     if (m_appletVis == nullptr || m_qrzApplet == nullptr) { return; }
+    m_qrzApplet->lookup(call);
+    showQrzPanel();
+}
+
+void MainWindow::showQrzPanel()
+{
+    if (m_appletVis == nullptr || m_qrzApplet == nullptr) { return; }
     m_appletVis->setVisible(QStringLiteral("Qrz"), true);
     if (m_containerManager) {
         m_containerManager->bringAppletOnScreen(
             ContainerContentRegistry::appletTypeForVisibilityId(QStringLiteral("Qrz")));
     }
-    m_qrzApplet->lookup(call);
     QPointer<QWidget> applet(m_qrzApplet);
     QTimer::singleShot(0, this, [applet]() {
         if (applet.isNull()) { return; }
@@ -21394,12 +21543,12 @@ void MainWindow::showQrzPanelLookup(const QString& call)
 QrzBeam::Lookup MainWindow::qrzPositionLookup()
 {
     return [this](const QString& call, const QrzBeam::Answer& answer) -> bool {
-        // The same rule as Lookup on QRZ: only with a username and password
-        // at hand. The panel shows nothing of it and keeps its own lookup.
+        // The same rule as Lookup on QRZ: only with a sign-in on the Core or
+        // here. The panel shows nothing of it and keeps its own lookup.
         if (m_qrzApplet == nullptr || !m_qrzApplet->credentialsAvailable()) {
             return false;
         }
-        m_qrzApplet->client()->lookupQuietly(call, [answer](bool found, const QrzRecord& record) {
+        m_qrzApplet->lookupQuietly(call, [answer](bool found, const QrzRecord& record) {
             answer(found ? QrzBeam::position({record.lat, record.lon, record.grid})
                          : std::nullopt);
         });
@@ -21762,6 +21911,426 @@ void MainWindow::openCoreSettings(const QString& targetId)
     dialog->raise();
 }
 
+// ---- logbook panels in the main window ------------------------------------
+
+namespace {
+QString visibilityIdOf(const QString& logbookPanel)
+{
+    return logbookPanel == QLatin1String("new") ? QStringLiteral("QsoLog")
+        : logbookPanel == QLatin1String("station") ? QStringLiteral("Qrz")
+                                                   : QStringLiteral("logbook.") + logbookPanel;
+}
+
+// Ticked in its container. A container that only hides while transmitting does
+// not send the panel in it back to the logbook window.
+bool isTicked(const ContainerManager& containers, const QString& type)
+{
+    const WorkspaceDocument document = containers.workspaceStore()->snapshot();
+    for (const ContainerDocument& container : document.containers) {
+        for (const ContentEntry& entry : container.contents) {
+            if (entry.typeId == type) { return entry.visible; }
+        }
+    }
+    return false;
+}
+} // namespace
+
+void MainWindow::addLogbookPanel(const QString& id, std::function<LogbookPanel*(QWidget*)> make)
+{
+    const QString title = LogbookLayouts::panelTitle(id);
+    if (title.isEmpty() || m_logbookPanels.contains(id)) { return; }
+    m_logbookPanels.insert(id, make);
+    if (auto* window = findChild<LogbookWindow*>(QStringLiteral("logbookWindow"))) { window->panels()->addKind(id, title, make); }
+    // These two are the QSO Log and QRZ panels here.
+    if (id == QLatin1String("new") || id == QLatin1String("station") || !m_containerManager || !m_appletVis) { return; }
+    const QString type = visibilityIdOf(id);
+    m_containerManager->contentRegistry()->registerWidgetFactory(
+        type, {type, title, false, true, {}, ContentGroup::Panels},
+        [this, id, title, make = std::move(make)](const ContentEntry&, QWidget* parent, ContentRenderMode mode) -> QWidget* {
+            if (mode != ContentRenderMode::Live) {
+                auto* words = new QLabel(title, parent);
+                words->setAlignment(Qt::AlignCenter);
+                return words;
+            }
+            auto* box = new QWidget(parent);
+            auto* column = new QVBoxLayout(box);
+            column->setContentsMargins(0, 0, 0, 0);
+            column->setSpacing(0);
+            column->addWidget(new PutBackBar(m_sentPanels, id, [this, id] { putLogbookPanelBack(id); }, box));
+            column->addWidget(new LogWorkBar(m_radioModel->logbook(), box));
+            LogbookPanel* const panel = make(box);
+            m_logbookLinks->join(panel);
+            panel->setMinimumSize(panel->usableMinimum());
+            column->addWidget(panel, 1);
+            return box;
+        });
+    m_appletVis->registerApplet(type, title, m_sentPanels->isAway(id));
+}
+
+void MainWindow::showSentPanel(const QString& id)
+{
+    m_appletVis->setVisible(visibilityIdOf(id), true);
+    raise();
+    activateWindow();
+}
+
+void MainWindow::setupLogbookPanels()
+{
+    m_sentPanels = new SentPanels(this);
+    m_logbookLinks = new LogbookLinks(this);
+    const auto bringUp = [this](const QString& id) {
+        if (m_sentPanels->isAway(id)) {
+            showSentPanel(id);
+            return;
+        }
+        showLogbook();
+        findChild<LogbookWindow*>(QStringLiteral("logbookWindow"))->panels()->show(id);
+    };
+    connect(m_logbookLinks, &LogbookLinks::logWanted, this, [bringUp] { bringUp(QStringLiteral("log")); });
+    connect(m_logbookLinks, &LogbookLinks::mapWanted, this, [bringUp] { bringUp(QStringLiteral("map")); });
+    ContactInProgress* const contact = m_radioModel->contactInProgress();
+    const GoToSpot toSpot = [this](int index) { return goToSpot(index); };
+    setupLiveSpots(toSpot);
+    addLogbookPanel(QStringLiteral("new"), [this, contact, toSpot](QWidget* parent) {
+        auto* panel = new NewContactPanel(contact, m_radioModel, parent);
+        panel->setSpots(m_liveSpots, toSpot);
+        panel->setSpotting([this] { openSendSpot(); });
+        return panel;
+    });
+    addLogbookPanel(QStringLiteral("station"),
+                    [this, contact](QWidget* parent) { return new StationPanel(contact, m_radioModel, parent, m_radioModel->rotorModel()); });
+    addLogbookPanel(QStringLiteral("log"),
+                    [this](QWidget* parent) { return new LogTablePanel(m_radioModel->logbook(), parent); });
+    addLogbookPanel(QStringLiteral("checkLog"),
+                    [this](QWidget* parent) { return new CheckLogPanel(m_radioModel->logbook(), parent); });
+    addLogbookPanel(QStringLiteral("confirmations"),
+                    [this](QWidget* parent) { return new ConfirmationsPanel(m_radioModel->logbook(), parent); });
+    // What the log counts for, award by award.
+    addLogbookPanel(QStringLiteral("awards"),
+                    [this](QWidget* parent) { return new AwardsPanel(m_radioModel->logbook(), parent); });
+    addLogbookPanel(QStringLiteral("qrzLogbook"), [this](QWidget* parent) {
+        auto* qrz = new QrzLogbookPanel(m_radioModel->logbook(), parent);
+        connect(qrz, &QrzLogbookPanel::setupWanted, this, [this] { openSetupAtPage(QStringLiteral("QRZ")); });
+        return qrz;
+    });
+    addLogbookPanel(QStringLiteral("map"), [this, toSpot](QWidget* parent) {
+        auto* map = new MapPanel(m_radioModel->logbook(), parent);
+        map->setSpots(m_liveSpots, toSpot);
+        return map;
+    });
+    // Every figure in it opens its contacts in the Log panel, through m_logbookLinks.
+    addLogbookPanel(QStringLiteral("stats"),
+                    [this](QWidget* parent) { return new StatisticsPanel(m_radioModel->logbook(), parent); });
+    // Contacts from WSJT-X. This is made without the panel too, as it logs them.
+    auto* const wsjtx = new WsjtxLogging(m_radioModel->wsjtx(), [model = m_radioModel] { return model->logbook(); },
+                                         WsjtxLogging::heldPath(), m_radioModel);
+    m_wsjtxLogging = wsjtx;
+    connect(wsjtx, &WsjtxLogging::changed, this, &MainWindow::showWsjtxProblem);
+    // The places the station logs from, for the forms and for WSJT-X.
+    m_stationPlaces = new StationPlaces(m_radioModel->logbook(), this);
+    contact->setStationPlaces(m_stationPlaces);
+    wsjtx->setPlace([places = QPointer<StationPlaces>(m_stationPlaces)] {
+        return places ? StationPlaces::fieldsOf(places->current()) : QMap<QString, QString>();
+    });
+    addLogbookPanel(QStringLiteral("locations"),
+                    [this](QWidget* parent) { return new LocationsPanel(m_radioModel->logbook(), m_stationPlaces, parent); });
+    addLogbookPanel(QStringLiteral("sync"), [this](QWidget* parent) {
+        auto* panel = new SyncPanel(m_radioModel->logbook(), parent);
+        connect(panel, &SyncPanel::fixRequested, this, &MainWindow::fixLogbook);
+        connect(panel, &SyncPanel::compareWanted, this, [this] {
+            SetupDialog* const setup = createSetupDialog();
+            if (!setup) { return; }
+            // The page is made before this returns.
+            setup->selectPage(QStringLiteral("Wavelog"));
+            setup->show();
+            setup->raise();
+            if (auto* const page = setup->findChild<WavelogLogPage*>()) { page->startFirstLook(); }
+        });
+        return panel;
+    });
+    // The second copy is written without the panel too.
+    auto* const second = new SecondCopy(m_radioModel->logbook(), this);
+    addLogbookPanel(QStringLiteral("backups"),
+                    [this, second](QWidget* parent) { return new BackupsPanel(m_radioModel->logbook(), second, parent); });
+    wsjtx->setPortable([activation = QPointer<ActivationInProgress>(contact->activation())](QMap<QString, QString>& fields) {
+        if (activation) { activation->addTo(fields); }
+    });
+    addLogbookPanel(QStringLiteral("wsjtx"), [this, wsjtx, toSpot](QWidget* parent) {
+        auto* panel = new WsjtxPanel(wsjtx, parent);
+        panel->setSpots(m_liveSpots, toSpot);
+        return panel;
+    });
+    addLogbookPanel(QStringLiteral("contest"),
+                    [contact](QWidget* parent) { return new ContestPanel(contact->contest(), parent); });
+    for (const auto& [id, applet] : {std::pair<QString, QWidget*>{"new", m_qsoLog}, {"station", m_qrzApplet}}) {
+        if (auto* column = qobject_cast<QVBoxLayout*>(applet->layout())) {
+            column->insertWidget(0, new PutBackBar(m_sentPanels, id, [this, id] { putLogbookPanelBack(id); }, applet));
+        }
+        // Hidden here in the meantime, so it is in the logbook window again.
+        const QString type = ContainerContentRegistry::appletTypeForVisibilityId(visibilityIdOf(id));
+        if (m_sentPanels->isAway(id) && !isTicked(*m_containerManager, type)) { m_sentPanels->takeBack(id); }
+    }
+    connect(m_sentPanels, &SentPanels::sent, this, [this](const QString& id) {
+        const QString shown = visibilityIdOf(id);
+        if (m_appletVis->isVisible(shown)) { m_sentPanels->setStays(id); }
+        m_appletVis->setVisible(shown, true);
+        raise();
+        activateWindow();
+    });
+    connect(m_sentPanels, &SentPanels::returned, this,
+            [this](const QString& id, bool stays) {
+        if (!stays) { m_appletVis->setVisible(visibilityIdOf(id), false); }
+    });
+    connect(m_appletVis, &AppletVisibilityController::visibilityChanged, m_sentPanels, [this](const QString& shown, bool visible) {
+        if (visible) { return; }
+        for (const QString& id : m_sentPanels->ids()) {
+            if (visibilityIdOf(id) == shown
+                && !isTicked(*m_containerManager, ContainerContentRegistry::appletTypeForVisibilityId(shown))) {
+                m_sentPanels->takeBack(id);
+            }
+        }
+    });
+}
+
+// ---- spots in the logbook --------------------------------------------------
+
+void MainWindow::setupLiveSpots(const std::function<QString(int spotIndex)>& toSpot)
+{
+    ContactInProgress* const contact = m_radioModel->contactInProgress();
+    m_liveSpots = new LiveSpots(m_radioModel->spotModel(), m_radioModel->logbook(), this);
+    m_liveSpots->lightLampOf(contact);
+    addLogbookPanel(QStringLiteral("onAir"), [this, contact, toSpot](QWidget* parent) {
+        return new OnAirPanel(m_liveSpots, contact, toSpot, parent);
+    });
+    addLogbookPanel(QStringLiteral("bandMap"), [this, contact, toSpot](QWidget* parent) {
+        return new BandMapPanel(m_liveSpots, contact, toSpot, [this](double hz) { return tuneWindowSlice(hz); }, parent);
+    });
+    addLogbookPanel(QStringLiteral("parks"), [this, contact, toSpot](QWidget* parent) {
+        auto* panel = new ParksPanel(m_liveSpots, contact, toSpot, parent);
+        panel->setSpotting([this](const QString& call, const QString& reference) { openSendSpotOf(call, reference); });
+        return panel;
+    });
+    addLogbookPanel(QStringLiteral("alerts"), [this](QWidget* parent) { return new AlertsPanel(m_liveSpots, parent); });
+    // The labels on the panadapter and the Spot List.
+    if (DxccColorProvider* const colors = m_radioModel->dxccColorProvider()) {
+        connect(m_liveSpots, &LiveSpots::changed, colors, [this, colors] { colors->setNeeds(m_liveSpots->needs()); });
+    }
+    connect(m_liveSpots, &LiveSpots::alerted, this, [this](const QVector<RankedSpot>&, bool sound) {
+        if (sound) { QApplication::beep(); }
+        const auto* const window = findChild<LogbookWindow*>(QStringLiteral("logbookWindow"));
+        if (window && window->isVisible() && !window->isMinimized()) { return; } // It says so itself.
+        constexpr int kAlertMs = 10000;
+        showToast(m_liveSpots->toldWords(), ToastSeverity::Info, kAlertMs);
+    });
+}
+
+QString MainWindow::tuneRefusal(const SliceModel* slice, double hz) const
+{
+    if (!m_radioModel || !slice) { return tr("Select an active slice to tune."); }
+    const QString held = sliceChangeRefusal(slice->sliceIndex());
+    if (!held.isEmpty()) { return held; }
+    if (slice->isReadOnlyListener() || windowListensTo(slice->sliceIndex())) { return tr("Take control of this slice to tune."); }
+    if (m_radioModel->isTransmitting()) { return tr("Wait until the radio is receiving to tune."); }
+    if (std::abs(slice->frequency() - hz) < 1.0) { return {}; }
+    if (slice->locked()) { return tr("Unlock the slice to tune."); }
+    return m_radioModel->retuneRefusalFor(slice, hz);
+}
+
+QString MainWindow::tuneWindowSlice(double hz)
+{
+    const QPointer<SliceModel> slice = activeSliceForWindow();
+    const QString refusal = tuneRefusal(slice, hz);
+    if (!refusal.isEmpty()) { return refusal; }
+    if (std::abs(slice->frequency() - hz) >= 1.0) { slice->setFrequency(hz); }
+    // The limits of the band plan can hold it back.
+    return slice && std::abs(slice->frequency() - hz) < 1.0 ? QString() : tr("Could not tune to this frequency.");
+}
+
+QString MainWindow::goToSpot(int spotIndex)
+{
+    SpotModel* const spots = m_radioModel ? m_radioModel->spotModel() : nullptr;
+    if (!spots || !spots->spots().contains(spotIndex)) { return tr("This spot is gone."); }
+    const SpotData spot = spots->spots().value(spotIndex);
+    const double hz = (spot.rxFreqMhz > 0.0 ? spot.rxFreqMhz : spot.txFreqMhz) * 1.0e6;
+    const QString refusal = tuneWindowSlice(hz);
+    if (!refusal.isEmpty()) { return refusal; }
+    if (SliceModel* const slice = activeSliceForWindow()) {
+        spots->reportClick(slice->sliceIndex(), spotIndex, spot.callsign, hz);
+        if (!slice->locked()) { applySpotModeToSlice(m_radioModel, slice, spotIndex); }
+    }
+    fillContactFromSpot(spot.callsign, spotIndex);
+    return {};
+}
+
+void MainWindow::fillContactFromSpot(const QString& call, int spotIndex)
+{
+    fillContact(call);
+    const SpotData spot = m_radioModel->spotModel()->spots().value(spotIndex);
+    // Another spot of the station may be the one that says where it is.
+    QString park = spot.park;
+    QString summit = spot.summit;
+    for (const RankedSpot& ranked : m_liveSpots->spots()) {
+        if (ranked.index != spotIndex) { continue; }
+        park = ranked.park;
+        summit = ranked.summit;
+    }
+    m_radioModel->contactInProgress()->setSpotted(park, summit);
+}
+
+void MainWindow::fillContact(const QString& call)
+{
+    ContactInProgress* const contact = m_radioModel->contactInProgress();
+    contact->replaceWith(call); // What was typed is about another station.
+    contact->readRadio();
+}
+
+void MainWindow::openSendSpot()
+{
+    if (auto* const open = findChild<SendSpotDialog*>()) {
+        open->raise();
+        open->activateWindow();
+        return;
+    }
+    const ContactInProgress* const contact = m_radioModel->contactInProgress();
+    const QString park = contact->value(QStringLiteral("POTA_REF"));
+    openSendSpotOf(contact->call(), park.isEmpty() ? contact->value(QStringLiteral("SOTA_REF")) : park);
+}
+
+void MainWindow::openSendSpotOf(const QString& call, const QString& reference)
+{
+    // One that is open is about another station.
+    for (SendSpotDialog* const open : findChildren<SendSpotDialog*>()) { open->close(); }
+    ContactInProgress* const contact = m_radioModel->contactInProgress();
+    contact->readRadio();
+    const QString submode = contact->value(QStringLiteral("SUBMODE"));
+    // Where the station is heard, and not where it is answered in a split.
+    const RadioNow radio = contact->radio();
+    const SendSpotDialog::Station station{call, radio.rxHz > 0 ? radio.rxHz : radio.hz,
+                                          submode.isEmpty() ? contact->value(QStringLiteral("MODE")) : submode, reference};
+    SendSpotDialog::Ways ways;
+    ways.logbook = m_radioModel->logbook();
+    ways.sources = m_radioModel->spotSourceHost();
+    ways.places = contact->places();
+    ways.openSpotHub = [this] { openSpotHub(); };
+    ways.tell = [self = QPointer<MainWindow>(this)](const QString& words, bool sent) {
+        constexpr int kSpotMs = 8000;
+        if (self) { self->showToast(words, sent ? ToastSeverity::Info : ToastSeverity::Warning, kSpotMs); }
+    };
+    auto* const dialog = new SendSpotDialog(ways, station, this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->show();
+}
+
+void MainWindow::putLogbookPanelBack(const QString& id)
+{
+    showLogbook();
+    if (auto* window = findChild<LogbookWindow*>(QStringLiteral("logbookWindow"))) { window->bringBack(id); }
+}
+
+void MainWindow::showLogbookPanel(const QString& id)
+{
+    putLogbookPanelBack(id);
+    if (auto* window = findChild<LogbookWindow*>(QStringLiteral("logbookWindow"))) { window->panels()->show(id); }
+}
+
+void MainWindow::fixLogbook(const QString& service)
+{
+    static const QHash<QString, QString> pages{
+        {QStringLiteral("wavelog"), QStringLiteral("Wavelog")}, {QStringLiteral("qrz"), QStringLiteral("QRZ")},
+        {QStringLiteral("qrzLogbook"), QStringLiteral("QRZ")}, {QStringLiteral("lotw"), QStringLiteral("LoTW")},
+        {QStringLiteral("eqsl"), QStringLiteral("eQSL")}, {QStringLiteral("wsjtx"), QStringLiteral("WSJT-X")},
+        {QStringLiteral("cluster"), QStringLiteral("Spots")}, {QStringLiteral("pota"), QStringLiteral("Spots")},
+        {QStringLiteral("sota"), QStringLiteral("Spots")}};
+    if (service == "core") {
+        showConnectionPanel();
+    } else if (service == "log" || service == "backup") {
+        showLogbookPanel(QStringLiteral("backups"));
+    } else {
+        openSetupAtPage(pages.value(service, QStringLiteral("Overview")));
+    }
+}
+
+void MainWindow::showWsjtxProblem()
+{
+    // It is made while it is shown for the first time too.
+    auto* const window = findChild<LogbookWindow*>(QStringLiteral("logbookWindow"));
+    if (!window || !m_wsjtxLogging) { return; }
+    window->setLocalProblem({QStringLiteral("wsjtx"),
+                             problemText(QStringLiteral("wsjtx"), m_wsjtxLogging->problem(), m_wsjtxLogging->held().size()), false});
+}
+
+void MainWindow::showLogbook()
+{
+    auto* window = findChild<LogbookWindow*>(QStringLiteral("logbookWindow"));
+    if (!window) {
+        window = new LogbookWindow(m_radioModel->logbook(), [this] { return logbookRadio(); }, this, {}, m_logbookLinks);
+        window->setAttribute(Qt::WA_DeleteOnClose);
+        for (auto it = m_logbookPanels.cbegin(); it != m_logbookPanels.cend(); ++it) {
+            window->panels()->addKind(it.key(), LogbookLayouts::panelTitle(it.key()), it.value());
+        }
+        window->setSentPanels(m_sentPanels);
+        window->addStrip(new AlertStrip(m_liveSpots, [this](int index) { return goToSpot(index); }, window));
+        window->setPlaces(m_stationPlaces);
+        window->setContact(m_radioModel->contactInProgress());
+        connect(window, &LogbookWindow::fixRequested, this, &MainWindow::fixLogbook);
+        connect(window, &LogbookWindow::sentPanelWanted, this, &MainWindow::showSentPanel);
+        connect(window, &LogbookWindow::setupWanted, this, [this] { openSetupAtPage(QStringLiteral("Overview")); });
+        showWsjtxProblem();
+    }
+    if (window->isMinimized()) { window->showNormal(); }
+    window->show();
+    window->raise();
+    window->activateWindow();
+}
+
+std::optional<WavelogRadio> MainWindow::logRadioSnapshot()
+{
+    if (!m_radioModel->isConnected()) { return std::nullopt; }
+    const SliceModel* tx = WavelogSync::logTxSlice(*m_radioModel, m_stationClient);
+    if (!tx) { return std::nullopt; }
+    const auto snapshot = [](const SliceModel* slice) {
+        return WavelogSlice{qRound64(slice->frequency()),
+                            SliceModel::modeName(slice->dspMode()), slice->sliceLetter()};
+    };
+    WavelogRadio radio{snapshot(tx), std::nullopt};
+    if (const SliceModel* rx = windowRxSlice(false); rx && rx->frequency() > 0) {
+        radio.rx = snapshot(rx);
+    }
+    return radio;
+}
+
+std::optional<WavelogRadio> MainWindow::logbookRadio()
+{
+    std::optional<WavelogRadio> radio = logRadioSnapshot();
+    if (!radio) { return radio; }
+    if (const SliceModel* const tx = WavelogSync::logTxSlice(*m_radioModel, m_stationClient)) {
+        radio->tx.hz = static_cast<qint64>(m_radioModel->txFrequencyForSlice(tx));
+    }
+    return radio;
+}
+
+void MainWindow::ensureWavelog()
+{
+    if (!m_wavelog) {
+        m_wavelog = new WavelogSync([this] { return logRadioSnapshot(); }, m_radioModel);
+        m_wavelog->setRemoteClient(m_station.isRemote());
+        // The log first: it knows whether Wavelog refused the key before.
+        if (m_station.isRemote()) {
+            m_wavelog->uploads()->setLog(m_radioModel->logbook()->log());
+        } else {
+            m_wavelog->uploads()->setLogbook(m_radioModel->logbookService());
+        }
+        m_wavelog->uploads()->setSignIns(SignInStore::forDesktop(), false);
+        // The system may ask the operator before it hands over the key.
+        WavelogCredentials::restoreSoon(*m_wavelog, [wavelog = m_wavelog, remote = m_station.isRemote()] {
+            if (!remote) { wavelog->uploads()->restore(); }
+        });
+        if (!m_station.isRemote()) {
+            if (m_qsoLog) { m_qsoLog->setUploads(m_wavelog->uploads()); }
+        }
+    }
+}
+
 SetupDialog* MainWindow::createSetupDialog()
 {
     // R-R3-21 / R-R3-10: Setup opens in every state. A remote window that is
@@ -21773,7 +22342,9 @@ SetupDialog* MainWindow::createSetupDialog()
     // arrive, so it cannot show (or write) this computer's ship defaults,
     // and SettingsProxy sends nothing while it is not ready. In local
     // direct mode the settings are always available and nothing changes.
-    auto* dialog = new SetupDialog(m_radioModel, this);
+    ensureWavelog();
+    auto* dialog = new SetupDialog(m_radioModel, this, m_wavelog);
+    connect(dialog, &SetupDialog::logbookPanelWanted, this, &MainWindow::showLogbookPanel);
     dialog->setHotKeyContext(m_hotKeyBindings.get(), [this](const QString& id) {
         return m_hotKeyTargets->setupUnavailableReason(id);
     });

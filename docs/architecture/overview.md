@@ -67,6 +67,16 @@ networks. The session uses its own direct, TURN or WebSocket-relayed path. See t
 [RV installation guide](../../rendezvous/README.md). The R1 implementation
 notes and historical flow examples below describe the extraction foundation.
 
+## Station logbook (not released)
+
+The Core holds the station's one log and runs the services that keep it in
+step. Desktops and phones keep their own copy, work from it without the Core,
+and send their changes when it returns. LoTW signing and WSJT-X listening run
+on the operator's computer. Log and network work stays off the audio, DSP and
+connection threads. Nothing in the logbook keys the radio. Operator
+instructions are in the [logbook guide](../manual/22-logbook.md); the design is in
+[the station logbook design](2026-12-22-station-logbook-design.md).
+
 ## Core/GUI split and the headless daemon (remote-daemon R1)
 
 Moved from CLAUDE.md.

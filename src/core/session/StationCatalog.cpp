@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22 — J.J. Boyd (KG4VCF), the `logbook` tool; AI-assisted via
+//                Anthropic Claude Code.
 //   2026-11-14 — J.J. Boyd (KG4VCF), the receive leveler's Custom ranges in
 //                `agc`; AI-assisted via Anthropic Claude Code.
 //   2026-10-12 — J.J. Boyd (KG4VCF), gate experimental RADE V2 opt-in;
@@ -916,6 +918,9 @@ struct ToolEntry {
     Offer offer;
 };
 constexpr ToolEntry kTools[] = {
+    // Station logbook plan Task 31: an app keeps its own copy of the log, so
+    // the logbook opens whatever the Core offers.
+    {"logbook", "Logbook", "both", Offer::Always},
     {"spotHub", "Spot Hub", "both", Offer::Always},
     {"freedvReporter", "FreeDV Reporter", "station", Offer::Always},
     {"txEqualizer", "TX Equalizer", "station", Offer::Always},

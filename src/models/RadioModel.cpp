@@ -2180,6 +2180,11 @@ mw0lge@grange-lane.co.uk
 #include <utility>
 #include "core/SampleRateCatalog.h"
 #include "core/LogCategories.h"
+#include "core/logbook/LogbookService.h"
+#include "core/logbook/SpotSender.h"
+#include "core/wavelog/WavelogSync.h"
+#include "models/logbook/ContactInProgress.h"
+#include "models/logbook/LocalLogbookAccess.h"
 #include "core/NoiseFloorTracker.h"
 #include "core/ModelPaths.h"
 #include "core/SkuUiProfile.h"
@@ -2512,6 +2517,12 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     , m_audioEngine(new AudioEngine(this))
     , m_wdspEngine(new WdspEngine(this))
 {
+    m_ownLogbook = std::make_unique<LocalLogbookAccess>([this]() -> WavelogUploads* {
+        auto* const sync = findChild<WavelogSync*>();
+        return sync ? sync->uploads() : nullptr;
+    });
+    m_contact = std::make_unique<ContactInProgress>();
+    m_contact->setLogbook(m_ownLogbook.get());
     m_role = role;
     m_audioEngine->setRxDiagnosticContext([this](int id) -> QString {
         const RxChannel* ch = m_wdspEngine->rxChannel(id);
@@ -5945,6 +5956,24 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     wireCwSoftPaddle();
 }
 
+LogbookService* RadioModel::logbookService() const { return m_logbookService.data(); }
+void RadioModel::setLogbookService(LogbookService* service)
+{
+    m_logbookService = service;
+    m_ownLogbook->setService(service);
+    // The DX cluster is the one of the program that runs the radio.
+    if (service && m_role == Role::Local) {
+        if (!m_spotSender) { m_spotSender = new SpotSender(m_spotSourceHost.get(), this); }
+        service->setSpotSender(m_spotSender);
+    }
+}
+LogbookAccess* RadioModel::logbook() const { return m_logbook ? m_logbook.data() : m_ownLogbook.get(); }
+void RadioModel::setLogbook(LogbookAccess* logbook)
+{
+    m_logbook = logbook;
+    m_contact->setLogbook(this->logbook());
+}
+
 RadioModel::~RadioModel()
 {
     // Recording plan Task 3: every recording is kept and the recordings
@@ -7610,11 +7639,8 @@ void RadioModel::enableStationRotor()
     // callsign places it with the one cty.dat table the spots use.
     // Rotor control plan Task 4a: the Core loads that table here, once, from
     // its own resources; nereusd has no window to load it (the window's
-    // start calls the same ensureCtyDatLoaded, which then parses nothing).
-    if (m_dxccColorProvider && !m_dxccColorProvider->ensureCtyDatLoaded()) {
-        qCWarning(lcSpots) << "DXCC country table (:/cty.dat) did not load;"
-                           << "the Core cannot place callsigns for the rotor or spot bearings";
-    }
+    // start asks for the same one). Nothing here waits for it.
+    if (m_dxccColorProvider) { m_dxccColorProvider->loadCtyDatSoon(); }
     m_stationRotor = new StationRotorController(this);
     {
         QPointer<DxccColorProvider> dxcc(m_dxccColorProvider.get());

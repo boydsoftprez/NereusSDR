@@ -370,6 +370,13 @@ public:
                                                  const QJsonObject& /*arguments*/)
     { return { false, QStringLiteral("This Core needs an update for recordings.") }; }
 
+    /// logbookVersion 2: the Core has one station log for every device. 0 when
+    /// this link did not negotiate it. requestLogbook sends the text of one
+    /// logbook.exchange.v2 request (LogbookWire) and returns its command id, or
+    /// 0 when it was not sent. The answer comes later as that command's result.
+    virtual int logbookVersion() const { return 0; }
+    virtual quint32 requestLogbook(const QString& /*batch*/) { return 0; }
+
     /// Slice control plan Task 5 (sliceAccessVersion 1 at minor 11): the
     /// Core shares slices between devices with this window. Verbs
     /// "slice.listen" and "slice.stopListening" (sliceId, incarnation) and

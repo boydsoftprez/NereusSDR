@@ -9,6 +9,26 @@ For desktop audio and meter checks, start with [Audio Chain](#trace-audio-levels
 [temporary trims](#use-temporary-transmit-audio-trims), [WaveNode](#compare-radio-and-wavenode-readings)
 or [HF-Auto](#try-the-hf-auto-meter-on-the-desktop).
 
+## Log contacts and keep a logbook
+
+The [station logbook](22-logbook.md) logs your contacts, keeps backups and keeps
+them in step with Wavelog, QRZ, eQSL and LoTW. It is not in a released
+version yet. On the desktop, open it with **Tools > Logbook...** or the
+**Logbook** button on the **QSO Log** applet
+(**Containers > Applets > QSO Log**).
+
+- [Log a contact](22-logbook.md#log-a-contact)
+- [Correct, delete and undo](22-logbook.md#correct-delete-and-undo)
+- [Import and export ADIF](22-logbook.md#import-and-export)
+- [Set up Wavelog and the other services](22-logbook.md#set-up-the-services)
+- [Back up and restore](22-logbook.md#backups-and-restoring)
+
+**Color spots by DXCC history**, on the **Display** tab of **Spot Hub**, marks
+spots by what you need: red for a new country, orange for a new band, gold for
+a new mode group and a dull gold for a country not yet confirmed. It now starts
+on once your log has contacts. A choice you saved is kept. **Override Colors**
+takes priority on the panadapter.
+
 ## Route receive audio through VAX
 
 ### Desktop setup

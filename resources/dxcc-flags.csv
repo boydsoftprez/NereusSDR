@@ -1,0 +1,360 @@
+# NereusSDR: the flag of each DXCC country, for the logbook on every device.
+# SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+#
+# One line a country: its DXCC number, the main prefix cty.dat gives it (in
+# capital letters), the code its flag is made from, and its name in cty.dat,
+# which is for the reader alone. The code is ISO 3166-1's two letters, or
+# ISO 3166-2's for England, Scotland and Wales, which have flags of their own.
+#
+# Written by hand on 2026-12-23 for NereusSDR from the facts alone: the DXCC
+# numbers as ADIF lists them and the ISO codes. No file of flags was copied.
+#
+# A territory has its own code where it has one. A part of a country without
+# one has the country's. A line without a code has no flag: reefs and rocks
+# more than one country claims, bases, claims in the Antarctic, and headquarters
+# without a code. A country that is not here, such as a deleted one, has none.
+# No flag is shown rather than a wrong one, and the name is always beside it.
+# So Saba and St. Eustatius have none: with their code devices draw Bonaire's.
+#
+# Held to cty.dat by ios/NereusKit/Tests/NereusModelsTests/CountryFlagTests.swift.
+number,prefix,code,name
+1,VE,CA,Canada
+3,YA,AF,Afghanistan
+4,3B6,MU,Agalega & St. Brandon
+5,OH0,AX,Aland Islands
+6,KL,US,Alaska
+7,ZA,AL,Albania
+9,KH8,AS,American Samoa
+10,FT/Z,TF,Amsterdam & St. Paul Is.
+11,VU4,IN,Andaman & Nicobar Is.
+12,VP2E,AI,Anguilla
+13,CE9,AQ,Antarctica
+14,EK,AM,Armenia
+15,UA9,RU,Asiatic Russia
+16,ZL9,NZ,N.Z. Subantarctic Is.
+17,YV0,VE,Aves Island
+18,4J,AZ,Azerbaijan
+20,KH1,UM,Baker & Howland Islands
+21,EA6,ES,Balearic Islands
+22,T8,PW,Palau
+24,3Y/B,BV,Bouvet
+27,EU,BY,Belarus
+29,EA8,ES,Canary Islands
+31,T31,KI,Central Kiribati
+32,EA9,ES,Ceuta & Melilla
+33,VQ9,IO,Chagos Islands
+34,ZL7,NZ,Chatham Islands
+35,VK9X,CX,Christmas Island
+36,FO/C,FR,Clipperton Island
+37,TI9,CR,Cocos Island
+38,VK9C,CC,Cocos (Keeling) Islands
+40,SV9,GR,Crete
+41,FT/W,TF,Crozet Island
+43,KP5,PR,Desecheo Island
+45,SV5,GR,Dodecanese
+46,9M6,MY,East Malaysia
+47,CE0Y,CL,Easter Island
+48,T32,KI,Eastern Kiribati
+49,3C,GQ,Equatorial Guinea
+50,XE,MX,Mexico
+51,E3,ER,Eritrea
+52,ES,EE,Estonia
+53,ET,ET,Ethiopia
+54,UA,RU,European Russia
+56,PY0F,BR,Fernando de Noronha
+60,C6,BS,Bahamas
+61,R1FJ,RU,Franz Josef Land
+62,8P,BB,Barbados
+63,FY,GF,French Guiana
+64,VP9,BM,Bermuda
+65,VP2V,VG,British Virgin Islands
+66,V3,BZ,Belize
+69,ZF,KY,Cayman Islands
+70,CM,CU,Cuba
+71,HC8,EC,Galapagos Islands
+72,HI,DO,Dominican Republic
+74,YS,SV,El Salvador
+75,4L,GE,Georgia
+76,TG,GT,Guatemala
+77,J3,GD,Grenada
+78,HH,HT,Haiti
+79,FG,GP,Guadeloupe
+80,HR,HN,Honduras
+82,6Y,JM,Jamaica
+84,FM,MQ,Martinique
+86,YN,NI,Nicaragua
+88,HP,PA,Panama
+89,VP5,TC,Turks & Caicos Islands
+90,9Y,TT,Trinidad & Tobago
+91,P4,AW,Aruba
+94,V2,AG,Antigua & Barbuda
+95,J7,DM,Dominica
+96,VP2M,MS,Montserrat
+97,J6,LC,St. Lucia
+98,J8,VC,St. Vincent
+99,FT/G,,Glorioso Islands
+100,LU,AR,Argentina
+103,KH2,GU,Guam
+104,CP,BO,Bolivia
+105,KG4,,Guantanamo Bay
+106,GU,GG,Guernsey
+107,3X,GN,Guinea
+108,PY,BR,Brazil
+109,J5,GW,Guinea-Bissau
+110,KH6,US,Hawaii
+111,VK0H,HM,Heard Island
+112,CE,CL,Chile
+114,GD,IM,Isle of Man
+116,HK,CO,Colombia
+117,4U1I,,ITU HQ
+118,JX,SJ,Jan Mayen
+120,HC,EC,Ecuador
+122,GJ,JE,Jersey
+123,KH3,UM,Johnston Island
+124,FT/J,,"Juan de Nova, Europa"
+125,CE0Z,CL,Juan Fernandez Islands
+126,UA2,RU,Kaliningrad
+129,8R,GY,Guyana
+130,UN,KZ,Kazakhstan
+131,FT/X,TF,Kerguelen Islands
+132,ZP,PY,Paraguay
+133,ZL8,NZ,Kermadec Islands
+135,EX,KG,Kyrgyzstan
+136,OA,PE,Peru
+137,HL,KR,Republic of Korea
+138,KH7K,US,Kure Island
+140,PZ,SR,Suriname
+141,VP8,FK,Falkland Islands
+142,VU7,IN,Lakshadweep Islands
+143,XW,LA,Laos
+144,CX,UY,Uruguay
+145,YL,LV,Latvia
+146,LY,LT,Lithuania
+147,VK9L,AU,Lord Howe Island
+148,YV,VE,Venezuela
+149,CU,PT,Azores
+150,VK,AU,Australia
+152,XX9,MO,Macao
+153,VK0M,AU,Macquarie Island
+157,C2,NR,Nauru
+158,YJ,VU,Vanuatu
+159,8Q,MV,Maldives
+160,A3,TO,Tonga
+161,HK0/M,CO,Malpelo Island
+162,FK,NC,New Caledonia
+163,P2,PG,Papua New Guinea
+165,3B8,MU,Mauritius
+166,KH0,MP,Mariana Islands
+167,OJ0,,Market Reef
+168,V7,MH,Marshall Islands
+169,FH,YT,Mayotte
+170,ZL,NZ,New Zealand
+171,VK9M,AU,Mellish Reef
+172,VP6,PN,Pitcairn Island
+173,V6,FM,Micronesia
+174,KH4,UM,Midway Island
+175,FO,PF,French Polynesia
+176,3D2,FJ,Fiji
+177,JD/M,JP,Minami Torishima
+179,ER,MD,Moldova
+180,SV/A,GR,Mount Athos
+181,C9,MZ,Mozambique
+182,KP1,,Navassa Island
+185,H4,SB,Solomon Islands
+187,5U,NE,Niger
+188,E6,NU,Niue
+189,VK9N,NF,Norfolk Island
+190,5W,WS,Samoa
+191,E5/N,CK,North Cook Islands
+192,JD/O,JP,Ogasawara
+195,3C0,GQ,Annobon Island
+197,KH5,UM,Palmyra & Jarvis Islands
+199,3Y/P,,Peter 1 Island
+201,ZS8,ZA,Pr. Edward & Marion Is.
+202,KP4,PR,Puerto Rico
+203,C3,AD,Andorra
+204,XF4,MX,Revillagigedo
+205,ZD8,AC,Ascension Island
+206,OE,AT,Austria
+207,3B9,MU,Rodriguez Island
+209,ON,BE,Belgium
+211,CY0,CA,Sable Island
+212,LZ,BG,Bulgaria
+213,FS,MF,St. Martin
+214,TK,FR,Corsica
+215,5B,CY,Cyprus
+216,HK0/A,CO,San Andres & Providencia
+217,CE0X,CL,San Felix & San Ambrosio
+219,S9,ST,Sao Tome & Principe
+221,OZ,DK,Denmark
+222,OY,FO,Faroe Islands
+223,G,GB-ENG,England
+224,OH,FI,Finland
+225,IS,IT,Sardinia
+227,F,FR,France
+230,DL,DE,Fed. Rep. of Germany
+232,T5,SO,Somalia
+233,ZB,GI,Gibraltar
+234,E5/S,CK,South Cook Islands
+235,VP8/G,GS,South Georgia Island
+236,SV,GR,Greece
+237,OX,GL,Greenland
+238,VP8/O,,South Orkney Islands
+239,HA,HU,Hungary
+240,VP8/S,GS,South Sandwich Islands
+241,VP8/H,,South Shetland Islands
+242,TF,IS,Iceland
+245,EI,IE,Ireland
+246,1A,,Sov Mil Order of Malta
+247,1S,,Spratly Islands
+248,I,IT,Italy
+249,V4,KN,St. Kitts & Nevis
+250,ZD7,SH,St. Helena
+251,HB0,LI,Liechtenstein
+252,CY9,CA,St. Paul Island
+253,PY0S,BR,St. Peter & St. Paul
+254,LX,LU,Luxembourg
+256,CT3,PT,Madeira Islands
+257,9H,MT,Malta
+259,JW,SJ,Svalbard
+260,3A,MC,Monaco
+262,EY,TJ,Tajikistan
+263,PA,NL,Netherlands
+265,GI,GB,Northern Ireland
+266,LA,NO,Norway
+269,SP,PL,Poland
+270,ZK3,TK,Tokelau Islands
+272,CT,PT,Portugal
+273,PY0T,BR,Trindade & Martim Vaz
+274,ZD9,TA,Tristan da Cunha & Gough
+275,YO,RO,Romania
+276,FT/T,,Tromelin Island
+277,FP,PM,St. Pierre & Miquelon
+278,T7,SM,San Marino
+279,GM,GB-SCT,Scotland
+280,EZ,TM,Turkmenistan
+281,EA,ES,Spain
+282,T2,TV,Tuvalu
+283,ZC4,GB,UK Base Areas on Cyprus
+284,SM,SE,Sweden
+285,KP2,VI,US Virgin Islands
+286,5X,UG,Uganda
+287,HB,CH,Switzerland
+288,UR,UA,Ukraine
+289,4U1U,UN,United Nations HQ
+291,K,US,United States
+292,UK,UZ,Uzbekistan
+293,3W,VN,Vietnam
+294,GW,GB-WLS,Wales
+295,HV,VA,Vatican City
+296,YU,RS,Serbia
+297,KH9,UM,Wake Island
+298,FW,WF,Wallis & Futuna Islands
+299,9M2,MY,West Malaysia
+301,T30,KI,Western Kiribati
+302,S0,EH,Western Sahara
+303,VK9W,AU,Willis Island
+304,A9,BH,Bahrain
+305,S2,BD,Bangladesh
+306,A5,BT,Bhutan
+308,TI,CR,Costa Rica
+309,XZ,MM,Myanmar
+312,XU,KH,Cambodia
+315,4S,LK,Sri Lanka
+318,BY,CN,China
+321,VR,HK,Hong Kong
+324,VU,IN,India
+327,YB,ID,Indonesia
+330,EP,IR,Iran
+333,YI,IQ,Iraq
+336,4X,IL,Israel
+339,JA,JP,Japan
+342,JY,JO,Jordan
+344,P5,KP,DPR of Korea
+345,V8,BN,Brunei Darussalam
+348,9K,KW,Kuwait
+354,OD,LB,Lebanon
+363,JT,MN,Mongolia
+369,9N,NP,Nepal
+370,A4,OM,Oman
+372,AP,PK,Pakistan
+375,DU,PH,Philippines
+376,A7,QA,Qatar
+378,HZ,SA,Saudi Arabia
+379,S7,SC,Seychelles
+381,9V,SG,Singapore
+382,J2,DJ,Djibouti
+384,YK,SY,Syria
+386,BV,TW,Taiwan
+387,HS,TH,Thailand
+390,TA,TR,Asiatic Turkey
+391,A6,AE,United Arab Emirates
+400,7X,DZ,Algeria
+401,D2,AO,Angola
+402,A2,BW,Botswana
+404,9U,BI,Burundi
+406,TJ,CM,Cameroon
+408,TL,CF,Central African Republic
+409,D4,CV,Cape Verde
+410,TT,TD,Chad
+411,D6,KM,Comoros
+412,TN,CG,Republic of the Congo
+414,9Q,CD,Dem. Rep. of the Congo
+416,TY,BJ,Benin
+420,TR,GA,Gabon
+422,C5,GM,The Gambia
+424,9G,GH,Ghana
+428,TU,CI,Cote d'Ivoire
+430,5Z,KE,Kenya
+432,7P,LS,Lesotho
+434,EL,LR,Liberia
+436,5A,LY,Libya
+438,5R,MG,Madagascar
+440,7Q,MW,Malawi
+442,TZ,ML,Mali
+444,5T,MR,Mauritania
+446,CN,MA,Morocco
+450,5N,NG,Nigeria
+452,Z2,ZW,Zimbabwe
+453,FR,RE,Reunion Island
+454,9X,RW,Rwanda
+456,6W,SN,Senegal
+458,9L,SL,Sierra Leone
+460,3D2/R,FJ,Rotuma Island
+462,ZS,ZA,South Africa
+464,V5,NA,Namibia
+466,ST,SD,Sudan
+468,3DA,SZ,Kingdom of Eswatini
+470,5H,TZ,Tanzania
+474,3V,TN,Tunisia
+478,SU,EG,Egypt
+480,XT,BF,Burkina Faso
+482,9J,ZM,Zambia
+483,5V,TG,Togo
+489,3D2/C,FJ,Conway Reef
+490,T33,KI,Banaba Island
+492,7O,YE,Yemen
+497,9A,HR,Croatia
+499,S5,SI,Slovenia
+501,E7,BA,Bosnia-Herzegovina
+502,Z3,MK,North Macedonia
+503,OK,CZ,Czech Republic
+504,OM,SK,Slovak Republic
+505,BV9P,,Pratas Island
+506,BS7,,Scarborough Reef
+507,H40,SB,Temotu Province
+508,FO/A,PF,Austral Islands
+509,FO/M,PF,Marquesas Islands
+510,E4,PS,Palestine
+511,4W,TL,Timor - Leste
+512,FK/C,NC,Chesterfield Islands
+513,VP6/D,PN,Ducie Island
+514,4O,ME,Montenegro
+515,KH8/S,AS,Swains Island
+516,FJ,BL,St. Barthelemy
+517,PJ2,CW,Curacao
+518,PJ7,SX,Sint Maarten
+519,PJ5,,Saba & St. Eustatius
+520,PJ4,BQ,Bonaire
+521,Z8,SS,Republic of South Sudan
+522,Z6,XK,Republic of Kosovo

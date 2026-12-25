@@ -204,6 +204,13 @@ Use **Tools > Connection and performance** when a link appears slow or a reconne
 
 To end normally, unkey first and verify the PTT state is receive. Open **Radio > Disconnect**. The saved Core remains available on the welcome/Cores screen. If audio or display is absent after returning, check the link chip, the Sound route, and the sleep/background notices before changing radio settings.
 
+## Log contacts
+
+With a Core that has the station logbook, tap **LOG** on the radio screen, or
+open **Tools > Logbook**. The phone keeps its own copy of the log and works
+with no signal. See [the logbook on iPhone and iPad](22-logbook.md#iphone-and-ipad).
+The logbook is not in a released version yet.
+
 ## Turn the antenna with the Rotor page
 
 The Rotor page turns the antenna rotor the Core controls. It needs a 2026.10.1 Core; an older Core grays it with "This Core does not control a rotor. Updating the Core may help." Open it from **Radio > Accessories > Rotor** or from **Tools > Rotor**. The **Accessories** list always shows a **Rotor** row.

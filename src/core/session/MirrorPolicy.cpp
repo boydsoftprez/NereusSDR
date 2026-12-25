@@ -1136,6 +1136,10 @@ const MirrorPolicy::Entry kEntries[] = {
     // read-only; the bandStack.* verbs change it.
     { "BandStackFacade", "json", MirrorDirection::Outbound },
     { "BandStackFacade", "revision", MirrorDirection::Outbound },
+    // logbookVersion 2: the state of the Core's station log, read-only;
+    // logbook.exchange.v2 changes the log.
+    { "LogbookFacade", "json", MirrorDirection::Outbound },
+    { "LogbookFacade", "revision", MirrorDirection::Outbound },
     // Recording plan Task 5 (recordingsVersion 1): the Core's recordings,
     // read-only; the recordings.* verbs change them.
     { "RecordingsFacade", "json", MirrorDirection::Outbound },

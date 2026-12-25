@@ -39,6 +39,10 @@ directory alongside NereusSDR's own `LICENSE`.
 | libftdi1 and libusb | USB BCD band data on macOS and Linux | LGPL-2.1-only and LGPL-2.1-or-later | `ftdi.txt` | `LGPLv2.1.txt` |
 | LAME (libmp3lame) | MP3 encoding of recordings on the Core, linked as a shared library | LGPL-2.0-or-later, used under LGPL-2.1 | `lame.txt` | `LGPLv2.1.txt` |
 | minimp3 a2ad968c | MP3 decoding of recordings and voice keyer messages on the Core | CC0-1.0 (public domain dedication) | `minimp3.txt` | `minimp3.txt` |
+| Natural Earth 1:110m land 4.1.0 and states 5.1.1 | outlines on the maps of the station logbook, in the desktop app and the iPhone and iPad app (data, not code) | public domain | `natural-earth.txt` | `natural-earth.txt` |
+| flag-icons 7.9.0 | flags beside the countries of the station logbook in the desktop app, not in the Core and not in the iPhone and iPad app (pictures, not code) | MIT | `flag-icons.txt` | `flag-icons.txt` |
+| SQLite 3.49.1 (as part of Qt 6.8.3; the system's own version in the Debian package and the Linux ARM AppImage) | the file the station logbook keeps its contacts in | public domain | `sqlite.txt` | `sqlite.txt` |
+| Country file `cty.dat`, VER20260325, by Jim Reisert, AD1C | the country, continent and zones of a callsign, in the desktop app, the Core, and the iPhone and iPad app (data, not code) | the file states no licence terms | `cty-dat.txt` | none: the file states no terms |
 
 ## Libraries inside the deck plugins
 
@@ -108,6 +112,10 @@ directory, or when a text file here is named by no row.
 | libftdi1 and libusb | Linux distribution libraries, macOS shared libraries built by `scripts/ci/macos-ftdi.sh` | system packages on Linux, 1.5 and 1.0.30 on macOS | desktop packages and the Core | `ftdi.txt` |
 | LAME (libmp3lame) | system package on Linux (libmp3lame-dev; runtime libmp3lame0); Homebrew `lame` on macOS (the Intel macOS release builds LAME 3.100 from the SourceForge source tarball, unchanged but for Homebrew's one symbol-list fix); on Windows LAME 3.100 built by the release workflow from the same source tarball with the MSYS2 MinGW toolchain, without its decoder (code unchanged; the decoder's names and lame_init_old left out of the symbol list), staged in `third_party/lame` (header, `libmp3lame-0.dll` and an import library made from its exports) | the system or Homebrew package; 3.100 where built from source | desktop packages and the Core | `lame.txt` |
 | minimp3 | `third_party/minimp3`, `minimp3.h`, `minimp3_ex.h` and `LICENSE` unchanged (hashes in `third_party/minimp3/VERSION.txt`) | a2ad968c94819fb98589cca8026e0a57958c963c | desktop packages and the Core | `minimp3.txt` |
+| Natural Earth | `resources/maps/land.json` and `states.json`, made by `scripts/make-map-outlines.py` from two archives of naciscdn.org pinned by SHA-256 (in `natural-earth.txt`) | land 4.1.0, states and provinces 5.1.1 | desktop packages, and the iPhone and iPad app | `natural-earth.txt` |
+| flag-icons | `resources/flags`, the pictures the station logbook uses, copied from `flags/4x3` of the release's source archive, whose SHA-256 is in `flag-icons.txt`; those in `resources/flags/changed` were changed | v7.9.0 | desktop packages | `flag-icons.txt` |
+| SQLite | no copy in this repository: Qt's SQLite driver plugin (`qsqlite`) brings it. Qt's own builds have SQLite compiled into the plugin; a Linux distribution's Qt, and Homebrew's, use the system library | 3.49.1 in Qt 6.8.3, read from its macOS plugin | desktop packages and the Core; the iPhone and iPad app uses the system's library | `sqlite.txt` |
+| Country file `cty.dat` | `cty.dat` at the top of the repository, copied from AetherSDR, which has it from country-files.com; built in through `resources/cty.qrc`, and bundled by `ios/project.yml` | VER20260325 | desktop packages, the Core, and the iPhone and iPad app | `cty-dat.txt` |
 | Mbed TLS (iPhone and iPad app) | `ios/NereusKit/Sources/CMbedTLS`, written by `ios/scripts/vendor-sources.sh mbedtls` | v3.6.7 | the iPhone and iPad app | `mbedtls.txt` |
 
 ## Libraries a release step copies in
@@ -267,6 +275,11 @@ the §6(b) fallback.
   a user can replace the shipped shared library with a modified LAME
   (LGPL-2.1 section 6(b)); `lame.txt` names where each build gets it.
 - minimp3: CC0-1.0, a public domain dedication with no conditions.
+- Natural Earth: public domain, with no conditions. It is named here all the same.
+- flag-icons: MIT, reproduced here with its copyright notice.
+- SQLite: public domain by its authors' own dedication, with no conditions.
+- Country file `cty.dat`: a list of facts about callsigns. The file states no
+  licence terms, so none are claimed here; `cty-dat.txt` names its author.
 
 ## File inventory
 
@@ -327,6 +340,10 @@ the §6(b) fallback.
 - `libsodium-notices.txt` notices in the libsodium sources NereusSDR compiles, public-domain and CC0 dedications included
 - `lame.txt`            LAME dependency notice (LGPL-2.0-or-later, used under LGPL-2.1)
 - `minimp3.txt`         minimp3 CC0 dedication and its LICENSE
+- `natural-earth.txt`   Natural Earth map data, public domain
+- `flag-icons.txt`      flag-icons full MIT notice, and the pictures that were changed
+- `sqlite.txt`          SQLite public domain dedication, and how it reaches each package
+- `cty-dat.txt`         country file `cty.dat`: its author, source and version
 
 This directory is installed to:
 

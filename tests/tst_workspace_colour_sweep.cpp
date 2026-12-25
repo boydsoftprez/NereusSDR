@@ -234,6 +234,9 @@ const Listed kKeptByDecision[] = {
       "kept (JJ 2026-10-10, option 1): the tinted fill Fusion draws on a dialog's default button from the "
       "palette Highlight. Only the rim changed, to the selection rim (Workspace::LookStyle); the fill, the "
       "shape and the text are Fusion's" },
+    { "look-dialog-spot-hub--display", "QLabel", "#c9b45a",
+      "kept (JJ 2026-12-22): 'Country not confirmed' in the legend is the color such spots have in the logbook "
+      "design he approved that day (DxccColorProvider colorNotConfirmed)" },
 };
 // Stopped for JJ: the meaning or the mechanism is his to choose. Empty
 // since 2026-10-10: the connection pill, the default button and the LAN

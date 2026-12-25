@@ -5,6 +5,14 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-23 - Signing in leads to Setup when the Core can keep the
+//                 sign-in, and what the Core's log says of QRZ shows at once.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-22 - When the Core is signed in to QRZ, lookups and photos come
+//                 from it, and this computer's own sign-in is used when it
+//                 has no answer. A line with two buttons offers a saved
+//                 sign-in to a Core without one, until it is answered.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-01 - Review fix: an expired session found by the rotor's quiet
 //                 lookup no longer swallows the next panel lookup failure;
 //                 only a panel lookup in flight expects the failure that
@@ -76,14 +84,19 @@
 #include "core/QrzBeam.h"
 #include "core/SpotSourceHost.h"
 #include "core/StationRotorController.h"
+#include "core/qrz/QrzLookupService.h"
 #include "models/RadioModel.h"
 #include "models/RotorCommandSink.h"
+#include "models/logbook/ContactInProgress.h"
+#include "models/logbook/LogbookAccess.h"
 
 #include <QCheckBox>
+#include <QJsonArray>
 #include <QDesktopServices>
 #include <QEvent>
 #include <QFrame>
 #include <QRegularExpression>
+#include <QScopedValueRollback>
 #include <QHBoxLayout>
 #include <QImage>
 #include <QLabel>
@@ -122,11 +135,42 @@ constexpr char kPasswordKey[] = "Qrz/Password";
 constexpr char kRememberKey[] = "Qrz/RememberPassword";
 constexpr char kStayKey[] = "Qrz/StayLoggedIn";
 constexpr char kSessionKey[] = "Qrz/SessionKey";
+// "True" once the operator has answered the offer to use the sign-in on the Core.
+constexpr char kOfferAnsweredKey[] = "Qrz/CoreOfferAnswered";
 constexpr int kTransferTimeoutMs = 15000;
 // Largest photo taken.
 constexpr qint64 kMaxImageBytes = 2 * 1024 * 1024;
 constexpr int kPhotoWidth = 220;
 constexpr int kPhotoHeight = 180;
+
+QrzRecord recordFrom(const QJsonObject& json)
+{
+    const auto text = [&json](const char* name) { return json.value(QLatin1StringView(name)).toString(); };
+    QrzRecord record;
+    record.call = text("call");
+    record.nameFmt = text("name");
+    record.attn = text("attn");
+    record.street = text("street");
+    record.city = text("city");
+    record.state = text("state");
+    record.zip = text("zip");
+    record.county = text("county");
+    record.country = text("country");
+    record.grid = text("grid");
+    record.lat = text("lat");
+    record.lon = text("lon");
+    record.licenseClass = text("class");
+    record.previousCall = text("previousCall");
+    record.born = text("born");
+    record.email = text("email");
+    record.pageUrl = text("web");
+    record.qslMgr = text("qslVia");
+    record.lotw = text("lotw");
+    record.eqsl = text("eqsl");
+    record.paperQsl = text("mailQsl");
+    record.imageUrl = text("photoUrl");
+    return record;
+}
 
 // Stops a download once it passes its cap, so a large body is never read.
 void capDownload(QNetworkReply* reply, qint64 maxBytes)
@@ -213,6 +257,7 @@ QrzApplet::QrzApplet(RadioModel* model, QWidget* parent)
     });
     connect(m_client, &QrzClient::signInFailed, this, [this](const QString& error) {
         m_awaitingSignIn = false;
+        m_refusedHere = true;
         showAccountForm();
         m_loginStatus->setText(error);
         m_loginStatus->setStyleSheet(QStringLiteral(
@@ -222,20 +267,36 @@ QrzApplet::QrzApplet(RadioModel* model, QWidget* parent)
         m_panelLookupPending = false;
         m_sessionJustExpired = false;
         showSignedIn();
+        // The operator has moved on to another callsign.
+        if (m_contact && m_hereCall != m_contact->call()) { return; }
         showRecord(record, notice);
+        if (m_contact) {
+            const QScopedValueRollback<bool> answering(m_answering, true);
+            QrzRecord known = record;
+            if (known.call.isEmpty()) { known.call = m_hereCall; }
+            m_contact->answerLookup(m_hereCall, true, QrzLookupService::jsonOf(known), notice);
+            m_followed = followed();
+        }
     });
     connect(m_client, &QrzClient::lookupFailed, this, [this](const QString& error) {
         m_panelLookupPending = false;
+        if (m_contact) {
+            const QScopedValueRollback<bool> answering(m_answering, true);
+            m_contact->answerLookup(m_hereCall, false, {}, error);
+            m_followed = followed();
+        }
         if (m_sessionJustExpired) {
             m_sessionJustExpired = false;
             return;
         }
         const QString lower = error.toLower();
         if (lower.contains(QStringLiteral("password")) || lower.contains(QStringLiteral("username"))) {
+            m_refusedHere = true; // Not tried again at every callsign.
             showAccountForm();
             showFailure(error);
             return;
         }
+        if (m_contact && m_hereCall != m_contact->call()) { return; }
         if (lower.contains(QStringLiteral("subscription"))) {
             showSignedIn();
             m_lookupDone = true;
@@ -255,6 +316,213 @@ QrzApplet::QrzApplet(RadioModel* model, QWidget* parent)
         connect(model, &RadioModel::stationLinkStateChanged, this, [this]() { updateBeam(); });
     }
     loadAccount();
+    if (model != nullptr) {
+        setLogbook(model->logbook());
+        setContact(model->contactInProgress());
+    }
+}
+
+void QrzApplet::setLogbook(LogbookAccess* logbook)
+{
+    if (m_logbook) { disconnect(m_logbook, nullptr, this, nullptr); }
+    m_logbook = logbook;
+    if (logbook != nullptr) {
+        connect(logbook, &LogbookAccess::stateChanged, this, &QrzApplet::refreshCore);
+        connect(logbook, &LogbookAccess::documentChanged, this, [this] {
+            QJsonObject told;
+            for (const QJsonValue& one : m_logbook->document().value("services").toArray()) {
+                if (one.toObject().value("id").toString() == QLatin1String("qrz")) { told = one.toObject(); }
+            }
+            if (told != std::exchange(m_coreTold, told)) { refreshCore(); }
+        });
+    }
+    refreshCore();
+}
+
+void QrzApplet::setContact(ContactInProgress* contact)
+{
+    if (m_contact) {
+        disconnect(m_contact, nullptr, this, nullptr);
+        m_contact->setFallback({});
+    }
+    m_contact = contact;
+    if (contact == nullptr) { return; }
+    connect(contact, &ContactInProgress::changed, this, &QrzApplet::followContact);
+    contact->setFallback([self = QPointer<QrzApplet>(this)](const QString& call, bool asked) {
+        if (!self) { return false; }
+        if (!asked && self->m_refusedHere) {
+            self->m_contact->answerLookup(call, false, {}, tr("QRZ did not take the sign-in. Sign in again on the QRZ panel."));
+            return true;
+        }
+        // The reason is then the Core's.
+        if (!asked && !self->signedInHere()) { return false; }
+        self->m_hereCall = call;
+        self->lookupHere(call);
+        return true;
+    });
+    followContact();
+}
+
+QString QrzApplet::followed() const
+{
+    return QStringLiteral("%1 %2 %3").arg(m_contact->call()).arg(static_cast<int>(m_contact->lookup())).arg(m_contact->isFromCore());
+}
+
+// Shows the station of the contact, wherever its callsign was typed.
+void QrzApplet::followContact()
+{
+    if (!m_contact || m_answering) { return; }
+    using Lookup = ContactInProgress::Lookup;
+    const QString call = m_contact->call();
+    if (m_call->text().trimmed().toUpper() != call) { m_call->setText(call); }
+    if (m_browserCall->text().trimmed().toUpper() != call) { m_browserCall->setText(call); }
+    showInLog();
+    const Lookup state = m_contact->lookup();
+    const QString now = followed();
+    if (now != m_followed) {
+        m_followed = now;
+        ++m_generation; // A photo still on its way is of another station.
+        if (state == Lookup::Found) {
+            showRecord(recordFrom(m_contact->record()), m_contact->lookupProblem(), m_contact->isFromCore());
+        } else if (state == Lookup::NotFound) {
+            showFailure(tr("Callsign not found."));
+        } else if (state == Lookup::Failed) {
+            const QString reason = m_contact->lookupProblem();
+            showFailure(reason.isEmpty() ? tr("The Core did not answer.") : reason);
+            refreshCore();
+        } else {
+            m_lookupDone = false;
+            m_resultPane->setVisible(false);
+            clearDetails();
+            setStatus(call.isEmpty()             ? tr("Enter a callsign.")
+                          : state == Lookup::Waiting ? tr("Looking up %1...").arg(call) : call,
+                      call.isEmpty() ? QStringLiteral("#9ab0c0") : QStringLiteral("#c8d8e8"));
+            placeFields();
+        }
+    }
+    if (state == Lookup::Found && m_contact->isFromCore() && !photoVisibleForTest() && !m_contact->photo().isEmpty()) {
+        applyImage(m_contact->photo(), m_generation);
+    }
+}
+
+// What the log has of the station, also without a QRZ sign-in.
+void QrzApplet::showInLog()
+{
+    QStringList lines;
+    if (m_contact->lookup() != ContactInProgress::Lookup::Found) {
+        QStringList known;
+        for (const char* field : {"NAME", "QTH", "STATE", "GRIDSQUARE"}) {
+            const QString text = m_contact->value(QString::fromLatin1(field)).trimmed();
+            if (!text.isEmpty()) { known << text; }
+        }
+        if (!known.isEmpty()) { lines << known.join(QStringLiteral(", ")); }
+    }
+    const QString sentence = m_contact->sentence();
+    if (!sentence.isEmpty()) { lines << sentence; }
+    m_inLog->setText(lines.join(u'\n'));
+    m_inLog->setVisible(!lines.isEmpty());
+}
+
+void QrzApplet::askCore(const QJsonObject& request, std::function<void(const QJsonObject&)> done)
+{
+    if (!m_logbook) {
+        done({});
+        return;
+    }
+    m_logbook->ask(request, [self = QPointer<QrzApplet>(this), done = std::move(done)](const QJsonObject& reply) {
+        if (self) { done(reply); }
+    });
+}
+
+// Whether the Core is signed in to QRZ. An older one never is.
+void QrzApplet::refreshCore()
+{
+    if (!m_logbook || m_logbook->state() != LogbookAccess::State::Ready) {
+        m_coreSignedIn = false;
+        m_coreCanSignIn = false;
+        m_coreProblem.clear();
+        showCore();
+        return;
+    }
+    askCore({{"type", "service"}, {"service", "qrz"}, {"do", "state"}}, [this](const QJsonObject& reply) {
+        m_coreSignedIn = reply.value("signedIn").toBool() && reply.value("state").toString() != QLatin1String("broken");
+        m_coreProblem = reply.value("problem").toString();
+        m_coreCanSignIn = reply.value("canSignIn").toBool();
+        showCore();
+    });
+}
+
+void QrzApplet::showCore()
+{
+    m_ownSignIn->setVisible(!m_coreCanSignIn);
+    m_setUp->setVisible(m_coreCanSignIn);
+    m_change->setVisible(m_coreCanSignIn);
+    if (m_coreSignedIn) {
+        m_showsCore = true;
+        // This computer needs no session of its own.
+        m_signInWhenShown = false;
+        m_awaitingSignIn = false;
+        m_accountForm->setVisible(false);
+        m_lookupPane->setVisible(true);
+        m_signedInRow->setVisible(true);
+        m_signedIn->setText(signedInHere()
+            ? tr("The Core is signed in to QRZ for every device. This computer is signed in as %1 too.")
+                  .arg(m_client->username())
+            : tr("The Core is signed in to QRZ for every device."));
+        m_signOut->setEnabled(signedInHere());
+        placeFields();
+    } else if (m_showsCore) {
+        m_showsCore = false;
+        m_signOut->setEnabled(true);
+        if (signedInHere()) {
+            m_signedIn->setText(tr("Signed in as %1").arg(m_client->username()));
+        } else {
+            showAccountForm();
+            if (!m_coreProblem.isEmpty()) {
+                m_loginStatus->setText(m_coreProblem);
+                m_loginStatus->setStyleSheet(QStringLiteral(
+                    "QLabel { color: #e07070; font-size: 15px; background: transparent; }"));
+            }
+        }
+    }
+    const AppSettings& settings = AppSettings::instance();
+    const auto isTrue = [&settings](const char* name) {
+        return settings.value(QString::fromLatin1(name)).toString() == QLatin1String("True");
+    };
+    m_offer->setVisible(!m_coreSignedIn && m_coreCanSignIn && isTrue(kRememberKey) && !isTrue(kOfferAnsweredKey)
+                        && !settings.value(QString::fromLatin1(kUsernameKey)).toString().trimmed().isEmpty()
+                        && !settings.value(QString::fromLatin1(kPasswordKey)).toString().isEmpty());
+}
+
+void QrzApplet::offerToCore()
+{
+    m_offerUse->setEnabled(false);
+    m_offerLater->setEnabled(false);
+    const AppSettings& settings = AppSettings::instance();
+    askCore({{"type", "service"}, {"service", "qrz"}, {"do", "signIn"},
+             {"user", settings.value(QString::fromLatin1(kUsernameKey)).toString().trimmed()},
+             {"password", settings.value(QString::fromLatin1(kPasswordKey)).toString()}},
+            [this](const QJsonObject& reply) {
+        m_offerUse->setEnabled(true);
+        m_offerLater->setEnabled(true);
+        if (!reply.value("ok").toBool()) {
+            const QString reason = reply.value("reason").toString();
+            m_offerText->setText(reason.isEmpty() ? tr("The Core did not answer.") : reason);
+            return;
+        }
+        AppSettings& settings = AppSettings::instance();
+        settings.setValue(QString::fromLatin1(kOfferAnsweredKey), QStringLiteral("True"));
+        // The Core keeps it encrypted now, so the readable one here goes, and
+        // nothing is left that would write it again.
+        settings.remove(QString::fromLatin1(kPasswordKey));
+        clearSavedSession();
+        m_signInWhenShown = false;
+        m_awaitingSignIn = false;
+        m_password->clear();
+        m_client->setCredentials(m_username->text().trimmed(), QString{});
+        m_coreSignedIn = true;
+        showCore();
+    });
 }
 
 void QrzApplet::buildUi()
@@ -286,6 +554,9 @@ void QrzApplet::buildUi()
 
     m_signedInRow = new QWidget(lookupForm);
     m_signedInRow->setObjectName(QStringLiteral("qrzSignedInRow"));
+    // A plain widget is given the panel's own dark background here, which shows
+    // as a strip across the card.
+    m_signedInRow->setStyleSheet(QStringLiteral("QWidget#qrzSignedInRow { background: transparent; }"));
     auto* signedInLayout = new QHBoxLayout(m_signedInRow);
     signedInLayout->setContentsMargins(0, 0, 0, 0);
     signedInLayout->setSpacing(4);
@@ -295,12 +566,54 @@ void QrzApplet::buildUi()
     m_signedIn->setStyleSheet(QStringLiteral(
         "QLabel { color: #c8d8e8; font-size: 15px; background: transparent; }"));
     signedInLayout->addWidget(m_signedIn, 1);
+    m_signedIn->setWordWrap(true);
     auto* signOutButton = new QPushButton(tr("Sign out"), m_signedInRow);
+    m_signOut = signOutButton;
     signOutButton->setObjectName(QStringLiteral("qrzSignOut"));
     signOutButton->setStyleSheet(QString::fromLatin1(kButtonStyle));
     signedInLayout->addWidget(signOutButton);
+    m_change = new QPushButton(tr("Setup…"), m_signedInRow);
+    m_change->setObjectName(QStringLiteral("qrzSetupChange"));
+    m_change->setToolTip(tr("Change or remove the Core's QRZ sign-in"));
+    m_change->setStyleSheet(QString::fromLatin1(kButtonStyle));
+    m_change->setVisible(false);
+    connect(m_change, &QPushButton::clicked, this, &QrzApplet::setupWanted);
+    signedInLayout->addWidget(m_change);
     m_signedInRow->setVisible(false);
     lookupFormLayout->addWidget(m_signedInRow);
+
+    m_offer = new QWidget(lookupForm);
+    m_offer->setObjectName(QStringLiteral("qrzCoreOffer"));
+    m_offer->setStyleSheet(QStringLiteral("QWidget#qrzCoreOffer { background: transparent; }"));
+    auto* offerLayout = new QVBoxLayout(m_offer);
+    offerLayout->setContentsMargins(0, 0, 0, 0);
+    offerLayout->setSpacing(4);
+    m_offerText = new QLabel(tr("Use this sign-in on the Core for every device?"), m_offer);
+    m_offerText->setObjectName(QStringLiteral("qrzCoreOfferText"));
+    m_offerText->setWordWrap(true);
+    m_offerText->setTextFormat(Qt::PlainText);
+    m_offerText->setStyleSheet(QStringLiteral(
+        "QLabel { color: #c8d8e8; font-size: 14px; background: transparent; }"));
+    offerLayout->addWidget(m_offerText);
+    auto* offerRow = new QHBoxLayout;
+    offerRow->setSpacing(4);
+    m_offerUse = new QPushButton(tr("Use on the Core"), m_offer);
+    m_offerUse->setObjectName(QStringLiteral("qrzCoreOfferUse"));
+    m_offerUse->setStyleSheet(QString::fromLatin1(kButtonStyle));
+    offerRow->addWidget(m_offerUse);
+    m_offerLater = new QPushButton(tr("Not now"), m_offer);
+    m_offerLater->setObjectName(QStringLiteral("qrzCoreOfferNotNow"));
+    m_offerLater->setStyleSheet(QString::fromLatin1(kButtonStyle));
+    offerRow->addWidget(m_offerLater);
+    offerRow->addStretch();
+    offerLayout->addLayout(offerRow);
+    m_offer->setVisible(false);
+    lookupFormLayout->addWidget(m_offer);
+    connect(m_offerUse, &QPushButton::clicked, this, &QrzApplet::offerToCore);
+    connect(m_offerLater, &QPushButton::clicked, this, [this]() {
+        AppSettings::instance().setValue(QString::fromLatin1(kOfferAnsweredKey), QStringLiteral("True"));
+        showCore();
+    });
 
     auto* callRow = new QHBoxLayout;
     callRow->setSpacing(4);
@@ -414,8 +727,22 @@ void QrzApplet::buildUi()
     m_accountForm = new QFrame(body);
     m_accountForm->setObjectName(QStringLiteral("qrzAccountForm"));
     m_accountForm->setStyleSheet(QString::fromLatin1(kPanelStyle));
-    auto* accountLayout = new QVBoxLayout(m_accountForm);
-    accountLayout->setContentsMargins(12, 12, 12, 12);
+    auto* formLayout = new QVBoxLayout(m_accountForm);
+    formLayout->setContentsMargins(12, 12, 12, 12);
+    formLayout->setSpacing(8);
+    m_setUp = new QPushButton(tr("Sign in to QRZ…"), m_accountForm);
+    m_setUp->setObjectName(QStringLiteral("qrzSetUp"));
+    m_setUp->setToolTip(tr("Opens Setup. One sign-in then works for every device."));
+    m_setUp->setStyleSheet(QString::fromLatin1(kButtonStyle));
+    m_setUp->setVisible(false);
+    connect(m_setUp, &QPushButton::clicked, this, &QrzApplet::setupWanted);
+    formLayout->addWidget(m_setUp);
+    m_ownSignIn = new QWidget(m_accountForm);
+    m_ownSignIn->setObjectName(QStringLiteral("qrzOwnSignIn"));
+    m_ownSignIn->setStyleSheet(QStringLiteral("QWidget#qrzOwnSignIn { background: transparent; }"));
+    formLayout->addWidget(m_ownSignIn);
+    auto* accountLayout = new QVBoxLayout(m_ownSignIn);
+    accountLayout->setContentsMargins(0, 0, 0, 0);
     accountLayout->setSpacing(8);
     m_username = new QLineEdit(m_accountForm);
     m_username->setObjectName(QStringLiteral("qrzUsername"));
@@ -476,7 +803,7 @@ void QrzApplet::buildUi()
     m_loginStatus->setWordWrap(true);
     m_loginStatus->setTextFormat(Qt::PlainText);
     m_loginStatus->setStyleSheet(QStringLiteral("QLabel { color: #9ab0c0; font-size: 15px; background: transparent; }"));
-    accountLayout->addWidget(m_loginStatus);
+    formLayout->addWidget(m_loginStatus);
     // No QRZ login: the call's page still opens in the browser.
     auto* browserRow = new QHBoxLayout;
     browserRow->setSpacing(4);
@@ -491,8 +818,15 @@ void QrzApplet::buildUi()
     browserOpen->setStyleSheet(QString::fromLatin1(kButtonStyle));
     browserOpen->setEnabled(false);
     browserRow->addWidget(browserOpen);
-    accountLayout->addLayout(browserRow);
+    formLayout->addLayout(browserRow);
     vbox->insertWidget(0, m_accountForm);
+    m_inLog = new QLabel(body);
+    m_inLog->setObjectName(QStringLiteral("qrzInLog"));
+    m_inLog->setTextFormat(Qt::PlainText);
+    m_inLog->setWordWrap(true);
+    m_inLog->setStyleSheet(QStringLiteral("QLabel { color: #80c890; font-size: 14px; background: transparent; }"));
+    m_inLog->setVisible(false);
+    vbox->addWidget(m_inLog);
     vbox->insertStretch(0, 1);
     vbox->addStretch(1);
     m_bodyLayout = vbox;
@@ -507,6 +841,11 @@ void QrzApplet::buildUi()
     connect(m_call, &QLineEdit::textChanged, this, [this](const QString& text) {
         m_openPage->setEnabled(!qrzNormalizeCall(text).isEmpty());
     });
+    const auto typed = [this](const QString& text) {
+        if (m_contact) { m_contact->setCall(text); }
+    };
+    connect(m_call, &QLineEdit::textEdited, this, typed);
+    connect(m_browserCall, &QLineEdit::textEdited, this, typed);
     connect(m_openPage, &QPushButton::clicked, this, [this]() { openPage(m_call->text()); });
     connect(m_turnBeam, &QPushButton::clicked, this, [this]() { turnBeam(); });
     connect(m_browserCall, &QLineEdit::textChanged, this, [browserOpen](const QString& text) {
@@ -619,6 +958,7 @@ void QrzApplet::saveAccount()
 void QrzApplet::beginSignIn()
 {
     m_signInWhenShown = false;
+    m_refusedHere = false;
     m_client->setCredentials(m_username->text().trimmed(), m_password->text());
     m_awaitingSignIn = true;
     m_loginStatus->setText(tr("Signing in..."));
@@ -644,6 +984,7 @@ void QrzApplet::showSignedIn()
         }
     }
     placeFields();
+    showCore();
 }
 
 void QrzApplet::showAccountForm()
@@ -671,6 +1012,7 @@ void QrzApplet::signOut()
     clearDetails();
     m_loginStatus->setText(tr("Sign in with your QRZ username and password."));
     m_loginStatus->setStyleSheet(QStringLiteral("QLabel { color: #9ab0c0; font-size: 15px; background: transparent; }"));
+    showCore();
 }
 
 void QrzApplet::lookup(const QString& callsign)
@@ -682,6 +1024,13 @@ void QrzApplet::lookup(const QString& callsign)
     if (m_accountForm->isVisible()) {
         m_client->setCredentials(m_username->text().trimmed(), m_password->text());
     }
+    if (m_contact && !call.isEmpty()) {
+        m_refusedHere = false;
+        m_contact->setCall(call);
+        m_contact->lookUpNow();
+        followContact();
+        return;
+    }
     ++m_generation;
     clearDetails();
     if (call.isEmpty()) {
@@ -689,14 +1038,62 @@ void QrzApplet::lookup(const QString& callsign)
         return;
     }
     setStatus(tr("Looking up %1...").arg(call), QStringLiteral("#c8d8e8"));
+    if (m_coreSignedIn) {
+        lookupOnCore(call);
+    } else {
+        lookupHere(call);
+    }
+}
+
+void QrzApplet::lookupHere(const QString& call)
+{
     m_panelLookupPending = true;
     m_client->lookup(call);
+}
+
+void QrzApplet::lookupOnCore(const QString& call)
+{
+    askCore({{"type", "lookup"}, {"call", call}, {"photo", false}},
+            [this, call, generation = m_generation](const QJsonObject& reply) {
+        // Another device may have signed it out, or QRZ refused the password.
+        if (!reply.value("ok").toBool()) { refreshCore(); }
+        if (generation != m_generation) { return; }
+        if (!reply.value("ok").toBool()) {
+            if (signedInHere()) {
+                lookupHere(call);
+                return;
+            }
+            const QString reason = reply.value("reason").toString();
+            showFailure(reason.isEmpty() ? tr("The Core did not answer.") : reason);
+        } else if (reply.value("found").toBool()) {
+            showRecord(recordFrom(reply.value("record").toObject()), reply.value("problem").toString(), true);
+        } else {
+            showFailure(tr("Callsign not found."));
+        }
+    });
+}
+
+void QrzApplet::lookupQuietly(const QString& callsign, QrzClient::RecordHandler done)
+{
+    if (!m_coreSignedIn) {
+        m_client->lookupQuietly(callsign, std::move(done));
+        return;
+    }
+    askCore({{"type", "lookup"}, {"call", callsign}, {"photo", false}},
+            [this, callsign, done = std::move(done)](const QJsonObject& reply) {
+        if (!reply.value("ok").toBool()) {
+            m_client->lookupQuietly(callsign, done); // Answers at once without a sign-in here.
+            return;
+        }
+        done(reply.value("found").toBool(), recordFrom(reply.value("record").toObject()));
+    });
 }
 
 void QrzApplet::clearLookup()
 {
     // Drop a lookup that is still on its way back, and return to the
     // empty centered form.
+    if (m_contact) { m_contact->clear(); }
     ++m_generation;
     m_lookupDone = false;
     m_call->clear();
@@ -802,7 +1199,7 @@ void QrzApplet::setStatus(const QString& text, const QString& color)
         "QLabel { color: %1; font-size: 17px; background: transparent; }").arg(color));
 }
 
-void QrzApplet::showRecord(const QrzRecord& record, const QString& notice)
+void QrzApplet::showRecord(const QrzRecord& record, const QString& notice, bool fromCore)
 {
     m_lookupDone = true;
     m_resultPane->setVisible(true);
@@ -818,7 +1215,12 @@ void QrzApplet::showRecord(const QrzRecord& record, const QString& notice)
     m_beamStatus->clear();
     m_beamStatus->setVisible(false);
     updateBeam();
-    if (!record.imageUrl.isEmpty()) {
+    if (!record.imageUrl.isEmpty() && fromCore && m_contact) {
+        return; // The contact has it, or is asking. followContact() shows it.
+    }
+    if (!record.imageUrl.isEmpty() && fromCore) {
+        fetchCorePhoto(record.call, m_generation);
+    } else if (!record.imageUrl.isEmpty()) {
         fetchImage(record.imageUrl, m_generation);
     } else if (notice.contains(QStringLiteral("subscri"), Qt::CaseInsensitive)) {
         // Non-subscribers get no image field; QRZ's notice says so.
@@ -859,6 +1261,10 @@ bool QrzApplet::event(QEvent* event)
     if (event->type() == QEvent::Show || event->type() == QEvent::ParentChange) {
         QTimer::singleShot(0, this, [this]() { placeFields(); });
     }
+    if (event->type() == QEvent::Show && !m_coreSignedIn) {
+        // Another device may have signed the Core in meanwhile.
+        QTimer::singleShot(0, this, [this]() { refreshCore(); });
+    }
     if (event->type() == QEvent::Show && m_signInWhenShown) {
         // After the show returns, so a lookup that showed the panel runs
         // first and signs in itself.
@@ -887,7 +1293,7 @@ QString QrzApplet::photoReasonForTest() const
 
 bool QrzApplet::credentialsAvailable() const
 {
-    if (m_client->hasCredentials() || m_client->hasSession()) {
+    if (m_coreSignedIn || signedInHere()) {
         return true;
     }
     const AppSettings& settings = AppSettings::instance();
@@ -900,6 +1306,15 @@ bool QrzApplet::credentialsAvailable() const
         == QLatin1String("True");
     return (remember && !settings.value(QString::fromLatin1(kPasswordKey)).toString().isEmpty())
         || (stay && !settings.value(QString::fromLatin1(kSessionKey)).toString().isEmpty());
+}
+
+// The Core checked it and made it small. Without one the place stays empty.
+void QrzApplet::fetchCorePhoto(const QString& call, int generation)
+{
+    askCore({{"type", "lookup"}, {"call", call}, {"photo", true}}, [this, generation](const QJsonObject& reply) {
+        const QByteArray photo = QByteArray::fromBase64(reply.value("photo").toString().toLatin1());
+        if (generation == m_generation && !photo.isEmpty()) { applyImage(photo, generation); }
+    });
 }
 
 void QrzApplet::fetchImage(const QString& url, int generation)
@@ -961,6 +1376,7 @@ void QrzApplet::applyImage(const QByteArray& bytes, int generation)
     m_photo->setPixmap(pix);
     m_photo->setFixedSize(pix.size());
     m_photo->setVisible(true);
+    if (m_contact && !m_contact->isFromCore()) { m_contact->setPhoto(m_hereCall, bytes); }
 }
 
 void QrzApplet::showPhotoReason(const QString& reason)

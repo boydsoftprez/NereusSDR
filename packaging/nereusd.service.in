@@ -79,6 +79,10 @@ Group=nereusd
 StateDirectory=nereusd
 StateDirectoryMode=0700
 Environment=HOME=/var/lib/nereusd
+# Optional. Only the station service receives the decrypted Wavelog destination,
+# station ID and API key. A missing credstore entry leaves uploads off.
+LoadCredentialEncrypted=nereusd.wavelog
+LoadCredentialEncrypted=nereusd.wavelog-store
 
 # --- Sandboxing --------------------------------------------------------
 # Radio I/O is UDP only; no elevated capability is required.

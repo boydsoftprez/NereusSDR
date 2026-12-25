@@ -11,6 +11,15 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - Signing in leads to Setup when the Core can keep the
+//                 sign-in. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-12-22 - The panel shows the station of the contact being entered, with
+//                 what the log has of it. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
+//   2026-12-22 - Lookups go through the Core when it is signed in to QRZ, and
+//                 a saved sign-in is offered to the Core once. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-01 - m_panelLookupPending: the rotor's quiet lookup no longer
 //                 arms m_sessionJustExpired. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Claude Code / Opus 5.5.
@@ -51,9 +60,11 @@
 #include "gui/NereusGuiExport.h"
 #include "gui/applets/AppletWidget.h"
 #include "core/GreatCircle.h"
-#include "gui/qrz/QrzClient.h"
+#include "core/qrz/QrzClient.h"
 
 #include <QByteArray>
+#include <QJsonObject>
+#include <QPointer>
 #include <QStringList>
 #include <QUrl>
 
@@ -72,6 +83,8 @@ class QWidget;
 
 namespace NereusSDR {
 
+class ContactInProgress;
+class LogbookAccess;
 class RotorCommandSink;
 
 class NEREUS_GUI_EXPORT QrzApplet : public AppletWidget {
@@ -90,7 +103,10 @@ public:
     // The sentence shown in the photo area when there is no photo, or
     // empty while a photo shows or none has been asked for.
     QString photoReasonForTest() const;
-    // A username and password, or a saved QRZ session, are at hand.
+    // Looks the call up for the rotor, and shows nothing of it.
+    void lookupQuietly(const QString& callsign, QrzClient::RecordHandler done);
+    // The Core signs in, or a username and password or a saved QRZ session are
+    // at hand here.
     bool credentialsAvailable() const;
 
     // Replaces the photo download. deliver(body, error) is the image bytes,
@@ -101,7 +117,17 @@ public:
     // Tests: the rotor Turn beam sends to. The default is the window's
     // RadioModel.
     void setRotorCommandsForTest(RotorCommandSink* commands);
+    // Where the Core is asked. The default is the window's RadioModel's.
+    void setLogbook(LogbookAccess* logbook);
+    // The contact this panel shows the station of, and for which it asks QRZ
+    // when the Core does not. The default is the window's RadioModel's.
+    void setContact(ContactInProgress* contact);
 
+signals:
+    // To Setup's QRZ page, where the Core's sign-in is.
+    void setupWanted();
+
+public:
     static QString noLocationReason() { return tr("QRZ has no location for this callsign."); }
     static QString noStationGridReason() { return tr("Set your grid square in Setup to aim the beam."); }
 
@@ -115,7 +141,15 @@ private:
     void showSignedIn();
     void showAccountForm();
     void signOut();
-    void showRecord(const QrzRecord& record, const QString& notice);
+    void showRecord(const QrzRecord& record, const QString& notice, bool fromCore = false);
+    void askCore(const QJsonObject& request, std::function<void(const QJsonObject&)> done);
+    void lookupHere(const QString& call);
+    void lookupOnCore(const QString& call);
+    void fetchCorePhoto(const QString& call, int generation);
+    bool signedInHere() const { return m_client->hasCredentials() || m_client->hasSession(); }
+    void refreshCore();
+    void showCore();
+    void offerToCore();
     void showFailure(const QString& error);
     void clearDetails();
     void clearLookup();
@@ -126,12 +160,35 @@ private:
     void applyImage(const QByteArray& bytes, int generation);
     void showPhotoReason(const QString& reason);
     void openPage(const QString& callsign);
+    void followContact();
+    QString followed() const;
+    void showInLog();
     void updateBeam();
     void turnBeam();
     void placeFields();
     bool event(QEvent* event) override;
 
     QrzClient* m_client = nullptr;
+    QPointer<LogbookAccess> m_logbook;
+    QPointer<ContactInProgress> m_contact;
+    QString m_hereCall;           // What this computer asked QRZ about last.
+    bool m_answering{false};      // Telling the contact what this panel shows already.
+    bool m_refusedHere{false};    // QRZ does not take the sign-in here.
+    QString m_followed;           // What the panel shows of the contact.
+    QLabel* m_inLog = nullptr;
+    bool m_coreSignedIn = false; // With a password that QRZ takes.
+    QString m_coreProblem;
+    bool m_coreCanSignIn = false;
+    QJsonObject m_coreTold; // Of QRZ, in the document of the Core's log.
+    QWidget* m_ownSignIn = nullptr; // This computer's own, for a Core that keeps none.
+    QPushButton* m_setUp = nullptr;
+    QPushButton* m_change = nullptr;
+    bool m_showsCore = false; // The signed-in line is about the Core.
+    QWidget* m_offer = nullptr;
+    QLabel* m_offerText = nullptr;
+    QPushButton* m_offerUse = nullptr;
+    QPushButton* m_offerLater = nullptr;
+    QPushButton* m_signOut = nullptr;
     QNetworkAccessManager* m_network = nullptr;
     QLineEdit* m_call = nullptr;
     QPushButton* m_lookupButton = nullptr;

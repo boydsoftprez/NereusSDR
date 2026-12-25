@@ -157,6 +157,7 @@ find_package(Qt6 REQUIRED COMPONENTS
     Core
     Widgets
     Network
+    Sql
     Multimedia
     Svg
     WebSockets
@@ -1377,6 +1378,57 @@ set(CORE_SOURCES
     # Rotor control plan Task 3c: the Core's rotor (settings, presets, hold)
     src/core/StationRotorController.cpp
     src/core/AdifParser.cpp
+    src/core/wavelog/WavelogSync.cpp
+    src/core/wavelog/WavelogUploads.cpp
+    src/core/wavelog/WavelogCredentials.cpp
+    # Wavelog version 2: corrections and deletions too
+    src/core/wavelog/WavelogCompare.cpp
+    src/core/wavelog/WavelogLinks.cpp
+    src/core/wavelog/WavelogMirror.cpp
+    src/core/wavelog/WavelogReceive.cpp
+    src/core/wavelog/WavelogReceiveMirror.cpp
+    src/core/wavelog/WavelogV2Client.cpp
+    src/models/LogEntry.cpp
+    src/core/AdifLog.cpp
+    src/core/LogbookStore.cpp
+    src/core/logbook/ActivationFiles.cpp
+    src/core/logbook/Activations.cpp
+    src/core/logbook/Awards.cpp
+    src/core/logbook/Confirmations.cpp
+    src/core/logbook/Cabrillo.cpp
+    src/core/logbook/ContactFields.cpp
+    src/core/logbook/EqslLog.cpp
+    src/core/logbook/EqslService.cpp
+    src/core/logbook/ServiceLog.cpp
+    src/core/logbook/QrzComparison.cpp
+    src/core/logbook/QrzLogbook.cpp
+    src/core/logbook/LogChecks.cpp
+    src/core/logbook/Contests.cpp
+    src/core/logbook/LogFiles.cpp
+    src/core/logbook/LogbookBackups.cpp
+    src/core/logbook/LogbookCounts.cpp
+    src/core/logbook/LogbookSchema.cpp
+    src/core/logbook/LogbookService.cpp
+    src/core/logbook/LogbookWire.cpp
+    src/core/logbook/LogbookWorker.cpp
+    src/core/logbook/LogStatistics.cpp
+    src/core/logbook/MapGeometry.cpp
+    src/core/logbook/ParkNames.cpp
+    src/core/logbook/PlaceList.cpp
+    src/core/logbook/ServiceHttp.cpp
+    src/core/logbook/ServiceQueue.cpp
+    src/core/logbook/SignInStore.cpp
+    # The station logbook: contacts from WSJT-X.
+    src/core/logbook/WsjtxLogging.cpp
+    src/core/logbook/SpotRanking.cpp
+    src/core/logbook/LotwLog.cpp
+    src/core/logbook/LotwService.cpp
+    src/core/logbook/TqslRunner.cpp
+    src/core/logbook/SpotSender.cpp
+    src/core/logbook/SummitList.cpp
+    src/core/qrz/QrzClient.cpp
+    src/core/qrz/QrzLookupService.cpp
+    src/core/LogbookSync.cpp
     src/core/DxccWorkedStatus.cpp
     src/core/DxccColorProvider.cpp
     # Phase 3P-II PGXL/TGXL accessories
@@ -1737,6 +1789,19 @@ list(APPEND CORE_SOURCES
     # R-R3-49 / R-IOS-18: the Core's PA Gain profiles for a phone.
     src/core/session/PaProfilesFacade.cpp
     src/core/session/BandStackFacade.cpp
+    # logbookVersion 2: the state of the Core's station log.
+    src/core/session/LogbookFacade.cpp
+    src/models/logbook/ActivationInProgress.cpp
+    src/models/logbook/ContactInProgress.cpp
+    src/models/logbook/LiveSpots.cpp
+    src/models/logbook/ContestInProgress.cpp
+    src/models/logbook/LocalLogbookAccess.cpp
+    src/models/logbook/LotwSigner.cpp
+    src/models/logbook/PlaceNames.cpp
+    src/models/logbook/RemoteLogbookAccess.cpp
+    src/models/logbook/SecondCopy.cpp
+    src/models/logbook/StationPlaces.cpp
+    src/models/logbook/LogbookAccess.h
     # Recording plan Task 5 (recordingsVersion 1): the Core's recordings.
     src/core/session/RecordingsFacade.cpp
     # iPhone app Task 25 (D41): the unbuilt features list the catalogue's
@@ -1910,6 +1975,7 @@ set(MODEL_SOURCES
 )
 
 set(GUI_SOURCES
+    src/photo/SmallPhoto.cpp
     src/gui/GuiApplication.cpp
     src/gui/GuiApplication.h
     src/gui/PortalThemeChoice.h
@@ -2434,6 +2500,65 @@ set(GUI_SOURCES
     src/gui/setup/CatLogWindow.cpp
     src/gui/setup/RemoteStationPage.cpp
     src/gui/setup/RemoteRigctldPage.cpp
+    src/gui/setup/logbook/EqslPage.cpp
+    src/gui/setup/logbook/LogbookOverviewPage.cpp
+    src/gui/setup/logbook/LotwPage.cpp
+    src/gui/setup/logbook/QrzPage.cpp
+    src/gui/setup/logbook/ServicePage.cpp
+    src/gui/setup/logbook/SpotsPage.cpp
+    src/gui/setup/logbook/WavelogLogPage.cpp
+    src/gui/setup/logbook/WsjtxPage.cpp
+    # The station logbook's window and its panels.
+    src/gui/logbook/CardPicture.cpp
+    src/gui/logbook/CountryFlags.cpp
+    src/gui/logbook/ContactActions.cpp
+    src/gui/logbook/LogChanger.cpp
+    src/gui/logbook/LogWorkBar.cpp
+    src/gui/logbook/RunningBar.cpp
+    src/gui/logbook/PanelTable.cpp
+    src/gui/logbook/LogDateBar.cpp
+    src/gui/logbook/LogExporter.cpp
+    src/gui/logbook/LogMenus.cpp
+    src/gui/logbook/LogTableModel.cpp
+    src/gui/logbook/panels/CabrilloDialog.cpp
+    src/gui/logbook/panels/ContactEditor.cpp
+    src/gui/logbook/panels/ContestPanel.cpp
+    src/gui/logbook/panels/ImportPreview.cpp
+    src/gui/logbook/panels/CheckLogPanel.cpp
+    src/gui/logbook/panels/ConfirmationsPanel.cpp
+    src/gui/logbook/panels/QrzLogbookPanel.cpp
+    src/gui/logbook/panels/LogTablePanel.cpp
+    src/gui/logbook/LogbookLayouts.cpp
+    src/gui/logbook/LogbookLinks.cpp
+    src/gui/logbook/LogbookPanel.h
+    src/gui/logbook/LogbookWindow.cpp
+    src/gui/logbook/PanelArea.cpp
+    src/gui/logbook/ProblemStrip.cpp
+    src/gui/logbook/ServiceStates.cpp
+    src/gui/logbook/SendSpotDialog.cpp
+    src/gui/logbook/SentPanels.cpp
+    src/gui/logbook/panels/ContactEntry.cpp
+    src/gui/logbook/panels/NewContactPanel.cpp
+    src/gui/logbook/panels/ChosenContact.cpp
+    src/gui/logbook/panels/StationPanel.cpp
+    src/gui/logbook/panels/StationViews.cpp
+    src/gui/logbook/panels/BeamMap.cpp
+    src/gui/logbook/panels/AwardsPanel.cpp
+    src/gui/logbook/panels/MapCanvas.cpp
+    src/gui/logbook/panels/MapOutlines.cpp
+    src/gui/logbook/panels/MapPanel.cpp
+    # The station logbook: contacts from WSJT-X.
+    src/gui/logbook/panels/WsjtxPanel.cpp
+    # Live spots: what is on the air, the band around the radio, and alerts.
+    src/gui/logbook/panels/AlertsPanel.cpp
+    src/gui/logbook/panels/BandMapPanel.cpp
+    src/gui/logbook/panels/OnAirPanel.cpp
+    src/gui/logbook/panels/StatisticsPanel.cpp
+    src/gui/logbook/panels/ParksPanel.cpp
+    src/gui/logbook/panels/SyncPanel.cpp
+    src/gui/logbook/panels/QuestionView.cpp
+    src/gui/logbook/panels/LocationsPanel.cpp
+    src/gui/logbook/panels/BackupsPanel.cpp
     src/gui/setup/PgxlAdvancedPage.cpp
     src/gui/setup/TgxlAdvancedPage.cpp
     src/gui/setup/PgxlInterlockPage.cpp
@@ -2496,8 +2621,8 @@ set(GUI_SOURCES
     src/gui/applets/DvkApplet.cpp
     src/gui/applets/VoiceKeyerApplet.cpp
     src/gui/applets/CatApplet.cpp
-    src/gui/qrz/QrzClient.cpp
     src/gui/applets/QrzApplet.cpp
+    src/gui/applets/QsoLogApplet.cpp
     src/gui/applets/AccessoryReadouts.cpp
     src/gui/applets/TunerApplet.cpp
     src/gui/applets/HfAutoPanel.cpp
@@ -2596,6 +2721,11 @@ if(NEREUS_HIDAPI_AVAILABLE)
         SKIP_AUTOGEN ON)
 endif()
 qt_add_resources(RESOURCES resources.qrc)
+# The logbook map's outlines. The iPhone app reads the same two JSON files.
+qt_add_resources(RESOURCES resources/maps.qrc)
+# The flags beside its countries, for the app alone: the Core shows none. The
+# iPhone app reads the same table and has the system's flags.
+qt_add_resources(RESOURCES resources/flags.qrc)
 
 # R-R3-10 / R-R3-21: the band plans belong to the Core, not the GUI.
 # BandPlanManager (a NereusCore source, called from RadioModel) reads
@@ -2617,6 +2747,8 @@ qt_add_resources(RESOURCES resources.qrc)
 # reads the same one copy through NereusCore.
 qt_add_resources(CORE_RESOURCES resources/bandplans.qrc resources/pairing.qrc resources/setup.qrc
     resources/cat.qrc resources/cty.qrc)
+# The contest sections, which the Core and the app both check exchanges with.
+qt_add_resources(CORE_RESOURCES resources/contest.qrc)
 
 # --------------------------------------------------------------------------
 # App icon (per-platform) — from main (PR #11)
@@ -2838,7 +2970,7 @@ endif()
 # non-behavioural follow-up whenever the daemon's own performance profile
 # asks for it, not a Task 9 concern.
 # --------------------------------------------------------------------------
-add_executable(nereusd src/server_main.cpp)
+add_executable(nereusd src/server_main.cpp src/photo/SmallPhoto.cpp)
 target_compile_definitions(nereusd PRIVATE NEREUS_DAEMON_EXECUTABLE=1)
 target_link_libraries(nereusd PRIVATE NereusCore)
 add_dependencies(NereusSDR nereusd)
@@ -2925,8 +3057,15 @@ function(nereus_apply_core_deps target)
         Qt6::Core
         Qt6::Network
         Qt6::Multimedia
+        Qt6::Sql
         ZLIB::ZLIB
     )
+    if(APPLE)
+        target_link_libraries(${target} PRIVATE "-framework Security" "-framework CoreFoundation")
+    elseif(WIN32)
+        target_link_libraries(${target} PRIVATE advapi32)
+    endif()
+
 
     # Qt6::Widgets is linked onto NereusCore deliberately, and it is NOT a
     # leftover waiting to be removed.

@@ -52,12 +52,25 @@
 //                                    spot colouring share.
 //                                    AI tooling: Anthropic Claude
 //                                    Code.
+//   2026-12-22  J.J. Boyd / KG4VCF  Station logbook: colors by what the
+//                                    station log needs (setNeeds,
+//                                    colorFor, modeGroupAt), with one
+//                                    for a country not confirmed.
+//                                    AI-assisted via Anthropic Claude
+//                                    Code.
+//   2026-12-23  J.J. Boyd / KG4VCF  The country table is the one the
+//                                    logbook has, read without the window
+//                                    waiting for it, and the countries of
+//                                    logged contacts are worked out on
+//                                    another thread. AI-assisted via
+//                                    Anthropic Claude Code.
 
 #pragma once
 
 #include "core/NereusCoreExport.h"
 #include "CtyDatParser.h"
 #include "DxccWorkedStatus.h"
+#include "core/logbook/SpotRanking.h"
 
 #include <QObject>
 #include <QColor>
@@ -95,6 +108,9 @@ public:
     // (the Core's start, the window's start) shares one parsed copy. True
     // when a table is loaded.
     bool ensureCtyDatLoaded();
+    // The same without waiting for it, for a program that starts. Colors follow
+    // when it is there. A position that is asked for sooner waits.
+    void loadCtyDatSoon();
 
     // Asynchronously parse an ADIF file; emits importFinished() when done.
     void importAdifFile(const QString& path);
@@ -113,15 +129,27 @@ public:
                              const QString& mode) const;
 
     bool isEnabled()    const { return m_enabled; }
-    void setEnabled(bool on) { m_enabled = on; }
+    void setEnabled(bool on);
+    // Contacts of the station log. The countries of a whole log take a while to
+    // work out, so resolveLocal() may be used on any thread.
+    static void resolveLocal(QVector<QsoRecord>& records, DxccWorkedStatus& into);
+    void appendLocalContacts(const DxccWorkedStatus& worked);
+    static constexpr auto kLocalColorsKey = "SpotsLocalDxccColors";
+
+    // NereusSDR addition: what the station log says of the spots there are, by
+    // SpotRanking::keyOf(). colorForSpot() goes by this first, so a label says
+    // the same as the logbook window, also after a contact was corrected or
+    // deleted. For a spot that is not in it, the contacts read so far decide.
+    void setNeeds(const QHash<QString, SpotNeed>& needs);
+    QColor colorFor(SpotNeed need) const;
+    // CW, PHONE or DATA, as the band plan has it.
+    static QString modeGroupAt(double mhz);
 
     // NereusSDR addition (rotor control plan Task 3c): a callsign's
     // position from the loaded cty.dat (CtyDatParser::positionForCallsign);
-    // std::nullopt when it resolves to nothing or no table is loaded.
-    std::optional<GeoPosition> positionForCallsign(const QString& callsign) const
-    {
-        return m_ctyParser.positionForCallsign(callsign);
-    }
+    // std::nullopt when it resolves to nothing or no table is loaded, and for
+    // a station at sea or in the air (ContactFields::isAtSeaOrInTheAir).
+    std::optional<GeoPosition> positionForCallsign(const QString& callsign) const;
 
     int  qsoCount()    const { return m_workedStatus.totalQsos(); }
     int  entityCount() const { return m_workedStatus.entityCount(); }
@@ -130,11 +158,13 @@ public:
     QColor colorNewDxcc{0xFF, 0x30, 0x30};   // bright red
     QColor colorNewBand{0xFF, 0x8C, 0x00};   // orange
     QColor colorNewMode{0xFF, 0xD7, 0x00};   // gold
+    QColor colorNotConfirmed{0xC9, 0xB4, 0x5A}; // NereusSDR addition: dull gold
     QColor colorWorked {0x60, 0x60, 0x60};   // dim grey
 
 signals:
     // Emitted just before async parsing begins (used to show "Updating..." in UI).
     void importStarted();
+    void colorsChanged();
     void importFinished(int qsoCount, int entityCount);
 
 private slots:
@@ -143,12 +173,15 @@ private slots:
 
 private:
     // Band/mode helpers (same logic as AdifParser, but for live spot data)
+    QString prefixOf(const QString& callsign) const;
     static QString freqToBand(double mhz);
     static QString normaliseMode(const QString& mode);
 
     CtyDatParser    m_ctyParser;
+    bool m_ctySoon{false};
     DxccWorkedStatus m_workedStatus;
     bool             m_enabled{false};
+    QHash<QString, SpotNeed> m_needs;
 
     // Worker thread for async ADIF parsing
     QThread     m_parseThread;

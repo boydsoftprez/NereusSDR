@@ -335,7 +335,7 @@ QJsonObject SpotSourceHost::spotRecordFields(const SpotData& spot, const DxccCol
     const qint64 hz = static_cast<qint64>(std::llround(mhz * 1.0e6));
     const QDateTime when = spot.timestamp.isValid()
         ? spot.timestamp
-        : QDateTime::fromMSecsSinceEpoch(spot.addedMs, Qt::UTC);
+        : QDateTime::fromMSecsSinceEpoch(spot.addedMs, QTimeZone::utc());
     QString colour;
     int priority = 0;
     if (dxcc != nullptr && dxcc->isEnabled() && !spot.callsign.isEmpty() && mhz > 0.0) {
@@ -372,6 +372,9 @@ QJsonObject SpotSourceHost::spotRecordFields(const SpotData& spot, const DxccCol
     if (const std::optional<DSPMode> mode = SpotModeResolver::dspModeForSpot(spot)) {
         fields.insert(QStringLiteral("resolvedMode"), static_cast<int>(*mode));
     }
+    // Station logbook Task 20: absent when the comment names none.
+    if (!spot.park.isEmpty()) { fields.insert(QStringLiteral("park"), spot.park); }
+    if (!spot.summit.isEmpty()) { fields.insert(QStringLiteral("summit"), spot.summit); }
     return fields;
 }
 
@@ -733,6 +736,17 @@ bool SpotSourceHost::sendCommand(const QString& source, const QString& text, QSt
     // What the local console shows for a typed command, for every window.
     emit consoleLine(source, QStringLiteral("> ") + command);
     return true;
+}
+
+bool SpotSourceHost::sendSpot(const QString& line, QString* reason)
+{
+    if (m_dxCluster && m_dxCluster->isConnected() && !m_dxCluster->isLoggedIn()) {
+        if (reason != nullptr) {
+            *reason = QStringLiteral("The DX cluster is still signing in. Try again shortly.");
+        }
+        return false;
+    }
+    return sendCommand(kDxCluster, line, reason);
 }
 
 void SpotSourceHost::clearAll()

@@ -8,11 +8,14 @@ import SwiftUI
 /// `kTextSecondary` on a `kBorder` edge, small and monospaced.
 struct SetupTagBadge: View {
     let tag: SetupTag
+    @Environment(\.thisDevice) private var device
+
+    private var words: String { tag == .thisPhone ? "This \(device)" : tag.label }
 
     var body: some View {
         let core = tag == .core
         let shape = RoundedRectangle(cornerRadius: WorkspacePalette.chipRadius, style: .continuous)
-        Text(tag.label)
+        Text(words)
             .font(.caption2.monospaced().weight(.semibold))
             .lineLimit(1)
             .minimumScaleFactor(0.5)
@@ -23,6 +26,11 @@ struct SetupTagBadge: View {
             .overlay {
                 shape.strokeBorder(core ? WorkspacePalette.glassSelBorder : WorkspacePalette.border, lineWidth: 1)
             }
-            .accessibilityLabel(tag.label)
+            .accessibilityLabel(words)
     }
+}
+
+extension EnvironmentValues {
+    /// What a page calls this device in its marks: "phone", or "iPad" where the page says so.
+    @Entry var thisDevice = "phone"
 }

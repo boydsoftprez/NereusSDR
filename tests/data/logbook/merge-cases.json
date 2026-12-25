@@ -1,0 +1,136 @@
+{
+    "about": "Two paired devices, a and b, and one Core, whose three logs all have the contacts in `start`. The devices in `offline` lose their connection, and the `steps` are done, each on its device. Then, for each of the `results` on its own, the devices connect again in the order of `connect`, one after the other is in step, the steps in `after` are done, and all three logs must say what `expect` says. A step is add, edit, delete, restore, undo or answer. `edit` gives only what changes, and an empty value removes a detail. `undo` reverses the change that a device made with the step of that `name`, and `undo` of `answer` the last answer. `answer` answers the one open question. In `expect`, `contacts` has each contact's details, of which those named must be so and those in `without` must be missing, and whether it is in Deleted. `questions` is how many are open. `history` lists, for a contact, every value a detail was given, oldest first. `says` are words that the history of a contact must have. Every callsign, name and place is invented.",
+    "cases": [
+        {
+            "name": "different details of one contact",
+            "start": {"x": {"CALL": "K1ABC", "QSO_DATE": "20261220", "TIME_ON": "120000", "BAND": "20m", "MODE": "SSB"}},
+            "offline": ["a", "b"],
+            "steps": [
+                {"device": "a", "do": "edit", "contact": "x", "fields": {"NAME": "Alma"}},
+                {"device": "b", "do": "edit", "contact": "x", "fields": {"QTH": "Springfield", "RST_SENT": "57"}}
+            ],
+            "results": [
+                {"connect": ["a", "b"], "expect": {"questions": 0, "contacts": {"x": {"fields": {"NAME": "Alma", "QTH": "Springfield", "RST_SENT": "57"}}}}},
+                {"connect": ["b", "a"], "expect": {"questions": 0, "contacts": {"x": {"fields": {"NAME": "Alma", "QTH": "Springfield", "RST_SENT": "57"}}}}}
+            ]
+        },
+        {
+            "name": "the same detail of one contact",
+            "start": {"x": {"CALL": "K1ABC", "QSO_DATE": "20261220", "TIME_ON": "120000", "BAND": "20m", "MODE": "SSB", "NAME": "Al"}},
+            "offline": ["a", "b"],
+            "steps": [
+                {"device": "a", "do": "edit", "contact": "x", "fields": {"NAME": "Alma"}, "name": "by a"},
+                {"device": "b", "do": "edit", "contact": "x", "fields": {"NAME": "Bruno"}, "name": "by b"}
+            ],
+            "results": [
+                {"connect": ["a", "b"], "expect": {"questions": 0, "contacts": {"x": {"fields": {"NAME": "Bruno"}}}, "history": {"x": {"NAME": ["Al", "Alma", "Bruno"]}}}},
+                {"connect": ["b", "a"], "expect": {"questions": 0, "contacts": {"x": {"fields": {"NAME": "Alma"}}}, "history": {"x": {"NAME": ["Al", "Bruno", "Alma"]}}}},
+                {"connect": ["a", "b"], "after": [{"device": "a", "do": "undo", "undo": "by b"}],
+                 "expect": {"questions": 0, "contacts": {"x": {"fields": {"NAME": "Alma"}}}, "history": {"x": {"NAME": ["Al", "Alma", "Bruno", "Alma"]}}}}
+            ]
+        },
+        {
+            "name": "deleted on one device and changed on the other",
+            "start": {"x": {"CALL": "K1ABC", "QSO_DATE": "20261220", "TIME_ON": "120000", "BAND": "20m", "MODE": "SSB"}},
+            "offline": ["a", "b"],
+            "steps": [
+                {"device": "a", "do": "delete", "contact": "x"},
+                {"device": "b", "do": "edit", "contact": "x", "fields": {"NAME": "Bruno"}}
+            ],
+            "results": [
+                {"connect": ["a", "b"], "expect": {"questions": 0, "contacts": {"x": {"fields": {"NAME": "Bruno"}}},
+                 "says": {"x": "Put back in the log with this change, which was made before the delete was known"}}},
+                {"connect": ["b", "a"], "expect": {"questions": 0, "contacts": {"x": {"fields": {"NAME": "Bruno"}}},
+                 "says": {"x": "Kept in the log. Another device had changed it before this delete arrived"}}}
+            ]
+        },
+        {
+            "name": "deleted by a device that knew of the change",
+            "start": {"x": {"CALL": "K1ABC", "QSO_DATE": "20261220", "TIME_ON": "120000", "BAND": "20m", "MODE": "SSB"}},
+            "offline": ["a"],
+            "steps": [
+                {"device": "a", "do": "edit", "contact": "x", "fields": {"NAME": "Alma"}},
+                {"device": "a", "do": "delete", "contact": "x"}
+            ],
+            "results": [
+                {"connect": ["a"], "expect": {"questions": 0, "contacts": {"x": {"deleted": true, "fields": {"NAME": "Alma"}}}}}
+            ]
+        },
+        {
+            "name": "one station on two devices, 9 minutes 59 seconds apart",
+            "start": {},
+            "offline": ["a", "b"],
+            "steps": [
+                {"device": "a", "do": "add", "contact": "p", "fields": {"CALL": "K1ABC", "QSO_DATE": "20261220", "TIME_ON": "120000", "BAND": "20m", "MODE": "SSB", "NAME": "Alma", "RST_SENT": "59"}},
+                {"device": "b", "do": "add", "contact": "q", "fields": {"CALL": "K1ABC", "QSO_DATE": "20261220", "TIME_ON": "120959", "BAND": "20m", "MODE": "AM", "QTH": "Springfield", "RST_SENT": "57"}}
+            ],
+            "results": [
+                {"connect": ["a", "b"], "expect": {"questions": 1, "contacts": {"p": {"without": ["QTH"]}, "q": {"without": ["NAME"]}}}},
+                {"connect": ["b", "a"], "expect": {"questions": 1, "contacts": {"p": {"without": ["QTH"]}, "q": {"without": ["NAME"]}}}},
+                {"connect": ["a", "b"], "after": [{"device": "a", "do": "answer", "choice": "keepOne"}],
+                 "expect": {"questions": 0, "contacts": {"p": {"deleted": true, "without": ["QTH"]},
+                            "q": {"fields": {"NAME": "Alma", "QTH": "Springfield", "RST_SENT": "57", "MODE": "AM", "TIME_ON": "120959"}}}}},
+                {"connect": ["b", "a"], "after": [{"device": "a", "do": "answer", "choice": "keepOne"}],
+                 "expect": {"questions": 0, "contacts": {"q": {"deleted": true, "without": ["NAME"]},
+                            "p": {"fields": {"NAME": "Alma", "QTH": "Springfield", "RST_SENT": "59", "MODE": "SSB", "TIME_ON": "120000"}}}}},
+                {"connect": ["a", "b"], "after": [{"device": "a", "do": "answer", "choice": "keepOne"}, {"device": "b", "do": "undo", "undo": "answer"}],
+                 "expect": {"questions": 1, "contacts": {"p": {"without": ["QTH"]}, "q": {"without": ["NAME"]}}}},
+                {"connect": ["a", "b"], "after": [{"device": "b", "do": "answer", "choice": "keepBoth"}],
+                 "expect": {"questions": 0, "contacts": {"p": {"without": ["QTH"]}, "q": {"without": ["NAME"]}},
+                            "says": {"p": "Kept both contacts with K1ABC", "q": "Kept both contacts with K1ABC"}}},
+                {"connect": ["a", "b"], "after": [{"device": "b", "do": "answer", "choice": "keepBoth"}, {"device": "a", "do": "undo", "undo": "answer"}],
+                 "expect": {"questions": 1, "contacts": {"p": {"without": ["QTH"]}, "q": {"without": ["NAME"]}}}}
+            ]
+        },
+        {
+            "name": "one station on two devices, 10 minutes 1 second apart",
+            "start": {},
+            "offline": ["a", "b"],
+            "steps": [
+                {"device": "a", "do": "add", "contact": "p", "fields": {"CALL": "K1ABC", "QSO_DATE": "20261220", "TIME_ON": "120000", "BAND": "20m", "MODE": "SSB"}},
+                {"device": "b", "do": "add", "contact": "q", "fields": {"CALL": "K1ABC", "QSO_DATE": "20261220", "TIME_ON": "121001", "BAND": "20m", "MODE": "SSB"}}
+            ],
+            "results": [
+                {"connect": ["a", "b"], "expect": {"questions": 0, "contacts": {"p": {}, "q": {}}}},
+                {"connect": ["b", "a"], "expect": {"questions": 0, "contacts": {"p": {}, "q": {}}}}
+            ]
+        },
+        {
+            "name": "one station on two devices, of which one is offline",
+            "start": {},
+            "offline": ["a"],
+            "steps": [
+                {"device": "a", "do": "add", "contact": "p", "fields": {"CALL": "K1ABC", "QSO_DATE": "20261220", "TIME_ON": "120000", "BAND": "20m", "MODE": "SSB"}},
+                {"device": "b", "do": "add", "contact": "q", "fields": {"CALL": "K1ABC", "QSO_DATE": "20261220", "TIME_ON": "120030", "BAND": "20m", "MODE": "SSB"}}
+            ],
+            "results": [
+                {"connect": ["a"], "expect": {"questions": 1, "contacts": {"p": {}, "q": {}}}}
+            ]
+        },
+        {
+            "name": "one station on two devices that are both online",
+            "start": {},
+            "offline": [],
+            "steps": [
+                {"device": "a", "do": "add", "contact": "p", "fields": {"CALL": "K1ABC", "QSO_DATE": "20261220", "TIME_ON": "120000", "BAND": "20m", "MODE": "SSB"}},
+                {"device": "b", "do": "add", "contact": "q", "fields": {"CALL": "K1ABC", "QSO_DATE": "20261220", "TIME_ON": "120030", "BAND": "20m", "MODE": "SSB"}}
+            ],
+            "results": [
+                {"connect": [], "expect": {"questions": 0, "contacts": {"p": {}, "q": {}}}}
+            ]
+        },
+        {
+            "name": "one station on another band, and in another mode group",
+            "start": {},
+            "offline": ["a", "b"],
+            "steps": [
+                {"device": "a", "do": "add", "contact": "p", "fields": {"CALL": "K1ABC", "QSO_DATE": "20261220", "TIME_ON": "120000", "BAND": "20m", "MODE": "SSB"}},
+                {"device": "b", "do": "add", "contact": "q", "fields": {"CALL": "K1ABC", "QSO_DATE": "20261220", "TIME_ON": "120100", "BAND": "40m", "MODE": "SSB"}},
+                {"device": "b", "do": "add", "contact": "r", "fields": {"CALL": "K1ABC", "QSO_DATE": "20261220", "TIME_ON": "120200", "BAND": "20m", "MODE": "CW"}}
+            ],
+            "results": [
+                {"connect": ["a", "b"], "expect": {"questions": 0, "contacts": {"p": {}, "q": {}, "r": {}}}}
+            ]
+        }
+    ]
+}

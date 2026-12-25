@@ -2,6 +2,36 @@
 
 ## [Unreleased]
 
+### Station logbook
+
+- One log for the station, with its own window: **Tools > Logbook**. Log from
+  the desktop, the iPhone or iPad, or WSJT-X. The frequency, band, mode and
+  time come from your transmit slice.
+- The mode a contact is logged with always shows in the entry form, and you can
+  change it for that contact. RADE is logged as **Digital voice (FreeDV)**.
+- Correct, delete and undo, with the history of each contact. The Core backs
+  the log up every night and before big changes, and **Look** shows what a
+  restore would do first.
+- Wavelog is kept in step both ways after a first look that only counts. QRZ,
+  eQSL and LoTW get new contacts and bring back confirmations. Corrections and
+  deletions are not sent to QRZ, eQSL or LoTW.
+- Maps, awards, statistics, spots by what you need, spot sending, CQ World Wide
+  and ARRL Field Day, and parks and summits. POTA and SOTAwatch spots are
+  finished on their own pages.
+- Country flags show beside country names on the desktop, iPhone and iPad.
+- If the Core comes back with an older log, a computer or phone that has
+  contacts the log now lacks offers to add them.
+- The iPhone's logging sheet and the iPad's logging card have a PTT button.
+- **Help > Logbook Guide** opens the guide.
+- **Color spots by DXCC history** now starts on once your log has contacts.
+- A WSJT-X address of 127.0.0.1 now listens on this computer only.
+- If you used an earlier test build of the logbook: an older version cannot
+  open the upgraded log. A dated copy is saved beside it first. See the
+  [logbook guide](docs/manual/22-logbook.md#before-you-upgrade).
+- The exchange with Wavelog was tried on a throwaway Wavelog 3.2.6 with
+  invented contacts. LoTW, QRZ, eQSL, POTA, SOTAwatch, a DX cluster, WSJT-X and
+  a real radio have not been tried yet.
+
 ### WDSP 2.2.0
 
 - Choose Voice Standard, Voice Premium, CW Standard or CW Premium in NNR.

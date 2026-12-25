@@ -95,7 +95,7 @@ The **QRZ** panel shows a station's record from QRZ.com. Show it with **Containe
 
 ### Sign in to QRZ
 
-Enter your **QRZ username** and **Password** and press **Sign in**. The full record needs a QRZ XML Logbook Data subscription; without one the panel says **A QRZ XML subscription is required for the full record.** and shows what QRZ sends. **Remember password** saves the password, and **Stay logged in** saves QRZ's session so the next start needs no password. Both start off. Both are saved unencrypted in NereusSDR's settings file on this computer, as the note under each says, and unchecking one removes what it saved. The sign-in belongs to this window and is not shared through the Core. **Sign out** ends it.
+Enter your **QRZ username** and **Password** and press **Sign in**. The full record needs a QRZ XML Logbook Data subscription; without one the panel says **A QRZ XML subscription is required for the full record.** and shows what QRZ sends. **Remember password** saves the password, and **Stay logged in** saves QRZ's session so the next start needs no password. Both start off. Both are saved unencrypted in NereusSDR's settings file on this computer, as the note under each says, and unchecking one removes what it saved. This sign-in belongs to this window. The [station logbook](22-logbook.md#qrz) can instead sign the Core in to QRZ for every device. **Sign out** ends it.
 
 Without an account, type a call in the **Callsign** box under the sign-in form and press **Open on QRZ.com** to open its page in your browser.
 

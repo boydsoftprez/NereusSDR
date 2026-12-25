@@ -565,6 +565,7 @@ class ClientDeviceIdentity;
 class DataChannelTransport;
 class IceConfiguration;
 class RelayLeg;
+class LogbookFacade;
 class RadioModel;
 class RendezvousDialer;
 class SessionTransport;
@@ -1456,6 +1457,11 @@ public:
     // Recording plan Task 5: see IStationLink.
     int recordingsVersion() const override;
     CommandOutcome sendRecordingsCommand(const QString& verb, const QJsonObject& arguments) override;
+    // logbookVersion 2: see IStationLink. The answer is a commandResponse.
+    int logbookVersion() const override;
+    quint32 requestLogbook(const QString& batch) override;
+    /// The state of the Core's station log, as last sent. Empty without one.
+    LogbookFacade* stationLogbook() const { return m_stationLogbook; }
     bool sliceControlledHere(int sliceId) const override;
     // Slice control plan Task 5 (sliceAccessVersion 1 at minor 11): listen
     // to, stop listening to, take control of and release a slice. The
@@ -2104,6 +2110,7 @@ private:
     std::function<QString()> m_candidateUnavailableReasonSource;
     quint64 m_connectionRequestGeneration = 0;
     QPointer<RadioModel> m_radioModel;
+    LogbookFacade* const m_stationLogbook; // A child of this.
     quint32 m_hygieneValidateId{0};
     quint32 m_hygieneValidateEpoch{0};
     QString m_hygieneValidateMac;

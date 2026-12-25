@@ -11,6 +11,16 @@ The desktop and Core are at **2026.12.2**. See the
 [release summary](../MASTER-PLAN.md), [upgrade checklist](../guides/upgrading-to-2026.12.2.md)
 and [release notes](../../CHANGELOG.md). iPhone and iPad builds ship separately.
 
+### Station logbook (not released)
+
+A logbook window on the desktop and pages in the iPhone and iPad app: logging,
+corrections with undo, backups, Wavelog both ways, QRZ, eQSL, LoTW, WSJT-X,
+spots, awards, maps, contests, parks and summits. See the
+[logbook guide](../manual/22-logbook.md). Tested with invented contacts and
+stand-in services, and the exchange with Wavelog on a throwaway Wavelog 3.2.6.
+LoTW, QRZ, eQSL, POTA, SOTAwatch, a DX cluster, WSJT-X and a real radio have
+not been tried yet.
+
 ## Historical status before 2026.12.0
 
 2026.11.1 is the current desktop and Core release; the first table below lists what it adds
