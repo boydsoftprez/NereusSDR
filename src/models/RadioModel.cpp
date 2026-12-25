@@ -20,6 +20,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - The watt meter correction for each band, applied to the
+//                 forward and reflected watts in handlePaTelemetry; the SWR
+//                 protection keeps the uncorrected ones. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-23 - The APF takes the slice's type, bandwidth and gain in place
 //                 of the bi-quad fixed at 600 Hz, which before WDSP 2.2.0
 //                 went unstable below about 507 Hz. Simo (IU3QEZ), AI-assisted via Anthropic
@@ -11500,6 +11504,8 @@ void RadioModel::applyStationCapabilities(const NereusSDR::StationCapabilities& 
     setStationAnfTuningVersion(caps.anfTuningVersion);
     // And the CW peak filter's type, bandwidth and gain.
     setStationApfShapeVersion(caps.apfShapeVersion);
+    // Setup > PA > Watt Meter's correction for each band.
+    setStationWattMeterCorrectionVersion(caps.wattMeterCorrectionVersion);
     setStationRadeAutoEnabled(caps.radeStatusVersion >= 3);
     // Parity Task 30: whether the Core applies TX Display's settings.
     setStationTxDisplayVersion(caps.txDisplayVersion);
@@ -11760,6 +11766,39 @@ void RadioModel::setStationApfShapeVersion(int version)
     }
     m_stationApfShapeVersion = version;
     emit apfShapeAvailabilityChanged();
+}
+
+void RadioModel::setStationWattMeterCorrectionVersion(int version)
+{
+    if (m_role != Role::Remote || m_stationWattMeterCorrectionVersion == version) {
+        return;
+    }
+    m_stationWattMeterCorrectionVersion = version;
+    emit wattMeterCorrectionAvailabilityChanged();
+}
+
+QString RadioModel::wattMeterCorrectionUnavailableReason() const
+{
+    if (m_role != Role::Remote || m_stationWattMeterCorrectionVersion >= 1) {
+        return {};
+    }
+    return m_stationWattMeterCorrectionVersion < 0
+        ? QStringLiteral("Connect to a Core to change this.")
+        : QStringLiteral("This Core does not have a watt meter correction for each band. "
+                         "Update the Core to use it.");
+}
+
+// From OpenHPSDR-Thetis-Enhanced console.cs:25164 [@567a7ecd8]
+// computeAlexFwdPower (and :25084 for the reflected watts):
+//   float watts = (float)(Math.Pow(volts, 2) / bridge_volt * PABandCalMult(_tx_band));
+double RadioModel::wattMeterCorrection() const
+{
+    return m_calController.wattMeterCorrection(driveTxBand());
+}
+
+double RadioModel::rawForwardPowerWatts(quint16 raw) const
+{
+    return NereusSDR::scaleFwdPowerWatts(m_hardwareProfile.model, raw) * wattMeterCorrection();
 }
 
 QString RadioModel::apfShapeUnavailableReason() const
@@ -22844,6 +22883,7 @@ void RadioModel::connectToRadioImpl(const RadioInfo& info, bool preserveSlices)
             m_calController.setPaCalProfile(
                 PaCalProfile::defaults(paCalBoardClassFor(m_hardwareProfile.model)));
         }
+        m_calController.keepWattMeterStartingChoice();
 
         // Load per-MAC per-band tune power (50W default per band on first init).
         // Phase 3M-1a G.3. Source: Thetis console.cs:1819-1820 / :4904-4910 [v2.10.3.13].
@@ -25316,8 +25356,10 @@ void RadioModel::handlePaTelemetry(quint16 fwdRaw, quint16 revRaw,
     // readings as the radio reported them, transmitting or not, which the
     // local PA Values page shows and the Core sends in `txState`.
     const PaRawAdc raw{fwdRaw, revRaw, true};
-    if (!(raw == m_paRawAdc)) {
+    const double wattCorrection = wattMeterCorrection();
+    if (!(raw == m_paRawAdc) || wattCorrection != m_paRawWattCorrection) {
         m_paRawAdc = raw;
+        m_paRawWattCorrection = wattCorrection;
         emit paRawAdcChanged();
     }
     // Phase 4 Agent 4A of issue #167 — scaleFwdPowerWatts lifted from this
@@ -25464,8 +25506,12 @@ void RadioModel::handlePaTelemetry(quint16 fwdRaw, quint16 revRaw,
     // to RadioStatus.  Identity transform when no profile is loaded
     // (boardClass == None, see CalibrationController::calibratedFwdPowerWatts).
     // Reflected-power path is unchanged: Thetis's CalibratedPAPower is FWD-only.
+    // The band's watt meter correction comes first, on forward and
+    // reflected alike (PaBandCorrection.h). fwdW and revW stay as measured
+    // for the SWR protection below, so its limits are what they were.
     const double fwdWCal = double(
-        m_calController.calibratedFwdPowerWatts(static_cast<float>(fwdW)));
+        m_calController.calibratedFwdPowerWatts(static_cast<float>(fwdW * wattCorrection)));
+    const double revWCal = revW * wattCorrection;
 
     // Bench-reported #167 follow-up: when not transmitting, the radio still
     // emits P2 high-priority status frames containing residue alex_fwd /
@@ -25490,7 +25536,7 @@ void RadioModel::handlePaTelemetry(quint16 fwdRaw, quint16 revRaw,
                        || (m_moxController
                             && m_moxController->state() == MoxState::Tx);
     m_radioStatus.setForwardPower(inTx ? fwdWCal : 0.0);
-    m_radioStatus.setReflectedPower(inTx ? revW : 0.0);
+    m_radioStatus.setReflectedPower(inTx ? revWCal : 0.0);
     // P2RadioConnection::processHighPriorityStatus delivers both readings per
     // packet. P1RadioConnection::serviceStatusTick can publish latched
     // power on a supply-only update, so its sample age is unknown.
@@ -38454,6 +38500,12 @@ void RadioModel::scheduleRemoteHardwareApply(const QString& key)
         // Calibration, taken on the air as Thetis takes them, apply at once
         // without the PA forward-power table's wait for receive.
         reload = QStringLiteral("txCal");
+    } else if (rest.startsWith(QLatin1String("paCalibration/bandCorrection/"),
+                               Qt::CaseInsensitive)) {
+        // The watt meter correction for each band: the meter only, so it
+        // applies at once, keyed or not (no on-air hold in
+        // flushRemoteHardwareApply).
+        reload = QStringLiteral("wattCorrection");
     } else if (rest.startsWith(QLatin1String("cal/"))
                || rest.startsWith(QLatin1String("paCalibration/"))) {
         // R-R3-46 (parity Task 6): the PA forward-power table
@@ -38605,6 +38657,11 @@ void RadioModel::flushRemoteHardwareApply()
         m_calController.setMacAddress(mac);
         m_calController.loadTransmitCalibration();
         observe(QStringLiteral("txCal"));
+    }
+    if (reloads.contains(QStringLiteral("wattCorrection"))) {
+        m_calController.setMacAddress(mac);
+        m_calController.loadWattMeterCorrections();
+        observe(QStringLiteral("wattCorrection"));
     }
     // Home-built (DIY) sensors alone; diySensorsChanged re-announces the
     // PA readings.

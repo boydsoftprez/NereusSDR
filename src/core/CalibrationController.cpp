@@ -14,6 +14,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - The watt meter correction for each band. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-04-20 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -161,8 +163,29 @@
 #include "core/HardwareProfile.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace NereusSDR {
+
+namespace {
+
+QString wattMeterCorrectionBase(const QString& mac)
+{
+    return QStringLiteral("hardware/%1/paCalibration/bandCorrection/").arg(mac);
+}
+
+QString wattMeterCorrectionText(double k)
+{
+    return QString::number(k, 'f', PaBandCorrection::kDecimals);
+}
+
+double heldWattMeterCorrection(double k)
+{
+    k = std::clamp(k, PaBandCorrection::kMinimum, PaBandCorrection::kMaximum);
+    return std::round(k * 100.0) / 100.0;
+}
+
+} // namespace
 
 // ── Constructor ───────────────────────────────────────────────────────────────
 
@@ -348,6 +371,7 @@ void CalibrationController::setHardwareModel(HPSDRModel model)
     }
     if (modelChanged) {
         emit hardwareModelChanged(model);
+        emit wattMeterCorrectionsChanged();
     }
 }
 
@@ -507,6 +531,95 @@ float CalibrationController::calibratedFwdPowerWatts(float rawAdcWatts) const no
     return m_paCalProfile.interpolate(rawAdcWatts);
 }
 
+// ── Watt meter correction for each band ───────────────────────────────────────
+
+// From OpenHPSDR-Thetis-Enhanced setup.cs:23542-23552 [@567a7ecd8]
+// GetPABandCalMult:
+        // Yurij-eu2av - 2026-07-02: Per-band power-detector calibration multiplier.
+        // Reads the value of the matching NumericUpDownTS control on the Det. Cal.
+        // tab. k = 1.0 means no correction. The controls auto-persist via the
+        // standard SaveOptions()/getOptions() mechanism (keyed by control Name).
+// NereusSDR keeps the values here, per radio, rather than in the controls.
+double CalibrationController::wattMeterCorrection(Band band) const noexcept
+{
+    if (!PaBandCorrection::hasBand(band)) { return PaBandCorrection::kNone; }
+    const std::optional<double>& set = m_wattMeterCorrection[static_cast<std::size_t>(band)];
+    if (set) { return *set; }
+    return m_wattMeterStartingValues ? PaBandCorrection::startingValue(m_hardwareModel, band)
+                                     : PaBandCorrection::kNone;
+}
+
+void CalibrationController::setWattMeterCorrection(Band band, double k)
+{
+    if (!PaBandCorrection::hasBand(band) || !std::isfinite(k)) { return; }
+    std::optional<double>& set = m_wattMeterCorrection[static_cast<std::size_t>(band)];
+    k = heldWattMeterCorrection(k);
+    if (set == k) { return; }
+    set = k;
+    emit wattMeterCorrectionsChanged();
+    emit changed();
+}
+
+void CalibrationController::resetWattMeterCorrections()
+{
+    for (int i = 0; i < PaBandCorrection::kBandCount; ++i) {
+        const Band band = static_cast<Band>(i);
+        setWattMeterCorrection(band, PaBandCorrection::startingValue(m_hardwareModel, band));
+    }
+}
+
+void CalibrationController::loadWattMeterCorrections()
+{
+    if (m_mac.isEmpty()) { return; }
+    const auto& s = AppSettings::instance();
+    const QString base = wattMeterCorrectionBase(m_mac);
+    decltype(m_wattMeterCorrection) loaded{};
+    for (int i = 0; i < PaBandCorrection::kBandCount; ++i) {
+        bool ok = false;
+        const double k = s.value(base + bandKeyName(static_cast<Band>(i))).toString().toDouble(&ok);
+        if (ok && k >= PaBandCorrection::kMinimum && k <= PaBandCorrection::kMaximum) {
+            loaded[static_cast<std::size_t>(i)] = heldWattMeterCorrection(k);
+        }
+    }
+    const QString choice = s.value(base + QStringLiteral("StartingValues")).toString();
+    bool starting = choice != QLatin1String("False");
+    if (choice.isEmpty()) {
+        // Not decided for this radio: calibration points that are not their
+        // board's own table already correct the meter.
+        const QString paBase = QStringLiteral("hardware/%1/paCalibration/").arg(m_mac);
+        const auto boardClass = static_cast<PaCalBoardClass>(
+            s.value(paBase + QStringLiteral("boardClass"), QStringLiteral("0")).toInt());
+        if (boardClass != PaCalBoardClass::None) {
+            const PaCalProfile factory = PaCalProfile::defaults(boardClass);
+            for (int i = 1; i <= 10; ++i) {
+                const QString own = QString::number(factory.watts[static_cast<std::size_t>(i)]);
+                const QString saved = s.value(paBase + QStringLiteral("calPoint%1").arg(i), own)
+                                          .toString();
+                if (saved.toFloat() != own.toFloat()) {
+                    starting = false;
+                }
+            }
+        }
+    }
+    const bool differs = loaded != m_wattMeterCorrection || starting != m_wattMeterStartingValues;
+    m_wattMeterCorrection = loaded;
+    m_wattMeterStartingValues = starting;
+    // Always: the page also follows whether a radio is known.
+    emit wattMeterCorrectionsChanged();
+    if (differs) { emit changed(); }
+}
+
+void CalibrationController::keepWattMeterStartingChoice()
+{
+    if (m_mac.isEmpty()) { return; }
+    auto& s = AppSettings::instance();
+    const QString key = wattMeterCorrectionBase(m_mac) + QStringLiteral("StartingValues");
+    if (s.value(key).toString().isEmpty()) {
+        s.setValue(key, m_wattMeterStartingValues ? QStringLiteral("True")
+                                                  : QStringLiteral("False"));
+    }
+}
+
 // ── Persistence ───────────────────────────────────────────────────────────────
 
 void CalibrationController::setMacAddress(const QString& mac)
@@ -569,6 +682,7 @@ void CalibrationController::load()
         emit paCalProfileChanged();
         emit changed();
     }
+    loadWattMeterCorrections();
 }
 
 void CalibrationController::setLogVoltsAmps(bool on)
@@ -666,6 +780,15 @@ void CalibrationController::save()
         } else if (m_paCalProfile.boardClass != PaCalBoardClass::None) {
             store(key, value,
                   QString::number(storedDefaults.watts[static_cast<std::size_t>(i)]));
+        }
+    }
+
+    // The watt meter corrections the operator set; the starting values stay
+    // unsaved so they follow the model.
+    for (int i = 0; i < PaBandCorrection::kBandCount; ++i) {
+        if (const auto& k = m_wattMeterCorrection[static_cast<std::size_t>(i)]) {
+            store(wattMeterCorrectionBase(m_mac) + bandKeyName(static_cast<Band>(i)),
+                  wattMeterCorrectionText(*k), QString());
         }
     }
 }

@@ -2431,6 +2431,9 @@ const QList<AppSideReason>& appSideReasons()
         // The same for the CW peak filter's type, bandwidth and gain.
         {"src/models/RadioModel.cpp", "apfShapeUnavailableReason",
          "a remote window's own reason its CW peak filter settings are disabled"},
+        // The same for the watt meter correction for each band.
+        {"src/models/RadioModel.cpp", "wattMeterCorrectionUnavailableReason",
+         "a remote window's own reason its watt meter corrections are disabled"},
         // transmitSettingsVersion 11: why Disable HF PA is disabled on a
         // radio without the switch, the window's own words.
         {"src/models/RadioModel.cpp", "hfPaSwitchUnavailableReason",

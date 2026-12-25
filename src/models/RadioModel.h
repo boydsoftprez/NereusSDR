@@ -12,6 +12,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - wattMeterCorrection, rawForwardPowerWatts: the watt
+//                 meter's correction for the transmit band, in one place;
+//                 wattMeterCorrectionUnavailableReason. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - apfShapeUnavailableReason: whether the Core a window is on
 //                has the CW peak filter's type, bandwidth and gain.
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -2307,6 +2311,18 @@ public:
     // The same for the CW peak filter's type, bandwidth and gain
     // (apfShapeVersion 1).
     QString apfShapeUnavailableReason() const;
+    // The same for the watt meter correction for each band
+    // (wattMeterCorrectionVersion 1).
+    QString wattMeterCorrectionUnavailableReason() const;
+    // The watt meter correction of the band being transmitted
+    // (CalibrationController::wattMeterCorrection). Every forward and
+    // reflected watt reading of this radio takes it here. The SWR
+    // protection does not: it works from the uncorrected watts.
+    double wattMeterCorrection() const;
+    // Forward watts from a raw reading, corrected for the band, before the
+    // calibration points: PA Values' raw reading and `txState`'s
+    // forwardRawPowerWatts.
+    double rawForwardPowerWatts(quint16 raw) const;
     // Remote-window parity Task 30: the Core's txDisplayVersion as a remote
     // window last heard it (0 on a local model, or before the Core says).
     // At 2 the Core applies Setup > Display > TX Display's analyzer
@@ -2377,6 +2393,7 @@ public:
     void setStationDspInfoVersion(int version);
     void setStationAnfTuningVersion(int version);
     void setStationApfShapeVersion(int version);
+    void setStationWattMeterCorrectionVersion(int version);
     void setStationDspAssetVersion(int version);
     // Remote window: the link closed with a curve request unanswered.
     void failStationFilterResponse();
@@ -7336,6 +7353,8 @@ signals:
     void anfTuningAvailabilityChanged();
     // apfShapeUnavailableReason() changed.
     void apfShapeAvailabilityChanged();
+    // wattMeterCorrectionUnavailableReason() changed.
+    void wattMeterCorrectionAvailabilityChanged();
     // Remote-window parity Task 30: stationTxDisplayVersion() changed.
     void stationTxDisplayVersionChanged();
     // nrCannotRunReason may have changed for a reason DspAssetService's own
@@ -10511,6 +10530,8 @@ private:
     int m_stationAnfTuningVersion{-1};
     // The Core's apfShapeVersion; -1 until a Core has said.
     int m_stationApfShapeVersion{-1};
+    // The Core's wattMeterCorrectionVersion; -1 until a Core has said.
+    int m_stationWattMeterCorrectionVersion{-1};
     // Remote-window parity Task 30: the Core's txDisplayVersion.
     int m_stationTxDisplayVersion{0};
     // Remote-window parity Task 33: the Core's txReadingsVersion and the
@@ -10518,6 +10539,8 @@ private:
     int m_stationTxReadingsVersion{0};
     QPointer<TransmitState> m_stationTransmitState;
     PaRawAdc m_paRawAdc;
+    // The watt meter correction the last raw reading was announced with.
+    double m_paRawWattCorrection{1.0};
     int m_stationDspAssetVersion{0};
     qint64 m_dspOptionsLastApplyMs{0};
     bool m_stationRadioChangeUnderway{false};

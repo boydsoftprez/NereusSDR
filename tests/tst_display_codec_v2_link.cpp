@@ -432,6 +432,9 @@ QStringList expectedAfterCodecField(const QStringList& names)
     if (names.contains(QStringLiteral("apfShapeVersion"))) {
         tail.insert(tail.indexOf(QStringLiteral("coreBuildInfo")), QStringLiteral("apfShapeVersion"));
     }
+    if (names.contains(QStringLiteral("wattMeterCorrectionVersion"))) {
+        tail.insert(tail.indexOf(QStringLiteral("coreBuildInfo")), QStringLiteral("wattMeterCorrectionVersion"));
+    }
     return expected + tail;
 }
 

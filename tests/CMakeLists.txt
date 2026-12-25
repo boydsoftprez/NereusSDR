@@ -9481,6 +9481,16 @@ nereus_add_test(tst_apf_shape
     EXTRA_LABELS core session gui)
 target_compile_definitions(tst_apf_shape PRIVATE NEREUS_BUILD_TESTS)
 
+# The watt meter correction for each band: the watts, SWR and protection,
+# Setup > PA > Watt Meter's boxes here and in a remote window. A fake radio
+# and loopback only, no RF.
+nereus_add_test(tst_watt_meter_correction
+    fakes/P1FakeRadio.cpp
+    fakes/ConnectableRadioModel.cpp
+    fakes/LoopbackTransport.cpp
+    EXTRA_LABELS core session gui)
+target_compile_definitions(tst_watt_meter_correction PRIVATE NEREUS_BUILD_TESTS)
+
 # Remote Daemon R2, Task 13: AppSettings mutator funnel. Before this task
 # only setValue()/remove()/clear() touched the m_settings map directly;
 # everything else (setHardwareValue/hardwareValue/hardwareValues/

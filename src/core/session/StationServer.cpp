@@ -1,6 +1,9 @@
 // 2026-09-27: validate transmit-region writes and shared confirmations.
 // J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // Modification history (NereusSDR):
+//   2026-12-25 - The watt meter correction for each band
+//                (wattMeterCorrectionVersion 1), and its value check. J.J.
+//                Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - The CW peak filter's shape, for a peer that declared apfShape
 //                (apfShapeVersion 1). J.J. Boyd (KG4VCF), AI-assisted via
 //                Anthropic Claude Code.
@@ -1371,6 +1374,7 @@
 #include "core/roundtable/RoundtableState.h"
 #include "models/TunerModel.h"
 #include "core/setup/SetupDescriptionService.h"
+#include "core/PaBandCorrection.h"
 #include "core/PaCalProfile.h"
 #include "core/codec/AlexFilterMap.h"
 
@@ -2506,6 +2510,22 @@ QString calibrationKeyValueRefusal(const QString& key, const QVariant& value, HP
         return within(0.0, spec.maximum)
             ? QString()
             : QStringLiteral("Choose a calibration point from 0 to %1 W.").arg(spec.maximum);
+    }
+    const QLatin1String correction("paCalibration/bandCorrection/");
+    if (rest.startsWith(correction, Qt::CaseInsensitive)) {
+        const QString name = rest.mid(correction.size());
+        if (name.compare(QLatin1String("StartingValues"), Qt::CaseInsensitive) == 0) {
+            return text == QLatin1String("True") || text == QLatin1String("False")
+                ? QString() : QStringLiteral("The Core expected this box to be on or off.");
+        }
+        for (int i = 0; i < PaBandCorrection::kBandCount; ++i) {
+            if (name.compare(bandKeyName(static_cast<Band>(i)), Qt::CaseInsensitive) == 0) {
+                return within(PaBandCorrection::kMinimum, PaBandCorrection::kMaximum)
+                    ? QString()
+                    : QStringLiteral("Choose a watt meter correction from 0.50 to 2.00.");
+            }
+        }
+        return QStringLiteral("The watt meter has no correction for this band.");
     }
     if (rest.compare(QLatin1String("paCalibration/boardClass"), Qt::CaseInsensitive) == 0) {
         const PaCalBoardClass boardClass = paCalBoardClassFor(model);
@@ -16006,6 +16026,8 @@ StationCapabilities StationServer::buildCapabilitiesFor(SessionTransport* transp
                 peerGetsFeatureProperties(transport, QByteArrayLiteral("anfTuning")) ? 1 : 0;
             caps.apfShapeVersion =
                 peerGetsFeatureProperties(transport, QByteArrayLiteral("apfShape")) ? 1 : 0;
+            caps.wattMeterCorrectionVersion =
+                peerGetsFeatureProperties(transport, QByteArrayLiteral("wattMeterCorrection")) ? 1 : 0;
             caps.rxMeterStampsVersion =
                 peerGetsFeatureProperties(transport, QByteArrayLiteral("rxMeterStamps")) ? 1 : 0;
             caps.usbBcdVersion = peerGetsFeatureProperties(transport, QByteArrayLiteral("usbBcd"))

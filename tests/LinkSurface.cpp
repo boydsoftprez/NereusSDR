@@ -844,6 +844,9 @@ std::optional<QList<QByteArray>> liveSessionWire(
                                   // The CW peak filter's shape:
                                   // apfShapeVersion and each slice's three.
                                   {"apfShape", 1},
+                                  // The watt meter correction:
+                                  // wattMeterCorrectionVersion.
+                                  {"wattMeterCorrection", 1},
                                   {"hfAuto", 1}, {"audioTools", 1}, {"usbBcd", 1},
                                   {"nnrLoadWarning", 1},
                                   // NSDC v2: displayCodecVersion and the
@@ -974,6 +977,9 @@ QJsonArray captureCapabilities()
     caps.anfTuningVersion = 1;
     // The CW peak filter's shape: sent to a peer that declared apfShape.
     caps.apfShapeVersion = 1;
+    // The watt meter correction: sent to a peer that declared
+    // wattMeterCorrection.
+    caps.wattMeterCorrectionVersion = 1;
     // Capture the maximum negotiated surface. An individual Core can
     // omit the optional providers in its StationServer capabilities.
     caps.hfAutoVersion = 1;

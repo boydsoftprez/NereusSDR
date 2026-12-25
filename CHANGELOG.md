@@ -45,6 +45,14 @@
 
 ### Transmit
 
+- **Watt Meter Correction by Band** in **Setup > PA > Watt Meter** sets what
+  the watts shown are multiplied by on each band, 160 to 6 m, from 0.50 to
+  2.00. The Anvelina PRO III reads high on the low bands and now starts with
+  0.91 on 160 m, 0.92 on 80 m and 0.96 on 40 m; every other radio starts with
+  1.00. The method and the values are Yurij's (EU2AV). SWR and the power you
+  transmit do not change. If you had already changed the calibration points on
+  that page, every band stays at 1.00 until you change it or press **Reset to
+  defaults**.
 - The **TX** gain slider on the VAX panel now sets the level of the audio you
   transmit from VAX. It did nothing before. If yours was saved below 100%,
   you will see less drive after this update. Raise the slider to get it

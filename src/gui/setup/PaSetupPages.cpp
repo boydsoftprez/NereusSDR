@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - Watt Meter: the correction for each band and "Reset to
+//                 defaults"; PA Values' raw forward watts take it. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-05-02 — Original implementation.  PA top-level category for
 //                 Setup IA reshape Phase 2.  AI-assisted transformation
 //                 via Anthropic Claude Code.
@@ -1723,6 +1726,7 @@ PaWattMeterPage::PaWattMeterPage(RadioModel* model, QWidget* parent)
         if (!model->ownsLocalDsp()) {
             setTransmitSettingsPermittedAt(6, false, QString());
         }
+        buildBandCorrection(model);
     }
 
     // ── chkPAValues "Show PA Values page" toggle ────────────────────────────
@@ -1777,6 +1781,107 @@ PaWattMeterPage::PaWattMeterPage(RadioModel* model, QWidget* parent)
     contentLayout()->insertWidget(contentLayout()->count() - 1, m_resetPaValuesButton);
 }
 
+void PaWattMeterPage::buildBandCorrection(RadioModel* radio)
+{
+    auto* ctrl = &radio->calibrationControllerMutable();
+    m_correctionGroup = new QGroupBox(tr("Watt Meter Correction by Band"), this);
+    m_correctionGroup->setObjectName(QStringLiteral("wattMeterCorrectionGroup"));
+    auto* layout = new QVBoxLayout(m_correctionGroup);
+    layout->setContentsMargins(8, 8, 8, 8);
+    layout->setSpacing(8);
+
+    auto* note = new QLabel(tr(
+        "The watts shown on a band are multiplied by its number, so they can match a "
+        "wattmeter you trust. Below 1.00 lowers the reading. Forward and reflected power "
+        "change together, so SWR stays the same, and so does the power you transmit.\n"
+        "To set a band, put 1.00 in its box and transmit into a dummy load. Divide your "
+        "wattmeter's watts by the watts shown in NereusSDR and enter the result."),
+        m_correctionGroup);
+    note->setWordWrap(true);
+    layout->addWidget(note);
+
+    // Four bands to a row, so all eleven fit without scrolling sideways.
+    constexpr int kBandsPerRow = 4;
+    auto* grid = new QGridLayout;
+    grid->setHorizontalSpacing(8);
+    grid->setVerticalSpacing(6);
+    for (int i = 0; i < PaBandCorrection::kBandCount; ++i) {
+        const Band band = static_cast<Band>(i);
+        auto* spin = new QDoubleSpinBox(m_correctionGroup);
+        spin->setObjectName(QStringLiteral("wattMeterCorrection%1").arg(bandKeyName(band)));
+        spin->setRange(PaBandCorrection::kMinimum, PaBandCorrection::kMaximum);
+        spin->setSingleStep(PaBandCorrection::kStep);
+        spin->setDecimals(PaBandCorrection::kDecimals);
+        spin->setKeyboardTracking(false);
+        spin->setAccessibleName(tr("Watt meter correction, %1").arg(bandLabel(band)));
+        const int row = i / kBandsPerRow;
+        const int column = (i % kBandsPerRow) * 2;
+        auto* label = new QLabel(bandLabel(band), m_correctionGroup);
+        label->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        label->setBuddy(spin);
+        grid->addWidget(label, row, column);
+        grid->addWidget(spin, row, column + 1);
+        m_correctionSpins[static_cast<std::size_t>(i)] = spin;
+        m_correctionLabels[static_cast<std::size_t>(i)] = label;
+        connect(spin, &QDoubleSpinBox::valueChanged, this, [ctrl, band](double k) {
+            ctrl->setWattMeterCorrection(band, k);
+            ctrl->save();
+        });
+    }
+    grid->setColumnStretch(kBandsPerRow * 2, 1);
+    layout->addLayout(grid);
+
+    m_correctionResetButton = new QPushButton(tr("Reset to defaults"), m_correctionGroup);
+    m_correctionResetButton->setObjectName(QStringLiteral("wattMeterCorrectionReset"));
+    m_correctionResetButton->setAutoDefault(false);
+    connect(m_correctionResetButton, &QPushButton::clicked, this, [ctrl]() {
+        ctrl->resetWattMeterCorrections();
+        ctrl->save();
+    });
+    layout->addWidget(m_correctionResetButton, 0, Qt::AlignLeft);
+    contentLayout()->insertWidget(contentLayout()->count() - 1, m_correctionGroup);
+
+    connect(ctrl, &CalibrationController::wattMeterCorrectionsChanged,
+            this, &PaWattMeterPage::refreshBandCorrection);
+    connect(radio, &RadioModel::wattMeterCorrectionAvailabilityChanged,
+            this, &PaWattMeterPage::refreshBandCorrection);
+    refreshBandCorrection();
+}
+
+void PaWattMeterPage::refreshBandCorrection()
+{
+    RadioModel* const radio = model();
+    if (radio == nullptr || m_correctionGroup == nullptr) {
+        return;
+    }
+    const CalibrationController& ctrl = radio->calibrationController();
+    QString reason = radio->wattMeterCorrectionUnavailableReason();
+    const bool coreHasIt = reason.isEmpty();
+    if (coreHasIt && !m_paTablePermitted) {
+        reason = m_paTableReason;
+    } else if (coreHasIt && !ctrl.hasRadio()) {
+        reason = tr("Connect to a radio to change this.");
+    }
+    for (int i = 0; i < PaBandCorrection::kBandCount; ++i) {
+        QDoubleSpinBox* spin = m_correctionSpins[static_cast<std::size_t>(i)];
+        const Band band = static_cast<Band>(i);
+        const QSignalBlocker blocker(spin);
+        // An older Core corrects nothing.
+        spin->setValue(coreHasIt ? ctrl.wattMeterCorrection(band) : PaBandCorrection::kNone);
+        spin->setEnabled(reason.isEmpty());
+        // The band's name dims with its box, as the rows above do.
+        m_correctionLabels[static_cast<std::size_t>(i)]->setEnabled(reason.isEmpty());
+        spin->setToolTip(reason.isEmpty()
+            ? tr("The watts shown on %1 are multiplied by this number.").arg(bandLabel(band))
+            : reason);
+    }
+    m_correctionResetButton->setEnabled(reason.isEmpty());
+    m_correctionResetButton->setToolTip(reason.isEmpty()
+        ? tr("Puts back the numbers this radio starts with. An Anvelina PRO III starts "
+             "with 0.91 on 160 m, 0.92 on 80 m and 0.96 on 40 m. Everything else is 1.00.")
+        : reason);
+}
+
 // Phase 8 (#167) — PaWattMeterPage capability gate.
 //
 // From Thetis comboRadioModel_SelectedIndexChanged (setup.cs:19812-20310
@@ -1797,9 +1902,11 @@ void PaWattMeterPage::setTransmitSettingsPermittedAt(int version, bool permitted
     if (version != 6 || !m_paCalGroup) {
         return;
     }
-    gateTransmitControls({m_paCalGroup}, permitted,
-                         reason.isEmpty() ? IStationLink::transmitSettingsUnavailableReason()
-                                          : reason);
+    m_paTablePermitted = permitted;
+    m_paTableReason = reason.isEmpty() ? IStationLink::transmitSettingsUnavailableReason()
+                                       : reason;
+    gateTransmitControls({m_paCalGroup}, permitted, m_paTableReason);
+    refreshBandCorrection();
 }
 
 void PaWattMeterPage::applyCapabilityVisibility(const BoardCapabilities& caps)
@@ -1810,6 +1917,9 @@ void PaWattMeterPage::applyCapabilityVisibility(const BoardCapabilities& caps)
     // editor and there is nothing to calibrate without an integrated PA.
     if (m_paCalGroup) {
         m_paCalGroup->setVisible(caps.hasPaProfile);
+    }
+    if (m_correctionGroup) {
+        m_correctionGroup->setVisible(caps.hasPaProfile);
     }
     if (m_showPaValuesCheck) {
         m_showPaValuesCheck->setVisible(caps.hasPaProfile);
@@ -2084,7 +2194,8 @@ PaValuesPage::PaValuesPage(RadioModel* model, QWidget* parent)
                 [this, hpsdrModel](quint16 fwdRaw, quint16 revRaw,
                                    quint16 /*exciterRaw*/, quint16 /*userAdc0*/,
                                    quint16 /*userAdc1*/,   quint16 /*supply*/) {
-                    applyRawAdc(hpsdrModel, fwdRaw, revRaw);
+                    applyRawAdc(hpsdrModel, fwdRaw, revRaw,
+                                this->model()->rawForwardPowerWatts(fwdRaw));
                 });
 
         connect(conn, &RadioConnection::adcOverflow, this,
@@ -2123,7 +2234,8 @@ PaValuesPage::PaValuesPage(RadioModel* model, QWidget* parent)
                 if (coreSendsTransmitReadings() && m_coreReadingsShown) {
                     applyRawAdc(model->hardwareProfile().model,
                                 static_cast<quint16>(std::clamp<qint64>(coreTx->forwardAdcRaw(), 0, 65535)),
-                                static_cast<quint16>(std::clamp<qint64>(coreTx->reflectedAdcRaw(), 0, 65535)));
+                                static_cast<quint16>(std::clamp<qint64>(coreTx->reflectedAdcRaw(), 0, 65535)),
+                                coreRawForwardWatts());
                 }
             });
         }
@@ -2162,7 +2274,21 @@ void PaValuesPage::applyPowerReadings(double fwdW, double revW, double swr)
     }
 }
 
-void PaValuesPage::applyRawAdc(HPSDRModel hpsdrModel, quint16 fwdRaw, quint16 revRaw)
+double PaValuesPage::coreRawForwardWatts()
+{
+    RadioModel* const radio = model();
+    const TransmitState* tx = radio->stationTransmitState();
+    // A Core at txReadingsVersion 2 sends the watts, corrected as its other
+    // readings are; an older one corrects nothing.
+    if (radio->stationTxReadingsVersion() >= 2) {
+        return tx->forwardRawPowerWatts();
+    }
+    return scaleFwdPowerWatts(radio->hardwareProfile().model,
+                              static_cast<quint16>(std::clamp<qint64>(tx->forwardAdcRaw(), 0, 65535)));
+}
+
+void PaValuesPage::applyRawAdc(HPSDRModel hpsdrModel, quint16 fwdRaw, quint16 revRaw,
+                               double rawWatts)
 {
     if (m_fwdAdcLabel) {
         m_fwdAdcLabel->setValue(QString::number(fwdRaw));
@@ -2174,11 +2300,11 @@ void PaValuesPage::applyRawAdc(HPSDRModel hpsdrModel, quint16 fwdRaw, quint16 re
     // PaTelemetryScaling::scaleFwdPowerWatts (Phase 1B).
     // From Thetis console.cs computeAlexFwdPower
     // [v2.10.3.13] — the raw alex_fwd shown on
-    // textPAFwdPower at console.cs:24670.
+    // textPAFwdPower at console.cs:24670. The band's watt meter correction
+    // is in it (RadioModel::rawForwardPowerWatts).
     if (m_fwdRawLabel) {
-        const double watts = scaleFwdPowerWatts(hpsdrModel, fwdRaw);
         m_fwdRawLabel->setValue(
-            QString::number(watts, 'f', 2)
+            QString::number(rawWatts, 'f', 2)
             + QStringLiteral(" W"));
     }
     // Phase 5B (#167) — FWD/REV voltage labels.  Both use
@@ -2245,7 +2371,7 @@ void PaValuesPage::refreshCoreTransmitReadings()
         return static_cast<quint16>(std::clamp<qint64>(v, 0, 65535));
     };
     applyRawAdc(radio->hardwareProfile().model, rawOf(tx->forwardAdcRaw()),
-                rawOf(tx->reflectedAdcRaw()));
+                rawOf(tx->reflectedAdcRaw()), coreRawForwardWatts());
     refreshCoreAdcOverload();
     // R-R3-32: each says it is the Core's.
     for (MetricLabel* label : labels) {

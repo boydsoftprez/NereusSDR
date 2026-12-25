@@ -9,6 +9,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - The watt meter correction for each band: declares
+//                wattMeterCorrection. J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-12-25 - The CW peak filter's shape: declares apfShape, and keeps it
 //                home on a Core without apfShapeVersion 1. J.J. Boyd
 //                (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -1146,6 +1149,9 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
     // Setup > DSP > CW and the VFO flag show and set each slice's CW peak
     // filter type, bandwidth and gain (apfShapeVersion 1).
     m_declaredFeatures.insert(QByteArrayLiteral("apfShape"), 1);
+    // Setup > PA > Watt Meter shows and sets the watt meter correction for
+    // each band (wattMeterCorrectionVersion 1).
+    m_declaredFeatures.insert(QByteArrayLiteral("wattMeterCorrection"), 1);
     m_declaredFeatures.insert(QByteArrayLiteral("hfAuto"), 1);
     if (auto* input = radioModel ? radioModel->findChild<HfAutoMonitor*>() : nullptr) {
         connect(input, &HfAutoMonitor::readCore, this, [this, input] {
@@ -2492,6 +2498,7 @@ void StationClient::attachTransport(SessionTransport* transport, const QString& 
     m_capabilities.radeStatusVersion = 0;
     m_capabilities.anfTuningVersion = 0;
     m_capabilities.apfShapeVersion = 0;
+    m_capabilities.wattMeterCorrectionVersion = 0;
     if (m_radioModel) {
         m_radioModel->setStationRadeAutoEnabled(false);
         m_radioModel->setStationRadeV2Enabled(false);
@@ -2726,6 +2733,7 @@ void StationClient::endSession(const QString& reason, bool attemptReconnect,
     m_capabilities.radeStatusVersion = 0;
     m_capabilities.anfTuningVersion = 0;
     m_capabilities.apfShapeVersion = 0;
+    m_capabilities.wattMeterCorrectionVersion = 0;
     if (m_radioModel) {
         m_radioModel->setStationRadeAutoEnabled(false);
         m_radioModel->setStationRadeV2Enabled(false);

@@ -1139,6 +1139,13 @@ this Core.". `apfEnabled` and `apfTuneHz` need no declaration; the Core holds
 the tune to -250 to 250 Hz. The station does not declare the feature; the
 desktop's remote window does.
 
+**`wattMeterCorrection` 1** (the watt meter correction for each band): the
+client shows and sets the correction the Core applies to its forward and
+reflected watts on each band. A peer at agreed minor 11 that declares it is
+sent `wattMeterCorrectionVersion` (section 6.3). The values are settings
+(section 8), so nothing else on the wire changes for a peer that does not.
+The station does not declare it; the desktop's remote window does.
+
 **`roundtable` 1** (Roundtable plan Task 11): the client shows the Core's
 Roundtable. A peer at agreed minor 11 that declares it, on a Core that runs
 Roundtable, is sent `stationRoundtableVersion` (section 6.3), the
@@ -1360,6 +1367,7 @@ table.
 | `usbBcdVersion` | 1 |
 | `anfTuningVersion` | 1 |
 | `apfShapeVersion` | 1 |
+| `wattMeterCorrectionVersion` | 1 |
 
 <!-- /surface -->
 
@@ -2616,6 +2624,18 @@ client. With no entry a window shows the three controls disabled with "This
 Core does not have these CW peak filter settings. Update the Core to use
 them." and sends no write of them.
 
+**The watt meter correction for each band.** A client at agreed minor 11 that
+declared `wattMeterCorrection` 1 is sent `wattMeterCorrectionVersion`, an
+`i64`, 1, after `apfShapeVersion` (or after the last entry before it when
+that is absent) and before `coreBuildInfo`. At 1 the Core multiplies its
+forward and reflected watts by the transmit band's number before the
+calibration points, so `forwardPowerWatts`, `reflectedPowerWatts` and
+`forwardRawPowerWatts` carry it, and takes the settings
+`hardware/<mac>/paCalibration/bandCorrection/...` (section 8). The raw ADC
+counts and volts do not carry it. With no entry a window shows the boxes
+disabled at 1.00 with "This Core does not have a watt meter correction for
+each band. Update the Core to use it.".
+
 **The display codec.** A client at agreed minor 11 that declared
 `displayCodec` 2 is sent `displayCodecVersion`, an `i64`, 2, while media is
 available and the Core's `RemoteDisplayCodecV2` setting is on, after
@@ -2688,6 +2708,8 @@ available on a Core that is not itself a remote client;
 `rxMeterStampsVersion` only for a peer that declared `rxMeterStamps`;
 `anfTuningVersion` only for a peer that declared `anfTuning`;
 `apfShapeVersion` only for a peer that declared `apfShape`;
+`wattMeterCorrectionVersion` only for a peer that declared
+`wattMeterCorrection`;
 `displayCodecVersion` only for a peer that declared `displayCodec` 2 while
 media is available and the Core's `RemoteDisplayCodecV2` setting is on;
 `stationRoundtableVersion` only for a peer that declared `roundtable` on a
@@ -2909,7 +2931,8 @@ older window sees only the values it was built for.
 | 127 | `manualRadioModel` | `bool` |
 | 128 | `anfTuningVersion` | `i64` |
 | 129 | `apfShapeVersion` | `i64` |
-| 130 | `coreBuildInfo` | `utf8` |
+| 130 | `wattMeterCorrectionVersion` | `i64` |
+| 131 | `coreBuildInfo` | `utf8` |
 
 <!-- /surface -->
 
@@ -6616,7 +6639,11 @@ keys, `hardware/<mac>/pa/...` (the PA profiles: the profile list
 `pa/profile/_names`, each profile `pa/profile/<name>`, and the active
 profile `pa/profile/active`) and `hardware/<mac>/paCalibration/...` (the
 PA forward-power table, `boardClass` and `calPoint1` to `calPoint10`),
-from a peer at agreed minor 11. A taken key, or its removal, applies to
+from a peer at agreed minor 11. The watt meter corrections beside that table,
+`hardware/<mac>/paCalibration/bandCorrection/<band>` (`160m` to `6m`, 0.50 to
+2.00) and `bandCorrection/StartingValues` (`True`: a band with no value has
+the radio's starting one; `False`: 1.00), change only the meter, so one the
+Core takes applies at once, on the air too. A taken key, or its removal, applies to
 the Core's PA profiles or calibration at once, and a window reloads its
 copies of both when those keys change. At `transmitSettingsVersion` 8 the
 same off-air rule holds for Hardware Config's OC transmit pins,

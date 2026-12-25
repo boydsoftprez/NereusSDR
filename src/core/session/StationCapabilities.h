@@ -383,6 +383,13 @@ struct StationCapabilities {
     /// whose hello declared `apfShape` 1. 0 (absent): the controls are
     /// disabled.
     int apfShapeVersion = 0;
+    /// The watt meter correction for each band: 1 means the Core corrects
+    /// its forward and reflected watts for the band and takes the
+    /// `hardware/<mac>/paCalibration/bandCorrection/` settings. Sent after
+    /// apfShapeVersion and before coreBuildInfo, only to a peer at minor 11
+    /// whose hello declared `wattMeterCorrection` 1. 0 (absent): the
+    /// controls are disabled.
+    int wattMeterCorrectionVersion = 0;
     /// ProtocolVersion as an integer: 1 or 2. 0: not reported.
     int radioProtocol = 0;
     /// The radio's LAN address as the Core sees it. Empty: not reported.

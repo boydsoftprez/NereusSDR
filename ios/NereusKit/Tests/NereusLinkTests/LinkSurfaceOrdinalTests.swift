@@ -29,6 +29,8 @@
 //   coreBuildInfo at 123. Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
 // 2026-12-18: Pin RADE receive selection after the receive leveler.
 //   J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+// 2026-12-25: The watt meter correction: wattMeterCorrectionVersion at 129,
+//   coreBuildInfo at 130. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-12-25: The CW peak filter: apfShapeVersion at 128, coreBuildInfo at 129.
 //   J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-12-25: The automatic notch: anfTuningVersion at 127, coreBuildInfo at 128,
@@ -51,7 +53,7 @@ import Testing
 
     @Test func newestCapabilitiesSitWhereTheSurfacePinsThem() throws {
         let capabilities = try #require(try Self.surface()["capabilities"] as? [[String: Any]])
-        #expect(capabilities.count == 130)
+        #expect(capabilities.count == 131)
         #expect(capabilities[69]["value"] == nil, "The loopback capture cannot advertise a live TX watch value")
         // The merged b44d638 surface inserts diversityControlVersion after
         // diversityPatternVersion. Capture b20ad1186 also includes the existing
@@ -131,7 +133,8 @@ import Testing
             (126, "manualRadioModel", "bool"),
             (127, "anfTuningVersion", "i64"),
             (128, "apfShapeVersion", "i64"),
-            (129, "coreBuildInfo", "utf8"),
+            (129, "wattMeterCorrectionVersion", "i64"),
+            (130, "coreBuildInfo", "utf8"),
         ]
         // Core trunk b26112687: sliceAccessVersion reads 3 (the Core's own
         // slice can be taken); nothing moved.
@@ -151,7 +154,7 @@ import Testing
         #expect((capabilities[124]["value"] as? NSNumber)?.intValue == 1)
         #expect((capabilities[125]["value"] as? NSNumber)?.intValue == 1)
         #expect(capabilities[126]["value"] as? Bool == true)
-        #expect(Set(capabilities.compactMap { $0["name"] as? String }).count == 130)
+        #expect(Set(capabilities.compactMap { $0["name"] as? String }).count == 131)
         for entry in expected {
             try #require(capabilities.count > entry.index)
             #expect(capabilities[entry.index]["name"] as? String == entry.name, "\(entry.name)")

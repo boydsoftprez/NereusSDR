@@ -186,6 +186,7 @@
 #include "gui/SetupPage.h"
 
 #include "core/HpsdrModel.h"
+#include "core/PaBandCorrection.h"
 #include "models/Band.h"
 #include "gui/NereusGuiExport.h"
 
@@ -556,7 +557,19 @@ signals:
     void showPaValuesPageChanged(bool shown);
 
 private:
+    // The watt meter correction for each band (CalibrationController::
+    // wattMeterCorrection), with "Reset to defaults".
+    void buildBandCorrection(RadioModel* radio);
+    void refreshBandCorrection();
+
     PaCalibrationGroup* m_paCalGroup{nullptr};
+    QGroupBox*          m_correctionGroup{nullptr};
+    std::array<QDoubleSpinBox*, PaBandCorrection::kBandCount> m_correctionSpins{};
+    std::array<QLabel*, PaBandCorrection::kBandCount> m_correctionLabels{};
+    QPushButton*        m_correctionResetButton{nullptr};
+    // transmitSettingsVersion 6 in a remote window, and why not.
+    bool                m_paTablePermitted{true};
+    QString             m_paTableReason;
     QCheckBox*          m_showPaValuesCheck{nullptr};
     QPushButton*        m_resetPaValuesButton{nullptr};
 };
@@ -710,7 +723,11 @@ private:
     // samples) and a remote window's (the Core's `txState`, scaled here with
     // the Core's radio model exactly as the local page scales its own).
     void applyPowerReadings(double fwdW, double revW, double swr);
-    void applyRawAdc(HPSDRModel hpsdrModel, quint16 fwdRaw, quint16 revRaw);
+    // rawWatts: the forward watts before the calibration points, with the
+    // band's correction (RadioModel::rawForwardPowerWatts).
+    void applyRawAdc(HPSDRModel hpsdrModel, quint16 fwdRaw, quint16 revRaw, double rawWatts);
+    // The same from a remote window's Core.
+    double coreRawForwardWatts();
     // A remote window: whether its Core sends these readings
     // (txReadingsVersion 1), and the page's copy of them.
     bool coreSendsTransmitReadings();

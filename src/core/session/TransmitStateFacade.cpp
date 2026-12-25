@@ -315,7 +315,7 @@ void TransmitState::refreshAdcRaw()
     const qint64 forward = raw.forward;
     const qint64 reflected = raw.reflected;
     const HPSDRModel model = m_model->hardwareProfile().model;
-    const double rawPower = scaleFwdPowerWatts(model, raw.forward);
+    const double rawPower = m_model->rawForwardPowerWatts(raw.forward);
     const double forwardVolts = scaleFwdRevVoltage(model, raw.forward);
     const double reflectedVolts = scaleFwdRevVoltage(model, raw.reflected);
     if (forward == m_forwardAdcRaw && reflected == m_reflectedAdcRaw
