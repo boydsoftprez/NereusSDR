@@ -452,7 +452,9 @@ private struct PaProfileCell: View {
     @Environment(\.valuePadHost) private var pads
     private var id: String { "\(control.id).band\(row.band).\(column.id)" }
     private var help: String { column.tooltip.replacingOccurrences(of: "%1", with: row.label) }
-    private var editable: Bool { reason == nil && value != nil }
+    private var editable: Bool {
+        reason == nil && value != nil && column.availability?.enabled != false
+    }
 
     init(control: SetupDescription.Control, category: String, dispatcher: SetupControlDispatcher,
          row: SetupDescription.PaRow, column: SetupDescription.PaColumn, value: SetupValue?, reason: String?, compact: Bool) {

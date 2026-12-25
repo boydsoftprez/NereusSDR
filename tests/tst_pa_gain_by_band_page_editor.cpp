@@ -115,7 +115,7 @@ private slots:
     void delete_button_refuses_last_remaining_profile();
     void delete_button_removes_other_profile();
     void reset_defaults_regenerates_canonical_values();
-    void auto_cal_checkbox_present_and_toggleable();
+    void auto_cal_checkbox_present_disabled_and_unchecked();
     void warning_label_visible_when_profile_diverges();
     void gain_spinbox_bounds_match_thetis_minimum_38_8();  // issue #199
     void on_air_locks_profiles_and_other_bands_like_thetis();
@@ -470,10 +470,9 @@ void TstPaGainByBandPageEditor::reset_defaults_regenerates_canonical_values()
 }
 
 // ---------------------------------------------------------------------------
-// 12. Auto-calibrate checkbox is present and toggleable. Phase 7 wires the
-//     actual sweep flow; Phase 6 only verifies the checkbox renders.
+// 12. Auto-calibrate checkbox is present, disabled with a reason, and off.
 // ---------------------------------------------------------------------------
-void TstPaGainByBandPageEditor::auto_cal_checkbox_present_and_toggleable()
+void TstPaGainByBandPageEditor::auto_cal_checkbox_present_disabled_and_unchecked()
 {
     RadioModel model;
     primeModelWithProfiles(model);
@@ -484,10 +483,9 @@ void TstPaGainByBandPageEditor::auto_cal_checkbox_present_and_toggleable()
     QVERIFY2(check != nullptr,
              "PaGainByBandPage must own a chkAutoPACalibrate checkbox");
 
-    check->setChecked(true);
-    QVERIFY(check->isChecked());
-    check->setChecked(false);
+    QVERIFY(!check->isEnabled());
     QVERIFY(!check->isChecked());
+    QVERIFY(!check->toolTip().isEmpty());
 }
 
 // ---------------------------------------------------------------------------
@@ -602,8 +600,8 @@ void TstPaGainByBandPageEditor::on_air_locks_profiles_and_other_bands_like_theti
         const Band band = static_cast<Band>(n);
         const bool open = (band == txBand);
         QCOMPARE(page.gainSpinForTest(band)->isEnabled(), open);
-        QCOMPARE(page.maxPowerSpinForTest(band)->isEnabled(), open);
-        QCOMPARE(page.useMaxPowerCheckForTest(band)->isEnabled(), open);
+        QVERIFY(!page.maxPowerSpinForTest(band)->isEnabled());
+        QVERIFY(!page.useMaxPowerCheckForTest(band)->isEnabled());
         for (int step = 0; step < PaGainByBandPage::kAutoCalDriveSteps; ++step) {
             QCOMPARE(page.adjustSpinForTest(band, step)->isEnabled(), open);
         }

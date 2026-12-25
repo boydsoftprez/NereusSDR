@@ -3604,20 +3604,9 @@ target_compile_definitions(tst_pa_values_page_gap_fill PRIVATE NEREUS_BUILD_TEST
 nereus_add_test(tst_pa_gain_by_band_page_editor)
 target_compile_definitions(tst_pa_gain_by_band_page_editor PRIVATE NEREUS_BUILD_TESTS)
 
-# ── Phase 7 of #167: PaGainByBandPage auto-cal sweep state machine ──────────
-# Verifies the auto-cal sweep state machine wired to the chkAutoPACalibrate
-# checkbox added in Phase 6. The sweep iterates HF bands (160m..6m) x drive
-# levels (10/20/.../90), engages TUNE at each step, reads calibrated FWD
-# power via PaCalProfile::interpolate(), computes the gain delta from
-# observed-vs-target, and writes new gain values into the active PaProfile.
-# Mirrors Thetis CalibratePAGain at console.cs:10228-10387 [v2.10.3.13]
-# (HF-only band loop) and chkAutoPACalibrate_CheckedChanged at
-# setup.cs:15683-15698 [v2.10.3.13] (panel toggle).
-# Tests cover: initial Idle state, toggle starts sweep, state transitions
-# across bands, profile gain values updated, safety abort on over-power,
-# user cancel halts cleanly (no partial writes), completion writes profile
-# via PaProfileManager, settle timer dispatches readings, cancel during
-# initialization, HF-only sweep skips VHF/GEN/WWV/XVTR.
+# ── PA Gain: Auto-Calibrate, Max W and Use Max are disabled ──────────────────
+# A forward power reading with the page open changes no gain table, whatever
+# the Auto-Calibrate box says, and no gate opens the box or the two columns.
 nereus_add_test(tst_pa_gain_by_band_page_auto_cal)
 target_compile_definitions(tst_pa_gain_by_band_page_auto_cal PRIVATE NEREUS_BUILD_TESTS)
 

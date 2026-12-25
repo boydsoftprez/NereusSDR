@@ -435,8 +435,8 @@ void TstRemotePaPages::paKeysRefusedOnTheAirForAWindowThatDoesNotTransmit()
 
 // B5.15: PA Gain in a remote window shows the Core's bank and changes it;
 // the Core's own change shows on the page; on the air a change is refused
-// and the page goes back to the Core's value; auto-calibrate keeps the
-// remote transmit reason.
+// and the page goes back to the Core's value; auto-calibrate stays
+// disabled.
 void TstRemotePaPages::remotePaGainPageShowsAndChangesTheCoresBank()
 {
     Session s(m_securityDir.path(), this, /*coreUsesProcessSettings=*/false);
@@ -459,11 +459,11 @@ void TstRemotePaPages::remotePaGainPageShowsAndChangesTheCoresBank()
     QCOMPARE(gain20->toolTip(), IStationLink::transmitSettingsUnavailableReason());
     page.setTransmitSettingsPermittedAt(6, true, QString());
     page.setTransmitPermitted(false, kTransmitReason);
-    QVERIFY(gain20->isEnabled() && combo->isEnabled() && max20->isEnabled());
+    QVERIFY(gain20->isEnabled() && combo->isEnabled() && !max20->isEnabled());
     QVERIFY(page.newButtonForTest()->isEnabled());
-    // The sweep keys the radio: it keeps the remote transmit reason.
+    // Auto-Calibrate is disabled everywhere, for its own reason.
     QVERIFY(!autoCal->isEnabled());
-    QCOMPARE(autoCal->toolTip(), kTransmitReason);
+    QVERIFY(!autoCal->toolTip().isEmpty() && autoCal->toolTip() != kTransmitReason);
     // A capability pass does not reopen it.
     page.applyCapabilityVisibility(s.window.boardCapabilities());
     QVERIFY(!autoCal->isEnabled());

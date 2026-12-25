@@ -35,6 +35,8 @@ public extension SetupDescription {
         public let range: Range?
         public let decimals: Int?
         public let tooltip: String
+        /// A column the Core describes as disabled on every band, with its reason.
+        public let availability: Availability?
 
         public func fits(_ value: Double) -> Bool {
             guard value.isFinite, let range, let decimals,
@@ -126,8 +128,16 @@ extension SetupDescription {
                 range = Range(minimum: low, maximum: high, step: step)
                 decimals = Int(precision)
             }
+            var availability: Availability?
+            if column["availability"] != nil {
+                guard let source = column["availability"] as? [String: Any],
+                      let enabled = boolean(source["enabled"]), let reason = source["reason"] as? String,
+                      enabled || !reason.isEmpty else { return nil }
+                availability = Availability(enabled: enabled, reason: reason)
+            }
             columns.append(PaColumn(id: expectedId, label: label, field: field, driveStep: driveStep,
-                                    kind: kind, range: range, decimals: decimals, tooltip: tooltip))
+                                    kind: kind, range: range, decimals: decimals, tooltip: tooltip,
+                                    availability: availability))
         }
         return PaProfileGrid(object: "paProfiles", rows: rows, columns: columns)
     }

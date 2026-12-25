@@ -33,6 +33,12 @@
   between words. It only moved its meter before. While it is on, your voice
   goes out up to about 60 ms later at the standard Look Ahead setting. DIGU,
   DIGL, DRM and RADE are not gated. Thanks to Joe Torrey (WD5Y).
+- **Auto-Calibrate** on Setup → PA → PA Gain is grayed out. While ticked, it
+  saved any forward power reading into the gain table, so it could leave the
+  table wrong. If you ever ticked it, check your table. **Reset Defaults**
+  brings back the factory values. Thanks to Joe Torrey (WD5Y).
+- **Max W** and **Use Max** on the same page are grayed out. They never
+  limited power. The RF Power and Tune limits do. Your saved values are kept.
 
 ### Radio control
 

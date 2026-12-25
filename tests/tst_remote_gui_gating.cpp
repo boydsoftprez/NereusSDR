@@ -3602,8 +3602,8 @@ private slots:
 
         // R-R3-49 (parity Task 6): the pages are no longer held whole for
         // remote transmit. Each opens and gates its own Core settings on
-        // transmitSettingsVersion 6; PA Gain's auto-calibrate sweep, which
-        // keys the radio, keeps the transmit permission.
+        // transmitSettingsVersion 6; PA Gain's Auto-Calibrate is disabled
+        // everywhere.
         const QString transmitReason = QStringLiteral(
             "Remote transmit controls are not available from this Core.");
         auto* const notice = dialog.findChild<QLabel*>(
@@ -3633,13 +3633,13 @@ private slots:
         dialog.setTransmitSettingsPermitted(true, QString(), 6);
         QVERIFY(gain20->isEnabled());
         QVERIFY(!autoCal->isEnabled());
-        QCOMPARE(autoCal->toolTip(), transmitReason);
+        QVERIFY(autoCal->toolTip() != transmitReason);
         dialog.setTransmitSettingsPermitted(false, QStringLiteral("The radio is on the air. Try again when it stops."), 6);
         QVERIFY(!gain20->isEnabled());
 
-        // A Core that permits transmit opens the sweep.
+        // Transmit permission does not open Auto-Calibrate.
         dialog.setTransmitPermitted(true);
-        QVERIFY(autoCal->isEnabled());
+        QVERIFY(!autoCal->isEnabled());
 
         // Local direct mode: the same radio's PA pages are live, no reason.
         RadioModel local;

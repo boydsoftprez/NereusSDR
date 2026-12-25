@@ -1498,8 +1498,18 @@ private slots:
                 QVERIFY(SetupDescriptionService::validatePaV14Control(raw.toObject()));
             }
         }
-        QVERIFY(!SetupDescriptionService::fitCategoryForVersion(service.pa(), 19)
-                     .contains("availability"));
+        // Only the two columns nothing reads for power (Max W, Use Max) say
+        // they are disabled; no control or row carries the on-air lock.
+        const auto carriesLock = [](const QJsonObject& control) {
+            if (control.contains("availability")) { return true; }
+            for (const QJsonValue& row : control.value("rows").toArray()) {
+                if (row.toObject().contains("availability")) { return true; }
+            }
+            return false;
+        };
+        for (const QJsonValue& raw : gainRows(service.pa(), 19, false)) {
+            QVERIFY(!carriesLock(raw.toObject()));
+        }
 
         // A band with no PA values (-1): every band is locked.
         service.setPaOnAirState(true, -1);
@@ -1520,7 +1530,7 @@ private slots:
         service.setPaOnAirState(false, -1);
         QCOMPARE(paSpy.count(), 2);
         for (const QJsonValue& raw : gainRows(service.pa(), 20, false)) {
-            QVERIFY(!QJsonDocument(raw.toObject()).toJson().contains("availability"));
+            QVERIFY(!carriesLock(raw.toObject()));
         }
         const quint32 offRevision = service.revision();
         service.noteTransmitHolderChanged();

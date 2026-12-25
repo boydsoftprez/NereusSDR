@@ -82,6 +82,10 @@ import Testing
             #expect(grid.column("gain")?.range == .init(minimum: 38.8, maximum: 100, step: 0.1))
             #expect(grid.column("adjust9")?.range == .init(minimum: -10, maximum: 10, step: 0.1))
             #expect(grid.column("maxPower")?.range == .init(minimum: 0, maximum: 1500, step: 0.1))
+            // Max W and Use Max are kept but limit nothing: disabled, with the reason.
+            #expect(grid.columns.filter { $0.availability?.enabled == false }.map(\.id) == ["maxPower", "useMax"])
+            #expect(grid.column("maxPower")?.availability?.reason
+                    == "Max W does not limit power yet. The RF Power and Tune limits do.")
             #expect(grid.columns.filter { $0.kind == .decimal }.allSatisfy { $0.decimals == 1 })
             #expect(rows.last?.gate?.offAir == (version < 20 ? true : nil))
             guard case .paProfile(let copy)? = rows[2].binding else { Issue.record("Missing Copy binding"); return }
