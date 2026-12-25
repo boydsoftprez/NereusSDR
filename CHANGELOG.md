@@ -78,7 +78,7 @@
   away, loses permission, or another device takes transmit. It needs an
   updated Core. Pressing MOX, TUNE, PTT or a key also ends the run without
   transmitting. Before it starts, it names the antenna port that needs the
-  dummy load.
+  dummy load. Esc stops it from any NereusSDR window.
 - **Copy Bands** on the same page copies the bands you choose from another PA
   profile into the active one. Thanks to Simo (IU3QEZ).
 - The old **Auto-Calibrate** box on that page is gone. While ticked, it saved

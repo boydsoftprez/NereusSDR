@@ -1024,6 +1024,38 @@ private slots:
         QTest::qWait(20);
         QCOMPARE(h.keyCount, 1);
     }
+
+    // A stop that lands inside the key-down itself: the run stays ended, and
+    // a TUNE that keyed all the same is cut.
+    void aStopInsideTheKeyDownStaysStopped_data()
+    {
+        QTest::addColumn<QString>("refusal");
+        QTest::newRow("TUNE refused") << QStringLiteral("TUNE was refused.");
+        QTest::newRow("TUNE keyed") << QString();
+    }
+    void aStopInsideTheKeyDownStaysStopped()
+    {
+        QFETCH(QString, refusal);
+        FakePaHost h;
+        PaGainCalibrationRun run(&h);
+        run.setTimings(fastTimings());
+        h.duringKey = [&]() {
+            run.stopFor(QStringLiteral("Stopped at the bench."));
+            return refusal;
+        };
+        QCOMPARE(run.start({Band::Band20m}), QString());
+        run.go();
+        QCOMPARE(run.state(), State::Done);
+        QCOMPARE(run.message(), QStringLiteral("Stopped at the bench."));
+        QVERIFY(!h.keyed);
+        const int keys = h.keyCount;
+        h.duringKey = nullptr;
+        run.go();
+        QTest::qWait(20);
+        QCOMPARE(h.keyCount, keys);
+        QCOMPARE(h.restoreCount, 1);
+        QCOMPARE(run.state(), State::Done);
+    }
 };
 
 QTEST_MAIN(TestPaGainCalibrationRun)

@@ -61,6 +61,11 @@
 //                dropout at 80 W on 60 m read 0.0 W and the drive was
 //                raised by 3 dB. Simo (IU3QEZ), AI-assisted via Anthropic
 //                Claude Code.
+//   2026-12-25 - A stop inside the key-down stays a stop; the working gains
+//                are written again before each key-down; a held remote
+//                transmit has its own stop reason and never raises the drive;
+//                SWR comes from the powers as measured. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 // --- From console.cs ---
@@ -528,7 +533,21 @@ void PaGainCalibrationRun::keyReading()
         return;
     }
     m_host->setTunePower(band, m_targets.last());
+    // The profile copy can be edited while the run waits: the radio must key
+    // at the gain this run worked out.
+    m_host->saveCopy();
+    if (asked != m_generation || !isActive()) {
+        return;   // one of these ended the run
+    }
     const QString refusal = m_host->keyTune();
+    if (asked != m_generation || !isActive()) {
+        // Stopped inside the key-down, and already put back: only a TUNE that
+        // keyed all the same is left to end.
+        if (m_host->keyOn()) {
+            m_host->cutTune(m_message);
+        }
+        return;
+    }
     if (!refusal.isEmpty()) {
         refuse(refusal);
         return;
@@ -563,6 +582,13 @@ void PaGainCalibrationRun::poll(quint64 generation)
             "Stopped: the calibration profile is no longer the active PA profile."));
         return;
     }
+    // Before any reading: with the RF held, no power is not a PA that needs
+    // more drive.
+    if (m_host->remoteHeld()) {
+        stopWith(QStringLiteral(
+            "Stopped: the connection to the device running the calibration dropped out."));
+        return;
+    }
     // TUNE was turned off by someone else, or a protection dropped it. Never
     // keyed again without a new Go.
     if (!m_host->keyOn()) {
@@ -583,7 +609,7 @@ void PaGainCalibrationRun::poll(quint64 generation)
         const double fwd = m_host->forwardWatts();
         const double rev = m_host->reflectedWatts();
         m_liveForward = fwd;
-        m_liveSwr = swrFrom(fwd, rev);
+        m_liveSwr = swrFrom(m_host->measuredForwardWatts(), m_host->measuredReflectedWatts());
         m_sampleLog.append(QStringLiteral("%1/%2@%3%4")
                                .arg(fwd, 0, 'f', 2)
                                .arg(rev, 0, 'f', 2)

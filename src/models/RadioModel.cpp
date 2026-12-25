@@ -25866,6 +25866,8 @@ void RadioModel::handlePaTelemetry(quint16 fwdRaw, quint16 revRaw,
     const bool inTx = m_forceTxForTest
                        || (m_moxController
                             && m_moxController->state() == MoxState::Tx);
+    m_paMeasuredForwardWatts = inTx ? fwdW : 0.0;
+    m_paMeasuredReflectedWatts = inTx ? revW : 0.0;
     m_radioStatus.setForwardPower(inTx ? fwdWCal : 0.0);
     m_radioStatus.setReflectedPower(inTx ? revWCal : 0.0);
     // P2RadioConnection::processHighPriorityStatus delivers both readings per
