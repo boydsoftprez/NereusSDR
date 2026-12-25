@@ -15,8 +15,8 @@
 //   J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // 2026-11-16: the app declares recordings 1 (recording plan Task 15).
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
-// 2026-12-25: the app declares anfTuning 1, apfShape 1 and
-//   wattMeterCorrection 1. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-25: the app declares anfTuning 1, apfShape 1,
+//   wattMeterCorrection 1 and powerLimits 1. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 /// The `features` object of the app's `hello` (link document section 6.1):
 /// what the Core must know about this app before it sends capabilities.
@@ -285,6 +285,11 @@
 /// for each band, which are the Core's settings. The Core then sends
 /// `wattMeterCorrectionVersion`; without it the page's boxes stay greyed.
 ///
+/// `powerLimits` 1: the app marks each band's limit on RF Power and Tune and
+/// sets it with `setPowerLimit`. The Core then sends `powerLimitsVersion` and
+/// `transmit`'s `limitPowerByBandJson` and `limitTunePowerByBandJson`; a Core
+/// that sends none leaves the limits greyed with the reason.
+///
 /// The app does not declare `paGainCalibration`: it does not run the PA gain
 /// calibration, and PA Gain says where to run it.
 ///
@@ -308,5 +313,6 @@ public enum LinkFeatures {
                                             "tuneDriveSource": 1, "displayCodec": 2,
                                             "roundtable": 2, "remoteCw": 2, "cwSettings": 1, "nnrLoadWarning": 1,
                                             "bandStack": 1, "recordings": 1,
-                                            "anfTuning": 1, "apfShape": 1, "wattMeterCorrection": 1]
+                                            "anfTuning": 1, "apfShape": 1, "wattMeterCorrection": 1,
+                                            "powerLimits": 1]
 }

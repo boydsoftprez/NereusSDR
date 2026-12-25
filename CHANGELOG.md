@@ -171,6 +171,10 @@ an updated Core. With an older one they stay in place, grayed out, and say why.
 - **Watt Meter Correction by Band** is in **Setup > PA > Watt Meter**, as on
   the desktop. A band you have not set reads **Default**, the number the radio
   starts with.
+- **Power limits for each band.** The TX panel has a **Limit** row under **RF
+  Power** and **Tune Pwr** for the band you transmit on, and a red mark on the
+  slider shows where the limit is. **Setup > Transmit > Power** lists both
+  limits for every band.
 - **RX1 preamp** on the **Modes** tab is grayed out and says why on a radio
   that cannot switch it.
 - **FreeDV Reporter spots** can be turned on or off on the band from

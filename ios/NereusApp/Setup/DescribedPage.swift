@@ -124,6 +124,10 @@ struct DescribedPage: View {
                                             tag: section.owner.map { $0 == .station ? .core : .thisPhone })
                         }
                     }
+                    if let main, category == "transmit", pageId == PowerLimitsSection.pageId,
+                       section.title == PowerLimitsSection.after {
+                        PowerLimitsSection(transmit: main.transmit)
+                    }
                     if let main {
                         ForEach(phoneGroups(.after(section.title)), id: \.title) { phone in
                             DisplayPhoneGroupSection(group: phone, main: main)

@@ -51,6 +51,21 @@ final class ReleaseTourUITests: XCTestCase {
         shoot("modes-rx1-preamp-cannot-switch")
 
         // Spot Hub's FreeDV page: its spots on the band, on and off.
+        // The TX panel: each slider's limit on 20 m, its mark and its choices.
+        txPanel(app)
+        let rfLimit = app.buttons["txRfPowerLimit"]
+        show(rfLimit, app, "the RF Power limit")
+        XCTAssertEqual(rfLimit.value as? String, "40")
+        XCTAssertEqual(item(app, "txRfPower").value as? String, "40, limit 40")
+        shoot("tx-panel-limits-set")
+        rfLimit.tap()
+        XCTAssertTrue(app.buttons["At the slider's place (80)"].waitForExistence(timeout: 5))
+        shoot("tx-panel-limit-choices")
+        app.buttons["Off"].firstMatch.tap()
+        XCTAssertTrue(waitUntil { rfLimit.value as? String == "Off" }, "Off left the limit at \(rfLimit.value ?? "nothing")")
+        XCTAssertEqual(item(app, "txRfPower").value as? String, "80")
+        shoot("tx-panel-limit-off")
+
         tools(app)
         open(app, "tools.spotHub")
         shoot("spot-hub")
@@ -87,6 +102,21 @@ final class ReleaseTourUITests: XCTestCase {
         shoot("setup-watt-meter-after-reset")
         setup(app, "PA", "PA Gain")
         paGainCalibration(app, "setup-pa-gain-calibration")
+
+        // Setup's limits for every band.
+        setup(app, "Transmit", "Power")
+        let twenty = app.buttons["powerLimits.tune.20m"]
+        show(item(app, "powerLimits.note"), app, "Power Limits", up: true)
+        shoot("setup-power-limits")
+        show(twenty, app, "the 20m Tune limit")
+        XCTAssertEqual(twenty.value as? String, "55")
+        twenty.tap()
+        app.buttons["Enter a number"].tap()
+        XCTAssertTrue(item(app, "valuePad").waitForExistence(timeout: 5), "Enter a number opened no pad")
+        shoot("setup-power-limits-typing")
+        app.buttons["valuePadCancel"].tap()
+        show(app.buttons["powerLimits.tune.2m"], app, "the last band's limits")
+        shoot("setup-power-limits-last-bands")
     }
 
     @MainActor
@@ -122,6 +152,12 @@ final class ReleaseTourUITests: XCTestCase {
         XCTAssertTrue(says(app, "Update the Core to change this."))
         shoot("modes-rx1-preamp-older-core")
 
+        txPanel(app)
+        show(app.buttons["txRfPowerLimit"], app, "the RF Power limit")
+        XCTAssertFalse(app.buttons["txRfPowerLimit"].isEnabled)
+        XCTAssertTrue(says(app, "This Core cannot set power limits for this app."))
+        shoot("tx-panel-limits-older-core")
+
         tools(app)
         open(app, "tools.spotHub")
         let freedv = app.buttons["spotHub.freeDv"]
@@ -141,6 +177,11 @@ final class ReleaseTourUITests: XCTestCase {
         shoot("setup-watt-meter-older-core")
         setup(app, "PA", "PA Gain")
         paGainCalibration(app, "setup-pa-gain-calibration-older-core")
+        setup(app, "Transmit", "Power")
+        show(item(app, "powerLimits.reason"), app, "Power Limits", up: true)
+        XCTAssertFalse(app.buttons["powerLimits.rfPower.160m"].isEnabled)
+        XCTAssertTrue(says(app, "This Core cannot set power limits for this app."))
+        shoot("setup-power-limits-older-core")
     }
 
     // MARK: Going places
@@ -183,6 +224,19 @@ final class ReleaseTourUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 10), "no row \(id)")
         show(row, app, id)
         row.tap()
+        wait(0.7)
+    }
+
+    /// The TX panel: a drawer over the band on an iPhone; on an iPad it is
+    /// always in the right column.
+    @MainActor
+    private func txPanel(_ app: XCUIApplication) {
+        tab(app, "Panadapter")
+        let button = app.buttons["txPanel"]
+        if button.waitForExistence(timeout: pad ? 1 : 10) {
+            button.tap()
+        }
+        XCTAssertTrue(item(app, "txPanelDrawer").waitForExistence(timeout: 10), "no TX panel")
         wait(0.7)
     }
 
@@ -235,8 +289,9 @@ final class ReleaseTourUITests: XCTestCase {
     @MainActor
     private func show(_ element: XCUIElement, _ app: XCUIApplication, _ name: String, up: Bool = false) {
         let window = app.windows.firstMatch.frame
-        let page = app.descendants(matching: .any)["setupSplitPage"]
-        let area = page.exists && page.isHittable ? page.frame : window
+        // The iPad's Setup page and applet column scroll by themselves.
+        let area = ["setupSplitPage", "appletColumn"].map { item(app, $0) }
+            .first { $0.exists && $0.isHittable }?.frame ?? window
         let low = window.minY + window.height * 0.72
         let high = window.minY + window.height * 0.22
         func drag(from: CGFloat, to: CGFloat) {

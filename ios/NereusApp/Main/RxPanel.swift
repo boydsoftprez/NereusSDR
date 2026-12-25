@@ -353,6 +353,9 @@ struct PanelSliderRow: View {
     /// and no VoiceOver step.
     var greyed = false
     var notConfirmed = false
+    /// The most the slider sends: a red mark on the track, and the number
+    /// stops there. The thumb may stand past it, as on the desktop.
+    var limit: Double? = nil
     let onChange: (Double) -> Void
     /// Told true while a finger holds the slider and false when it lifts or
     /// the touch is taken away (the Display pill's peek).
@@ -378,7 +381,7 @@ struct PanelSliderRow: View {
                 track(width: proxy.size.width)
             }
             .frame(height: height)
-            Text(shown.map { formatted($0) } ?? "")
+            Text(sent.map { formatted($0) } ?? "")
                 .font(.system(size: 12 * textScale).monospacedDigit())
                 .foregroundStyle(ChromeColours.text)
                 .padding(.horizontal, 4)
@@ -400,7 +403,7 @@ struct PanelSliderRow: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibility)
-        .accessibilityValue(shown.map { formatted($0) } ?? "")
+        .accessibilityValue((sent.map { formatted($0) } ?? "") + (limit.map { ", limit \(formatted($0))" } ?? ""))
         .accessibilityAdjustableAction { direction in
             guard let range, let current = value, !greyed else {
                 return
@@ -412,6 +415,11 @@ struct PanelSliderRow: View {
 
     private var shown: Double? {
         gestureDraft.value ?? value
+    }
+
+    /// The number beside the slider: its place, or the limit below it.
+    private var sent: Double? {
+        shown.map { min($0, limit ?? $0) }
     }
 
     private func fraction(_ number: Double) -> Double {
@@ -433,6 +441,14 @@ struct PanelSliderRow: View {
                 .overlay(Circle().strokeBorder(ChromeColours.panel, lineWidth: 3))
                 .frame(width: thumb, height: thumb)
                 .offset(x: x)
+            if let limit {
+                // Where the thumb's middle stands at the limit.
+                Rectangle()
+                    .fill(ChromeColours.powerLimit)
+                    .frame(width: 2, height: 28)
+                    .offset(x: CGFloat(fraction(limit)) * usable + thumb / 2 - 1)
+                    .allowsHitTesting(false)
+            }
         }
         .frame(maxHeight: .infinity)
         .contentShape(Rectangle())

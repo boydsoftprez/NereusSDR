@@ -21,6 +21,8 @@
 // 2026-11-16: Recording plan Task 18, PTT tapped while the Core's voice
 //   keyer sends this phone's message stops the message and keys nothing.
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-25: Power limits for each band (powerLimitsVersion 1).
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Combine
 import Foundation
@@ -112,6 +114,14 @@ final class TransmitModel: ObservableObject {
     /// a Core that sends none.
     @Published private(set) var powerControl = TransmitModel.powerFallback
     @Published private(set) var tuneControl = TransmitModel.powerFallback
+    /// Each band's limit on RF Power and Tune (`powerLimitsVersion` 1).
+    @Published private(set) var powerLimits = PowerLimits()
+    /// The transmit slice's band by the Core's key; nil while no slice here transmits.
+    @Published private(set) var powerLimitBand: String?
+    /// Why no limit can change; nil when they can.
+    @Published private(set) var powerLimitsReason: String?
+    /// The Core's words for a limit it did not take.
+    @Published private(set) var powerLimitProblem: String?
     @Published private(set) var proc = false
     @Published private(set) var vox = false
     /// MON lit: the Core's `monEnabled` is on and the Core has put the
@@ -494,6 +504,8 @@ final class TransmitModel: ObservableObject {
     /// slider (RF Power) and the tune slider (Tune Pwr).
     static let driveSliderSource: Int64 = 0
     static let tuneSliderSource: Int64 = 1
+    /// Setup's fixed power, which no slider's limit holds.
+    static let fixedSource: Int64 = 2
     /// Why a power slider is greyed by the drive sources, in the desktop
     /// TX applet's words (TxApplet::applyDriveSourceGate).
     static let tuneSourceSetupText = "TUNE's drive source is chosen in the desktop's Setup > Transmit > Power."
@@ -1091,6 +1103,68 @@ final class TransmitModel: ObservableObject {
         // write is (StationClient.cpp:1040-1068).
         invoke("setTunePowerForTxBand", [CommandArgument(name: "watts", value: .int(watts))],
                shows: [.init(Self.transmitKey, "tunePowerForTxBand", .int(watts))])
+    }
+
+    // MARK: Power limits
+
+    func control(of slider: PowerLimits.Slider) -> StationCatalog.TransmitRange {
+        slider == .rfPower ? powerControl : tuneControl
+    }
+
+    /// Why the TX panel's Limit row is greyed: no limit can change, or the
+    /// transmit slice is on a band that has none.
+    var powerLimitRowReason: String? {
+        if let powerLimitsReason {
+            return powerLimitsReason
+        }
+        guard let powerLimitBand else {
+            return PowerLimits.noSliceText
+        }
+        return PowerLimits.bands.contains(powerLimitBand) ? nil : PowerLimits.noBandText(powerLimitBand)
+    }
+
+    /// The limit the slider's mark and number show, or nil with none on the
+    /// transmit band. RF Power has none while TUNE or the two-tone test
+    /// sends Setup's fixed power, as on the desktop.
+    func limitInForce(_ slider: PowerLimits.Slider) -> Double? {
+        guard let powerLimitBand else {
+            return nil
+        }
+        if slider == .rfPower,
+           coreTune ? tuneDrivePowerSource == Self.fixedSource
+               : twoToneOn && twoToneDrivePowerSource == Self.fixedSource {
+            return nil
+        }
+        let limit = powerLimits.limit(slider, powerLimitBand)
+        return PowerLimits.holds(limit, on: control(of: slider)) ? Double(limit) : nil
+    }
+
+    /// One band's limit, in slider steps; the slider's top or more is none.
+    /// The Core keeps it and holds its drive to it at once.
+    func setPowerLimit(_ slider: PowerLimits.Slider, band: String, _ limit: Int) {
+        guard powerLimitsReason == nil, PowerLimits.bands.contains(band) else {
+            return
+        }
+        let watts = PowerLimits.holds(limit, on: control(of: slider)) ? max(limit, 0) : PowerLimits.off
+        powerLimitProblem = nil
+        // Each band's own queue: a second band's limit replaces none waiting.
+        invoke(PowerLimits.verb, control: "\(PowerLimits.verb).\(slider.rawValue).\(band)", [
+            CommandArgument(name: "slider", value: .text(slider.rawValue)),
+            CommandArgument(name: "band", value: .text(band)),
+            CommandArgument(name: "watts", value: .int(Int64(watts))),
+        ], shows: [.init(Self.transmitKey, slider.property, .text(powerLimits.json(slider, band, watts)))]) { [weak self] outcome in
+            guard let self, outcome.isCurrent, !outcome.accepted, !outcome.heldForQuestion, !outcome.reason.isEmpty else {
+                return
+            }
+            self.powerLimitProblem = outcome.reason
+        }
+        // The next band's limit is built on this one.
+        set(\.powerLimits, Self.powerLimits(mirror.object(Self.transmitKey)))
+    }
+
+    private static func powerLimits(_ transmit: MirrorObject?) -> PowerLimits {
+        PowerLimits(rfPower: transmit?[PowerLimits.Slider.rfPower.property].text,
+                    tune: transmit?[PowerLimits.Slider.tune.property].text)
     }
 
     func toggleProc() {
@@ -1929,17 +2003,20 @@ final class TransmitModel: ObservableObject {
 
     /// A command that changes a mirrored value, shown at the touch and kept
     /// until the Core answers (``CommandHoldQueue``).
-    private func invoke(_ verb: String, _ arguments: [CommandArgument], shows: [CommandHoldQueue.Shown]) {
+    private func invoke(_ verb: String, control: String? = nil, _ arguments: [CommandArgument],
+                        shows: [CommandHoldQueue.Shown], onOutcome: ((PropertyWriteOutcome) -> Void)? = nil) {
         guard let commands else {
             noteWrite(.notSent)
+            onOutcome?(.notSent)
             return
         }
-        commandHolds.send(verb, shows: shows, invokeWithLate: { late in
+        commandHolds.send(control ?? verb, shows: shows, invokeWithLate: { late in
             try await commands.invokeHeld(verb, arguments: arguments, timeout: .seconds(5), onLateOutcome: { outcome in
                 await MainActor.run { late(outcome) }
             })
         }, onOutcome: { [weak self] outcome in
             self?.noteWrite(PropertyWriteOutcome(outcome))
+            onOutcome?(PropertyWriteOutcome(outcome))
         })
     }
 
@@ -2206,6 +2283,9 @@ final class TransmitModel: ObservableObject {
         let ranges = (catalog ?? slices.catalog)?.board.transmit
         set(\.powerControl, ranges?.power ?? Self.powerFallback)
         set(\.tuneControl, ranges?.tunePowerForTxBand ?? Self.powerFallback)
+        set(\.powerLimits, Self.powerLimits(transmit))
+        let bands = (catalog ?? slices.catalog)?.bands?.map { (id: $0.id, label: $0.label) } ?? []
+        set(\.powerLimitBand, BandStackModel.bandKey(id: slices.entries.first { $0.slice.txSlice }?.band, bands: bands))
         set(\.proc, transmit?["cpdrOn"].flag ?? false)
         let voxWas = vox
         set(\.vox, transmit?["voxEnabled"].flag ?? false)
@@ -2259,6 +2339,9 @@ final class TransmitModel: ObservableObject {
             ? (inhibitWords.isEmpty ? Self.inhibitInputText : inhibitWords) : nil)
         set(\.coreOnAir, radio?["transmitting"].flag == true || transmit?["tune"].flag == true || twoToneOn)
         set(\.micMuted, settingsVersion >= Self.micMutedVersion && transmit?["micMuted"].flag == true)
+        set(\.powerLimitsReason, mirror.isSnapshotComplete && mirror.capabilityVersion(PowerLimits.capability) < 1
+            ? PowerLimits.olderCoreText
+            : settingsReason(1) ?? (mirror.isSnapshotComplete ? nil : SetupControlDispatcher.notConnectedReason))
 
         // The transmit stage meters (JJ, 2026-09-28): the Core's seven
         // readings at `txReadingsVersion` 3, and each one's recent peak,

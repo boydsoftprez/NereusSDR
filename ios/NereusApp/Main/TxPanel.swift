@@ -112,7 +112,8 @@ struct TxPanel: View {
                            range: transmit.powerControl.range, accessibility: "RF power",
                            format: transmit.powerControl.text,
                            greyed: !transmit.settingsEditable(1) || transmit.rfPowerSourceReason != nil,
-                           notConfirmed: transmit.isUnconfirmed("power")) { transmit.setRfPower($0) }
+                           notConfirmed: transmit.isUnconfirmed("power"),
+                           limit: transmit.limitInForce(.rfPower)) { transmit.setRfPower($0) }
                 .accessibilityIdentifier("txRfPower")
                 .accessibilityHint(transmit.rfPowerSourceReason ?? "")
             PanelSliderRow(label: "Tune Pwr", value: transmit.tunePower,
@@ -120,9 +121,17 @@ struct TxPanel: View {
                            format: transmit.tuneControl.text,
                            greyed: !(transmit.settingsEditable(2) && transmit.tunePowerAvailable)
                                || transmit.tunePowerSourceReason != nil,
-                           notConfirmed: transmit.isUnconfirmed("tunePowerForTxBand")) { transmit.setTunePower($0) }
+                           notConfirmed: transmit.isUnconfirmed("tunePowerForTxBand"),
+                           limit: transmit.limitInForce(.tune)) { transmit.setTunePower($0) }
                 .accessibilityIdentifier("txTunePower")
                 .accessibilityHint(transmit.tunePowerSourceReason ?? "")
+            // The most each sends on the transmit band: the desktop's
+            // right-click menu, in the open here.
+            PowerLimitRow(transmit: transmit)
+            if let reason = transmit.powerLimitRowReason, transmit.settingsReason(1) == nil || reason == PowerLimits.olderCoreText {
+                note("Limit: " + reason)
+                    .accessibilityIdentifier("txPowerLimitReason")
+            }
             if let reason = transmit.settingsReason(1) {
                 note("RF Power, Tune Pwr, TX filter and the settings below: " + reason)
                     .accessibilityIdentifier("txSettingsReason")

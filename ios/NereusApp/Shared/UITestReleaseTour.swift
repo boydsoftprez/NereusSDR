@@ -43,6 +43,7 @@ enum UITestReleaseTour: String, Sendable {
                                            ("recordStreamVersion", 2)]
         if self != .older {
             versions += [("anfTuningVersion", 1), ("apfShapeVersion", 1), ("wattMeterCorrectionVersion", 1),
+                         ("powerLimitsVersion", 1),
                          ("stationFreedvVersion", 2)]
         }
         var entries: [LinkMessage.PropertyEntry] = versions.map { .init(name: $0.0, value: .i64($0.1)) }
@@ -90,6 +91,7 @@ enum UITestReleaseTour: String, Sendable {
             .init(ordinal: 69, name: "nnrAvailable", value: .bool(true)),
             .init(ordinal: 72, name: "nnrStandardAvailable", value: .bool(true)),
             .init(ordinal: 73, name: "nnrPremiumAvailable", value: .bool(true)),
+            .init(ordinal: 14, name: "band", value: .enumeration(5)),
             .init(ordinal: 121, name: "anfEnabled", value: .bool(true)),
             .init(ordinal: 130, name: "apfEnabled", value: .bool(true)),
             .init(ordinal: 131, name: "apfTuneHz", value: .i64(0)),
@@ -125,6 +127,7 @@ enum UITestReleaseTour: String, Sendable {
                       .init(name: "freedvReporterHidden", value: .bool(false))]
         }
         var messages: [LinkMessage] = [
+            .objectCreate(transmit),
             .objectCreate(.init(key: "stepAtt", className: "StepAttenuatorFacade", properties: [
                 .init(ordinal: 0, name: "enabled", value: .bool(true)),
                 .init(ordinal: 1, name: "attenuationDb", value: .i64(6)),
@@ -150,7 +153,7 @@ enum UITestReleaseTour: String, Sendable {
         var fields: [LinkMessage.SchemaField] = [.init(ordinal: 0, name: "revision", kind: .i64)]
         var pages: [LinkMessage.PropertyEntry] = [.init(ordinal: 0, name: "revision", value: .i64(1))]
         // The versions the Core sends a phone at description 31.
-        let versions: [(id: String, version: Int)] = [("dsp", 22), ("pa", 20)]
+        let versions: [(id: String, version: Int)] = [("dsp", 22), ("pa", 20), ("transmit", 15)]
         for (id, version) in versions {
             guard let json = Self.description(folder + "/\(id).json", version: version) else {
                 continue
@@ -162,6 +165,23 @@ enum UITestReleaseTour: String, Sendable {
         messages.append(.schema(.init(className: "SetupDescription", fields: fields)))
         messages.append(.objectCreate(.init(key: "setup", className: "SetupDescription", properties: pages)))
         return messages
+    }
+
+    /// The transmit settings: RF Power at 80, past the 20 m limit of 40, and
+    /// the Core's limits.
+    var transmit: LinkMessage.ObjectCreate {
+        var entries: [LinkMessage.PropertyEntry] = [
+            .init(ordinal: 2, name: "power", value: .i64(80)),
+            .init(ordinal: 4, name: "filterLow", value: .i64(100)),
+            .init(ordinal: 5, name: "filterHigh", value: .i64(2900)),
+            .init(ordinal: 28, name: "tunePowerForTxBand", value: .i64(20)),
+            .init(name: "tuneDrivePowerSource", value: .enumeration(1)),
+        ]
+        if self != .older {
+            entries.append(.init(ordinal: 120, name: "limitPowerByBandJson", value: .utf8(Self.limits(["20m": 40]))))
+            entries.append(.init(ordinal: 121, name: "limitTunePowerByBandJson", value: .utf8(Self.limits(["20m": 55]))))
+        }
+        return .init(key: "transmit", className: "TransmitModel", properties: entries)
     }
 
     /// The Core's settings: a number of its own on 20 m, the radio's
@@ -219,7 +239,7 @@ enum UITestReleaseTour: String, Sendable {
                 var section = section
                 section["controls"] = (section["controls"] as? [[String: Any]] ?? []).map { (control: [String: Any]) -> [String: Any] in
                     var control = control
-                    control.removeValue(forKey: "availableOn")
+                    fill(&control)
                     if control["id"] as? String == "pa.gain.table", var gate = control["gate"] as? [String: Any] {
                         // Version 20's table changes on the air too.
                         gate.removeValue(forKey: "offAir")
@@ -232,6 +252,31 @@ enum UITestReleaseTour: String, Sendable {
             return page
         }
         return text(root)
+    }
+
+    /// A row as the Core fills it for a connected radio: the watt meter's
+    /// ten points, a range and the live voltage.
+    private static func fill(_ control: inout [String: Any]) {
+        control.removeValue(forKey: "availableOn")
+        if control.removeValue(forKey: "rangeSource") != nil {
+            let point = (control["id"] as? String)?.components(separatedBy: "calPoint").dropFirst().first.flatMap(Int.init)
+            control["min"] = 0
+            control["max"] = point == nil ? 31 : 120
+            control["step"] = point == nil ? 1 : 0.1
+            if let point {
+                control["label"] = "\(point * 10) W"
+                control["decimals"] = 1
+                control["default"] = Double(point * 10)
+                control["boardClass"] = 1
+            }
+        }
+        if control.removeValue(forKey: "telemetryFor") != nil {
+            control["binding"] = ["telemetry": ["object": "radio", "name": "paVolts"]]
+        }
+    }
+
+    private static func limits(_ set: [String: Int]) -> String {
+        text(Dictionary(uniqueKeysWithValues: PowerLimits.bands.map { ($0, set[$0] ?? PowerLimits.off) })) ?? "{}"
     }
 
     private static var paProfiles: String {

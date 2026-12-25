@@ -47,6 +47,8 @@ enum ChromeColours {
     static let revoke = P.badgeTxBg // danger
     static let revokeBorder = P.redBg // danger
     static let revokeText = P.redText // danger
+    /// The mark at a power slider's limit.
+    static let powerLimit = P.redBorder // danger
 
     // The panels.
     static let panel = P.panelBg // panel treatment's flat ground
