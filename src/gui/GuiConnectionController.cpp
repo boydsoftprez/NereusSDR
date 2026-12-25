@@ -25,6 +25,9 @@
 // 2026-12-25: A radio saved without ever answering is asked what it is before
 // it is connected to. Found by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF),
 // AI-assisted via Anthropic Claude Code.
+// 2026-12-25: A window started with --station for a Core that is not saved
+// connects with the command line's options. J.J. Boyd (KG4VCF), AI-assisted
+// via Anthropic Claude Code.
 
 #include "gui/GuiConnectionController.h"
 #include "gui/ScopedChildWidget.h"
@@ -350,6 +353,19 @@ void GuiConnectionController::attachWindow(MainWindow* window)
                     return std::nullopt;
                 }
                 if (self->m_coreSettings && self->m_coreSettings->ownsTemporaryAdmission(trusted.identityFingerprint)) { return std::nullopt; }
+                if (savedId.isEmpty()) {
+                    // A Core named on the command line and not saved: there
+                    // is no saved entry to compare with. The selection holds
+                    // the command line's options, and the Core's identity
+                    // once this window has learned it.
+                    const StationStartupSelection selection = self->m_sessions.selection();
+                    if (!selection.savedId.isEmpty()
+                        || (self->m_coreSettings && self->m_coreSettings->ownsTemporaryAdmission(
+                                selection.connection.identityFingerprint))) {
+                        return std::nullopt;
+                    }
+                    return selection.connection;
+                }
                 self->observeNetworkGeneration();
                 const auto target = self->m_store.target(savedId);
                 if (!target || incarnation == 0 || self->m_store.targetIncarnation(savedId) != incarnation

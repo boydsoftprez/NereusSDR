@@ -158,6 +158,9 @@
   gray. It also lights when another device on that Core transmits.
 - **AM Mod Monitor** in a remote window says why it has no readings while you
   transmit in a mode other than AM, SAM or DSB. It said NO CARRIER.
+- **Starting with `--station`** connects to a Core you have not saved. The
+  window stayed disconnected and gave no reason. If the token or certificate
+  fingerprint is missing, it now says so.
 
 ## [2026.12.2] - 2026-12-19
 

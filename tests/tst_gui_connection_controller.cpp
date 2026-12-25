@@ -12,6 +12,8 @@
 // J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-12-25: a radio typed in with the model on Auto is asked what it is.
 // J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-25: --station for a Core that is not saved. J.J. Boyd (KG4VCF),
+// AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "UnusedLoopbackPort.h"
@@ -200,6 +202,7 @@ private slots:
     void disconnectCancelsRetryWithoutUsingHighlightedB();
     void connectionsDisconnectReopensConnectionsOnceWithoutDialling();
     void aManualReconnectReadsTheStoresLastAddresses();
+    void commandLineCoreThatIsNotSavedConnects();
     void savedRowShowsLastAuthenticatedAddress();
     void verifiedPathWinnerIsKeptWithoutAnotherSnapshot();
     void persistentLocalChoiceReturnsToEmbeddedCoreWithoutRadioAutoconnect();
@@ -1132,6 +1135,51 @@ void TestGuiConnectionController::aManualReconnectReadsTheStoresLastAddresses()
     controller.shutdown();
 }
 
+// --station for a Core that is not in the saved list. With what it needs it
+// connects, and connects again after Disconnect; with the address alone it is
+// refused with the reason, and nothing is sent to the Core.
+void TestGuiConnectionController::commandLineCoreThatIsNotSavedConnects()
+{
+    LoopbackCores cores;
+    QVERIFY(cores.start());
+    StationStartupRequest request;
+    request.stationSpecified = true;
+    request.connection.url = cores.firstTarget().connection.url;
+    {
+        QSignalSpy dialled(&cores.firstListener, &QWebSocketServer::newConnection);
+        GuiConnectionController controller;
+        controller.start(request);
+        auto* client = controller.sessions()->window()->findChild<StationClient*>();
+        auto* remoteControls =
+            controller.sessions()->window()->findChild<RemoteConnectionController*>();
+        QVERIFY(client && remoteControls);
+        QTRY_VERIFY(client->lastError().contains(QStringLiteral("fingerprint")));
+        QVERIFY(remoteControls->detailText().contains(QStringLiteral("Last failure")));
+        QVERIFY(!client->isConnectionActive());
+        QCOMPARE(dialled.count(), 0);
+        controller.shutdown();
+    }
+
+    request.tokenSpecified = true;
+    request.connection.token = cores.firstServer.token();
+    request.allowUnpinnedSpecified = true;
+    GuiConnectionController controller;
+    controller.start(request);
+    auto* client = controller.sessions()->window()->findChild<StationClient*>();
+    auto* remoteControls =
+        controller.sessions()->window()->findChild<RemoteConnectionController*>();
+    QVERIFY(client && remoteControls);
+    QString why;
+    QVERIFY2(Test::Rendezvous::waitForHandshake(*client, 5000, &why), qPrintable(why));
+    QVERIFY(controller.sessions()->selection().savedId.isEmpty());
+    remoteControls->disconnectFromStation();
+    QTRY_VERIFY(!client->isConnectionActive());
+    QVERIFY(remoteControls->canConnect());
+    remoteControls->connectToStation();
+    QVERIFY2(Test::Rendezvous::waitForHandshake(*client, 5000, &why), qPrintable(why));
+    controller.shutdown();
+}
+
 void TestGuiConnectionController::persistentLocalChoiceReturnsToEmbeddedCoreWithoutRadioAutoconnect()
 {
     LoopbackCores cores;
@@ -1543,6 +1591,7 @@ int main(int argc, char** argv)
            QStringLiteral("disconnectCancelsRetryWithoutUsingHighlightedB"),
            QStringLiteral("connectionsDisconnectReopensConnectionsOnceWithoutDialling"),
            QStringLiteral("aManualReconnectReadsTheStoresLastAddresses"),
+           QStringLiteral("commandLineCoreThatIsNotSavedConnects"),
            QStringLiteral("savedRowShowsLastAuthenticatedAddress"),
            QStringLiteral("verifiedPathWinnerIsKeptWithoutAnotherSnapshot")}},
          {QStringLiteral("typedradio"),
