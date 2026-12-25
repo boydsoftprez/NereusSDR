@@ -289,6 +289,10 @@ MoxController::MoxController(QObject* parent)
     // Set default intervals from Thetis constants.
     // From Thetis console.cs:19718 — private int rf_delay = 30 [v2.10.3.15]
     m_rfDelayTimer.setInterval(kRfDelayMs);
+    // The RF gate and TX channel must not open before rf_delay has
+    // actually elapsed. Windows coarse timers can fire several ms early
+    // (observed +21 ms for a 30 ms interval), so keep this one precise.
+    m_rfDelayTimer.setTimerType(Qt::PreciseTimer);
     // From Thetis console.cs:19690 — private int mox_delay = 10 [v2.10.3.15]
     m_moxDelayTimer.setInterval(kMoxDelayMs);
     // From Thetis console.cs:19700 — private int space_mox_delay = 0 [v2.10.3.15]
