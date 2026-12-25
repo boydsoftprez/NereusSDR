@@ -297,10 +297,11 @@ jobs:
         shell: bash
         env:
           PART: ${{ matrix.part }}
-          # Where part 1's picture tests write what they draw; they draw
-          # and check the same without it.
+          # Where part 1's Modes picture tests write what they draw; they
+          # draw and check the same without it. NEREUS_MAIN_SHOTS writes
+          # every other screen the same way, 1.4 GB of them, so it is left
+          # for a run that needs them.
           TEST_RUNNER_NEREUS_MODES_SHOTS: ${{ runner.temp }}/drawn
-          TEST_RUNNER_NEREUS_MAIN_SHOTS: ${{ runner.temp }}/drawn
         run: |
           mkdir -p "$RUNNER_TEMP/drawn"
           case "$PART" in
