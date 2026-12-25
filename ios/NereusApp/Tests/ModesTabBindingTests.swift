@@ -1860,6 +1860,29 @@ struct ModesTabBindingTests {
         await model.disconnect()
     }
 
+    @Test("every noise reduction label's words fit whole in its group's label column, at the text's own size")
+    func labelsFitTheirColumn() async throws {
+        let (model, _) = try await connected(catalogue: Self.anan, frontEnd: false)
+        #expect(await settle { model.main.modes.noiseReduction != nil })
+        let reductions = try #require(model.main.modes.noiseReduction)
+        let font = UIFont.systemFont(ofSize: 11)
+        var groups: [[String]] = [NnrSettingsSection.settings.map(\.label)]
+        for slot in [NnrSettingsSection.nnrSlot, NnrSettingsSection.anfSlot] + NnrSettingsSection.undescribedSlots {
+            groups.append((reductions[slot] ?? []).map(\.label))
+        }
+        #expect(groups.contains { $0.contains("Suppression") })
+        for labels in groups {
+            let width = ModesChrome.labelWidth(for: labels)
+            #expect(width >= 62 && width <= 100, "\(labels): \(width)")
+            for word in labels.flatMap({ $0.split(separator: " ") }) {
+                let drawn = (String(word) as NSString).size(withAttributes: [.font: font]).width
+                #expect(drawn <= width, "\(word) is \(drawn) wide in \(width)")
+            }
+        }
+        #expect(ModesChrome.labelWidth(for: ["Alpha"]) == 62)
+        await model.disconnect()
+    }
+
     // MARK: No radio tables in the app
 
     @Test("the app's source holds no radio tables: no numeric lists and no radio labels")

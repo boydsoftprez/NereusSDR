@@ -152,6 +152,7 @@ struct NnrSettingsSection: View {
             }
             footer(slot, controls: controls, name: name)
         }
+        .environment(\.panelLabelWidth, ModesChrome.labelWidth(for: controls.map(\.label)))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("modes\(name)SettingsGroup")
     }
@@ -193,6 +194,9 @@ struct NnrSettingsSection: View {
                 }
             }
         }
+        .environment(\.panelLabelWidth, ModesChrome.labelWidth(
+            for: model.noiseReduction?[Self.nnrSlot]?.filter { $0.property != Self.nnrModelProperty }.map(\.label)
+                ?? Self.settings.map(\.label)))
     }
 
     /// Reset, where any of the slot's controls has one, and which settings

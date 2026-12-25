@@ -225,6 +225,10 @@ private struct PanelTextScaleKey: EnvironmentKey {
     static let defaultValue: CGFloat = 1
 }
 
+private struct PanelLabelWidthKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 62
+}
+
 private struct PanelSliderHeightKey: EnvironmentKey {
     static let defaultValue: CGFloat = 30
 }
@@ -233,6 +237,13 @@ extension EnvironmentValues {
     var panelTextScale: CGFloat {
         get { self[PanelTextScaleKey.self] }
         set { self[PanelTextScaleKey.self] = newValue }
+    }
+
+    /// The label column before a row's slider or buttons, 62 points as the
+    /// board's `.lbl`; wider where a group has a longer word.
+    var panelLabelWidth: CGFloat {
+        get { self[PanelLabelWidthKey.self] }
+        set { self[PanelLabelWidthKey.self] = newValue }
     }
 
     var panelSliderHeight: CGFloat {
@@ -367,6 +378,7 @@ struct PanelSliderRow: View {
     @GestureState private var held = false
     @State private var pacer = SliderSendPacer()
     @Environment(\.panelSliderHeight) private var height
+    @Environment(\.panelLabelWidth) private var labelWidth
     @Environment(\.panelTextScale) private var textScale
 
     var body: some View {
@@ -375,7 +387,7 @@ struct PanelSliderRow: View {
                 Text(label)
                     .font(.system(size: 11 * textScale))
                     .foregroundStyle(ChromeColours.textDim)
-                    .frame(width: 62 * textScale, alignment: .leading)
+                    .frame(width: labelWidth * textScale, alignment: .leading)
             }
             GeometryReader { proxy in
                 track(width: proxy.size.width)

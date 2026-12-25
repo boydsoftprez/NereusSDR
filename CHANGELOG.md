@@ -217,6 +217,8 @@ an updated Core. With an older one they stay in place, grayed out, and say why.
   that cannot switch it.
 - **FreeDV Reporter spots** can be turned on or off on the band from
   **Tools > Spot Hub > FreeDV**.
+- The names beside the noise reduction settings on the **Modes** tab no longer
+  break in the middle of a word.
 - **PA Gain Calibration** has its place in **Setup > PA > PA Gain**. The app
   does not run it; the page says where to run it on a computer.
 
