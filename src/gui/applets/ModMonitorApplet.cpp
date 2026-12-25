@@ -9,15 +9,20 @@
 //   2026-09-27   R-IOS-13 / R-R3-49: the Core's readings in a remote
 //                window (txModMonitorVersion 1). J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
+//   2026-12-25   A remote window says why it has no readings outside AM, SAM
+//                and DSB. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                Claude Code.
 // =================================================================
 #include "gui/applets/ModMonitorApplet.h"
 
 #include "core/AppSettings.h"
+#include "core/session/ModMonitorPublisher.h"
 #include "gui/HGauge.h"
 #include "gui/VintageModMeterWidget.h"
 #include "gui/StyleConstants.h"
 #include "gui/styles/WorkspacePreview.h"
 #include "models/RadioModel.h"
+#include "models/SliceModel.h"
 
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -74,6 +79,27 @@ void ModScopeWidget::setVintage(bool on)
     }
 }
 
+void ModScopeWidget::setMessage(const QString& message)
+{
+    if (m_message != message) {
+        m_message = message;
+        update();
+    }
+}
+
+void ModScopeWidget::paintMessage(QPainter& p) const
+{
+    if (m_message.isEmpty()) {
+        return;
+    }
+    QFont f = font();
+    f.setPixelSize(11);
+    p.setFont(WorkspacePreview::readableFont(f));
+    p.setPen(QColor(Style::kTextSecondary));
+    // Clear of the scale labels at the left.
+    p.drawText(rect().adjusted(34, 4, -6, -4), Qt::AlignCenter | Qt::TextWordWrap, m_message);
+}
+
 void ModScopeWidget::paintEvent(QPaintEvent* /*event*/)
 {
     QPainter p(this);
@@ -120,6 +146,7 @@ void ModScopeWidget::paintEvent(QPaintEvent* /*event*/)
             p.drawPath(top);
             p.drawPath(bottom);
         }
+        paintMessage(p);
         return;
     }
     p.fillRect(r, QColor(Style::kInsetBg));
@@ -154,6 +181,7 @@ void ModScopeWidget::paintEvent(QPaintEvent* /*event*/)
     p.drawText(QPointF(r.left() + 3, yFor(-100.0) - 2), QStringLiteral("-100"));
 
     if (m_trace.size() < 2) {
+        paintMessage(p);
         return;
     }
     // Trace.  Map the whole buffer across the width; positive excursions
@@ -205,6 +233,16 @@ QString ModMonitorApplet::notConnectedReason()
     return QStringLiteral("Connect to the Core to see the modulation monitor.");
 }
 
+QString ModMonitorApplet::otherModeReason()
+{
+    return QStringLiteral("The Core sends these readings only in AM, SAM and DSB.");
+}
+
+QString ModMonitorApplet::scopeMessageForTest() const
+{
+    return m_scope ? m_scope->message() : QString();
+}
+
 QString ModMonitorApplet::unavailableReasonForTest() const
 {
     return m_unavailableLabel && !m_available ? m_unavailableLabel->text() : QString();
@@ -227,6 +265,7 @@ void ModMonitorApplet::updateRemoteAvailability()
     m_unavailableLabel->setText(reason);
     m_unavailableLabel->setVisible(!available);
     if (!available) {
+        m_scope->setMessage(QString());
         // No readings to show: blank, never "NO CARRIER".
         applySnapshot(AmModulationAnalyzer::Snapshot{});
         setLamp(m_carrierLamp, QStringLiteral("--"), Style::kInsetBg, Style::kTextInactive,
@@ -546,8 +585,14 @@ void ModMonitorApplet::tick()
         // The Core's snapshot through the local display path; none while the
         // Core sends none (nobody keyed in AM, SAM or DSB).
         if (m_available) {
-            applySnapshot(m_model->stationModMonitorSnapshot(static_cast<int>(m_source))
-                              .value_or(AmModulationAnalyzer::Snapshot{}));
+            const auto reading = m_model->stationModMonitorSnapshot(static_cast<int>(m_source));
+            // Transmitting in another mode: no reading is not "no carrier".
+            const SliceModel* tx = m_model->txBoundSlice();
+            const bool otherMode = !reading && m_model->isTransmitting()
+                && !(tx != nullptr && ModMonitorPublisher::isAmFamily(tx->dspMode()));
+            m_scope->setMessage(otherMode ? otherModeReason() : QString());
+            applySnapshot(reading.value_or(AmModulationAnalyzer::Snapshot{}),
+                          otherMode ? QStringLiteral("--") : QStringLiteral("NO CARRIER"));
         }
         return;
     }
@@ -588,7 +633,8 @@ ModMonitorApplet::DisplayForTest ModMonitorApplet::displayForTest() const
     return d;
 }
 
-void ModMonitorApplet::applySnapshot(const AmModulationAnalyzer::Snapshot& s)
+void ModMonitorApplet::applySnapshot(const AmModulationAnalyzer::Snapshot& s,
+                                    const QString& idleLamp)
 {
     const bool live = s.carrierPresent;
     const double pos = live ? s.posPeakPct : 0.0;
@@ -635,7 +681,7 @@ void ModMonitorApplet::applySnapshot(const AmModulationAnalyzer::Snapshot& s)
     }
 
     if (!live) {
-        setLamp(m_carrierLamp, QStringLiteral("NO CARRIER"), Style::kInsetBg, Style::kTextInactive, Style::kInsetBorder);
+        setLamp(m_carrierLamp, idleLamp, Style::kInsetBg, Style::kTextInactive, Style::kInsetBorder);
     } else if (s.carrierHigh) {
         setLamp(m_carrierLamp, QStringLiteral("CARRIER HIGH"), Style::kRedBg, Style::kRedText, Style::kRedBorder);
     } else if (s.carrierLow) {
