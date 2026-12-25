@@ -212,6 +212,12 @@ void P1FakeRadio::setFirmwareVersion(int fw)
     m_firmwareVersion = fw;
 }
 
+void P1FakeRadio::setBoardByte(int board)
+{
+    QMutexLocker lock(&m_mutex);
+    m_boardByte = board;
+}
+
 // ---------------------------------------------------------------------------
 // onReadyRead — dispatch incoming datagrams
 // ---------------------------------------------------------------------------
@@ -281,12 +287,14 @@ void P1FakeRadio::handleDiscoveryProbe(const QHostAddress& from, quint16 port)
     reply[7] = static_cast<char>(0x22);
     reply[8] = static_cast<char>(0x33);
     int firmware = 0;
+    int board = 0;
     {
         QMutexLocker lock(&m_mutex);
         firmware = m_firmwareVersion;
+        board = m_boardByte;
     }
     reply[9]  = static_cast<char>(firmware & 0xFF);  // configurable fw version (default 72)
-    reply[10] = static_cast<char>(0x06);  // HL2
+    reply[10] = static_cast<char>(board & 0xFF);     // HL2 unless a test says otherwise
     m_socket->writeDatagram(reply, from, port);
 }
 

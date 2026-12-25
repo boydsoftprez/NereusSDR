@@ -1410,6 +1410,10 @@
 //   2026-12-05 - J.J. Boyd (KG4VCF), rotor other-programs plan Task 1: the window's
 //                PstRotatorListener, made at startup and handed to Setup > Rotor. AI-assisted
 //                implementation via Anthropic Claude Code (Opus 5.5).
+//   2026-12-25 - Auto-connect asks a radio that was saved without ever
+//                answering what it is, instead of taking it for a Hermes
+//                Lite. Found by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 /*  MeterManager.cs
@@ -1699,6 +1703,7 @@ warren@wpratt.com
 #include "core/PaTempUnit.h"
 #include "core/RadioStatus.h"
 #include "core/PinnedRadioWait.h"
+#include "core/RadioIdentityCheck.h"
 #include "core/RadioDiscovery.h"
 #include "core/WdspEngine.h"
 #include "core/FFTEngine.h"
@@ -24743,6 +24748,8 @@ bool MainWindow::localDisconnectAvailable() const
 //      also surfaces via RadioModel::autoConnectFailed → MainWindow lambdas.
 //   3b. pinToMac=false → direct connect to saved IP. Arm m_autoConnectInProgress
 //      so RadioConnection::connectFailed is forwarded as autoConnectFailed.
+//      A radio saved without ever answering is asked what it is first
+//      (RadioIdentityCheck); one saved by address alone has no MAC to pin to.
 //
 // m_autoReconnectInProgress gates the disconnect auto-open in onConnectionStateChanged
 // so the background probe does not flash the ConnectionPanel while in flight.
@@ -24795,7 +24802,7 @@ void MainWindow::tryAutoReconnect()
                          << "at" << saved->info.address.toString()
                          << "(pinToMac=" << saved->pinToMac << ")";
 
-    if (saved->pinToMac) {
+    if (saved->pinToMac && !chosenMac.startsWith(QLatin1String("MANUAL:"))) {
         RadioDiscovery* disc = m_radioModel->discovery();
         // Use Fast profile — ~480ms per NIC, shorter than the SafeDefault
         // that the user's manual Start Discovery uses. Only for a scan the
@@ -24892,7 +24899,39 @@ void MainWindow::tryAutoReconnect()
             if (mo != HPSDRModel::FIRST) {
                 ri.modelOverride = mo;
             }
-            m_radioModel->connectToRadio(ri);
+            if (!RadioIdentityCheck::needsAnswer(ri)) {
+                m_radioModel->connectToRadio(ri);
+                return;
+            }
+            m_autoReconnectInProgress = true;
+            auto* check = new RadioIdentityCheck(m_radioModel->discovery(), ri, this);
+            connect(check, &RadioIdentityCheck::answered, this, [this, check](const RadioInfo& info) {
+                check->deleteLater();
+                if (m_shuttingDown || !m_autoReconnectInProgress) { return; }
+                m_autoReconnectInProgress = false;
+                if (m_radioModel->connectionState() != ConnectionState::Disconnected) {
+                    m_radioModel->setAutoConnectInProgress(false);   // the operator was first
+                    return;
+                }
+                AppSettings& settings = AppSettings::instance();
+                settings.saveRadioOnConnect(info);
+                settings.save();
+                m_radioModel->connectToRadio(info);
+            });
+            connect(check, &RadioIdentityCheck::failed, this,
+                    [this, check, chosenMac](const QString& reason) {
+                check->deleteLater();
+                if (m_shuttingDown || !m_autoReconnectInProgress) { return; }
+                m_autoReconnectInProgress = false;
+                m_radioModel->setAutoConnectInProgress(false);
+                if (m_radioModel->connectionState() != ConnectionState::Disconnected) { return; }
+                showConnectionPanel();
+                if (m_connectionPanel) {
+                    m_connectionPanel->highlightMac(chosenMac);
+                }
+                showToast(reason, ToastSeverity::Warning, 8000);
+            });
+            check->start();
         }
     }
 }

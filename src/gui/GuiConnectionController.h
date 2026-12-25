@@ -82,6 +82,10 @@ private:
     void armSelectorDismissal(const QString& localRadioMac = {});
     void reconnectFromSelector();
     void connectTarget(const QString& key);
+    void connectRadio(const RadioInfo& radio);
+    /// For a radio saved without ever answering: asks it what it is, saves
+    /// that and connects, or says it did not answer.
+    void askThenConnectRadio(const RadioInfo& radio);
     void disconnectCurrent();
     void editCore(const QString& id = {});
     void editRadio(const QString& mac = {});

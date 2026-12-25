@@ -28,6 +28,10 @@
 //   2026-10-19 - Editing a known radio keeps its reported firmware numbers
 //                 and receiver count. J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
+//   2026-12-25 - A save with the model on Auto no longer calls the radio a
+//                 Hermes Lite: its board stays unknown until it answers.
+//                 Found by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 /*  frmAddCustomRadio.cs
@@ -77,6 +81,7 @@ mw0lge@grange-lane.co.uk
 #include "AddCustomRadioDialog.h"
 #include "StyleConstants.h"
 #include "core/BoardCapabilities.h"
+#include "core/HardwareProfile.h"
 #include "core/HpsdrModel.h"
 
 #include <QDateTime>
@@ -870,10 +875,11 @@ RadioInfo AddCustomRadioDialog::result() const
     const int userModelInt = m_modelCombo->currentData().toInt();
     info.modelOverride = static_cast<HPSDRModel>(userModelInt);
 
-    // Derive board type and capabilities from model (best-effort for offline saves)
-    const HPSDRHW hw = boardForModel(info.modelOverride == HPSDRModel::FIRST
-                                         ? HPSDRModel::HERMESLITE   // safe default for offline
-                                         : info.modelOverride);
+    // Derive board type and capabilities from the model the operator chose.
+    // On Auto the board is unknown until the radio answers, which it is asked
+    // to do before the first connection (RadioIdentityCheck).
+    const bool autoModel = info.modelOverride == HPSDRModel::FIRST;
+    const HPSDRHW hw = autoModel ? HPSDRHW::Unknown : boardForModel(info.modelOverride);
     info.boardType = hw;
     const BoardCapabilities& caps = BoardCapsTable::forBoard(hw);
     info.adcCount            = caps.adcCount;
@@ -893,8 +899,7 @@ RadioInfo AddCustomRadioDialog::result() const
     // row's top, which spans both protocols on boards that run either.
     info.maxSampleRate = BoardCapsTable::maxSampleRateFor(
         caps, info.protocol,
-        info.modelOverride == HPSDRModel::FIRST ? HPSDRModel::HERMESLITE  // as for hw above
-                                                : info.modelOverride);
+        autoModel ? defaultModelForBoard(hw) : info.modelOverride);
 
     info.firmwareVersion = 0;   // Unknown for manually added radios
     info.inUse           = false;
@@ -905,8 +910,20 @@ RadioInfo AddCustomRadioDialog::result() const
     // and every later connect read the firmware as "—" and the receiver
     // count from the board table. A changed MAC is another radio, whose
     // report this is not.
-    if (!m_probedInfo.macAddress.isEmpty()
-        && info.macAddress == m_probedInfo.macAddress) {
+    // On Auto the board it reported stays too. A board that came from a
+    // model chosen before is no report, so that entry asks the radio again.
+    const bool knownRadio = !m_probedInfo.macAddress.isEmpty()
+        && info.macAddress == m_probedInfo.macAddress;
+    if (knownRadio && autoModel && m_probedInfo.modelOverride == HPSDRModel::FIRST
+        && m_probedInfo.firmwareVersion != 0) {
+        info.boardType            = m_probedInfo.boardType;
+        info.adcCount             = m_probedInfo.adcCount;
+        info.maxReceivers         = m_probedInfo.maxReceivers;
+        info.hasDiversityReceiver = m_probedInfo.hasDiversityReceiver;
+        info.hasPureSignal        = m_probedInfo.hasPureSignal;
+        info.maxSampleRate        = m_probedInfo.maxSampleRate;
+    }
+    if (knownRadio && (!autoModel || info.boardType != HPSDRHW::Unknown)) {
         info.firmwareVersion     = m_probedInfo.firmwareVersion;
         info.firmwareBetaVersion = m_probedInfo.firmwareBetaVersion;
         info.reportedReceivers   = m_probedInfo.reportedReceivers;

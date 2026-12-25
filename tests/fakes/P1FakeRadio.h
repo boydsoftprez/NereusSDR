@@ -101,6 +101,8 @@ public:
 
     // Override the firmware version reported in discovery replies (default: 72).
     void setFirmwareVersion(int fw);
+    // The board byte in discovery replies (default 6, Hermes Lite 2).
+    void setBoardByte(int board);
 
 private:
     // Runs `work` on the fake's thread and returns once it has run.
@@ -140,6 +142,7 @@ private:
     int          m_stopCount{0};
     QList<QByteArray> m_metisCommands;
     quint32      m_ep6Seq{0};
+    int          m_boardByte{0x06};
     int          m_firmwareVersion{72};  // arbitrary default; any value is now valid
 };
 

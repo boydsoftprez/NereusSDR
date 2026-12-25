@@ -52,6 +52,11 @@
   yourself. Connecting, or opening Setup, used to clear them. Opening Setup
   no longer changes the output pins on other radios either. Thanks to Joe
   Torrey (WD5Y).
+- A radio you add by its address while it is off, with the model on
+  **Auto**, is no longer taken for a Hermes Lite. NereusSDR asks the radio
+  what it is before it connects, from the Connect button or by itself at
+  startup. Radios saved this way before are put right the same way. If the
+  radio does not answer, a message says so. Thanks to Joe Torrey (WD5Y).
 
 ### Panadapter and containers
 

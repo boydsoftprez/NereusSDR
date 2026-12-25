@@ -18,6 +18,9 @@
 // 2026-10-22: A saved paired Core's race (first connect and every retry)
 // also dials the addresses it announces on this network, matched by its
 // identity key. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-25: A radio saved without ever answering is asked what it is before
+// it is connected to. Found by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF),
+// AI-assisted via Anthropic Claude Code.
 
 #include "gui/GuiConnectionController.h"
 #include "gui/ScopedChildWidget.h"
@@ -25,6 +28,7 @@
 
 #include "core/AppSettings.h"
 #include "core/HardwareProfile.h"
+#include "core/RadioIdentityCheck.h"
 #include "core/security/ClientDeviceIdentity.h"
 #include "core/security/StationIdentity.h"
 #include "core/session/StationClient.h"
@@ -297,6 +301,12 @@ void GuiConnectionController::attachWindow(MainWindow* window)
         // has to hold the radio's receiver count from the last time it was seen.
         if (AppSettings::instance().refreshRadioReportedReceivers(radio.macAddress,
                                                                   radio.reportedReceivers)) {
+            AppSettings::instance().saveInBackground();
+        }
+        // A radio saved without ever answering is completed from this answer.
+        MainWindow* shown = m_sessions.window();
+        if (shown && shown->radioModel()->connectionState() == ConnectionState::Disconnected
+            && RadioIdentityCheck::completeSavedRadios(radio)) {
             AppSettings::instance().saveInBackground();
         }
         refresh();
@@ -955,18 +965,60 @@ void GuiConnectionController::connectTarget(const QString& key)
             return;
         }
         if (!choose({}, false)) { return; }
-        // Reuse the existing local-radio persistence and connection APIs.
-        AppSettings& settings = AppSettings::instance();
-        const HPSDRModel modelOverride = settings.modelOverride(mac);
+        const HPSDRModel modelOverride = AppSettings::instance().modelOverride(mac);
         if (modelOverride != HPSDRModel::FIRST) { radio.modelOverride = modelOverride; }
-        settings.saveRadioOnConnect(radio);
-        settings.setLastConnected(radio.macAddress);
-        if (!settings.save()) { m_selector->setNotice(tr("The local radio preference could not be saved.")); }
-        if (radio.inUse) { m_selector->setNotice(tr("This radio reports in use; attempting the explicitly selected connection.")); }
-        armSelectorDismissal(radio.macAddress);
-        m_sessions.window()->radioModel()->connectToRadio(radio);
+        // The entry may have been completed since this list was filled.
+        if (saved && RadioIdentityCheck::needsAnswer(radio)) { radio = saved->info; }
+        if (RadioIdentityCheck::needsAnswer(radio)) {
+            askThenConnectRadio(radio);
+        } else {
+            connectRadio(radio);
+        }
     }
     refresh();
+}
+
+void GuiConnectionController::connectRadio(const RadioInfo& radio)
+{
+    // Reuse the existing local-radio persistence and connection APIs.
+    AppSettings& settings = AppSettings::instance();
+    settings.saveRadioOnConnect(radio);
+    settings.setLastConnected(radio.macAddress);
+    if (!settings.save()) { m_selector->setNotice(tr("The local radio preference could not be saved.")); }
+    if (radio.inUse) { m_selector->setNotice(tr("This radio reports in use; attempting the explicitly selected connection.")); }
+    armSelectorDismissal(radio.macAddress);
+    m_sessions.window()->radioModel()->connectToRadio(radio);
+}
+
+void GuiConnectionController::askThenConnectRadio(const RadioInfo& radio)
+{
+    m_selector->setNotice(tr("Asking the radio at %1 what it is.").arg(radio.address.toString()));
+    const quint64 request = m_request;
+    const quint64 generation = m_sessions.generation();
+    // Owned by the window's model: a window replaced meanwhile takes it along.
+    auto* check = new RadioIdentityCheck(m_discovery, radio, m_sessions.window()->radioModel());
+    // Another Connect, a Disconnect or another window ends this attempt.
+    const auto current = [this, request, generation] {
+        return !m_shuttingDown && request == m_request && generation == m_sessions.generation()
+            && m_sessions.window()
+            && m_sessions.window()->radioModel()->connectionState() == ConnectionState::Disconnected;
+    };
+    connect(check, &RadioIdentityCheck::answered, this,
+        [this, check, request, current](const RadioInfo& info) {
+            check->deleteLater();
+            if (!current()) { return; }
+            const QScopedValueRollback<quint64> executing(m_executingConnectRequest, request);
+            m_selector->setNotice({});
+            connectRadio(info);
+            refresh();
+        });
+    connect(check, &RadioIdentityCheck::failed, this, [this, check, current](const QString& reason) {
+        check->deleteLater();
+        if (!current()) { return; }
+        m_selector->setNotice(reason);
+        refresh();
+    });
+    check->start();
 }
 
 void GuiConnectionController::disconnectCurrent()

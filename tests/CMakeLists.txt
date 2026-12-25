@@ -4615,6 +4615,11 @@ target_link_libraries(tst_radio_discovery_probe PRIVATE Qt6::Network)
 nereus_add_test(tst_pinned_radio_wait)
 target_link_libraries(tst_pinned_radio_wait PRIVATE Qt6::Network)
 
+# A radio saved without ever answering is asked what it is before the first
+# connection (RadioIdentityCheck).
+nereus_add_test(tst_radio_identity_check fakes/P1FakeRadio.cpp)
+target_link_libraries(tst_radio_identity_check PRIVATE Qt6::Network)
+
 # Review of PR 600, Important 2: a walk running when a local connection
 # starts sends nothing until it is Connected (or failed) plus the quiet
 # period, then finishes (RadioDiscovery connect hold, RadioModel).
@@ -9717,10 +9722,10 @@ nereus_add_test(tst_gui_connection_controller fakes/LoopbackTransport.cpp fakes/
 target_compile_definitions(tst_gui_connection_controller PRIVATE
     NEREUS_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
     NEREUS_TEST_PYTHON="${NEREUS_TEST_PYTHON}")
-# 88 s by itself and past the 120 s limit in a loaded run; three entries of
+# 88 s by itself and past the 120 s limit in a loaded run; four entries of
 # the same binary (the limit is not raised; groups in the test's main()).
 nereus_split_test(tst_gui_connection_controller
-    ENV NEREUS_GUI_CONNECTION_CONTROLLER_GROUP GROUPS selector reconnect)
+    ENV NEREUS_GUI_CONNECTION_CONTROLLER_GROUP GROUPS selector reconnect typedradio)
 # iPhone app Task 18 (R-IOS-08): the desktop pairs with a Core. Its own
 # device key, one tap and the code against a real StationServer over the
 # loopback (IPv4 and IPv6), every refusal, then a sign-in by key.

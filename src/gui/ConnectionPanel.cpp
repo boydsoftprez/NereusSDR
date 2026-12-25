@@ -38,6 +38,9 @@
 //               AI-assisted transformation via Claude Code.
 //   2026-10-22  J.J. Boyd (KG4VCF): the same for its dialogs. With
 //               AI-assisted transformation via Claude Code.
+//   2026-12-25  J.J. Boyd (KG4VCF): a radio saved without ever answering is
+//               asked what it is before it is connected to. Found by Joe
+//               Torrey (WD5Y). AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 /*  ucRadioList.cs
@@ -130,6 +133,7 @@ mw0lge@grange-lane.co.uk
 #include "core/LogCategories.h"
 #include "core/BoardCapabilities.h"
 #include "core/HpsdrModel.h"
+#include "core/RadioIdentityCheck.h"
 
 #include <QCheckBox>
 #include <QVBoxLayout>
@@ -1187,12 +1191,42 @@ void ConnectionPanel::onConnectClicked()
         return;
     }
 
+    // Saved without ever answering, with no model chosen: the dropdown's
+    // entry is only a default, so ask the radio before connecting.
+    RadioInfo asSaved = info;
+    if (const HPSDRModel chosen = AppSettings::instance().modelOverride(info.macAddress);
+        chosen != HPSDRModel::FIRST) {
+        asSaved.modelOverride = chosen;
+    }
+    if (RadioIdentityCheck::needsAnswer(asSaved)) {
+        setStatusText(tr("Asking the radio at %1 what it is.").arg(info.address.toString()));
+        m_connectBtn->setEnabled(false);
+        auto* check = new RadioIdentityCheck(m_radioModel->discovery(), asSaved, this);
+        connect(check, &RadioIdentityCheck::answered, this, [this, check](const RadioInfo& answer) {
+            check->deleteLater();
+            if (m_radioModel->connectionState() != ConnectionState::Disconnected) { return; }
+            m_discoveredRadios.insert(answer.macAddress, answer);
+            connectTo(answer);
+        });
+        connect(check, &RadioIdentityCheck::failed, this, [this, check](const QString& reason) {
+            check->deleteLater();
+            setStatusText(reason);
+            updateButtonStates();
+        });
+        check->start();
+        return;
+    }
+
     // Apply model override from dropdown (Phase 3I-RP)
     if (m_modelCombo && m_modelCombo->currentIndex() >= 0) {
         int modelInt = m_modelCombo->itemData(m_modelCombo->currentIndex()).toInt();
         info.modelOverride = static_cast<HPSDRModel>(modelInt);
     }
+    connectTo(info);
+}
 
+void ConnectionPanel::connectTo(const RadioInfo& info)
+{
     if (info.inUse) {
         setStatusText(QStringLiteral("Warning: radio reports in use. Attempting connection anyway."));
     } else {

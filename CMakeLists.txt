@@ -1106,6 +1106,7 @@ set(CORE_SOURCES
     src/core/SupportBundle.cpp
     src/core/RadioDiscovery.cpp
     src/core/PinnedRadioWait.cpp
+    src/core/RadioIdentityCheck.cpp
     src/core/RadioConnection.cpp
     src/core/RadioLinkStats.cpp
     src/core/TciProtocol.cpp

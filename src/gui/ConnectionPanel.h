@@ -187,6 +187,8 @@ private:
 
     void onModelComboChanged(int index);
     void updateDetailPanel();
+    // Saves the radio as the one to reconnect to, and connects.
+    void connectTo(const RadioInfo& info);
 
     // Get the RadioInfo for the currently selected table row
     RadioInfo selectedRadio() const;
