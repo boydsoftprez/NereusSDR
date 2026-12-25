@@ -6,6 +6,7 @@
 #include <QHash>
 #include <QWidget>
 
+class QBoxLayout;
 class QComboBox;
 class QHBoxLayout;
 class QLabel;
@@ -33,11 +34,13 @@ public:
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
 
 private:
     QWidget* makeField(const QString& name, const QString& title, const QString& adifName);
     void refresh();
     void showPlaces();
+    void fitPickers();
     void refreshContest();
 
     ContactInProgress* const m_contact;
@@ -45,7 +48,7 @@ private:
     QLineEdit* m_call;
     QLabel* m_who;
     QLabel* m_where;
-    QWidget* m_pickers;
+    QBoxLayout* m_choices; // The band and mode, and the location.
     QComboBox* m_band;
     QComboBox* m_mode;
     QWidget* m_from;

@@ -609,6 +609,8 @@
 #include "gui/applets/TxCfcDialog.h"
 #include "gui/applets/TxEqDialog.h"
 #include "gui/containers/ContainerManager.h"
+#include "gui/applets/AppletPanelWidget.h"
+#include "gui/applets/QsoLogApplet.h"
 #include "gui/StyleConstants.h"
 #include "gui/styles/WorkspacePreview.h"
 #include "models/SpotModel.h"
@@ -12726,8 +12728,9 @@ void appendLogbookScenes(QVector<Scene>& scenes)
                 ctx.failure = QStringLiteral("%1: the invented log could not be filled").arg(name);
                 return;
             }
-            const WavelogSync::Reader reader = [radio] {
-                return radio ? std::optional<WavelogRadio>(WavelogRadio{{14250300, QStringLiteral("USB"), 'A'}, std::nullopt})
+            const QString mode = name.endsWith(QStringLiteral("-rade")) ? QStringLiteral("RADE2-U") : QStringLiteral("USB");
+            const WavelogSync::Reader reader = [radio, mode] {
+                return radio ? std::optional<WavelogRadio>(WavelogRadio{{14250300, mode, 'A'}, std::nullopt})
                              : std::nullopt;
             };
             LogbookWindow window(&log, reader, nullptr, logbookNow);
@@ -12861,7 +12864,41 @@ void appendLogbookScenes(QVector<Scene>& scenes)
         captureDialog(ctx, &window, image);
     });
     add(QStringLiteral("look-logbook-asks-mode"), names.first(), true, true);
+    add(QStringLiteral("look-logbook-operate-rade"), names.first(), true, true);
     add(QStringLiteral("look-logbook-no-panels"), names.first(), false, false);
+    // The QSO Log panel at its narrowest: in two modes, with another mode
+    // picked, and without a radio.
+    scenes.append({QStringLiteral("look-logbook-qso-narrow"), QStringLiteral("2v"), true, [](SceneContext& ctx) {
+        prepareForDialog(ctx);
+        QTemporaryDir folder;
+        Test::FakeLogbookAccess log;
+        if (!openInventedLog(log, folder.path())) {
+            ctx.failure = QStringLiteral("look-logbook-qso-narrow: the invented log could not be filled");
+            return;
+        }
+        struct Pose { const char* name; const char* radio; const char* picked; };
+        for (const Pose& pose : {Pose{"rade", "RADE2-U", ""}, Pose{"usb", "USB", ""}, Pose{"usb-freedv", "USB", "FREEDV"},
+                                 Pose{"no-radio", "", "FREEDV"}}) {
+            ContactInProgress contact(nullptr, logbookNow);
+            contact.setLogbook(&log);
+            StationPlaces places(&log);
+            contact.setStationPlaces(&places);
+            const QString mode = QString::fromLatin1(pose.radio);
+            contact.setRadio(mode.isEmpty() ? RadioNow() : RadioNow::from(WavelogRadio{{14250300, mode, 'A'}, std::nullopt}));
+            enterInventedContact(contact);
+            contact.type(QStringLiteral("BAND"), QStringLiteral("160m"));
+            contact.type(QStringLiteral("MODE"), QString::fromLatin1(pose.picked));
+            AppletPanelWidget panel;
+            auto* const applet = new QsoLogApplet(nullptr, &contact, &panel);
+            panel.addApplet(applet);
+            panel.clearHeaderWidget();
+            // The main window's panel is never narrower than what is in it.
+            panel.resize(std::max(Style::kAppletPanelW, applet->minimumSizeHint().width()), 560);
+            panel.show();
+            pump(kDialogSettleMs);
+            captureDialog(ctx, &panel, QStringLiteral("look-logbook-qso-narrow--") + QLatin1String(pose.name));
+        }
+    }, true});
     const auto file = [](SceneContext& ctx, LogbookWindow& window, const QString& image) {
         window.panels()->panel(QStringLiteral("contest"))->findChild<QPushButton*>(QStringLiteral("exportContest"))->click();
         auto* const dialog = window.findChild<CabrilloDialog*>();
@@ -12975,7 +13012,8 @@ void appendLogbookScenes(QVector<Scene>& scenes)
         captureDialog(ctx, &window, image);
     });
     // The QSO Log and QRZ panels of the main window, with the same station.
-    for (const QString& name : {QStringLiteral("look-logbook-main-window"), QStringLiteral("look-logbook-main-window-asks-mode")}) {
+    for (const QString& name : {QStringLiteral("look-logbook-main-window"), QStringLiteral("look-logbook-main-window-asks-mode"),
+                                QStringLiteral("look-logbook-main-window-rade")}) {
     scenes.append({name, QStringLiteral("2v"), false, [name](SceneContext& ctx) {
         QTemporaryDir folder;
         Test::FakeLogbookAccess log;
@@ -12997,8 +13035,10 @@ void appendLogbookScenes(QVector<Scene>& scenes)
         };
         qrz->setLogbook(&log); // Which is signed in to QRZ.
         const bool asks = name.endsWith(QStringLiteral("asks-mode"));
-        contact->setRadioReader([asks] {
-            return RadioNow::from(WavelogRadio{{asks ? 14074000 : 14250300, asks ? QStringLiteral("DIGU") : QStringLiteral("USB"), 'A'},
+        const QString mode = asks ? QStringLiteral("DIGU")
+            : name.endsWith(QStringLiteral("-rade")) ? QStringLiteral("RADE2-U") : QStringLiteral("USB");
+        contact->setRadioReader([asks, mode] {
+            return RadioNow::from(WavelogRadio{{asks ? 14074000 : 14250300, mode, 'A'},
                                                std::nullopt});
         });
         auto* const visibility = ctx.window->findChild<AppletVisibilityController*>();

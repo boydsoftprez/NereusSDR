@@ -415,6 +415,36 @@ private slots:
         QCOMPARE(reads, 0);
     }
 
+    // In the log's words, whole, and with everything beside it in its place.
+    void saysTheModeInTheLogsWords()
+    {
+        FakeLogbookAccess log;
+        std::optional<WavelogRadio> radio = WavelogRadio{{14236000, "USB", 'A'}, std::nullopt};
+        const auto window = open(log, {900, 600}, true, [&radio] { return radio; });
+        window->setLocation("Invented cabin by the lake · EM85AA");
+        auto* const mode = window->findChild<QLabel*>("logbookMode");
+        auto* const slice = window->findChild<QLabel*>("logbookSlice");
+        auto* const clock = window->findChild<QLabel*>("logbookClock");
+        auto* const top = window->findChild<QWidget*>("logbookHeader");
+        const int clockAt = clock->x();
+        struct Named { const char* radio; const char* words; };
+        for (const int wide : {900, 1100, 1300, 1512, 900}) { // The last at once from the widest.
+            window->resize(wide, 600);
+            for (const Named& one : {Named{"RADE2-U", "Digital voice (FreeDV)"}, Named{"USB", "USB"}, Named{"CWU", "CW"}, Named{"DIGU", "DIGU"}}) {
+                radio->tx.mode = one.radio;
+                QTRY_COMPARE(mode->text(), one.words);
+                QCoreApplication::processEvents();
+                QCOMPARE(window->width(), wide);
+                QVERIFY2(top->minimumSizeHint().width() <= wide, qPrintable(QStringLiteral("%1 at %2").arg(top->minimumSizeHint().width()).arg(wide)));
+                for (const QLabel* const label : {mode, slice}) {
+                    QVERIFY2(label->width() >= label->sizeHint().width(), qPrintable(QStringLiteral("%1 at %2").arg(label->text()).arg(wide)));
+                    QVERIFY(label->geometry().right() < clock->x());
+                }
+                if (wide == 900) { QCOMPARE(clock->x(), clockAt); }
+            }
+        }
+    }
+
     void opensWithoutWaitingForTheLog()
     {
         QTemporaryDir dir;

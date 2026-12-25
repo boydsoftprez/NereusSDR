@@ -60,6 +60,9 @@ public:
     // An empty value stays empty: the operator took it out. BAND and MODE are
     // what was picked. They count without a radio, and MODE also where the
     // radio only says that it is data. Both stay after the contact is logged.
+    // Where the radio does name its mode, another MODE is for this contact
+    // only: it goes when the contact is logged or cleared, and when the radio
+    // changes its mode.
     void type(const QString& adifName, const QString& value);
     // Another station, picked from a spot. What was typed about the one before
     // it is kept for goBack(), until that is used or the form is cleared.
@@ -171,7 +174,9 @@ private:
         bool ok{false};
     };
     QString band() const { return m_radio.known ? m_radio.band : m_band; }
-    QString mode() const;
+    // MODE and SUBMODE. What was picked without a radio, or in DIGU, stays as it
+    // was named until it is saved.
+    QPair<QString, QString> modeNow() const;
     QString group() const;
     LogEntry entryNow() const;
     void save(const ChangeSet& set);
@@ -197,9 +202,11 @@ private:
     struct Replaced {
         QString call;
         QHash<QString, QString> typed, fromSpot;
+        QString otherMode;
     };
     std::optional<Replaced> m_replaced;
     QString m_band, m_mode; // As picked.
+    QString m_otherMode; // Picked instead of the one the radio names.
     RadioNow m_radio;
     QString m_locationId, m_contest;
     QDateTime m_contestFrom;

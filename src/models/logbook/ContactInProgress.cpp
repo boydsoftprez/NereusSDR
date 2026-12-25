@@ -183,7 +183,14 @@ void ContactInProgress::type(const QString& adifName, const QString& value)
         return;
     }
     if (field == u"BAND" || field == u"MODE") {
-        (field == u"BAND" ? m_band : m_mode) = field == u"BAND" ? value.trimmed().toLower() : value.trimmed().toUpper();
+        if (field == u"BAND") {
+            m_band = value.trimmed().toLower();
+        } else if (picksMode()) {
+            m_mode = value.trimmed().toUpper();
+        } else {
+            const bool same = ContactFields::modeNamed(value) == qMakePair(m_radio.mode, m_radio.submode);
+            m_otherMode = same ? QString() : value.trimmed().toUpper();
+        }
         askLog();
         emit changed();
         return;
@@ -214,7 +221,7 @@ void ContactInProgress::replaceWith(const QString& call)
 {
     if (m_call == call.trimmed().toUpper()) { return; }
     std::optional<Replaced> before = m_replaced;
-    if (!m_typed.isEmpty()) { before = {m_call, m_typed, m_fromSpot}; }
+    if (!m_typed.isEmpty()) { before = {m_call, m_typed, m_fromSpot, m_otherMode}; }
     clear();
     m_replaced = before;
     setCall(call);
@@ -233,12 +240,17 @@ void ContactInProgress::goBack()
     setCall(before.call);
     m_typed = before.typed;
     m_fromSpot = before.fromSpot;
+    m_otherMode = before.otherMode;
     askLog();
     emit changed();
 }
 
 // "DIGU" says how the radio is set. Which mode that is only the operator knows.
-QString ContactInProgress::mode() const { return picksMode() ? m_mode : m_radio.mode; }
+QPair<QString, QString> ContactInProgress::modeNow() const
+{
+    if (picksMode()) { return {m_mode, {}}; }
+    return m_otherMode.isEmpty() ? qMakePair(m_radio.mode, m_radio.submode) : ContactFields::modeNamed(m_otherMode);
+}
 
 bool ContactInProgress::picksMode() const
 {
@@ -247,21 +259,21 @@ bool ContactInProgress::picksMode() const
 
 QString ContactInProgress::group() const
 {
-    const QString now = mode();
-    if (now.isEmpty() && !m_radio.mode.isEmpty()) { return ContactFields::modeGroup(m_radio.mode, {}); }
-    return ContactFields::modeGroup(now, now == m_radio.mode ? m_radio.submode : QString());
+    const auto [mode, submode] = modeNow();
+    if (mode.isEmpty() && !m_radio.mode.isEmpty()) { return ContactFields::modeGroup(m_radio.mode, {}); }
+    return ContactFields::modeGroup(mode, submode);
 }
 
 ContactInProgress::Origin ContactInProgress::origin(const QString& adifName) const
 {
     const QString field = name(adifName);
     if (field == u"CALL") { return m_call.isEmpty() ? Origin::Empty : Origin::Typed; }
-    if (field == u"BAND" || field == u"MODE") {
+    if (field == u"BAND" || field == u"MODE" || field == u"SUBMODE") {
         if (value(field).isEmpty()) { return Origin::Empty; }
-        return field == u"BAND" ? (m_radio.known ? Origin::Radio : Origin::Typed)
-                                : (picksMode() && !m_mode.isEmpty() ? Origin::Typed : Origin::Radio);
+        const bool picked = field == u"BAND" ? !m_radio.known : picksMode() || !m_otherMode.isEmpty();
+        return picked ? Origin::Typed : Origin::Radio;
     }
-    if (field == u"FREQ" || field == u"SUBMODE") { return value(field).isEmpty() ? Origin::Empty : Origin::Radio; }
+    if (field == u"FREQ") { return value(field).isEmpty() ? Origin::Empty : Origin::Radio; }
     if (m_typed.contains(field)) { return Origin::Typed; }
     if (isReport(field)) { return Origin::Radio; }
     if (!m_fromSpot.value(field).isEmpty()) { return Origin::Spot; }
@@ -274,12 +286,13 @@ QString ContactInProgress::value(const QString& adifName) const
     const QString field = name(adifName);
     if (field == u"CALL") { return m_call; }
     if (field == u"BAND") { return band(); }
-    if (field == u"MODE") { return mode(); }
-    if (field == u"SUBMODE") { return mode() == m_radio.mode ? m_radio.submode : QString(); }
+    if (field == u"MODE") { return modeNow().first; }
+    if (field == u"SUBMODE") { return modeNow().second; }
     if (field == u"FREQ") { return m_radio.known ? QString::number(static_cast<double>(m_radio.hz) / 1e6, 'f', 6) : QString(); }
     if (const auto typed = m_typed.constFind(field); typed != m_typed.cend()) { return *typed; }
     if (isReport(field)) {
-        const QString now = mode();
+        const auto [mode, submode] = modeNow();
+        const QString now = ContactFields::modeName(mode, submode);
         if (now == u"FT8" || now == u"FT4") { return QStringLiteral("-10"); }
         const QString in = group();
         return in == u"CW" || in == u"DATA" ? QStringLiteral("599") : QStringLiteral("59");
@@ -293,6 +306,10 @@ QString ContactInProgress::value(const QString& adifName) const
 void ContactInProgress::setRadio(const RadioNow& radio)
 {
     if (radio == m_radio) { return; }
+    if (radio.mode != m_radio.mode || radio.submode != m_radio.submode) {
+        m_otherMode.clear();
+        if (m_replaced) { m_replaced->otherMode.clear(); }
+    }
     m_radio = radio;
     askLog();
     emit changed();
@@ -357,6 +374,7 @@ void ContactInProgress::clear()
 {
     m_call.clear();
     m_typed.clear();
+    m_otherMode.clear();
     m_replaced.reset();
     forgetStation();
     emit changed();
@@ -387,8 +405,9 @@ QString ContactInProgress::alert() const
     station.call = m_call;
     station.country = m_worked.country;
     station.band = band();
-    station.mode = mode();
+    const auto [mode, submode] = modeNow();
     station.modeGroup = group();
+    station.mode = station.modeGroup == u"DATA" ? ContactFields::modeName(mode, submode) : mode; // "FT4", as a spot has it.
     station.need = SpotRanking::rank(m_worked);
     for (const AlertRule& rule : m_alerts) {
         if (rule.on && rule.matches(station)) { return rule.name; }
@@ -404,7 +423,7 @@ LogEntry ContactInProgress::entryNow() const
     entry.call = m_call;
     entry.timeOn = m_now().toUTC();
     entry.band = band();
-    entry.mode = mode();
+    entry.mode = modeNow().first;
     entry.freqMHz = m_radio.known ? static_cast<double>(m_radio.hz) / 1e6 : 0.0;
     entry.gridSquare = value(QStringLiteral("GRIDSQUARE")).trimmed();
     return entry;
@@ -413,8 +432,9 @@ LogEntry ContactInProgress::entryNow() const
 QString ContactInProgress::problem() const
 {
     if (!m_logbook || !m_logbook->log()) { return tr("Pair with the Core to use its logbook."); }
-    if (m_radio.known && mode().isEmpty()) { return tr("Choose the mode of this contact."); }
-    if (mode().isEmpty() || (!m_radio.known && m_band.isEmpty())) { return tr("Choose a band and mode."); }
+    const bool noMode = modeNow().first.isEmpty();
+    if (m_radio.known && noMode) { return tr("Choose the mode of this contact."); }
+    if (noMode || (!m_radio.known && m_band.isEmpty())) { return tr("Choose a band and mode."); }
     if (const QStringList wrong = ContactFields::problems(entryNow()); !wrong.isEmpty()) { return wrong.first(); }
     return m_contestRun->isRunning()
         ? Contests::exchangeProblem(m_contestRun->session().contest, value(QStringLiteral("SRX_STRING"))) : QString();
@@ -512,7 +532,7 @@ void ContactInProgress::save(const ChangeSet& set)
     }
     const ContactChange& contact = set.changes.first();
     m_logbook->apply(set, [self = QPointer<ContactInProgress>(this), uid = contact.uid, call = contact.fields.value("CALL"),
-                           typed = m_typed](const ApplyResult& result) {
+                           typed = m_typed, otherMode = m_otherMode](const ApplyResult& result) {
         if (!self) { return; }
         self->m_saving = false;
         if (result.status == ApplyResult::Status::Refused || result.status == ApplyResult::Status::Failed) {
@@ -531,6 +551,8 @@ void ContactInProgress::save(const ChangeSet& set)
             for (auto it = typed.cbegin(); it != typed.cend(); ++it) {
                 if (self->m_typed.value(it.key()) == it.value()) { self->m_typed.remove(it.key()); }
             }
+            if (self->m_otherMode == otherMode) { self->m_otherMode.clear(); }
+            self->askLog();
             emit self->changed();
         }
         emit self->logged(uid);

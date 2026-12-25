@@ -22,6 +22,7 @@ class QHBoxLayout;
 class QLabel;
 class QMenu;
 class QPushButton;
+class QVBoxLayout;
 
 namespace NereusSDR {
 
@@ -125,6 +126,7 @@ private:
     void showPanel(const QString& id); // Wherever it is.
     void showPlace();
     void fitPlace();
+    void fitMode();
     void fillPlaces();
     void showTrail();
 
@@ -151,6 +153,8 @@ private:
     QLabel* m_frequency;
     QLabel* m_band;
     QLabel* m_mode;
+    QVBoxLayout* m_radioColumn; // The frequency, and what is below it.
+    QHBoxLayout* m_radioLine;
     QLabel* m_slice;
     QLabel* m_clock;
     QPushButton* m_location;

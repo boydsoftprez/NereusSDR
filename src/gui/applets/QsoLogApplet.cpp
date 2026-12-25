@@ -116,9 +116,10 @@ QsoLogApplet::QsoLogApplet(RadioModel* model, ContactInProgress* contact, QWidge
     auto* top = new QHBoxLayout;
     m_tx = makeLabel(QStringLiteral("tx"), 12, Style::kAccent, inside, true);
     m_tx->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    m_tx->setWordWrap(true); // A long mode goes below the frequency.
     m_clock = makeLabel(QStringLiteral("clock"), 12, Style::kTextSecondary, inside, false, true);
     top->addWidget(m_tx, 1);
-    top->addWidget(m_clock);
+    top->addWidget(m_clock, 0, Qt::AlignTop);
     column->addLayout(top);
     m_entry = new ContactEntry(contact, tr("Log QSO"), inside);
     column->addWidget(m_entry);
@@ -178,9 +179,10 @@ void QsoLogApplet::refresh()
 {
     setWords(m_clock, QDateTime::currentDateTimeUtc().toString(QStringLiteral("HH:mm:ss")) + QStringLiteral(" UTC"));
     const RadioNow radio = m_contact->radio();
-    setWords(m_tx, !radio.known ? tr("TX unavailable")
-        : QStringList{tr("TX %1").arg(radio.slice).trimmed(), recordingFrequencyText(radio.hz), radio.band,
-                      radio.submode.isEmpty() ? radio.mode : radio.submode}.join(u' ').simplified());
+    const QString tuned = QStringList{tr("TX %1").arg(radio.slice).trimmed(), recordingFrequencyText(radio.hz), radio.band}.join(u' ');
+    // The mode stays in one piece.
+    const QString mode = ContactFields::modeWords(radio.mode, radio.submode).replace(u' ', QChar::Nbsp);
+    setWords(m_tx, !radio.known ? tr("TX unavailable") : QString(tuned.simplified() + u' ' + mode).trimmed());
 }
 
 void QsoLogApplet::saved()

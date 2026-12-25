@@ -7,6 +7,8 @@
 - One log for the station, with its own window: **Tools > Logbook**. Log from
   the desktop, the iPhone or iPad, or WSJT-X. The frequency, band, mode and
   time come from your transmit slice.
+- The mode a contact is logged with always shows in the entry form, and you can
+  change it for that contact. RADE is logged as **Digital voice (FreeDV)**.
 - Correct, delete and undo, with the history of each contact. The Core backs
   the log up every night and before big changes, and **Look** shows what a
   restore would do first.

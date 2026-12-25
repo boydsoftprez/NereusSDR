@@ -20,6 +20,7 @@
 #include "gui/StyleConstants.h"
 #include "gui/styles/WorkspacePreview.h"
 #include "gui/styles/WorkspaceStyle.h"
+#include "models/logbook/ContactInProgress.h"
 #include "models/logbook/LogbookAccess.h"
 #include "models/logbook/StationPlaces.h"
 
@@ -267,6 +268,7 @@ QWidget* LogbookWindow::makeHeader()
         column->addWidget(top);
         column->addLayout(below);
         row->addLayout(column);
+        return column;
     };
     const auto line = [](std::initializer_list<QWidget*> parts, int spacing) {
         auto* out = new QHBoxLayout;
@@ -283,7 +285,9 @@ QWidget* LogbookWindow::makeHeader()
     m_frequency->setAccessibleName(tr("Transmit frequency"));
     // The digits do not push the rest about when they change.
     m_frequency->setMinimumWidth(m_frequency->fontMetrics().horizontalAdvance(QStringLiteral("144.250.300")));
-    pair(m_frequency, line({m_band, m_mode, m_slice}, 8));
+    m_mode->setMinimumWidth(1); // See fitMode().
+    m_radioLine = line({m_band, m_mode, m_slice}, 8);
+    m_radioColumn = pair(m_frequency, m_radioLine);
 
     m_clock = makeLabel(QStringLiteral("logbookClock"), 18, Style::kAmberText, header, true, true);
     m_here = new Mark(QStringLiteral("logbookHere"), tr("This computer"), header);
@@ -495,6 +499,7 @@ void LogbookWindow::resizeEvent(QResizeEvent* event)
 {
     QWidget::resizeEvent(event);
     fitPlace();
+    fitMode();
     m_geometryTimer.start();
 }
 
@@ -521,8 +526,28 @@ void LogbookWindow::showRadio()
     const auto orDash = [](const QString& words) { return words.isEmpty() ? dash() : words; };
     setWords(m_frequency, on ? recordingFrequencyText(radio->tx.hz) : dash());
     setWords(m_band, on ? orDash(ContactFields::bandOf(static_cast<double>(radio->tx.hz) / 1e6)) : dash());
-    setWords(m_mode, on ? orDash(radio->tx.mode) : dash());
+    const RadioNow now = RadioNow::from(radio);
+    setWords(m_mode, orDash(ContactFields::modeWords(now.mode, now.submode)));
     setWords(m_slice, on && radio->tx.letter.isLetter() ? tr("TX Slice %1").arg(radio->tx.letter) : dash());
+    fitMode();
+}
+
+// A narrow window has no room for a long mode between the band and the
+// slice, so it gets a line of its own.
+void LogbookWindow::fitMode()
+{
+    const int needed = m_band->sizeHint().width() + m_mode->sizeHint().width() + m_slice->sizeHint().width() + 2 * m_radioLine->spacing();
+    const bool own = width() < 1300 && needed > m_frequency->minimumWidth();
+    if (own == (m_radioLine->indexOf(m_mode) < 0)) { return; }
+    if (own) {
+        m_radioLine->removeWidget(m_mode);
+        m_radioColumn->addWidget(m_mode);
+        m_mode->setMinimumWidth(0);
+    } else {
+        m_radioColumn->removeWidget(m_mode);
+        m_radioLine->insertWidget(1, m_mode);
+        m_mode->setMinimumWidth(1); // So that the window can still be made narrow in one step.
+    }
 }
 
 void LogbookWindow::setLocation(const QString& words)

@@ -26,6 +26,7 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QTemporaryDir>
+#include <QWheelEvent>
 #include <QtTest>
 
 using namespace NereusSDR;
@@ -137,6 +138,57 @@ private slots:
         QTest::keyClick(field("call"), Qt::Key_Escape);
         QVERIFY(desk.contact.call().isEmpty() && field("name")->text().isEmpty());
         QCOMPARE(desk.rows().size(), 1);
+    }
+
+    void showsAndChangesTheModeOfTheContact()
+    {
+        Desk desk;
+        std::optional<WavelogRadio> radio = WavelogRadio{{14236000, "RADE2-U", 'A'}, std::nullopt};
+        desk.contact.setRadioReader([&] { return RadioNow::from(radio); });
+        AppletPanelWidget panel;
+        auto* applet = new QsoLogApplet(nullptr, &desk.contact, &panel);
+        panel.addApplet(applet);
+        panel.clearHeaderWidget();
+        panel.resize(Style::kAppletPanelW, 520);
+        panel.show();
+        auto* const mode = applet->findChild<QComboBox*>("modePicker");
+        auto* const tx = applet->findChild<QLabel*>("tx");
+        const auto turnTo = [&](const char* to) {
+            radio->tx.mode = to;
+            applet->syncFromModel();
+            QCoreApplication::processEvents();
+        };
+        const auto pick = [mode](const QString& words) {
+            mode->setCurrentIndex(mode->findText(words));
+            emit mode->activated(mode->currentIndex());
+        };
+        struct Named { const char* radio; const char* picker; const char* tx; };
+        for (const Named& one : {Named{"RADE2-U", "Digital voice (FreeDV)", "Digital voice (FreeDV)"}, Named{"USB", "USB", "USB"},
+                                 Named{"LSB", "LSB", "LSB"}, Named{"CWU", "CW", "CW"}, Named{"SAM", "AM", "AM"},
+                                 Named{"DSB", "SSB", "SSB"}, Named{"DRM", "DRM", "DRM"}, Named{"DIGU", "", "DIGU"}}) {
+            turnTo(one.radio);
+            QVERIFY(mode->isVisible());
+            QVERIFY(!applet->findChild<QComboBox*>("bandPicker")->isVisible());
+            QCOMPARE(mode->currentText(), one.picker);
+            QCOMPARE(tx->text().replace(QChar::Nbsp, ' '), QStringLiteral("TX A 14.236.000 20m ") + one.tx);
+            // Nothing is cut at the narrowest, on however many lines.
+            QVERIFY(tx->height() >= tx->heightForWidth(tx->width()));
+            QVERIFY(tx->width() >= tx->minimumSizeHint().width());
+            QCOMPARE(panel.width(), Style::kAppletPanelW);
+        }
+        turnTo("USB");
+        pick("Digital voice (FreeDV)");
+        QCOMPARE(desk.contact.value("MODE"), "DIGITALVOICE");
+        QCOMPARE(desk.contact.value("SUBMODE"), "FREEDV");
+        QCOMPARE(mode->currentText(), "Digital voice (FreeDV)");
+        QVERIFY(mode->width() >= mode->sizeHint().width());
+        QVERIFY(tx->text().endsWith("USB")); // What the radio is on.
+        // The wheel scrolls the panel, and leaves the mode alone.
+        QWheelEvent wheel(QPointF(5, 5), mode->mapToGlobal(QPointF(5, 5)), {}, {0, -120}, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(mode, &wheel);
+        QCOMPARE(mode->currentText(), "Digital voice (FreeDV)");
+        pick("USB");
+        QCOMPARE(desk.contact.origin("MODE"), ContactInProgress::Origin::Radio);
     }
 
     void colorsSpotsFromTheLog()

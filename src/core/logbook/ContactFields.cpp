@@ -4,6 +4,7 @@
 #include "core/CtyDatParser.h"
 #include "core/logbook/MapGeometry.h"
 
+#include <QCoreApplication>
 #include <QRegularExpression>
 #include <QSet>
 
@@ -383,6 +384,13 @@ QPair<QString, QString> modeNamed(const QString& name)
     const QString wanted = name.trimmed().toUpper();
     const auto mode = kModeOf.constFind(wanted);
     return mode == kModeOf.cend() ? QPair<QString, QString>{wanted, {}} : QPair<QString, QString>{*mode, wanted};
+}
+
+QString modeWords(const QString& mode, const QString& submode)
+{
+    const QString name = modeName(mode, submode);
+    if (name == u"FREEDV") { return QCoreApplication::translate("Logbook", "Digital voice (FreeDV)"); }
+    return name == u"DIGITALVOICE" ? QCoreApplication::translate("Logbook", "Digital voice") : name;
 }
 
 QStringList bandNames()

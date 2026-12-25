@@ -20,8 +20,11 @@
 #include "gui/logbook/panels/StationPanel.h"
 #include "models/RadioModel.h"
 #include "models/RotorCommandSink.h"
+#include "models/SpotModel.h"
 #include "models/logbook/ActivationInProgress.h"
 #include "models/logbook/ContactInProgress.h"
+#include "models/logbook/LiveSpots.h"
+#include "models/logbook/StationPlaces.h"
 
 #include <QAction>
 #include <QComboBox>
@@ -211,12 +214,23 @@ private slots:
                 QTRY_VERIFY(area->widget()->width() <= area->viewport()->width());
             }
         }
-        // In Operate, below an alert, everything fits and nothing scrolls.
+        // In Operate, below an alert, everything fits and nothing scrolls: with
+        // a location, and with a spot that is needed, as the window has them.
+        StationPlaces places(&desk.log);
+        desk.contact.setStationPlaces(&places);
+        SpotModel heard;
+        LiveSpots live(&heard, &desk.log, nullptr, [] { return QDateTime::fromString("2026-12-20T18:30:00Z", Qt::ISODate); });
+        entry.setSpots(&live, [](int) { return QString(); });
+        entry.setSpotting([] {});
+        heard.applySpotStatus(1, {{"callsign", "ZL2QRI"}, {"rx_freq", "14.255000"}, {"mode", "USB"}, {"source", "Cluster"},
+                                  {"timestamp", QString::number(QDateTime::fromString("2026-12-20T18:30:00Z", Qt::ISODate).toSecsSinceEpoch())}});
+        QTRY_VERIFY(entry.findChild<QPushButton*>("nextNeeded")->isEnabled());
         entry.resize(370, 305);
         QCoreApplication::processEvents();
         const QScrollArea* const all = entry.findChild<QScrollArea*>();
         QTRY_VERIFY2(all->verticalScrollBar()->maximum() == 0,
                      qPrintable(QStringLiteral("%1 px too high").arg(all->verticalScrollBar()->maximum())));
+        entry.setSpots(nullptr, {});
         // Disabled looks disabled.
         QVERIFY(entry.findChild<QPushButton*>("spot")->styleSheet().contains(":disabled"));
     }

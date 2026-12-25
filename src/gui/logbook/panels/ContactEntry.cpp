@@ -36,8 +36,15 @@ const QStringList& bands()
 
 const QStringList& modes()
 {
-    static const QStringList names{"SSB", "CW", "FT8", "FT4", "RTTY", "PSK31", "JS8", "AM", "FM", "DIGITALVOICE"};
+    static const QStringList names{"SSB", "USB", "LSB", "CW", "AM", "FM", "FREEDV", "DIGITALVOICE",
+                                   "FT8", "FT4", "RTTY", "PSK31", "JS8"};
     return names;
+}
+
+void addMode(QComboBox* box, const QString& name)
+{
+    const auto [mode, submode] = ContactFields::modeNamed(name);
+    box->addItem(ContactFields::modeWords(mode, submode), name);
 }
 
 } // namespace
@@ -80,26 +87,30 @@ ContactEntry::ContactEntry(ContactInProgress* contact, const QString& logWords, 
     connect(contact->places(), &PlaceNames::changed, this, &ContactEntry::refresh);
     column->addWidget(new StationLamps(contact, this));
 
-    m_pickers = new QWidget(this);
-    auto* picks = new QHBoxLayout(m_pickers);
+    auto* pickers = new QWidget(this);
+    auto* picks = new QHBoxLayout(pickers);
     picks->setContentsMargins(0, 0, 0, 0);
     picks->setSpacing(6);
-    const auto picker = [&](const QString& name, const QString& title, const QString& adifName, const QStringList& choices) {
-        auto* box = new QComboBox(m_pickers);
+    const auto picker = [&](const QString& name, const QString& title, const QString& adifName, int share) {
+        auto* box = new QComboBox(pickers);
         box->setObjectName(name);
         box->setAccessibleName(title);
         box->setStyleSheet(WorkspacePreview::lookQss(QString::fromLatin1(Style::kComboStyle), box));
         box->setPlaceholderText(title);
-        box->addItems(choices);
-        box->setCurrentIndex(-1);
         box->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
-        connect(box, &QComboBox::activated, this, [this, box, adifName] { m_contact->type(adifName, box->currentText()); });
-        picks->addWidget(box, 1);
+        connect(box, &QComboBox::activated, this, [this, box, adifName] { m_contact->type(adifName, box->currentData().toString()); });
+        picks->addWidget(box, share);
         return box;
     };
-    m_band = picker(QStringLiteral("bandPicker"), tr("Band"), QStringLiteral("BAND"), bands());
-    m_mode = picker(QStringLiteral("modePicker"), tr("Mode"), QStringLiteral("MODE"), modes());
-    column->addWidget(m_pickers);
+    m_band = picker(QStringLiteral("bandPicker"), tr("Band"), QStringLiteral("BAND"), 1);
+    for (const QString& band : bands()) { m_band->addItem(band, band); }
+    m_band->setCurrentIndex(-1);
+    m_mode = picker(QStringLiteral("modePicker"), tr("Mode"), QStringLiteral("MODE"), 2);
+    for (const QString& mode : modes()) { addMode(m_mode, mode); }
+    m_mode->setCurrentIndex(-1);
+    m_mode->setToolTip(tr("The mode this contact is logged with"));
+    m_mode->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    m_mode->installEventFilter(this);
 
     auto* reports = new QHBoxLayout;
     reports->setSpacing(6);
@@ -136,7 +147,11 @@ ContactEntry::ContactEntry(ContactInProgress* contact, const QString& logWords, 
         if (StationPlaces* const places = m_contact->stationPlaces()) { places->use(m_place->currentData().toString()); }
     });
     from->addWidget(m_place, 1);
-    column->addWidget(m_from);
+    m_choices = new QBoxLayout(QBoxLayout::TopToBottom);
+    m_choices->setSpacing(6);
+    m_choices->addWidget(pickers);
+    m_choices->addWidget(m_from, 1);
+    column->addLayout(m_choices);
 
     m_buttons = new QHBoxLayout;
     m_buttons->setSpacing(5);
@@ -232,6 +247,11 @@ void ContactEntry::say(const QString& words)
 
 bool ContactEntry::eventFilter(QObject* watched, QEvent* event)
 {
+    if (watched == m_mode) { // Scrolling the panel does not change the mode.
+        if (event->type() != QEvent::Wheel) { return QWidget::eventFilter(watched, event); }
+        event->ignore();
+        return true;
+    }
     if (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress) {
         auto* const key = static_cast<QKeyEvent*>(event);
         const bool enter = key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter;
@@ -254,6 +274,23 @@ bool ContactEntry::eventFilter(QObject* watched, QEvent* event)
         }
     }
     return QWidget::eventFilter(watched, event);
+}
+
+void ContactEntry::resizeEvent(QResizeEvent* event)
+{
+    QWidget::resizeEvent(event);
+    fitPickers();
+}
+
+// The mode and the location share a line where the longest mode leaves enough
+// room for the location.
+void ContactEntry::fitPickers()
+{
+    constexpr int kPlace = 165;
+    const int mode = m_mode->sizeHint().width();
+    const bool one = !m_contact->picksBand() && width() >= mode + m_choices->spacing() + kPlace;
+    m_mode->setMinimumWidth(one ? mode : 0);
+    m_choices->setDirection(one ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
 }
 
 void ContactEntry::showPlaces()
@@ -338,15 +375,17 @@ void ContactEntry::refresh()
     setWords(m_where, where);
     m_where->setVisible(!where.isEmpty());
 
-    const auto pick = [&contact](QComboBox* box, const QString& name) {
+    const auto pick = [](QComboBox* box, const QString& name) {
         const QSignalBlocker quiet(box);
-        const int at = box->findText(contact.value(name));
+        const int at = box->findData(name);
         if (box->currentIndex() != at) { box->setCurrentIndex(at); }
     };
-    pick(m_band, QStringLiteral("BAND"));
-    pick(m_mode, QStringLiteral("MODE"));
+    pick(m_band, contact.value(QStringLiteral("BAND")));
+    const QString mode = ContactFields::modeName(contact.value(QStringLiteral("MODE")), contact.value(QStringLiteral("SUBMODE")));
+    if (!mode.isEmpty() && m_mode->findData(mode) < 0) { addMode(m_mode, mode); } // The radio has some that are not listed.
+    pick(m_mode, mode);
     m_band->setVisible(contact.picksBand());
-    m_pickers->setVisible(contact.picksBand() || contact.picksMode());
+    fitPickers();
 
     const QString problem = contact.problem();
     m_log->setEnabled(problem.isEmpty() && !contact.isSaving());

@@ -85,6 +85,8 @@ NEREUS_CORE_EXPORT bool sameValue(const QString& adifName, const QString& a, con
 // and FT4.
 NEREUS_CORE_EXPORT QString modeName(const QString& mode, const QString& submode);
 NEREUS_CORE_EXPORT QPair<QString, QString> modeNamed(const QString& name);
+// The same name for the screen, with FreeDV and digital voice in words.
+NEREUS_CORE_EXPORT QString modeWords(const QString& mode, const QString& submode);
 // The bands, longest wave first, and the DXCC entities by name.
 NEREUS_CORE_EXPORT QStringList bandNames();
 NEREUS_CORE_EXPORT QStringList countryNames();

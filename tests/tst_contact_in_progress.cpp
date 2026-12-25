@@ -107,6 +107,126 @@ private slots:
         }
     }
 
+    void savesTheModeThatWasPicked_data()
+    {
+        QTest::addColumn<QString>("radio");
+        QTest::addColumn<QString>("picked");
+        QTest::addColumn<QString>("mode");
+        QTest::addColumn<QString>("submode");
+        QTest::addColumn<QString>("report");
+        QTest::newRow("RADE as it is") << "RADE2-U" << "" << "DIGITALVOICE" << "FREEDV" << "59";
+        QTest::newRow("RADE to USB") << "RADE2-U" << "USB" << "SSB" << "USB" << "59";
+        QTest::newRow("USB to FreeDV") << "USB" << "FREEDV" << "DIGITALVOICE" << "FREEDV" << "59";
+        QTest::newRow("USB to SSB") << "USB" << "SSB" << "SSB" << "" << "59";
+        QTest::newRow("USB to FT4") << "USB" << "FT4" << "MFSK" << "FT4" << "-10";
+        QTest::newRow("USB to CW") << "USB" << "CW" << "CW" << "" << "599";
+        QTest::newRow("the same") << "USB" << "USB" << "SSB" << "USB" << "59";
+    }
+    void savesTheModeThatWasPicked()
+    {
+        QFETCH(QString, radio);
+        QFETCH(QString, picked);
+        QFETCH(QString, mode);
+        QFETCH(QString, submode);
+        QFETCH(QString, report);
+        Desk desk;
+        ContactInProgress& entry = desk.entry;
+        entry.setRadio(on(14236000, radio));
+        entry.setCall("K1ABCD");
+        if (!picked.isEmpty()) { entry.type("MODE", picked); }
+        QVERIFY(!entry.picksMode());
+        QCOMPARE(entry.value("MODE"), mode);
+        QCOMPARE(entry.value("SUBMODE"), submode);
+        QCOMPARE(entry.value("RST_SENT"), report);
+        const bool other = !picked.isEmpty() && picked != radio;
+        QCOMPARE(entry.origin("MODE"), other ? Origin::Typed : Origin::Radio);
+        entry.log();
+        QTRY_VERIFY(!entry.isSaving());
+        const LogContact row = desk.rows().first();
+        QCOMPARE(row.field("MODE"), mode);
+        QCOMPARE(row.field("SUBMODE"), submode);
+        QCOMPARE(row.field("RST_SENT"), report);
+        // For that contact only.
+        entry.setCall("K2ABCD");
+        QCOMPARE(entry.origin("MODE"), Origin::Radio);
+        QCOMPARE(entry.value("MODE"), on(14236000, radio).mode);
+        QCOMPARE(entry.value("SUBMODE"), on(14236000, radio).submode);
+    }
+
+    void followsTheRadioAgain()
+    {
+        ContactInProgress entry;
+        entry.setRadio(on(14250000, "USB"));
+        const auto picked = [&entry] { return entry.origin("MODE") == Origin::Typed && entry.value("SUBMODE") == "FREEDV"; };
+        entry.type("MODE", "FREEDV");
+        // Kept while tuning, and on another band.
+        entry.setRadio(on(14236000, "USB"));
+        entry.setRadio(on(28330000, "USB", 'B'));
+        QVERIFY(picked());
+        entry.setRadio(on(28330000, "CWU"));
+        QCOMPARE(entry.value("MODE"), "CW");
+        entry.setRadio(on(28330000, "USB"));
+        QCOMPARE(entry.value("SUBMODE"), "USB");
+        entry.type("MODE", "FREEDV");
+        entry.clear();
+        QCOMPARE(entry.value("SUBMODE"), "USB");
+        // It comes back with the rest of what a spot replaced.
+        entry.setCall("K1ABCD");
+        entry.type("NAME", "Alma");
+        entry.type("MODE", "FREEDV");
+        entry.replaceWith("K2ABCD");
+        QCOMPARE(entry.value("SUBMODE"), "USB");
+        entry.goBack();
+        QVERIFY(picked());
+    }
+
+    // Neither pick turns into the other.
+    void aPickInDataIsNotForUsb()
+    {
+        ContactInProgress entry;
+        entry.setRadio(on(14074000, "DIGU"));
+        entry.type("MODE", "FT8");
+        entry.setRadio(on(14250000, "USB"));
+        QCOMPARE(entry.value("MODE"), "SSB");
+        QCOMPARE(entry.value("SUBMODE"), "USB");
+        QCOMPARE(entry.origin("MODE"), Origin::Radio);
+        entry.type("MODE", "FREEDV");
+        entry.setRadio(on(14074000, "DIGU"));
+        QCOMPARE(entry.value("MODE"), "FT8");
+        entry.clear();
+        QCOMPARE(entry.value("MODE"), "FT8");
+    }
+
+    void aPickedModeCountsForWorkedBefore()
+    {
+        Desk desk({contact("K1ABCD", "20261220", "20m", "CW")});
+        ContactInProgress& entry = desk.entry;
+        entry.setRadio(on(14030000, "USB"));
+        entry.setCall("K1ABCD");
+        QTRY_VERIFY(entry.isLogKnown());
+        QVERIFY(!entry.worked().dupe);
+        entry.type("MODE", "CW");
+        QTRY_VERIFY(entry.worked().dupe);
+        entry.type("MODE", "USB");
+        QTRY_VERIFY(!entry.worked().dupe);
+    }
+
+    // The next callsign was typed while this one was being saved.
+    void aPickDoesNotStayForTheNextCallsign()
+    {
+        Desk desk;
+        ContactInProgress& entry = desk.entry;
+        entry.setRadio(on(14250000, "USB"));
+        entry.setCall("K1ABCD");
+        entry.type("MODE", "FREEDV");
+        entry.log();
+        entry.setCall("K2ABCD");
+        QTRY_VERIFY(!entry.isSaving());
+        QCOMPARE(entry.call(), "K2ABCD");
+        QCOMPARE(entry.value("SUBMODE"), "USB");
+        QCOMPARE(desk.rows().first().field("SUBMODE"), "FREEDV");
+    }
+
     // In a split, or with XIT, the station listens somewhere else.
     void savesWhereItTransmitsAndWhereItListens()
     {

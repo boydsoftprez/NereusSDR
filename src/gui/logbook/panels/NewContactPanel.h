@@ -27,7 +27,7 @@ public:
     void setSpotting(std::function<void()> open);
     QString id() const override { return QStringLiteral("new"); }
     QString title() const override;
-    QSize usableMinimum() const override { return {290, 300}; }
+    QSize usableMinimum() const override { return {290, 328}; } // With Log contact in sight.
 
 protected:
     void resizeEvent(QResizeEvent* event) override;

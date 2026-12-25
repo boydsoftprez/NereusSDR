@@ -103,10 +103,17 @@ not sent to either one.
 
 Frequency, band, mode and UTC time come from your transmit slice, XIT included.
 In a split, the frequency you listen on is saved too, when it is on the same
-band. A slice on another band is not saved. In DIGU and DIGL, choose the mode,
-such as FT8: the radio does not know which one it is. **Esc** or **Clear**
-empties the form without saving. If a spot replaces what you had typed,
-**Go back to** that callsign brings it back.
+band. A slice on another band is not saved.
+
+The mode box in the form shows the mode the contact is logged with. RADE is
+logged as **Digital voice (FreeDV)**. To log another mode, choose it there. That
+choice is for this contact only: the box follows the radio again once the
+contact is logged, when you clear the form, or when the radio changes mode. In
+DIGU and DIGL you have to choose the mode, such as FT8, because the radio does
+not know which one it is. That choice stays for the next contact.
+
+**Esc** or **Clear** empties the form without saving. If a spot replaces what
+you had typed, **Go back to** that callsign brings it back.
 
 The lamps tell you about the station: **NEW COUNTRY**, **NEW BAND**,
 **NEW MODE**, **DUPE**, **NEED QSL**, **ALERT**, **LoTW** and **QRZ**. A small
