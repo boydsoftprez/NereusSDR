@@ -3,6 +3,9 @@
 // 2026-12-12 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 #include "HfAutoMonitor.h"
 
+#include "HfAutoControl.h"
+#include "models/RadioModel.h"
+
 #include <QFile>
 #include <utility>
 #ifdef HAVE_SERIALPORT
@@ -70,7 +73,8 @@ std::optional<HfAutoReport> HfAutoStream::report(qint64 nowMs) const
     }
     // Device byte positions, not radio settings. See tuner.py:12-43
     // [@cdbca19] and tuner.js:10-25,172-196 [@bce6829]. Startup and
-    // setup reuse operating fields. Palstar cautions about bypass readings.
+    // setup reuse operating fields. Palstar cautions about bypass readings,
+    // so bypass gives only the frequency and antenna.
     HfAutoReport result;
     using Mode = HfAutoReport::Mode;
     const auto byte = [this](int index) { return static_cast<quint8>(m_frame.at(index)); };
@@ -78,12 +82,13 @@ std::optional<HfAutoReport> HfAutoStream::report(qint64 nowMs) const
     case 0: result.mode = Mode::Startup; return result;
     case 1: result.mode = Mode::Auto; break;
     case 2: result.mode = Mode::Manual; break;
-    case 3: result.mode = Mode::Bypass; return result;
+    case 3: result.mode = Mode::Bypass; break;
     case 4: result.mode = Mode::Setup; return result;
     default: return result;
     }
     result.frequencyKhz = 256 * byte(2) + byte(3);
     result.antenna = (byte(5) >> 2) & 3;
+    if (result.mode == Mode::Bypass) { return result; }
     // hexnoctal reads only byte 8. WB0Z includes the low 5 bits of byte 7
     // and masks flags on byte 9. Show only readings for which both agree.
     // A zero-power SWR can be the tuner's last held reading (Palstar
@@ -98,7 +103,8 @@ std::optional<HfAutoReport> HfAutoStream::report(qint64 nowMs) const
     return result;
 }
 
-HfAutoMonitor::HfAutoMonitor(QObject* parent) : QObject(parent)
+HfAutoMonitor::HfAutoMonitor(QObject* parent)
+    : QObject(parent), m_control(new HfAutoControl(this, qobject_cast<RadioModel*>(parent)))
 {
     m_clock.start();
 }
@@ -143,17 +149,23 @@ bool HfAutoMonitor::attachSerial(const QString& name)
 {
     auto* serial = new QSerialPort(this);
     serial->setPortName(name);
-    // 4800 8N2, rs232.py:13-20 [@cdbca19]. No commands or output path.
+    // 4800 8N2, rs232.py:13-20 [@cdbca19]. Read only until the operator
+    // turns on Allow control for this port.
+    const bool control = HfAutoControl::allowsPort(name);
     if (!serial->setBaudRate(kBaud) || !serial->setDataBits(QSerialPort::Data8)
         || !serial->setParity(QSerialPort::NoParity) || !serial->setStopBits(QSerialPort::TwoStop)
-        || !serial->setFlowControl(QSerialPort::NoFlowControl) || !serial->open(QIODevice::ReadOnly)) {
-        m_error = tr("Could not open %1. %2").arg(name, serial->errorString());
+        || !serial->setFlowControl(QSerialPort::NoFlowControl) || !serial->open(control ? QIODevice::ReadWrite : QIODevice::ReadOnly)) {
+        m_error = serial->error() == QSerialPort::PermissionError
+            ? tr("Could not open %1. If another tuner program is running, close it. Only one program can use "
+                 "the tuner's cable at a time.").arg(name)
+            : tr("Could not open %1. %2").arg(name, serial->errorString());
         serial->deleteLater();
         return false;
     }
     m_serial = serial;
     m_port = name;
     m_source = Source::Desktop;
+    if (control) { m_control->attach(serial); }
     connect(serial, &QSerialPort::readyRead, this, [this, serial] {
         if (m_serial == serial) {
             receive(serial->readAll());
@@ -173,6 +185,7 @@ bool HfAutoMonitor::attachSerial(const QString& name)
 void HfAutoMonitor::stop()
 {
     m_error.clear();
+    m_control->attach(nullptr);
     finishCapture();
 #ifdef HAVE_SERIALPORT
     if (m_serial) {
@@ -270,6 +283,7 @@ void HfAutoMonitor::poll()
                && (m_sent < 0 || now - m_sent >= (m_request ? kRequestMs : kPollMs))) {
         emit readCore();
     }
+    m_control->pollCore();
 }
 
 QString HfAutoMonitor::snapshot() const

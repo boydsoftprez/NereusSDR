@@ -1283,6 +1283,7 @@ set(CORE_SOURCES
     src/core/accessories/AlexAntennaFacade.cpp
     src/core/accessories/ApolloController.cpp
     src/core/accessories/AccessoryRecorder.cpp
+    src/core/accessories/HfAutoControl.cpp
     src/core/accessories/HfAutoMonitor.cpp
     src/core/accessories/N2adrPreset.cpp
     src/core/accessories/PennyLaneController.cpp

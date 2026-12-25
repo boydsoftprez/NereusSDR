@@ -17,6 +17,7 @@ class QSerialPort;
 
 namespace NereusSDR {
 namespace Test { class LinkAccessoryFixture; }
+class HfAutoControl;
 
 // An HF-AUTO report can be fresh while a field is unavailable or held.
 struct HfAutoReport {
@@ -37,6 +38,7 @@ public:
     qint64 age(qint64 nowMs) const { return m_frame.isEmpty() ? -1 : nowMs - m_received; }
     int rejected() const { return m_rejected; }
     QByteArray frame() const { return m_frame; }
+    qint64 received() const { return m_received; }
 
 private:
     QByteArray m_pending;
@@ -73,6 +75,10 @@ public:
     qint64 age() const { return m_stream.age(m_clock.elapsed()); }
     int rejected() const { return m_stream.rejected(); }
     std::optional<HfAutoReport> report() const { return m_stream.report(m_clock.elapsed()); }
+    qint64 now() const { return m_clock.elapsed(); }
+    qint64 receivedAt() const { return m_stream.received(); }
+    // The tuner's buttons. This class itself only ever reads.
+    HfAutoControl* control() const { return m_control; }
 
     // A peer can only read a validated, fresh status from a real serial input.
     QString snapshot() const;
@@ -102,6 +108,7 @@ private:
     QString m_error;
     HfAutoStream m_stream;
     [[maybe_unused]] QSerialPort* m_serial = nullptr;
+    HfAutoControl* m_control;
     AccessoryRecorder m_capture;
     QVector<AccessoryChunk> m_replay;
     qsizetype m_next = 0;

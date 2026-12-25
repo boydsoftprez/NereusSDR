@@ -162,6 +162,14 @@
   short recording you can send us. Thanks to Joe Torrey (WD5Y) for the
   meter's USB details.
 
+- **Work a Palstar HF-Auto from NereusSDR.** **Tools > HF-Auto…** has Auto,
+  Bypass, ANT 1 to 3 and **Set to my transmit frequency**, and can follow your
+  transmit frequency when you stop tuning. Turn on **Allow control** first.
+  Nothing is sent while you transmit. A remote window works the Core's tuner.
+  **The buttons have not been tried on a real tuner.** Check the tuner's own
+  display.
+- The HF-Auto panel shows the tuner's frequency and antenna in bypass too.
+
 ## [2026.12.2] - 2026-12-19
 
 Update the desktop and Core together. See the
