@@ -13,6 +13,9 @@
 //                 antenna handlers moved here with the flag as context
 //                 (R-R3-30), by J.J. Boyd (KG4VCF), with AI-assisted
 //                 implementation via Anthropic Claude Code.
+//   2026-12-25 -- The flag starts at the slice's present values. Found
+//                 and first fixed by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "SliceFlagPresentationBinding.h"
@@ -61,6 +64,24 @@ QList<QMetaObject::Connection> wireSliceFlagPresentation(
                                          flag, &VfoWidget::setBinauralEnabled));
     connections.append(QObject::connect(slice, &SliceModel::lockedChanged,
                                          flag, &VfoWidget::setLocked));
+
+    // A signal only reports a change, so a flag made after the slice was set
+    // starts at the slice's present values. The setters hold back the flag's
+    // own signals, so nothing is written to the slice or a remote Core.
+    flag->setRitEnabled(slice->ritEnabled());
+    flag->setRitHz(slice->ritHz());
+    flag->setXitEnabled(slice->xitEnabled());
+    flag->setXitHz(slice->xitHz());
+    flag->setSnbEnabled(slice->snbEnabled());
+    flag->setApfEnabled(slice->apfEnabled());
+    flag->setApfTuneHz(slice->apfTuneHz());
+    flag->setMuted(slice->muted());
+    flag->setAudioPan(slice->audioPan());
+    flag->setSsqlEnabled(slice->ssqlEnabled());
+    flag->setSsqlThresh(slice->ssqlThresh());
+    flag->setAgcThreshold(slice->agcThreshold());
+    flag->setBinauralEnabled(slice->binauralEnabled());
+    flag->setLocked(slice->locked());
     return connections;
 }
 

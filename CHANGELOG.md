@@ -63,6 +63,9 @@
   Spot Hub, takes FreeDV Reporter spots off the panadapter. They stay in
   the Spot List and in FreeDV Reporter.
   ([#927](https://github.com/boydsoftprez/NereusSDR/issues/927))
+- A new **slice flag** shows the slice's real settings from the start. RIT,
+  XIT, lock and the rest could show their factory positions until you
+  changed them. Thanks to Joe Torrey (WD5Y).
 
 ## [2026.12.2] - 2026-12-19
 
