@@ -13,6 +13,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - apfBandwidthHz, apfGainLinear, apfSelection: what the APF
+//                 was last handed. Simo (IU3QEZ), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-12-12 - Display-only complex response of the RX passband, isolated
 //                from WDSP's shared impulse cache. J.J. Boyd (KG4VCF),
 //                AI-assisted via OpenAI Codex.
@@ -796,6 +799,10 @@ public:
     // (CW pitch + tune offset, R-CW-27) is assertable from the caller side,
     // as shiftOffsetHz() is for the shift.
     double apfFreqHz() const { return m_apfFreqHz; }
+    // The same for the other three (-1 for the selection before the first).
+    double apfBandwidthHz() const { return m_apfBandwidthHz; }
+    double apfGainLinear() const { return m_apfGainLinear; }
+    int apfSelection() const { return m_apfSelection; }
     void setApfBandwidth(double hz);
     void setApfGain(double gain);
     void setApfSelection(int selection);
@@ -1687,6 +1694,9 @@ private:
     // Shift offset carry (mirrors what was last passed to setShiftFrequency)
     double m_shiftOffsetHz{0.0};
     double m_apfFreqHz{0.0};
+    double m_apfBandwidthHz{0.0};
+    double m_apfGainLinear{0.0};
+    int m_apfSelection{-1};
 
     // Notch tune-frequency carry (mirrors what was last passed to
     // RXANBPSetTuneFrequency). Plain member, not atomic: WDSP owns the

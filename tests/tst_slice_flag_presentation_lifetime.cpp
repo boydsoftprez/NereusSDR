@@ -126,7 +126,7 @@ private slots:
 
         const QList<QMetaObject::Connection> connections =
             wireSliceFlagPresentation(&slice, flag);
-        QCOMPARE(connections.size(), 14);
+        QCOMPARE(connections.size(), 17);
 
         QPointer<VfoWidget> retiredFlag(flag);
         spectrum.removeVfoWidget(slice.sliceIndex());
@@ -171,7 +171,20 @@ private slots:
         QVERIFY(replacement);
         const QList<QMetaObject::Connection> replacementConnections =
             wireSliceFlagPresentation(&slice, replacement);
-        QCOMPARE(replacementConnections.size(), 14);
+        QCOMPARE(replacementConnections.size(), 17);
+
+        // The peak filter's type, bandwidth and gain: shown on the new flag
+        // from the start, then followed.
+        slice.setApfType(1);
+        slice.setApfBandwidthHz(40);
+        slice.setApfGain(30);
+        auto* apfType = replacement->findChild<QComboBox*>(QStringLiteral("apfFlagTypeCombo"));
+        auto* apfWidth = replacement->findChild<QSlider*>(QStringLiteral("apfFlagBandwidthSlider"));
+        auto* apfGain = replacement->findChild<QSlider*>(QStringLiteral("apfFlagGainSlider"));
+        QVERIFY(apfType && apfWidth && apfGain);
+        QCOMPARE(apfType->currentIndex(), 1);
+        QCOMPARE(apfWidth->value(), 40);
+        QCOMPARE(apfGain->value(), 30);
 
         slice.setRitEnabled(false);
         slice.setXitEnabled(false);

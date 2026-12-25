@@ -58,6 +58,9 @@ QList<Row> neverSavedRows()
         {"fmsqThresh",      "FmsqThresh",      -88.0},
         {"apfEnabled",      "ApfEnabled",      true},
         {"apfTuneHz",       "ApfTuneHz",       120},
+        {"apfType",         "ApfType",         1},
+        {"apfBandwidthHz",  "ApfBandwidthHz",  60},
+        {"apfGain",         "ApfGain",         35},
         {"fmCtcssMode",     "FmCtcssMode",     1},
         {"fmCtcssValueHz",  "FmCtcssValueHz",  123.0},
         {"fmOffsetHz",      "FmOffsetHz",      600000},
@@ -251,7 +254,10 @@ private slots:
         row("ssqlThresh",     "SsqlThresh",     0.0,      100.0);
         row("amsqThresh",     "AmsqThresh",     -160.0,   0.0);
         row("fmsqThresh",     "FmsqThresh",     -160.0,   0.0);
-        row("apfTuneHz",      "ApfTuneHz",      -500.0,   500.0);
+        row("apfTuneHz",      "ApfTuneHz",      -250.0,   250.0);
+        row("apfType",        "ApfType",        0.0,      3.0);
+        row("apfBandwidthHz", "ApfBandwidthHz", 10.0,     150.0);
+        row("apfGain",        "ApfGain",        0.0,      100.0);
         row("fmCtcssMode",    "FmCtcssMode",    0.0,      3.0);
         row("fmCtcssValueHz", "FmCtcssValueHz", 67.0,     254.1);
         row("fmOffsetHz",     "FmOffsetHz",     0.0,      10000000.0);

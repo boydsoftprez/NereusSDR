@@ -3309,7 +3309,7 @@ resume below 250 ms remains independent of warning presentation.
 | 12 | `streamIndex` | `i64` | outbound |  |
 | 13 | `psPaused` | `bool` | outbound |  |
 
-**SliceModel** (168 properties)
+**SliceModel** (171 properties)
 
 | Ordinal | Property | Wire kind | Direction | Enum values |
 | --- | --- | --- | --- | --- |
@@ -3481,6 +3481,9 @@ resume below 250 ms remains independent of warning presentation.
 | 165 | `radeDetectedMode` | `utf8` | outbound |  |
 | 166 | `nnrModel2Available` | `bool` | outbound |  |
 | 167 | `nnrModel3Available` | `bool` | outbound |  |
+| 168 | `apfType` | `i64` | bidirectional |  |
+| 169 | `apfBandwidthHz` | `i64` | bidirectional |  |
+| 170 | `apfGain` | `i64` | bidirectional |  |
 
 **SpotSourceHost** (13 properties)
 

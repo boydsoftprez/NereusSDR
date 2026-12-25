@@ -17,6 +17,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - ApfParams removed (built). Simo (IU3QEZ), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-11-06 - Band stack plan Task 7: BandStack retired, the band stack is
 //                 built. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-09-28 - iPhone app plan Task 25 (D41): the enum, all(), key(),
@@ -104,7 +106,6 @@ enum class UnbuiltFeature {
     RbnRateLimit,     // Spot Hub RBN rate limit (built after R4)
     FreeDvToPsk,      // Spot Hub report FreeDV decodes to PSK Reporter (built after R4)
     SmallFilter,      // Setup > Appearance small filter display on the VFO flag
-    ApfParams,        // Setup > DSP > CW peak filter bandwidth and gain (built after R4)
     AmSquelchTail,    // Setup > DSP > AM/SAM maximum squelch tail (built after R4)
     FmDeviation,      // Setup > DSP > FM deviation and de-emphasis (built after R4)
     FmTransmit,       // Setup > DSP > FM transmit group; the VFO flag's FM repeater minus,

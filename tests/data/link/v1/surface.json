@@ -9104,6 +9104,24 @@
                     "kind": "bool",
                     "name": "nnrModel3Available",
                     "ordinal": 167
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "apfType",
+                    "ordinal": 168
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "apfBandwidthHz",
+                    "ordinal": 169
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "apfGain",
+                    "ordinal": 170
                 }
             ]
         },

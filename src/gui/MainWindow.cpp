@@ -11,6 +11,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - The VFO flag's APF type, bandwidth and gain reach the slice.
+//                Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
 //   2026-12-23 - A filter display's receive window is centred on the slice's
 //                filter offset 0 (R-CW-24), so a CW signal is drawn inside
 //                its passband. Simo (IU3QEZ), AI-assisted via Anthropic
@@ -7591,6 +7593,9 @@ VfoWidget* MainWindow::createSliceFlag(SliceModel* slice, SpectrumWidget* sw)
     connect(newFlag, &VfoWidget::apfTuneHzChanged, slice, [slice](int hz) {
         slice->setApfTuneHz(hz);
     });
+    connect(newFlag, &VfoWidget::apfTypeChanged, slice, &SliceModel::setApfType);
+    connect(newFlag, &VfoWidget::apfBandwidthHzChanged, slice, &SliceModel::setApfBandwidthHz);
+    connect(newFlag, &VfoWidget::apfGainChanged, slice, &SliceModel::setApfGain);
     connect(newFlag, &VfoWidget::muteChanged, slice, [slice](bool v) {
         slice->setMuted(v);
     });

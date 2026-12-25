@@ -155,6 +155,9 @@ private slots:
         row("audioPan",     -0.5,  "AudioPan",     "-0.5");
         row("ssqlEnabled",  true,  "SsqlEnabled",  "True");
         row("apfTuneHz",    120,   "ApfTuneHz",    "120");
+        row("apfType",      0,     "ApfType",      "0");
+        row("apfBandwidthHz", 80,  "ApfBandwidthHz", "80");
+        row("apfGain",      45,    "ApfGain",      "45");
         row("binauralEnabled", true, "BinauralEnabled", "True");
         // AGC-T AUTO and its offset scheduled no save at all.
         row("autoAgcEnabled", true, "AgcAutoEnabled", "True");

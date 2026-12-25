@@ -198,7 +198,7 @@ The operator-facing exclusions below explain common missing controls.
 | Transverters and VHF band/OC pages. | Current implemented band selection and HF hardware controls. |
 | Minimal Mode, UI Scale/Theme page, desktop Navigation editor and skins. | Supported layout/colors and phone Navigation. |
 | Receive DSP Equalizer. | TX Equalizer is a separate implemented feature. |
-| SAM advanced options and APF bandwidth/gain fields. | SAM demodulation and APF enable/frequency have their own implemented paths. |
+| SAM advanced options. | SAM demodulation has its own implemented path. |
 | Container Var1/Var2, RX2/Sub RX/Pan Swap, macros, Voice, Click Box. | Slices and ordinary filter presets; only wired designer items should be used. |
 | FDX and container RX/TX antenna-split switch. | Display duplex **DUP** is implemented separately and is not full-duplex transmit support. |
 | Container AVG, Multimeter averaging/holds/global history-enable checkbox and PBSNR. | Spectrum averaging, S-meter peak hold and a bound container History Graph first series are implemented; History duration updates existing graphs. The graph's second-axis editor has no live update path. |

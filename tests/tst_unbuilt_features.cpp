@@ -761,8 +761,6 @@ QMap<F, QList<Surface>> surfaces()
     map[F::FreeDvToPsk] = {spot(QStringLiteral("freedvReportToPskChk"))};
     map[F::SmallFilter] = {onPage(QStringLiteral("Meter Styles"), QStringLiteral("small filter display"),
                                   named(QStringLiteral("appearanceVfoFlagGroup")))};
-    map[F::ApfParams] = {onPage(QStringLiteral("CW"), QStringLiteral("APF bandwidth"), text(QStringLiteral("Bandwidth"))),
-                         onPage(QStringLiteral("CW"), QStringLiteral("APF gain"), text(QStringLiteral("Gain")))};
     map[F::AmSquelchTail] = {onPage(QStringLiteral("AM/SAM"), QStringLiteral("max tail"), text(QStringLiteral("Max Tail")))};
     map[F::FmDeviation] = {onPage(QStringLiteral("FM"), QStringLiteral("deviation"),
                                   named(QStringLiteral("fmRxDeviationCombo"))),

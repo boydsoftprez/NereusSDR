@@ -184,7 +184,7 @@ final class ModesTabModel: ObservableObject {
     /// and XIT, APF tune, the DIG offset, and RTTY mark and shift. The
     /// Core takes any whole number; these are the flag's own limits.
     static let offsetRange: ClosedRange<Int64> = -10_000...10_000
-    static let apfTuneRange = StationCatalog.Range(min: -500, max: 500, step: 1)
+    static let apfTuneRange = StationCatalog.Range(min: -250, max: 250, step: 1)
     static let digStepHz: Int64 = 10
     static let rttyMarkRange: ClosedRange<Int64> = 1_000...3_500
     static let rttyMarkStepHz: Int64 = 25

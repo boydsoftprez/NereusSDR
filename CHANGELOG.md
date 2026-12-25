@@ -15,6 +15,15 @@
 - The PureSignal applet and bench show when low TX peaks are holding up
   recalibration. The existing correction stays applied.
 
+### CW audio peak filter
+
+- **Choose the APF's type, bandwidth and gain** in **File > Settings... > DSP >
+  CW** or, in CW with APF on, in the VFO flag's DSP tab: Double Pole, Matched,
+  Gaussian or Bi-Quad, 10 to 150 Hz, 0 to 10 dB, saved per slice. New default:
+  Gaussian, 150 Hz. Tune now spans +-250 Hz.
+- **Fixed: the APF's width changed with the pitch and tune**, because it always
+  asked for 600 Hz, more than the bi-quad can give at a CW pitch.
+
 ## [2026.12.2] - 2026-12-19
 
 Update the desktop and Core together. See the

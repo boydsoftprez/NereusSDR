@@ -8,6 +8,8 @@
 //
 // NereusSDR-original; no upstream port. See header for full
 // Modification history (NereusSDR).
+//   2026-12-23 - ApfParams removed (built). Simo (IU3QEZ), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-10-26 - ContainerClickBox built (container item parity Task 47:
 //                click box actions). J.J. Boyd (KG4VCF), AI-assisted via
 //                Anthropic Claude Code.
@@ -125,8 +127,6 @@ const QList<Entry>& all()
          QStringLiteral("Spot Hub report FreeDV decodes to PSK Reporter")},
         {F::SmallFilter, QStringLiteral("small-filter"),
          QStringLiteral("Setup > Appearance small filter display on the VFO flag")},
-        {F::ApfParams, QStringLiteral("apf-params"),
-         QStringLiteral("Setup > DSP > CW peak filter bandwidth and gain")},
         {F::AmSquelchTail, QStringLiteral("am-tail"),
          QStringLiteral("Setup > DSP > AM/SAM maximum squelch tail")},
         {F::FmDeviation, QStringLiteral("fm-dev"),

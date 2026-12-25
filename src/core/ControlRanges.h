@@ -19,6 +19,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-23 - The APF's types, tune, bandwidth and gain, from Thetis's
+//                 Setup form; the Gaussian is the default. Simo (IU3QEZ), AI-
+//                 assisted via Anthropic Claude Code.
 //   2026-12-05: Issue #813: Decimation documented as Thetis's pixel
 //               decimation; the bin width is rate / FFT size. J.J. Boyd
 //               (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -135,6 +138,54 @@ inline constexpr int kAutoAgcOffsetMaxDb = 60;
 inline constexpr int kAfGainMin = 0;
 inline constexpr int kAfGainMax = 100;
 inline constexpr int kAfGainStep = 1;
+
+// APF, the CW audio peak filter (Setup > DSP > CW and the VFO flag).
+// The four filters, by the value SetRXASPCWSelection takes and in the order
+// Thetis's type combo lists them:
+// From Thetis Project Files/Source/Console/setup.designer.cs:41323-41327 [v2.10.3.15]
+//   "Double Pole", "Matched", "Gaussian", "Bi-Quad"
+// From Thetis Project Files/Source/Console/radio.cs:1988 [v2.10.3.15]
+//   //0=double pole, 1=matched, 2=gaussain, 3=bi-quad
+inline constexpr int kApfTypeDoublePole = 0;
+inline constexpr int kApfTypeMatched = 1;
+inline constexpr int kApfTypeGaussian = 2;
+inline constexpr int kApfTypeBiQuad = 3;
+inline constexpr std::array<const char*, 4> kApfTypeNames{
+    "Double Pole", "Matched", "Gaussian", "Bi-Quad"};
+// NereusSDR default, on purpose not Thetis's (Bi-Quad, radio.cs:1989
+// [v2.10.3.15]): the Gaussian has steeper skirts and does not ring. Set
+// kApfTypeBiQuad here for Thetis's.
+inline constexpr int kApfTypeDefault = kApfTypeGaussian;
+// Tune, the offset from the CW pitch, in Hz:
+// From Thetis Project Files/Source/Console/setup.designer.cs:41300-41301 [v2.10.3.15]
+//   this.tbRX1APFTune.Maximum = 250;
+//   this.tbRX1APFTune.Minimum = -250;
+inline constexpr int kApfTuneMinHz = -250;
+inline constexpr int kApfTuneMaxHz = 250;
+// Bandwidth in Hz. radio.cs starts at 600 Hz, but Thetis's Setup form pushes
+// its own 150 before anything is heard (setup.cs:2711-2725). WDSP's bi-quad
+// holds bandwidth / centre to 1 (iir.c, calc_speak), so a wider value would
+// not be heard as asked.
+// From Thetis Project Files/Source/Console/setup.designer.cs:41284-41291 [v2.10.3.15]
+//   this.tbRX1APFBW.Maximum = 150;
+//   this.tbRX1APFBW.Minimum = 10;
+//   this.tbRX1APFBW.Value = 150;
+inline constexpr int kApfBandwidthMinHz = 10;
+inline constexpr int kApfBandwidthMaxHz = 150;
+inline constexpr int kApfBandwidthDefaultHz = 150;
+// Gain, in Thetis's slider units (tenths of a dB, 0 to 10 dB):
+// From Thetis Project Files/Source/Console/setup.designer.cs:41269 [v2.10.3.15]
+//   this.tbDSPAudRX1APFGain.Maximum = 100;
+inline constexpr int kApfGainMin = 0;
+inline constexpr int kApfGainMax = 100;
+inline constexpr int kApfGainDefault = 0;
+/// The linear gain WDSP takes for slider value `gain`.
+// From Thetis Project Files/Source/Console/setup.cs:17088 [v2.10.3.15]
+//   RXAPFGain = Math.Pow(10.0, (double)tbDSPAudRX1APFGain.Value / 200.0);
+inline double apfGainLinear(int gain)
+{
+    return std::pow(10.0, static_cast<double>(gain) / 200.0);
+}
 
 // SSB squelch (SSQL), the VFO flag's and the RX applet's SQL slider, in
 // slider units (0 to 100). SliceModel's ssqlThresh holds the slider value;
