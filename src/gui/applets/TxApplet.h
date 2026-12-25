@@ -14,6 +14,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - The audio stage lights row and its panel menu switch
+//                (setStageLightsAvailable, audioChainRequested), off by
+//                default. Idea by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-13 - Reversible compact dock layout by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-11-16 - VOICE in each keying row (recording plan Task 12): a
 //                VoiceButton per row, gated as TUNE and MOX are, and
@@ -281,6 +285,7 @@ class TxCfcDialog;
 class DexpPeakMeter;
 class SliceModel;
 class TxChainSection;
+class TxStageLights;
 class TxFilterSection;
 class TxKeyingSection;
 class VoiceButton;
@@ -338,6 +343,15 @@ public:
     QString appletId() const override { return QStringLiteral("TX"); }
     QString appletTitle() const override { return QStringLiteral("TX"); }
     void setCompactDock(bool compact);
+
+    // "Show audio stage lights" in this panel's menu (2026-12-25): five small
+    // lights under LEV, EQ and CFC. This window's setting, off by default. An
+    // older Core sends no readings: the switch is disabled with the reason.
+    static constexpr const char* kStageLightsKey = "StageLightsShown";
+    void setStageLightsAvailable(bool available, const QString& reason = QString());
+    static QString stageLightsNeedNewerCoreText();
+    QAction* stageLightsAction() const { return m_stageLightsAction; }
+    TxStageLights* stageLights() const { return m_stageLights; }
     void syncFromModel() override;
 
     // Called by MainWindow when band changes so the Tune Power slider
@@ -580,6 +594,8 @@ public:
 signals:
     /// Task 78: the Take transmit button was clicked.
     void takeTransmitRequested();
+    /// A stage light was clicked: open the Audio Chain window.
+    void audioChainRequested();
     /// Recording plan Task 12: VOICE asked for the voice keyer panel, with
     /// the message to record (0 for none).
     void voiceKeyerPanelRequested(int n);
@@ -739,6 +755,9 @@ private:
     //      TxChainSection. The applet keeps the model wiring and the dialogs
     //      the right-click opens; the section owns the widgets.
     TxChainSection* m_chainSection = nullptr;
+    void addStageLights();
+    TxStageLights* m_stageLights = nullptr;
+    QAction* m_stageLightsAction = nullptr;
     // 4g. The 2-Tone, PS-A and DUP buttons and the SWR protection LED —
     //      now in TxProcessingSection. The applet keeps the model wiring and
     //      the signals the buttons raise; the section owns the widgets.

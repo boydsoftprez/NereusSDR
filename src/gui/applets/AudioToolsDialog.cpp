@@ -38,6 +38,19 @@ bool AudioToolReceivers::permits(const SliceModel* slice) const
     return slice && !slice->isReadOnlyListener() && (!controls || controls(slice));
 }
 
+bool audioChainTxBypassed(const TransmitModel& tx, AudioChainTxReading reading)
+{
+    switch (reading) {
+    case AudioChainTxReading::Eq: return !tx.txEqEnabled();
+    case AudioChainTxReading::Cfc: return !tx.cfcEnabled();
+    case AudioChainTxReading::Compressor: return !tx.cpdrOn();
+    case AudioChainTxReading::Leveler: return !tx.txLevelerOn();
+    case AudioChainTxReading::Microphone:
+    case AudioChainTxReading::Alc: break;
+    }
+    return false;
+}
+
 namespace {
 using Q = QObject;
 QDialog* window(QWidget* owner, const QString& title)
@@ -53,6 +66,7 @@ void inspector(QWidget* parent, RadioModel* model, AudioTools* tools, const Audi
     const QPointer<SliceModel> rx = receivers.selected();
     const int id = rx ? rx->sliceIndex() : -2;
     auto* dlg = window(parent, Q::tr("Audio Chain · Peak levels"));
+    dlg->setObjectName(QLatin1String(kAudioChainDialogName));
     if (rx) {
         Q::connect(rx.data(), &QObject::destroyed, dlg, &QWidget::close);
         Q::connect(model, &RadioModel::sliceRemoved, dlg, [dlg, id](int removed) {
@@ -61,9 +75,9 @@ void inspector(QWidget* parent, RadioModel* model, AudioTools* tools, const Audi
     }
     auto* layout = new QVBoxLayout(dlg);
     auto* timer = new QTimer(dlg);
-    for (int channel : {id, -1}) {
-        if (channel < -1) { continue; }
-        const bool tx = channel == -1;
+    for (int channel : {id, kAudioChainTx}) {
+        if (channel < kAudioChainTx) { continue; }
+        const bool tx = channel == kAudioChainTx;
         auto* group = new QLabel(tx ? Q::tr("TX · after each stage") : Q::tr("RX · Slice %1").arg(channel + 1), dlg);
         layout->addWidget(group);
         auto* form = new QFormLayout();
@@ -110,25 +124,24 @@ void inspector(QWidget* parent, RadioModel* model, AudioTools* tools, const Audi
                 }
                 for (int i = 0; i < rows.size(); ++i) {
                     const bool off = tx
-                        ? ((i == 1 && !state.txEqEnabled()) || (i == 2 && !state.cfcEnabled())
-                            || (i == 3 && !state.cpdrOn()) || (i == 4 && !state.txLevelerOn()))
+                        ? audioChainTxBypassed(state, AudioChainTxReading(i))
                         : ((i == 1 && !AudioTools::receiveEqActive(*rx))
                             || (i == 2 && rx->agcMode() == AGCMode::Off)
                             || (i == 3 && rx->activeNr() == NrSlot::Off));
                     const double db = data.at(i);
                     rows[i]->setText(off ? Q::tr("Bypassed") : !std::isfinite(db) ? Q::tr("Unavailable") :
-                        Q::tr("%1 dBFS%2").arg(db, 0, 'f', 1).arg(db >= 0 ? Q::tr("  OVER") : QString()));
+                        Q::tr("%1 dBFS%2").arg(db, 0, 'f', 1).arg(db >= kAudioChainOverDb ? Q::tr("  OVER") : QString()));
                 }
             });
         Q::connect(timer, &QTimer::timeout, tools, [=] {
             if (!dlg->isVisible() || (!tx && !receivers.permits(rx))) { return; }
-            if (!stamp->isValid() || stamp->elapsed() > 400) {
+            if (!stamp->isValid() || stamp->elapsed() > kAudioChainFreshMs) {
                 for (auto* row : rows) { row->setText(tx && !model->isTransmitting() ? Q::tr("Idle") : Q::tr("No fresh data")); }
             }
             tools->requestFrame(channel, false, true);
         });
     }
-    timer->start(100);
+    timer->start(kAudioChainPollMs);
     dlg->show();
 }
 void guards(QWidget* parent, RadioModel* model, AudioTools* tools)
@@ -474,7 +487,8 @@ void registerAudioTools(QMenu* menu, RadioModel* radio, QWidget* parent, AudioTo
         dlg->show();
         dlg->raise();
     });
-    menu->addAction(Q::tr("Audio Chain…"), parent, [=] { inspector(parent, radio, tools, receivers); });
+    menu->addAction(Q::tr("Audio Chain…"), parent, [=] { inspector(parent, radio, tools, receivers); })
+        ->setObjectName(QLatin1String(kAudioChainActionName));
     menu->addAction(Q::tr("TX Audio Guards…"), parent, [=] { guards(parent, radio, tools); });
     // Draft previews never edit a live source. This dialog changes only
     // the desktop's own providers and cannot configure a remote Core.

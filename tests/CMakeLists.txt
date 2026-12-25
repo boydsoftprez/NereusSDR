@@ -4323,6 +4323,7 @@ nereus_add_test(tst_tx_applet_vox_toggle)
 # TxCfcDialog).  PROC moved to PhoneCwApplet — see tst_phone_applet_proc.
 # (Renamed from tst_tx_applet_lev_eq_proc.cpp during the post-bench cleanup.)
 nereus_add_test(tst_tx_applet_lev_eq_cfc)
+nereus_add_test(tst_tx_stage_lights)
 
 # ── The TX applet's rows as independent container content ───────────────────
 # A container can hold the TX Monitor controls (or any other row) on their own.
@@ -8847,6 +8848,7 @@ nereus_add_test(tst_spectrum_receiver_grab)
 # 35202 [v2.10.3.15]). NereusSDR-original.
 nereus_add_test(tst_filter_view_resync)
 nereus_add_test(tst_vfo_flag_drag)
+nereus_add_test(tst_vfo_flag_digit_wheel)
 # The receiver flag takes the workspace look (JJ, 2026-10-11): its sliders,
 # buttons and floating buttons carry the pass's sheets with the look on and
 # are untouched with it off.

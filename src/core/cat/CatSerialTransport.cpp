@@ -26,6 +26,9 @@
 //              AI-assisted via OpenAI Codex.
 // 2026-10-04 - Native Linux HUP observation by J.J. Boyd (KG4VCF),
 //              AI-assisted via OpenAI Codex; NereusSDR-original mechanics.
+// 2026-12-25 - The RTS and DTR lines on while a port is the Input PTT source,
+//              and off after. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//              Claude Code.
 #include "CatSerialTransport.h"
 #include "CatSettings.h"
 #include "core/LogCategories.h"
@@ -82,7 +85,7 @@ public:
         connect(m_port.get(), &QSerialPort::readyRead, this, &CatSerialDevice::readyRead);
         connect(m_port.get(), &QSerialPort::bytesWritten, this, &CatSerialDevice::bytesWritten);
         connect(m_port.get(), &QSerialPort::errorOccurred, this, [this](QSerialPort::SerialPortError code) {
-            if (code != QSerialPort::NoError && !m_opening && m_port->isOpen()) {
+            if (code != QSerialPort::NoError && !m_opening && !m_settingLines && m_port->isOpen()) {
                 emit errorOccurred(m_port->errorString());
             }
         });
@@ -158,9 +161,25 @@ public:
         dsr = pinFlags.testFlag(QSerialPort::DataSetReadySignal);
         return true;
     }
+    bool setOutputLines(bool on, QString& error) override {
+        const auto port = m_port;
+        // A refused line is the caller's to log, not a failure of the port.
+        m_settingLines = true;
+        const auto setting = qScopeGuard([this] { m_settingLines = false; });
+        port->clearError();
+        // From Thetis CAT/SDRSerialPortII.cs:83-84 [v2.10.3.15], which turns
+        // both on for every port; here only for the Input PTT port.
+        const bool rts = port->setRequestToSend(on); // hack for soft rock ptt 
+        if (!rts) { error = "RTS: " + port->errorString(); }
+        const bool dtr = port->setDataTerminalReady(on); // set dtr off 
+        if (!dtr) { error += (rts ? "DTR: " : ", DTR: ") + port->errorString(); }
+        port->clearError();
+        return rts && dtr;
+    }
 private:
     std::shared_ptr<QSerialPort> m_port;
     bool m_opening{false};
+    bool m_settingLines{false};
 #if defined(Q_OS_LINUX)
     QTimer m_disconnectTimer;
 #endif
@@ -210,8 +229,19 @@ bool CatSerialTransport::start(const CatEndpointConfig& config) {
 }
 void CatSerialTransport::stop() {
     ++m_generation; m_active = false; m_pending.clear(); m_pinTimer.stop();
+    setOutputLines(false);
     const auto device = m_device;
     if (device && device->isOpen()) { device->close(); }
+}
+void CatSerialTransport::setOutputLines(bool on) {
+    if (on == m_linesOn) { return; }
+    m_linesOn = on;
+    // A port that has gone took its lines with it.
+    if (!m_device || !m_device->isOpen()) { return; }
+    QString error;
+    if (!m_device->setOutputLines(on, error)) {
+        qCWarning(lcCat) << "Serial CAT: the port refused to turn its RTS and DTR lines" << (on ? "on:" : "off:") << error;
+    }
 }
 void CatSerialTransport::fail(const QString& error) {
     // Detach runtime before the service cancels claims and any failure callback closes/restarts.
@@ -221,7 +251,7 @@ void CatSerialTransport::fail(const QString& error) {
     const quint64 generation = m_generation;
     const auto device = m_device;
     emit failed(error);
-    if (self && generation == m_generation && device && device->isOpen()) { device->close(); }
+    if (self && generation == m_generation && device && device->isOpen()) { setOutputLines(false); device->close(); }
 }
 void CatSerialTransport::writeBytes(const QByteArray& bytes) {
     if (!isOpen() || bytes.isEmpty()) { return; }

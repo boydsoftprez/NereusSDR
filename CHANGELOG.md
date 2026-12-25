@@ -63,6 +63,12 @@
   transmit from VAX. It did nothing before. If yours was saved below 100%,
   you will see less drive after this update. Raise the slider to get it
   back. Thanks to Joe Torrey (WD5Y).
+- **Audio stage lights**: five small lights on the transmit panel show the
+  level of the leveler, EQ, CFC, compressor and ALC while you talk, and turn
+  red with a **!** at 0 dBFS or more. Click one to open **Audio Chain**. Turn
+  them on with **Show audio stage lights** in the panel's **⋯** menu. They
+  start off. A remote window needs a Core of 2026.12.1 or later. Thanks to
+  Joe Torrey (WD5Y).
 - **DEXP**, the noise gate, now lowers the background noise you transmit
   between words. It only moved its meter before. While it is on, your voice
   goes out up to about 60 ms later at the standard Look Ahead setting. DIGU,
@@ -107,6 +113,11 @@
   list and type part of a name. Thanks to Simo (IU3QEZ).
 - **CAT** answers `ZZAA`, `ZZAB` and `ZZAY` (peak filter gain, bandwidth and
   type) and `ZZCM` (the radio's sidetone). Thanks to Simo (IU3QEZ).
+- **A switch on a serial port can key the radio.** NereusSDR now turns on the
+  RTS and DTR lines of the port you choose under **Input PTT**, so a foot
+  switch or switch box wired to them works. Other CAT ports are left alone.
+  With no slice chosen for that CAT channel, the switch keys the transmit
+  slice. Thanks to Joe Torrey (WD5Y).
 - The wait between keying up and RF is now a steady 30 ms. On Windows the
   coarse system clock could make it shorter or longer. Thanks to Joe Torrey
   (WD5Y).
@@ -147,6 +158,11 @@
 - **Keep this width** in the menu of a panel docked at the top or bottom holds
   the panel at the width it has now. When the window changes size, the other
   panels there take up the change. The choice is kept when you restart.
+- **Turn the wheel over a digit** of the frequency on a slice flag to tune by
+  that digit. The digit under the pointer lights up. Elsewhere on the flag
+  the wheel still tunes by the step. Turn it on with **Wheel over a digit
+  tunes that digit** in **Setup > General > Options**. It starts off. Thanks
+  to Joe Torrey (WD5Y).
 - Readings from an **external meter** that sends XML no longer carry the
   outer tag in their names, as in Thetis. Meters you already set up keep
   working. Thanks to Joe Torrey (WD5Y).
