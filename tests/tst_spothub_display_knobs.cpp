@@ -90,6 +90,26 @@ private slots:
         QCOMPARE(w.showSpots(), true);
     }
 
+    // The FreeDV tab's panadapter switch hides that source on every pan,
+    // the spots a pan already holds included, and no other source. The
+    // Display tab's own FreeDV box still hides it too.
+    void loadSpotDisplaySettingsAppliesTheFreeDvPanadapterSwitch()
+    {
+        SpectrumWidget w;
+        w.loadSpotDisplaySettings();
+        QVERIFY(w.isSpotSourceVisible("FreeDV"));
+        testSettings().setValue("FreeDvSpotsOnPanadapter", "False");
+        w.loadSpotDisplaySettings();
+        QVERIFY(!w.isSpotSourceVisible("FreeDV"));
+        QVERIFY(w.isSpotSourceVisible("Cluster"));
+        testSettings().setValue("FreeDvSpotsOnPanadapter", "True");
+        w.loadSpotDisplaySettings();
+        QVERIFY(w.isSpotSourceVisible("FreeDV"));
+        testSettings().setValue("SpotSourceVisible/FreeDV", "False");
+        w.loadSpotDisplaySettings();
+        QVERIFY(!w.isSpotSourceVisible("FreeDV"));
+    }
+
     void loadSpotDisplaySettingsAppliesAllNumericKnobs()
     {
         testSettings().setValue("SpotFontSize", 22);

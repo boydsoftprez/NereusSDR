@@ -331,6 +331,10 @@ const Rule kExceptions[] = {
     { "FreeDvReporter/DistanceMiles", SettingsScope::OperatorLocal },
     { "FreeDvReporter/DirectionAsCardinal", SettingsScope::OperatorLocal },
     { "FreeDvReporter/FrequencyAsKhz", SettingsScope::OperatorLocal },
+    // Whether this window's panadapter shows FreeDV Reporter spots (the Spot
+    // Hub's FreeDV tab): a display choice of each window, like
+    // IsSpotsEnabled, that the "FreeDv" prefix rule would make the Core's.
+    { "FreeDvSpotsOnPanadapter", SettingsScope::OperatorLocal },
 
     // Roundtable plan Task 11 (design 10.3): how many earlier turns a
     // Roundtable panel shows and what it opens on are each window's own

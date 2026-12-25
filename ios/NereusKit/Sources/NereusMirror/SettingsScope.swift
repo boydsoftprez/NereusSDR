@@ -60,6 +60,7 @@ public enum SettingsScope: Sendable, Equatable {
         Rule(text: "FreeDvReporter/DistanceMiles", scope: .operatorLocal),
         Rule(text: "FreeDvReporter/DirectionAsCardinal", scope: .operatorLocal),
         Rule(text: "FreeDvReporter/FrequencyAsKhz", scope: .operatorLocal),
+        Rule(text: "FreeDvSpotsOnPanadapter", scope: .operatorLocal),
         // Roundtable: how many earlier turns a panel shows, what it opens
         // on, whether this device asked the first-run question and where
         // its window sits, and its signal format are each device's own.

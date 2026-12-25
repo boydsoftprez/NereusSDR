@@ -7898,6 +7898,57 @@ void MainWindow::syncZoomBarToActivePan()
                                m_zoomBar->maximum()));
 }
 
+void MainWindow::refreshSpotMarkers()
+{
+    if (!activeSpectrumWidget() || !m_radioModel) { return; }
+    auto* spotModel = m_radioModel->spotModel();
+    if (!spotModel) { return; }
+    auto* dxccColor = m_radioModel->dxccColorProvider();
+
+    // The Spot Hub's "Show FreeDV Reporter spots on the panadapter", this
+    // window's own choice: the model and the Spot List keep every spot.
+    const bool freedvSpots = AppSettings::instance()
+        .value(QStringLiteral("FreeDvSpotsOnPanadapter"), QStringLiteral("True")).toString()
+        == QStringLiteral("True");
+    const auto& spots = spotModel->spots();
+    QVector<SpectrumWidget::SpotMarker> markers;
+    markers.reserve(spots.size());
+    for (auto it = spots.constBegin(); it != spots.constEnd(); ++it) {
+        const SpotData& s = it.value();
+        // By the spot's source now: a call both FreeDV Reporter and
+        // another source spotted is one spot, the last one's.
+        if (!freedvSpots && s.source == QLatin1String("FreeDV")) { continue; }
+        SpectrumWidget::SpotMarker m;
+        m.index            = s.index;
+        m.callsign         = s.callsign;
+        // Prefer the RX (heard-on) frequency so cluster spots
+        // land on the actual TX freq of the DX station.  Fall
+        // back to txFreqMhz when only one is populated (e.g.
+        // POTA / RBN sometimes ship rxFreqMhz only).
+        m.freqMhz          = (s.rxFreqMhz > 0.0)
+                                 ? s.rxFreqMhz
+                                 : s.txFreqMhz;
+        m.color            = s.color;
+        m.mode             = s.mode;
+        m.source           = s.source;
+        m.spotterCallsign  = s.spotterCallsign;
+        m.comment          = s.comment;
+        m.timestampMs      = s.timestamp.isValid()
+                                 ? s.timestamp.toMSecsSinceEpoch()
+                                 : QDateTime::currentMSecsSinceEpoch();
+        // Rotor control plan Task 8: the Core's bearing, for Turn
+        // beam on the spot menu.
+        m.bearingDeg       = s.bearingDeg;
+        if (dxccColor && dxccColor->isEnabled()
+            && !m.callsign.isEmpty() && m.freqMhz > 0.0) {
+            m.dxccColor = dxccColor->colorForSpot(
+                m.callsign, m.freqMhz, m.mode);
+        }
+        markers.append(m);
+    }
+    activeSpectrumWidget()->setSpotMarkers(markers);
+}
+
 void MainWindow::reloadSpotDisplaySettingsOnAllPans()
 {
     if (!m_panStack) { return; }
@@ -11922,47 +11973,7 @@ void MainWindow::buildUI()
     // with a 30-min lifetime).  DxCC-aware coloring uses the same
     // DxccColorProvider the SpotTableModel queries.
     if (auto* spotModel = m_radioModel->spotModel()) {
-        auto refreshSpots = [this]() {
-            if (!activeSpectrumWidget() || !m_radioModel) { return; }
-            auto* spotModel = m_radioModel->spotModel();
-            if (!spotModel) { return; }
-            auto* dxccColor = m_radioModel->dxccColorProvider();
-
-            const auto& spots = spotModel->spots();
-            QVector<SpectrumWidget::SpotMarker> markers;
-            markers.reserve(spots.size());
-            for (auto it = spots.constBegin(); it != spots.constEnd(); ++it) {
-                const SpotData& s = it.value();
-                SpectrumWidget::SpotMarker m;
-                m.index            = s.index;
-                m.callsign         = s.callsign;
-                // Prefer the RX (heard-on) frequency so cluster spots
-                // land on the actual TX freq of the DX station.  Fall
-                // back to txFreqMhz when only one is populated (e.g.
-                // POTA / RBN sometimes ship rxFreqMhz only).
-                m.freqMhz          = (s.rxFreqMhz > 0.0)
-                                         ? s.rxFreqMhz
-                                         : s.txFreqMhz;
-                m.color            = s.color;
-                m.mode             = s.mode;
-                m.source           = s.source;
-                m.spotterCallsign  = s.spotterCallsign;
-                m.comment          = s.comment;
-                m.timestampMs      = s.timestamp.isValid()
-                                         ? s.timestamp.toMSecsSinceEpoch()
-                                         : QDateTime::currentMSecsSinceEpoch();
-                // Rotor control plan Task 8: the Core's bearing, for Turn
-                // beam on the spot menu.
-                m.bearingDeg       = s.bearingDeg;
-                if (dxccColor && dxccColor->isEnabled()
-                    && !m.callsign.isEmpty() && m.freqMhz > 0.0) {
-                    m.dxccColor = dxccColor->colorForSpot(
-                        m.callsign, m.freqMhz, m.mode);
-                }
-                markers.append(m);
-            }
-            activeSpectrumWidget()->setSpotMarkers(markers);
-        };
+        const auto refreshSpots = [this] { refreshSpotMarkers(); };
 
         connect(spotModel, &SpotModel::spotAdded,
                 this, [refreshSpots](const SpotData&) { refreshSpots(); });
@@ -23646,7 +23657,10 @@ void MainWindow::openSpotHub()
         // NereusSDR shape lives on the widget so the test seam is local
         // (see tst_spothub_display_knobs).
         connect(m_spotHubDialog.data(), &SpotHubDialog::settingsChanged,
-                this, [this] { reloadSpotDisplaySettingsOnAllPans(); });
+                this, [this] {
+                    reloadSpotDisplaySettingsOnAllPans();
+                    refreshSpotMarkers();
+                });
         // Defensive re-seed.  The primary seed runs at MainWindow startup
         // (see the QTimer::singleShot(0, ...) lambda earlier in this file
         // that pairs loadSpotDisplaySettings + restoreSpotClientAutoStartState),

@@ -2184,6 +2184,24 @@ void SpotHubDialog::buildFreeDvTab(QTabWidget* tabs)
                 });
         prefsLayout->addWidget(hideChk);
 
+        // This window's own panadapter only: FreeDV Reporter, its station
+        // list and the Spot List keep every spot. Local in a remote window
+        // too, so it is never held for the Core.
+        auto* panChk = new QCheckBox("Show FreeDV Reporter spots on the panadapter");
+        panChk->setObjectName("freedvSpotsOnPanadapterChk");
+        panChk->setToolTip(
+            "Uncheck to keep FreeDV Reporter spots off this window's "
+            "panadapter. They stay in the Spot List and in FreeDV Reporter.");
+        panChk->setChecked(
+            s.value("FreeDvSpotsOnPanadapter", "True").toString() == "True");
+        connect(panChk, &QCheckBox::toggled, this, [this](bool on) {
+            auto& settings = AppSettings::instance();
+            settings.setValue("FreeDvSpotsOnPanadapter", on ? "True" : "False");
+            settings.save();
+            emit settingsChanged();
+        });
+        prefsLayout->addWidget(panChk);
+
         layout->addWidget(prefsGroup);
     }
 

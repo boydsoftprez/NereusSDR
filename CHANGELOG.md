@@ -30,6 +30,10 @@
   wait for the mouse to move over it. It also fills the height of its
   container and follows a resize.
   ([#930](https://github.com/boydsoftprez/NereusSDR/issues/930))
+- **Show FreeDV Reporter spots on the panadapter**, on the FreeDV tab in
+  Spot Hub, takes FreeDV Reporter spots off the panadapter. They stay in
+  the Spot List and in FreeDV Reporter.
+  ([#927](https://github.com/boydsoftprez/NereusSDR/issues/927))
 
 ## [2026.12.2] - 2026-12-19
 

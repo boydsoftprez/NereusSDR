@@ -14364,9 +14364,17 @@ void SpectrumWidget::loadSpotDisplaySettings()
     };
     for (const QString& source : kSpotSources) {
         const QString key = QStringLiteral("SpotSourceVisible/") + source;
-        const bool visible =
+        bool visible =
             s.value(key, QStringLiteral("True")).toString()
             == QStringLiteral("True");
+        // The FreeDV tab's own switch, for the panadapter alone. MainWindow
+        // leaves the spots out of the active pan's list; this covers the
+        // spots another pan was already handed.
+        if (source == QLatin1String("FreeDV")) {
+            visible = visible
+                && s.value(QStringLiteral("FreeDvSpotsOnPanadapter"),
+                           QStringLiteral("True")).toString() == QStringLiteral("True");
+        }
         setSpotSourceVisible(source, visible);
     }
     // The spot labels are in the GPU path's static overlay.

@@ -515,6 +515,7 @@ import Testing
         #expect(SettingsScope.of("FreeDvReporter/Hidden") == .station)
         #expect(SettingsScope.of("ModMon/FbStream") == .station)
         #expect(SettingsScope.of("FreeDvReporter/Callsign") == .station)
+        #expect(SettingsScope.of("FreeDvSpotsOnPanadapter") == .operatorLocal)
         #expect(SettingsScope.of("hardware/AA:BB/radioInfo/sampleRate") == .station)
         #expect(SettingsScope.of("Unlisted") == .operatorLocal)
         // Keys the Core owns by code, matched without regard to case.
