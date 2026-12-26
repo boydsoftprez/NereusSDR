@@ -10687,6 +10687,12 @@
                     "kind": "bool",
                     "name": "tunePulsing",
                     "ordinal": 126
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "i64",
+                    "name": "pulsedTuneMinOnMs",
+                    "ordinal": 127
                 }
             ]
         },

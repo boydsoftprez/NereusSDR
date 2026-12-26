@@ -3972,6 +3972,13 @@ void TransmitModel::setTunePulsing(bool pulsing)
     emit tunePulsingChanged(pulsing);
 }
 
+void TransmitModel::setPulsedTuneMinOnMs(int ms)
+{
+    if (ms == m_pulsedTuneMinOnMs) { return; }
+    m_pulsedTuneMinOnMs = ms;
+    emit pulsedTuneMinOnMsChanged(ms);
+}
+
 // From Thetis setup.cs:34442-34465 [v2.10.3.15] updateTunePulseInfo:
 //   float window = 1000f / (float)nudPulsedTune_window.Value;
 //   float duty = window * ((float)nudPulsedTune_percent.Value / 100f);
@@ -3984,6 +3991,7 @@ TransmitModel::PulsedTuneTiming TransmitModel::pulsedTuneTiming() const
     t.duty = t.window * (static_cast<float>(m_pulsedTuneOnPercent) / 100.0f);
     t.totalRamp = static_cast<float>(m_pulsedTuneRampMs) * 2.0f;
     t.total = t.duty + t.totalRamp;
+    t.minOn = static_cast<float>(m_pulsedTuneMinOnMs);
     return t;
 }
 

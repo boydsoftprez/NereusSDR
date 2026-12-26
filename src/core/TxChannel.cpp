@@ -119,6 +119,8 @@ warren@wpratt.com
 // Modification history (NereusSDR):
 //   2026-12-25 - setTunePulse: pulsed TUNE (Thetis console.cs SetupTunePulse).
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - holdTunePulse: a pulsed TUNE goes steady. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - The noise gate (DEXP) reaches the transmitted audio
 //                 (pumpDexpGated). Bug found and first fixed by Joe Torrey
 //                 (WD5Y). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
@@ -1659,6 +1661,21 @@ void TxChannel::setTunePulse(double freqHz, double magnitude, int pulsesPerSecon
     Q_UNUSED(pulsesPerSecond);
     Q_UNUSED(onFraction);
     Q_UNUSED(rampSeconds);
+#endif
+}
+
+void TxChannel::holdTunePulse()
+{
+#ifdef HAVE_WDSP
+    if (!txaOpenAtOnce()) {
+        return;
+    }
+    runOrdered([this]() {
+        if (!txaOpenLive()) {
+            return;
+        }
+        SetTXAPostGenPulseHold(m_channelId);
+    });
 #endif
 }
 

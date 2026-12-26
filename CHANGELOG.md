@@ -142,9 +142,13 @@ the time of writing nobody had tried them on the equipment they are meant for:
   the heat, down while you adjust an amplifier or a tuner. The power in each
   pulse is your tune power, under the same limit for the band. Choose the
   pulses per second, the on time and the ramp; Setup says whether they fit, and
-  TUNE stays steady when they do not. The button reads **PULSING...** while it
-  runs. It starts off. PA Gain Calibration always uses a steady carrier. A
-  remote window sets it once its Core is updated.
+  TUNE stays steady when they do not, or when a pulse is too short for the
+  radio to read the SWR in it. The button reads **PULSING...** while it runs.
+  If the radio's power readings are too slow or too smooth to show the pulses,
+  TUNE goes steady by itself so that SWR protection still sees a bad antenna,
+  and the button reads **TUNING...** as usual. It starts off. PA Gain
+  Calibration always uses a steady carrier. A remote window sets it once its
+  Core is updated.
 - The **TX** gain slider on the VAX panel now sets the level of the audio you
   transmit from VAX. It did nothing before. If yours was saved below 100%,
   you will see less drive after this update. Raise the slider to get it
