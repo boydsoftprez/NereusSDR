@@ -45,6 +45,13 @@
 
 ### Transmit
 
+- **TX Audio Check now plays your processed audio**, so you can hear your
+  equalizer, CFC and compressor without transmitting. It is in the parametric
+  view of the TX equalizer. It plays at the monitor volume on the monitor's
+  output, whether or not **MON** is on. Transmit is blocked while it runs, and
+  a key pressed during it tells you how to turn it off. It needs VOX off, and
+  it stops when you close the window or disconnect. Thanks to Joe Torrey
+  (WD5Y).
 - **Watt Meter Correction by Band** in **Setup > PA > Watt Meter** sets what
   the watts shown are multiplied by on each band, 160 to 6 m, from 0.50 to
   2.00. The Anvelina PRO III reads high on the low bands and now starts with

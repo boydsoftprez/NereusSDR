@@ -93,6 +93,11 @@ public:
     // thread is busy.
     QList<qint64> ep2ArrivalNs() const;
     void clearEp2CcLog();
+    // The largest transmit I or Q word (absolute) in any ep2 frame received
+    // since start(), and whether any frame carried the MOX bit (C0 bit 0).
+    // Kept across a metis-stop.
+    int  ep2TxIqPeak() const;
+    bool sawMoxBit() const;
     bool isRunning()         const;
     int  metisStopCount()    const;
     // Every start/stop (EF FE 04 xx) datagram received, as it arrived on
@@ -138,6 +143,8 @@ private:
     QElapsedTimer m_sinceStart;
     int          m_ep2Count{0};
     QList<QByteArray> m_ep2Cc;
+    int          m_ep2TxIqPeak{0};
+    bool         m_sawMoxBit{false};
     QList<qint64> m_ep2ArrivalNs;
     int          m_stopCount{0};
     QList<QByteArray> m_metisCommands;

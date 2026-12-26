@@ -951,6 +951,54 @@ private slots:
         QVERIFY(!ctrl.anyPttSourceHeld());
         QVERIFY(released.count() >= 1);
     }
+
+    // TX Audio Check: any key pressed during it is refused and says how to
+    // stop it, once per press, and the check stays on.
+    void audioCheck_saysWhyForEveryKey()
+    {
+        MoxController ctrl;
+        makeSync(ctrl);
+        ctrl.onModeChanged(DSPMode::USB);
+        ctrl.setCwBreakInMode(CwBreakInMode::Semi);
+        QVERIFY(ctrl.setAudioCheckBlocked(true));
+        QSignalSpy rejected(&ctrl, &MoxController::moxRejected);
+        const auto told = [&] {
+            drain();
+            const bool once = rejected.count() == 1
+                && rejected.first().first().toString().contains(QStringLiteral("turn it off in the TX Equalizer"));
+            rejected.clear();
+            return once && !ctrl.isMox() && ctrl.state() == MoxState::Rx;
+        };
+        micFrames(ctrl, true);
+        QVERIFY(told());
+        micFrames(ctrl, false);
+        QCOMPARE(rejected.count(), 0);
+        micFrames(ctrl, true);
+        QVERIFY(told());
+        micFrames(ctrl, false);
+        ctrl.onCatPtt(true);
+        QVERIFY(told());
+        ctrl.onCatPtt(false);
+        ctrl.onTciPtt(true);
+        QVERIFY(told());
+        ctrl.onTciPtt(false);
+        ctrl.setMox(true);
+        QVERIFY(told());
+        ctrl.onModeChanged(DSPMode::CWU);
+        ctrl.setCwModeActive(true);
+        ctrl.onCwPtt(true);
+        QVERIFY(told());
+        ctrl.onCwPtt(false);
+        QVERIFY(ctrl.setAudioCheckBlocked(false));
+
+        // The other blocks stay silent for the mic, as before.
+        ctrl.setCwModeActive(false);
+        ctrl.onModeChanged(DSPMode::USB);
+        ctrl.setTxInhibited(true);
+        micFrames(ctrl, true);
+        QCOMPARE(rejected.count(), 0);
+        QVERIFY(!ctrl.isMox());
+    }
 };
 
 QTEST_GUILESS_MAIN(TestMoxControllerPttSources)

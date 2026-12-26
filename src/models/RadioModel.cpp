@@ -23759,6 +23759,11 @@ void RadioModel::connectToRadioImpl(const RadioInfo& info, bool preserveSlices)
             connect(m_txChannel, &TxChannel::sip1OutputReady,
                     m_audioEngine, &AudioEngine::txMonitorBlockReady,
                     Qt::DirectConnection);
+            // TX Audio Check: the off-air blocks go to the operator's own
+            // monitor and nowhere else (not the recorder below).
+            connect(m_txChannel, &TxChannel::checkMonitorReady,
+                    m_audioEngine, &AudioEngine::txCheckMonitorBlockReady,
+                    Qt::DirectConnection);
             // Recording plan Task 3: your voice in a recording is this same
             // monitor signal (what MON plays), whether or not MON is on.
             // The recorder copies the block into its ring and returns.

@@ -408,6 +408,9 @@ AudioTools::AudioTools(RadioModel* model) : QObject(model), m_model(model)
         poll(kTx, false, true, true);
     });
     connect(model, &RadioModel::transmittingChanged, this, [this](bool on) {
+        // The check's transmit block refuses every key, so this is a
+        // backstop: a transmission, however it began, ends the check.
+        if (on && checking()) { setCheck(false); }
         resetGuards();
         if (on) { reload(); } else { m_guardTimer.stop(); }
     });
@@ -521,9 +524,11 @@ void AudioTools::apply(SliceModel* slice)
     Q_UNUSED(slice);
 #endif
 }
-// Local spectrum check only, based on WD5Y 5b8117fb2. Require VOX off.
-// TxChannel.cpp:3904-3919 returns before any radio write for listen-only
-// blocks. The independent MOX gate spans the whole check.
+// Local check only, based on WD5Y 5b8117fb2. Require VOX off.
+// TxChannel::driveOneTxBlockFromInterleaved returns before any radio write
+// for listen-only blocks. The independent MOX gate spans the whole check.
+// While it runs the operator hears those blocks as MON plays them, whether
+// or not MON is on. Never saved. No receiver, MON or VOX setting is changed.
 bool AudioTools::setCheck(bool on)
 {
     if (!m_model->ownsLocalDsp()) { return false; }
@@ -540,10 +545,13 @@ bool AudioTools::setCheck(bool on)
         m_checkChannel = channel;
     }
     if (m_checkChannel && !m_checkChannel->isRetired()) {
+        // The sound stops first and starts last.
+        if (!on) { m_checkChannel->setCheckMonitor(false); }
         QMetaObject::invokeMethod(m_checkChannel,
             [ch = m_checkChannel, listen = on || m_model->transmitModel().voxEnabled()] {
                 if (ch) { ch->setVoxListening(listen); }
             }, Qt::AutoConnection);
+        if (on) { m_checkChannel->setCheckMonitor(true); }
     }
     if (!on) {
         m_checkChannel.clear();

@@ -21,6 +21,8 @@
 
 #include "P1FakeRadio.h"
 
+#include <algorithm>
+#include <cstdlib>
 #include <QMutexLocker>
 #include <QNetworkDatagram>
 #include <QThread>
@@ -338,7 +340,30 @@ void P1FakeRadio::handleEp2Frame(const QByteArray& pkt, qint64 arrivalNs)
         ++m_ep2Count;
         m_ep2Cc.append(pkt.mid(11, 5) + pkt.mid(523, 5));
         m_ep2ArrivalNs.append(arrivalNs);
+        m_sawMoxBit = m_sawMoxBit || (pkt[11] & 0x01) || (pkt[523] & 0x01);
+        // Two zones of 63 samples, eight bytes each: L, R, I, Q, big endian.
+        for (const int zone : {16, 528}) {
+            for (int i = 0; i < 63; ++i) {
+                for (int word = 0; word < 2; ++word) {
+                    const int at = zone + 8 * i + 4 + 2 * word;
+                    const auto v = static_cast<qint16>((quint8(pkt[at]) << 8) | quint8(pkt[at + 1]));
+                    m_ep2TxIqPeak = std::max(m_ep2TxIqPeak, std::abs(int(v)));
+                }
+            }
+        }
     }
+}
+
+int P1FakeRadio::ep2TxIqPeak() const
+{
+    QMutexLocker lock(&m_mutex);
+    return m_ep2TxIqPeak;
+}
+
+bool P1FakeRadio::sawMoxBit() const
+{
+    QMutexLocker lock(&m_mutex);
+    return m_sawMoxBit;
 }
 
 // ---------------------------------------------------------------------------

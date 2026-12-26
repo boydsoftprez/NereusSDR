@@ -678,6 +678,12 @@ if(TARGET wdsp_static)
     # clears it, and the TX time-out does not see it. REALTIME, as
     # tst_stop_transmit_now: a real TX channel runs.
     nereus_add_test(tst_tx_rf_hold EXTRA_LABELS core REALTIME)
+    # TX Audio Check with sound (2026-12-25): heard on the monitor, never
+    # keyed, no I/Q, and ordinary transmit sample for sample as before.
+    nereus_add_test(tst_tx_audio_check
+        fakes/P1FakeRadio.cpp
+        fakes/ConnectableRadioModel.cpp
+        EXTRA_LABELS core REALTIME)
     if(NOT WIN32)
         # R-R3-41: linux_port.c's thread-start hook fires once per channel
         # worker and flush thread, on that thread, with its kind and channel.
