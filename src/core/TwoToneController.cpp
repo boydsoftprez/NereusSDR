@@ -70,6 +70,9 @@
 //   2026-12-26 : A start pressed while a PA gain calibration runs ends the
 //                calibration and transmits nothing, by J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code. NereusSDR-original.
+//   2026-12-26 : A start stopped while it still waits says it is off, so the
+//                button goes dark, by J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code. NereusSDR-original.
 // =================================================================
 
 // no-port-check: NereusSDR-original file; Thetis-derived activation flow
@@ -541,14 +544,9 @@ void TwoToneController::onTuneReleaseSettleElapsed()
         // PA gain calibration: that TUNE is a calibration's. The two-tone
         // still waiting ends it and is given up, as a press now would be.
         if (m_moxController && m_moxController->interceptKey()) {
-            if (!lifetime) { return; }
-            if (cycleCurrent(serial)) {
-                abandonUnkeyedStart();
-            } else if (!m_active) {
-                // Cutting the calibration's carrier (Stop All TX) gave the
-                // start up already, without a word to the button it lit.
-                emit twoToneActiveChanged(false);
-            }
+            // Cutting the calibration's carrier (Stop All TX) gives the
+            // start up itself: continueDeactivation says so.
+            if (lifetime && cycleCurrent(serial)) { abandonUnkeyedStart(); }
             return;
         }
         if (!lifetime || !cycleCurrent(serial)) { return; }
@@ -967,11 +965,14 @@ void TwoToneController::continueDeactivation()
         if (!lifetime || !cycleCurrent(serial)) { return; }
     }
 
-    if (m_active) {
-        m_active = false;
+    // A start stopped while it still waited never said it was on, but the
+    // press lit the button: that is told too.
+    const bool ended = m_active || m_activationInFlight;
+    m_active = false;
+    m_activationInFlight = false;
+    if (ended) {
         emit twoToneActiveChanged(false);
     }
-    m_activationInFlight = false;
 }
 
 // ---------------------------------------------------------------------------

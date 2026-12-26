@@ -201,6 +201,9 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - **Max W** and **Use Max** on the same page are grayed out. They never
   limited power. The new RF Power and Tune limits do. Your saved values are
   kept.
+- **Stop All TX** pressed just after **2-Tone**, while it was still turning
+  **TUNE** or **MOX** off, left the 2-Tone button lit with nothing on the air.
+  The button now goes off.
 
 ### Radio control
 
