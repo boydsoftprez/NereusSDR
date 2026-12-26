@@ -1965,6 +1965,7 @@ QString componentize(const QString& qss, const QWidget* owner)
     QStringList disabledGrooveSelectors;
     QStringList comboSelectors;
     QStringList disabledComboSelectors;
+    QStringList disabledArrows;
     QList<std::pair<QString, QString>> numberBoxes;  // selector, its rule's body
     QStringList disabledNumberBoxSelectors;
     bool handleHover = false;
@@ -2052,6 +2053,12 @@ QString componentize(const QString& qss, const QWidget* owner)
             } else if (st.kind == Kind::Combo && st.state == State::Disabled
                        && body.contains(QLatin1String("background"))) {
                 disabledComboSelectors << s.trimmed();
+            }
+            if (s.contains(QLatin1String("QComboBox"))
+                && s.trimmed().endsWith(QLatin1String("::down-arrow"))
+                && body.contains(QLatin1String(":/icons/spin-down"))
+                && !qss.contains(s.trimmed() + QStringLiteral(":disabled"))) {
+                disabledArrows << s.trimmed() + QStringLiteral(":disabled");
             }
             if (st.numberBox && st.state == State::Normal) {
                 numberBoxes.append({s.trimmed(), body});
@@ -2172,6 +2179,12 @@ QString componentize(const QString& qss, const QWidget* owner)
     disabledCombos.removeDuplicates();
     if (!disabledCombos.isEmpty()) {
         out += QStringLiteral("\n%1 {%2}").arg(disabledCombos.join(QStringLiteral(", ")), comboDisabledDecls());
+    }
+    // And its arrow, when the sheet draws the app's own.
+    disabledArrows.removeDuplicates();
+    if (!disabledArrows.isEmpty()) {
+        out += QStringLiteral("\n%1 { image: url(:/icons/spin-down-workspace-disabled.svg); }")
+                   .arg(disabledArrows.join(QStringLiteral(", ")));
     }
 
     // A number box likewise.
