@@ -2841,6 +2841,16 @@ target_compile_definitions(tst_usb_bcd_output PRIVATE NEREUS_BUILD_TESTS)
 nereus_add_test(tst_anvelina_dx_outputs)
 target_compile_definitions(tst_anvelina_dx_outputs PRIVATE NEREUS_BUILD_TESTS)
 
+# ── The output pins on the wire: unchanged bytes for every radio while the
+# Anvelina band outputs and the AMP button are off, and their masks when on.
+nereus_add_test(tst_output_pin_wire)
+target_compile_definitions(tst_output_pin_wire PRIVATE NEREUS_BUILD_TESTS)
+# And their Setup page, a remote window and an older Core.
+nereus_add_test(tst_output_pins
+    fakes/LoopbackTransport.cpp
+    EXTRA_LABELS core session gui)
+target_compile_definitions(tst_output_pins PRIVATE NEREUS_BUILD_TESTS)
+
 # ── Phase 3P-D Task 2: OC Outputs HF sub-sub-tab UI + matrix wiring ──────────
 # Smoke-tests construction, RX/TX pin sync (matrix→UI via changed()), reset
 # flow, GEN band row disabled state, and default TXPinAction (MoxTuneTwoTone).

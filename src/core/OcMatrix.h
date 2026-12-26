@@ -35,6 +35,10 @@
 //                twoTone) masks the transmit bits as Penny.cs
 //                UpdateExtCtrl / adjustForTXAction / adjustForRX do
 //                (J.J. Boyd KG4VCF, AI-assisted: Claude Code)
+//   2026-12-25 - The Anvelina PRO III's DX OUT 7 to 10 can follow the band
+//                through this table (dxFollowsBand, dxMaskFor). Idea by Joe
+//                Torrey (WD5Y). J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 // =================================================================
 //
 // === Verbatim Thetis Console/HPSDR/Penny.cs header ===
@@ -187,6 +191,18 @@ public:
 
     explicit OcMatrix(QObject* parent = nullptr);
 
+    // Pins 1 to 7 are 0 to 6 here. The Anvelina PRO III's DX OUT 7 to 10
+    // follow them as 7 to 10: the same ticks and transmit actions, on their
+    // own wire byte and only while dxFollowsBand().
+    static constexpr int kPinCount    = 7;
+    static constexpr int kDxPinCount  = 4;
+    static constexpr int kAllPinCount = kPinCount + kDxPinCount;
+    static constexpr int kFirstDxOutput = 7;  // pin 7 is DX OUT 7
+    static constexpr bool isDxPin(int pin) noexcept
+    {
+        return pin >= kPinCount && pin < kAllPinCount;
+    }
+
     // ── Per-band × per-pin × per-mode pin assignments ──────────────────────
     // From Thetis HPSDR/Penny.cs:117-132 [@501e3f5] setBandABitMask
     bool   pinEnabled(Band band, int pin, bool tx) const;
@@ -210,6 +226,17 @@ public:
     // (EU2AV) console.cs:29162 [@567a7ec]). NereusSDR has no
     // "consider PA" arrays, so pa is not a parameter (see adjustForRx).
     quint8 maskFor(Band band, bool tx, bool tune, bool twoTone) const;
+
+    // ── Anvelina PRO III, DX OUT 7 to 10 ────────────────────────────────────
+    // "Follow the band" in Setup > OC Outputs. Off (the default), the four
+    // outputs are AnvelinaDxOutputs' hand switches and nothing here reaches
+    // them. Changing it changes no tick and no hand switch.
+    bool dxFollowsBand() const;
+    void setDxFollowsBand(bool on);
+    // The DX byte for the band, by the same rules as maskFor: bit 1 is DX
+    // OUT 7 to bit 4 DX OUT 10, as AnvelinaDxOutputs::wireByte (Spec:
+    // Open_Collector_Anvelina_DX for Thetis (EU2AV, 2026-05-21), page 2).
+    quint8 dxMaskFor(Band band, bool tx, bool tune, bool twoTone) const;
 
     // Shared-input filters, ruling (c) 2026-09-30: a band's index as
     // mi0bot's UpdateExtCtrl computes it, the order its HL2 receive arm
@@ -259,19 +286,20 @@ signals:
 
 private:
     static constexpr int kBandCount   = int(Band::Count);  // 14
-    static constexpr int kPinCount    = 7;
     static constexpr int kActionCount = int(TXPinAction::Count);
 
     // [band][pin][tx?] — 3D bool array, matches Thetis RXABitMasks[] / TXABitMasks[]
-    std::array<std::array<std::array<bool, 2>, kPinCount>, kBandCount> m_pins{};
+    std::array<std::array<std::array<bool, 2>, kAllPinCount>, kBandCount> m_pins{};
 
     // [pin] — per-pin TX action, matches Thetis TXPinAction[group,pin]
     // (group dimension collapsed: UI tracks one action per pin, not per group)
-    std::array<TXPinAction, kPinCount> m_pinActions{};
+    std::array<TXPinAction, kAllPinCount> m_pinActions{};
+
+    bool m_dxFollowsBand{false};
 
     QString m_mac;
 
-    // Guards m_pins / m_pinActions. Connection thread reads (maskFor,
+    // Guards m_pins / m_pinActions / m_dxFollowsBand. Connection thread reads (maskFor,
     // pinEnabled, pinAction) take a read lock; GUI-thread writes (setPin,
     // setPinAction, load, resetDefaults) take a write lock. Writers release
     // the lock before emitting changed() so slot handlers cannot re-enter
@@ -280,11 +308,16 @@ private:
     mutable QReadWriteLock m_lock;
 
     QString persistenceKey() const;  // "hardware/<mac>/oc"
+    QString pinKey(Band band, int pin, bool tx) const;
+    QString actionKey(int pin) const;
+
+    // The band's bits for all eleven pins, adjusted (Penny.cs UpdateExtCtrl).
+    int bitsFor(Band band, bool tx, bool tune, bool twoTone) const;
 
     // Penny.cs adjustForTXAction / adjustForRX over the stored actions.
     // Callers hold m_lock for reading.
-    quint8 adjustForTxAction(quint8 bits, bool tx, bool tune, bool twoTone) const;
-    static quint8 adjustForRx(quint8 bits);
+    int adjustForTxAction(int bits, bool tx, bool tune, bool twoTone) const;
+    static int adjustForRx(int bits);
 
     // Persistence slug for a TXPinAction value
     static QString actionSlug(TXPinAction action);

@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - DX OUT 7 to 10 beside pins 1 to 7 while an Anvelina PRO III
+//                sets them to follow the band. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-04-30 — New for Phase 3L HL2 Filter visibility.  Replaces
 //                Phase 3P-D Task 2 placeholder QLabel.
 //                J.J. Boyd (KG4VCF), with AI-assisted transformation
@@ -75,6 +78,7 @@
 #include "HardwareTransmitGate.h"
 #include "gui/setup/SetupFit.h"
 
+#include "core/AnvelinaDxOutputs.h"
 #include "core/OcMatrix.h"
 #include "models/RadioModel.h"
 
@@ -129,7 +133,7 @@ OcOutputsSwlTab::OcOutputsSwlTab(RadioModel* model, OcMatrix* ocMatrix,
     btnRow->addStretch();
     m_resetButton = new QPushButton(tr("Reset SWL OC pins"), this);
     m_resetButton->setToolTip(tr(
-        "Clear all 13 SWL band entries × 7 pins (RX + TX).  "
+        "Clear every pin of all 13 SWL bands (RX + TX).  "
         "Does not affect HF amateur band entries on the HF sub-tab."));
     connect(m_resetButton, &QPushButton::clicked,
             this, &OcOutputsSwlTab::onResetClicked);
@@ -144,6 +148,10 @@ OcOutputsSwlTab::OcOutputsSwlTab(RadioModel* model, OcMatrix* ocMatrix,
         connect(m_ocMatrix, &OcMatrix::changed,
                 this, &OcOutputsSwlTab::onMatrixChanged);
         syncFromMatrix();
+    }
+    if (m_model) {
+        connect(&m_model->anvelinaDxOutputsMutable(), &AnvelinaDxOutputs::changed,
+                this, &OcOutputsSwlTab::showDxNames);
     }
 }
 
@@ -175,17 +183,18 @@ void OcOutputsSwlTab::buildMatrixGrid(QGroupBox* group, bool tx)
     for (int pin = 0; pin < kSwlMatrixPinCount; ++pin) {
         grid->setColumnMinimumWidth(pin + 1, 28);
     }
-    grid->setColumnStretch(kSwlMatrixPinCount + 1, 1);
+    grid->setColumnStretch(kSwlMatrixAllPins + 1, 1);
 
     // Column header row: "Band" | P1..P7
     {
         auto* bandHdr = new QLabel(tr("Band"), group);
         bandHdr->setFixedWidth(52);
         grid->addWidget(bandHdr, 0, 0);
-        for (int pin = 0; pin < kSwlMatrixPinCount; ++pin) {
-            auto* lbl = new QLabel(tr("P%1").arg(pin + 1), group);
+        for (int pin = 0; pin < kSwlMatrixAllPins; ++pin) {
+            auto* lbl = new QLabel(ocPinHeader(pin), group);
             lbl->setAlignment(Qt::AlignCenter);
-            grid->addWidget(lbl, 0, pin + 1, Qt::AlignHCenter);
+            grid->addWidget(lbl, 0, pin + 1, Qt::AlignHCenter | Qt::AlignBottom);
+            if (OcMatrix::isDxPin(pin)) { m_dxColumns.add(grid, pin + 1, lbl); }
         }
     }
 
@@ -198,12 +207,11 @@ void OcOutputsSwlTab::buildMatrixGrid(QGroupBox* group, bool tx)
         bandLbl->setFixedWidth(52);
         grid->addWidget(bandLbl, row + 1, 0);
 
-        for (int pin = 0; pin < kSwlMatrixPinCount; ++pin) {
+        for (int pin = 0; pin < kSwlMatrixAllPins; ++pin) {
             auto* cb = new QCheckBox(group);
-            cb->setToolTip(tr("%1 OC pin %2, SWL band %3")
-                               .arg(tx ? tr("TX") : tr("RX"))
-                               .arg(pin + 1)
-                               .arg(bandLabel(band)));
+            cb->setToolTip(tr("%1 %2, SWL band %3")
+                               .arg(tx ? tr("TX") : tr("RX"), ocPinName(m_model, pin),
+                                    bandLabel(band)));
             dest[row][pin] = cb;
 
             // On user toggle, push the change to the shared OcMatrix.
@@ -218,6 +226,7 @@ void OcOutputsSwlTab::buildMatrixGrid(QGroupBox* group, bool tx)
 
             IndicatorColumn::fitToIndicator(cb);
             grid->addWidget(cb, row + 1, pin + 1, Qt::AlignHCenter);
+            if (OcMatrix::isDxPin(pin)) { m_dxColumns.add(grid, pin + 1, cb); }
         }
     }
 
@@ -233,7 +242,7 @@ void OcOutputsSwlTab::syncFromMatrix()
     m_syncing = true;
     for (int row = 0; row < kSwlMatrixBandCount; ++row) {
         const Band band = swlBandForRow(row);
-        for (int pin = 0; pin < kSwlMatrixPinCount; ++pin) {
+        for (int pin = 0; pin < kSwlMatrixAllPins; ++pin) {
             if (m_rxPins[row][pin]) {
                 m_rxPins[row][pin]->setChecked(
                     m_ocMatrix->pinEnabled(band, pin, /*tx=*/false));
@@ -259,9 +268,11 @@ void OcOutputsSwlTab::onMatrixChanged()
 void OcOutputsSwlTab::onResetClicked()
 {
     if (!m_ocMatrix) { return; }
+    // The DX ticks go only while they are on the page (OcMatrix::resetDefaults).
+    const int pins = m_ocMatrix->dxFollowsBand() ? kSwlMatrixAllPins : kSwlMatrixPinCount;
     for (int row = 0; row < kSwlMatrixBandCount; ++row) {
         const Band band = swlBandForRow(row);
-        for (int pin = 0; pin < kSwlMatrixPinCount; ++pin) {
+        for (int pin = 0; pin < pins; ++pin) {
             if (m_ocMatrix->pinEnabled(band, pin, /*tx=*/false)) {
                 m_ocMatrix->setPin(band, pin, /*tx=*/false, false);
             }
@@ -273,12 +284,30 @@ void OcOutputsSwlTab::onResetClicked()
     // setPin emits OcMatrix::changed which routes back into syncFromMatrix.
 }
 
+void OcOutputsSwlTab::setDxPinsShown(bool shown)
+{
+    m_dxColumns.setShown(shown);
+    showDxNames();
+}
+
+void OcOutputsSwlTab::showDxNames()
+{
+    for (int row = 0; row < kSwlMatrixBandCount; ++row) {
+        const QString band = bandLabel(swlBandForRow(row));
+        for (int pin = kSwlMatrixPinCount; pin < kSwlMatrixAllPins; ++pin) {
+            const QString name = ocPinName(m_model, pin);
+            m_rxPins[row][pin]->setToolTip(tr("%1 %2, SWL band %3").arg(tr("RX"), name, band));
+            m_txPins[row][pin]->setToolTip(tr("%1 %2, SWL band %3").arg(tr("TX"), name, band));
+        }
+    }
+}
+
 // ── Test seams ───────────────────────────────────────────────────────────────
 
 bool OcOutputsSwlTab::rxPinCheckedForTest(int swlBandRow, int pin) const
 {
     if (swlBandRow < 0 || swlBandRow >= kSwlMatrixBandCount) { return false; }
-    if (pin < 0 || pin >= kSwlMatrixPinCount) { return false; }
+    if (pin < 0 || pin >= kSwlMatrixAllPins) { return false; }
     return m_rxPins[swlBandRow][pin] &&
            m_rxPins[swlBandRow][pin]->isChecked();
 }
@@ -286,7 +315,7 @@ bool OcOutputsSwlTab::rxPinCheckedForTest(int swlBandRow, int pin) const
 bool OcOutputsSwlTab::txPinCheckedForTest(int swlBandRow, int pin) const
 {
     if (swlBandRow < 0 || swlBandRow >= kSwlMatrixBandCount) { return false; }
-    if (pin < 0 || pin >= kSwlMatrixPinCount) { return false; }
+    if (pin < 0 || pin >= kSwlMatrixAllPins) { return false; }
     return m_txPins[swlBandRow][pin] &&
            m_txPins[swlBandRow][pin]->isChecked();
 }

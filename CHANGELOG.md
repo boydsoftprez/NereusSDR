@@ -133,6 +133,12 @@
   what it is before it connects, from the Connect button or by itself at
   startup. Radios saved this way before are put right the same way. If the
   radio does not answer, a message says so. Thanks to Joe Torrey (WD5Y).
+- **DX OUT 7 to 10 can follow the band** on an Anvelina PRO III. In **Setup >
+  Hardware Config > OC Outputs** choose **Follow the band**, then tick the
+  bands each output is on for, separately for receive and transmit, beside
+  pins 1 to 7. They start as **Switch by hand**, as before, and changing the
+  choice keeps your switches and your ticks. A remote window needs an updated
+  Core. Thanks to Joe Torrey (WD5Y) and Yurij (EU2AV).
 - If your radio is still starting up when NereusSDR opens, auto-connect
   keeps trying for 60 seconds and says it is waiting. It used to give up
   after one try. **Stop waiting**, **Disconnect** or connecting to something

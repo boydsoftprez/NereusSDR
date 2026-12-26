@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - DX OUT 7 to 10 beside pins 1 to 7 while an Anvelina PRO III
+//                sets them to follow the band. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-04-20 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                (KG4VCF), with AI-assisted transformation via Anthropic
 //                Claude Code. Sub-sub-tab under Hardware → OC Outputs.
@@ -113,10 +116,12 @@ class QPushButton;
 class QScrollArea;
 class QSpinBox;
 
+#include "OcDxColumns.h"
+#include "core/OcMatrix.h"
+
 namespace NereusSDR {
 
 class RadioModel;
-class OcMatrix;
 
 // OcOutputsHfTab — HF sub-sub-tab under Hardware → OC Outputs.
 //
@@ -175,6 +180,9 @@ public:
     // an HL2 only (HardwarePage passes caps.hasIoBoardHl2). Hidden until
     // a board is known.
     void setN2adrHintVisible(bool visible);
+    // An Anvelina PRO III whose DX outputs follow the band: their columns,
+    // transmit actions and lamps (OcOutputsTab decides).
+    void setDxPinsShown(bool shown);
 
 private slots:
     void onMatrixChanged();
@@ -187,6 +195,8 @@ private:
     void syncFromMatrix();
     // Phase 3P-H Task 5b: repaint the 7 pin-state LEDs from m_currentOcByte.
     void repaintLiveLeds();
+    // The operator's names for the DX outputs, on their rows and tooltips.
+    void showDxNames();
 
     RadioModel* m_model{nullptr};
     OcMatrix*   m_ocMatrix{nullptr};
@@ -204,15 +214,21 @@ private:
     // RX / TX matrix grids: [per-band state slot][pinIdx 0-6] (Band.h:
     // 160m .. XVTR at their numbers, 2 m at 14)
     static constexpr int kBandCount = kPerBandStateCount;
-    static constexpr int kPinCount  = 7;
+    static constexpr int kPinCount  = OcMatrix::kPinCount;
+    // And DX OUT 7 to 10 after them, hidden unless setDxPinsShown.
+    static constexpr int kAllPins   = OcMatrix::kAllPinCount;
 
-    std::array<std::array<QCheckBox*, kPinCount>, kBandCount> m_rxPins{};
-    std::array<std::array<QCheckBox*, kPinCount>, kBandCount> m_txPins{};
+    std::array<std::array<QCheckBox*, kAllPins>, kBandCount> m_rxPins{};
+    std::array<std::array<QCheckBox*, kAllPins>, kBandCount> m_txPins{};
+    OcDxColumns m_dxColumns;
 
     // TX pin action: [pinIdx 0-6] — one QCheckBox per (pin, action) pair
     // Layout: kPinCount rows × kActionCount cols
     static constexpr int kActionCount = 7;
-    std::array<std::array<QCheckBox*, kActionCount>, kPinCount> m_actionChecks{};
+    std::array<std::array<QCheckBox*, kActionCount>, kAllPins> m_actionChecks{};
+    QList<QWidget*> m_dxActionRows;
+    QLabel* m_actionPinHeader{nullptr};
+    std::array<QLabel*, kAllPins> m_actionLabels{};
 
     // USB BCD
 
@@ -221,7 +237,9 @@ private:
     QSpinBox*  m_biasDelayMs{nullptr};
 
     // Live OC pin state LEDs: [pinIdx 0-6]
-    std::array<QFrame*, kPinCount> m_leds{};
+    std::array<QFrame*, kAllPins> m_leds{};
+    QWidget* m_dxLamps{nullptr};
+    int      m_dxByte{0};
 
     // Guard against feedback loops between matrix changed() and checkbox toggled()
     bool m_syncing{false};

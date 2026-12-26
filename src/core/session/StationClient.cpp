@@ -1164,6 +1164,9 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
     // The RF Power and Tune sliders and Setup > Transmit > Power show and
     // set the Core's limit for each band (powerLimitsVersion 1).
     m_declaredFeatures.insert(QByteArrayLiteral("powerLimits"), 1);
+    // Setup > OC Outputs sets the Core's Anvelina outputs by band and shows
+    // their lamps (outputPinsVersion 1).
+    m_declaredFeatures.insert(QByteArrayLiteral("outputPins"), 1);
     m_declaredFeatures.insert(QByteArrayLiteral("hfAuto"), 1);
     if (auto* input = radioModel ? radioModel->findChild<HfAutoMonitor*>() : nullptr) {
         connect(input, &HfAutoMonitor::readCore, this, [this, input] {
@@ -2541,6 +2544,7 @@ void StationClient::attachTransport(SessionTransport* transport, const QString& 
     m_capabilities.wattMeterCorrectionVersion = 0;
     m_capabilities.paGainCalibrationVersion = 0;
     m_capabilities.powerLimitsVersion = 0;
+    m_capabilities.outputPinsVersion = 0;
     if (m_radioModel) {
         m_radioModel->setStationRadeAutoEnabled(false);
         m_radioModel->setStationRadeV2Enabled(false);
@@ -2784,6 +2788,7 @@ void StationClient::endSession(const QString& reason, bool attemptReconnect,
     m_capabilities.wattMeterCorrectionVersion = 0;
     m_capabilities.paGainCalibrationVersion = 0;
     m_capabilities.powerLimitsVersion = 0;
+    m_capabilities.outputPinsVersion = 0;
     if (m_radioModel) {
         m_radioModel->setStationRadeAutoEnabled(false);
         m_radioModel->setStationRadeV2Enabled(false);
@@ -7079,6 +7084,12 @@ StationClient::CommandOutcome StationClient::requestStartPaGainCalibration(const
     }
     return sendCommand("startPaGainCalibration", -1, { stringArgument("bands", bands) },
                        QStringLiteral("the PA gain calibration"));
+}
+
+bool StationClient::outputPinsAvailable() const
+{
+    return stationLinkReady() && m_agreedMinor >= kRadioIdentitySessionProtocolMinor
+        && m_capabilities.outputPinsVersion >= 1;
 }
 
 bool StationClient::powerLimitsAvailable() const

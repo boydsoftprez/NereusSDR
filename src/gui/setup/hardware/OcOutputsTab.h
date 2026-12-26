@@ -10,6 +10,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - "Switch by hand" or "Follow the band" for the Anvelina's DX
+//                outputs. Idea by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-04-17 — Initial placeholder stub. J.J. Boyd (KG4VCF).
 //   2026-04-20 — Refactored into parent QTabWidget hosting two sub-sub-tabs:
 //                HF (OcOutputsHfTab — full RX/TX matrix + actions + USB BCD
@@ -82,6 +85,7 @@ class QGroupBox;
 class QLabel;
 class QLineEdit;
 class QPushButton;
+class QRadioButton;
 class QTabWidget;
 
 namespace NereusSDR {
@@ -141,6 +145,10 @@ public:
     // boxes, names and buttons are disabled with `reason` (which wins over
     // the stopped reason). Always available locally.
     void setDxOutputsAvailable(bool available, const QString& reason);
+    // outputPinsVersion 1: likewise the choice between switching them by hand
+    // and following the band, which also waits while the radio is on the air
+    // (it can switch an amplifier), as the TX pins do.
+    void setDxModePermitted(bool permitted, const QString& reason);
 
     // ── Test seams (P1 full-parity §4.3 — User Dig Out) ──────────────────
     // Exposed for tst_board_capability_flag_wiring; not part of the
@@ -168,6 +176,10 @@ public:
     QPushButton* dxAllOnButtonForTest() const { return m_dxAllOn; }
     QPushButton* dxAllOffButtonForTest() const { return m_dxAllOff; }
     bool dxReasonVisibleForTest() const;
+    QRadioButton* dxByHandForTest() const { return m_dxByHand; }
+    QRadioButton* dxFollowBandForTest() const { return m_dxFollowBand; }
+    OcOutputsHfTab* hfTabForTest() const { return m_hfTab; }
+    OcOutputsSwlTab* swlTabForTest() const { return m_swlTab; }
 
 signals:
     // Present for HardwarePage API compatibility. OcOutputsTab routes all
@@ -198,6 +210,8 @@ private:
     // Shown on an Anvelina PRO III only (the model, not the board: the
     // Anvelina's board is OrionMKII).
     void applyDxVisibility();
+    // Which of the two the outputs do now, here and on the HF and SWL pages.
+    void applyDxMode();
 
     RadioModel*      m_model{nullptr};
     OcMatrix*        m_ocMatrix{nullptr};   // non-owning — owned by RadioModel (Phase 3P-D Task 3)
@@ -225,6 +239,10 @@ private:
     QPushButton*                               m_dxAllOn{nullptr};
     QPushButton*                               m_dxAllOff{nullptr};
     QLabel*                                    m_dxReason{nullptr};
+    QRadioButton*                              m_dxByHand{nullptr};
+    QRadioButton*                              m_dxFollowBand{nullptr};
+    bool                                       m_dxModePermitted{true};
+    QString                                    m_dxModeReason;
     // setDxOutputsAvailable: false only in a remote window on an older Core.
     bool                                       m_dxAvailable{true};
     QString                                    m_dxUnavailableReason;

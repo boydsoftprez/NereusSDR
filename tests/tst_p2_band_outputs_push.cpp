@@ -259,6 +259,24 @@ private slots:
             return core.fake.highPriorityDatagrams() == before + 2; }, 1000));
         QCOMPARE(int(core.conn.ocExtrasByte()), 0x00);
     }
+
+    // Set to follow the band, the DX outputs move with it: a band change
+    // that leaves pins 1 to 7 alone is still sent at once.
+    void dxOutputs_followTheBandAtOnce()
+    {
+        P2Core core;
+        core.conn.setHardwareProfile(profileForModel(HPSDRModel::ANVELINAPRO3));
+        core.m->setDxFollowsBand(true);
+        core.m->setPin(Band::Band17m, OcMatrix::kPinCount, /*tx=*/false, true);
+        core.conn.setReceiverVfoFrequencies(P2Core::vfoOnDdc2(k15mHz));
+        QVERIFY(waitUntil([&core]() { return core.model.dxOutputsByte() == 0; }));
+        QTest::qWait(kQuietMs);
+        const int before = core.fake.highPriorityDatagrams();
+        core.conn.setReceiverVfoFrequencies(P2Core::vfoOnDdc2(k17mHz));
+        QVERIFY(waitUntil([&core]() { return core.model.dxOutputsByte() == 0x02; }));
+        QTest::qWait(kQuietMs);
+        QCOMPARE(core.fake.highPriorityDatagrams(), before + 1);
+    }
 };
 
 QTEST_MAIN(TestP2BandOutputsPush)

@@ -1176,6 +1176,12 @@ declares it with `hfAuto`, on a Core with that port open, is sent
 (section 9). The station does not declare it; the desktop's remote window
 does.
 
+**`outputPins` 1** (the open-collector output pins): the client sets the
+Core's Anvelina PRO III outputs DX OUT 7 to 10 by band and shows which are
+on. A peer at agreed minor 11 that declares it is sent `outputPinsVersion`
+(section 6.3) and `radio`'s `dxOutputsByte` (section 7.1). The station does
+not declare it; the desktop's remote window does.
+
 **`roundtable` 1** (Roundtable plan Task 11): the client shows the Core's
 Roundtable. A peer at agreed minor 11 that declares it, on a Core that runs
 Roundtable, is sent `stationRoundtableVersion` (section 6.3), the
@@ -1402,6 +1408,7 @@ table.
 | `powerLimitsVersion` | 1 |
 | `waveNodeUsbVersion` | 1 |
 | `hfAutoControlVersion` | 1 |
+| `outputPinsVersion` | 1 |
 
 <!-- /surface -->
 
@@ -2701,6 +2708,17 @@ after the last entry before it when that is absent) and before
 client. With no entry a window shows the buttons disabled with "Update the
 Core to control its tuner.".
 
+**The output pins.** A client at agreed minor 11 that declared `outputPins` 1
+is sent `outputPinsVersion`, an `i64`, 1, after `hfAutoControlVersion` (or
+after the last entry before it when that is absent) and before
+`coreBuildInfo`. At 1 the Core's OC table takes the Anvelina PRO III's DX OUT
+7 to 10: `hardware/<mac>/oc/dx/followBand`, their ticks
+`hardware/<mac>/oc/dx/{rx,tx}/<band>/out<n>` and their transmit actions
+`hardware/<mac>/oc/dx/actions/out<n>/action`. The transmit ticks and
+`followBand` wait while the radio is on the air, as `oc/tx` does. With no
+entry a window shows the choice disabled with "This Core cannot switch these
+outputs by band for this app. Update the Core to use it.".
+
 **The display codec.** A client at agreed minor 11 that declared
 `displayCodec` 2 is sent `displayCodecVersion`, an `i64`, 2, while media is
 available and the Core's `RemoteDisplayCodecV2` setting is on, after
@@ -2782,6 +2800,7 @@ available on a Core that is not itself a remote client;
 Core that can read USB meters;
 `hfAutoControlVersion` only beside `hfAutoVersion`, for a paired peer that
 declared `hfAutoControl`;
+`outputPinsVersion` only for a peer that declared `outputPins`;
 `displayCodecVersion` only for a peer that declared `displayCodec` 2 while
 media is available and the Core's `RemoteDisplayCodecV2` setting is on;
 `stationRoundtableVersion` only for a peer that declared `roundtable` on a
@@ -3008,7 +3027,8 @@ older window sees only the values it was built for.
 | 132 | `powerLimitsVersion` | `i64` |
 | 133 | `waveNodeUsbVersion` | `i64` |
 | 134 | `hfAutoControlVersion` | `i64` |
-| 135 | `coreBuildInfo` | `utf8` |
+| 135 | `outputPinsVersion` | `i64` |
+| 136 | `coreBuildInfo` | `utf8` |
 
 <!-- /surface -->
 
@@ -3318,6 +3338,7 @@ resume below 250 ms remains independent of warning presentation.
 | 47 | `coreSpeakerState` | `utf8` | outbound |  |
 | 48 | `coreSpeakerDetails` | `utf8` | bidirectional |  |
 | 49 | `paGainCalibration` | `utf8` | outbound |  |
+| 50 | `dxOutputsByte` | `i64` | outbound |  |
 
 **RecordingsFacade** (2 properties)
 
@@ -4839,6 +4860,10 @@ Notes on the keys:
   capability value gates them: an older client ignores the unknown
   properties (section 7.1's schema carries them), and a newer client
   reads the absence itself.
+- **The Anvelina's DX outputs (`radio`).** `dxOutputsByte` (int, outbound
+  only) is the byte the Core's connection last sent to an Anvelina PRO III's
+  DX outputs: bit 1 is DX OUT 7 to bit 4 DX OUT 10. -1 with no such radio
+  running. Only for a peer that declared `outputPins` 1.
 - **The Alex-1 low-pass in use (`radio`).** `alexLpfBits` (int, outbound
   only, read-only) is the Alex-1 low-pass the Core's radio connection
   last selected, as Thetis's SetAlexLPFBits names them: 0x01 20m (30/20m

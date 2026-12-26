@@ -873,6 +873,9 @@ std::optional<QList<QByteArray>> liveSessionWire(
                                   // The Core's HF-Auto buttons:
                                   // hfAutoControlVersion.
                                   {"hfAutoControl", 1},
+                                  // The output pins: outputPinsVersion and
+                                  // radio's dxOutputsByte.
+                                  {"outputPins", 1},
                                   {"nnrLoadWarning", 1},
                                   // NSDC v2: displayCodecVersion and the
                                   // start's declaration.
@@ -1016,6 +1019,7 @@ QJsonArray captureCapabilities()
     caps.usbBcdVersion = 1;
     caps.waveNodeUsbVersion = 1;
     caps.hfAutoControlVersion = 1;
+    caps.outputPinsVersion = 1;
     caps.nnrLoadWarningVersion = 1;
     // NSDC v2: sent to a peer that declared displayCodec 2.
     caps.displayCodecVersion = 2;

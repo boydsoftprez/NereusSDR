@@ -32,6 +32,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - DX OUT 7 to 10 beside pins 1 to 7 while an Anvelina PRO III
+//                sets them to follow the band. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-04-30 — New for Phase 3L HL2 Filter visibility brainstorm.
 //                Replaces OcOutputsTab.cpp:90-102 QLabel stub
 //                ("SWL band plan — coming in a follow-up commit") that
@@ -95,16 +98,20 @@ class QCheckBox;
 class QGroupBox;
 class QPushButton;
 
+#include "OcDxColumns.h"
+#include "core/OcMatrix.h"
+
 namespace NereusSDR {
 
 class RadioModel;
-class OcMatrix;
 
 // Number of SWL bands handled by this tab (13 — Band::SwlFirst..SwlLast).
 // From mi0bot enums.cs:310-322 [v2.10.3.13-beta2].
 constexpr int kSwlMatrixBandCount = kSwlBandCount;
 // Number of OC pins per band (mirrors HF tab).
-constexpr int kSwlMatrixPinCount  = 7;
+constexpr int kSwlMatrixPinCount  = OcMatrix::kPinCount;
+// And DX OUT 7 to 10 after them, hidden unless setDxPinsShown.
+constexpr int kSwlMatrixAllPins   = OcMatrix::kAllPinCount;
 
 class OcOutputsSwlTab : public QWidget {
     Q_OBJECT
@@ -122,6 +129,8 @@ public:
     // either window, and in a remote window while its Core does not take
     // them (HardwarePage decides).
     void setTransmitPinsPermitted(bool permitted, const QString& reason);
+    // As OcOutputsHfTab::setDxPinsShown.
+    void setDxPinsShown(bool shown);
 
 private slots:
     void onMatrixChanged();
@@ -130,6 +139,8 @@ private slots:
 private:
     void buildMatrixGrid(QGroupBox* group, bool tx);
     void syncFromMatrix();
+    // The operator's names for the DX outputs, on their tooltips.
+    void showDxNames();
 
     // Maps a 0-based SWL row index (0..12) to the corresponding Band
     // enum value.  Row 0 = Band120m, row 12 = Band11m.
@@ -139,11 +150,12 @@ private:
     OcMatrix*   m_ocMatrix{nullptr};
 
     // RX / TX matrix grids: [swlBandRow 0-12][pinIdx 0-6]
-    std::array<std::array<QCheckBox*, kSwlMatrixPinCount>,
+    std::array<std::array<QCheckBox*, kSwlMatrixAllPins>,
                kSwlMatrixBandCount> m_rxPins{};
-    std::array<std::array<QCheckBox*, kSwlMatrixPinCount>,
+    std::array<std::array<QCheckBox*, kSwlMatrixAllPins>,
                kSwlMatrixBandCount> m_txPins{};
 
+    OcDxColumns  m_dxColumns;
     QPushButton* m_resetButton{nullptr};
     QWidget*     m_txGroup{nullptr};
 

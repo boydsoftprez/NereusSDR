@@ -1388,6 +1388,9 @@ const MirrorPolicy::Entry kEntries[] = {
     // goes, Core to window only; only to a peer that declared
     // paGainCalibration (StationServer::fitPeerOnlyProperties).
     { "RadioModel", "paGainCalibration", MirrorDirection::Outbound },
+    // The Anvelina's DX outputs as sent (outputPinsVersion 1), Core to
+    // window only; only to a peer that declared outputPins.
+    { "RadioModel", "dxOutputsByte", MirrorDirection::Outbound },
     // Shared-input filters, ruling (d) (rxFilterLowPassVersion 1): why the
     // receive low-pass on chain 0's input is held, and the slice holding
     // it, Core to window only; only to a peer that declared rxFilterLowPass
@@ -1546,6 +1549,9 @@ const QList<MirrorPolicy::FeatureGate>& MirrorPolicy::featureGates()
         // paGainCalibrationVersion 1: the Core's PA gain calibration, to a
         // peer that declared paGainCalibration 1.
         {"RadioModel", "paGainCalibration", "paGainCalibration", 1},
+        // outputPinsVersion 1: the Anvelina's DX outputs, to a peer that
+        // declared outputPins 1.
+        {"RadioModel", "dxOutputsByte", "outputPins", 1},
         // powerLimitsVersion 1: each band's RF Power and Tune limit, to a
         // peer that declared powerLimits 1.
         {"TransmitModel", "limitPowerByBandJson", "powerLimits", 1},

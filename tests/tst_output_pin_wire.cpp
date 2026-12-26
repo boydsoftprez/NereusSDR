@@ -1,0 +1,228 @@
+// no-port-check: NereusSDR-original test. The byte places it reads are cited
+// in P2CodecOrionMkII.cpp and P1CodecAnvelinaPro3.cpp.
+//
+// The output pins on the wire: every byte each radio is sent is what it was
+// before the Anvelina's outputs could follow the band and before the AMP
+// button, unless the operator turns one of them on. The fingerprints were
+// taken from the code at 1e825dc4d, before either was added.
+// J.J. Boyd (KG4VCF), 2026-12-25, AI-assisted via Anthropic Claude Code.
+#include <QtTest/QtTest>
+
+#include "core/BoardCapabilities.h"
+#include "core/HpsdrModel.h"
+#include "core/OcMatrix.h"
+#include "core/P1RadioConnection.h"
+#include "core/P2RadioConnection.h"
+#include "core/codec/IP1Codec.h"
+#include "models/Band.h"
+
+#include <QCryptographicHash>
+
+using namespace NereusSDR;
+
+namespace {
+
+constexpr quint64 k20m = 14'200'000;
+constexpr quint64 k40m = 7'100'000;
+constexpr quint64 k31m = 9'600'000;
+
+// Pins and actions of every kind, so a changed mask shows.
+void fillPins(OcMatrix& oc)
+{
+    using A = OcMatrix::TXPinAction;
+    for (Band band : {Band::Band20m, Band::Band40m, Band::Band31m}) {
+        for (int pin = 0; pin < 7; ++pin) {
+            oc.setPin(band, pin, false, (pin + int(band)) % 2 == 0);
+            oc.setPin(band, pin, true, true);
+        }
+    }
+    const A actions[] = {A::Mox, A::Tune, A::TwoTone, A::MoxTune, A::MoxTwoTone, A::TuneTwoTone,
+                         A::MoxTuneTwoTone};
+    for (int pin = 0; pin < 7; ++pin) { oc.setPinAction(pin, actions[pin]); }
+}
+
+// Every state a radio is put in, in one order.
+template <typename Connection, typename Packets>
+QByteArray fingerprint(Connection& conn, Packets packets)
+{
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    for (quint64 hz : {k20m, k40m, k31m}) {
+        for (int slot = 0; slot < 5; ++slot) { conn.setReceiverFrequency(slot, hz); }
+        conn.setTxFrequency(hz);
+        for (int state = 0; state < 4; ++state) {
+            conn.setOcTxModes(state == 2, state == 3);
+            conn.setMox(state != 0);
+            hash.addData(packets(conn));
+        }
+        conn.setOcTxModes(false, false);
+        conn.setMox(false);
+    }
+    return hash.result().toHex();
+}
+
+QByteArray p1Packets(P1RadioConnection& conn)
+{
+    QByteArray all;
+    for (int bank = 0; bank <= conn.codecForTest()->maxBank(); ++bank) {
+        quint8 out[5] = {};
+        conn.composeCcForBankForTest(bank, out);
+        all.append(reinterpret_cast<const char*>(out), 5);
+    }
+    return all;
+}
+
+QByteArray p2Packets(P2RadioConnection& conn)
+{
+    return conn.cmdGeneralPacketForTest().mid(4) + conn.cmdHighPriorityPacketForTest().mid(4)
+        + conn.cmdRxPacketForTest().mid(4) + conn.cmdTxPacketForTest().mid(4);
+}
+
+void setUp(P1RadioConnection& conn, HPSDRModel model)
+{
+    const HardwareProfile profile = profileForModel(model);
+    conn.setDiscoveredRadioForTest(profile.effectiveBoard, 0, profile);
+}
+
+void setUp(P2RadioConnection& conn, HPSDRModel model)
+{
+    const HardwareProfile profile = profileForModel(model);
+    conn.setBoardForTest(profile.effectiveBoard);
+    conn.setHardwareProfile(profile);
+}
+
+template <typename Connection, typename Packets>
+QByteArray sent(HPSDRModel model, const OcMatrix& oc, quint8 byHand, Packets packets)
+{
+    Connection conn;
+    setUp(conn, model);
+    conn.setOcMatrix(&oc);
+    conn.setOcExtrasByte(byHand);
+    return fingerprint(conn, packets);
+}
+
+QByteArray sent(HPSDRModel model, bool p2, const OcMatrix& oc, quint8 byHand)
+{
+    return p2 ? sent<P2RadioConnection>(model, oc, byHand, p2Packets)
+              : sent<P1RadioConnection>(model, oc, byHand, p1Packets);
+}
+
+// The Anvelina's DX byte as sent on `hz` in one state: P2 byte 1397, P1 bank
+// 17 C1.
+template <typename Connection>
+void enter(Connection& conn, const OcMatrix& oc, quint64 hz, int state)
+{
+    setUp(conn, HPSDRModel::ANVELINAPRO3);
+    conn.setOcMatrix(&oc);
+    conn.setOcExtrasByte(0x0A);   // the hand switches, which must not show
+    for (int slot = 0; slot < 5; ++slot) { conn.setReceiverFrequency(slot, hz); }
+    conn.setTxFrequency(hz);
+    conn.setOcTxModes(state == 2, state == 3);
+    conn.setMox(state != 0);
+}
+
+int dxByte(bool p2, const OcMatrix& oc, quint64 hz, int state)
+{
+    if (p2) {
+        P2RadioConnection conn;
+        enter(conn, oc, hz, state);
+        return quint8(conn.cmdHighPriorityPacketForTest().at(1397));
+    }
+    P1RadioConnection conn;
+    enter(conn, oc, hz, state);
+    quint8 out[5] = {};
+    conn.composeCcForBankForTest(17, out);
+    return out[1];
+}
+
+} // namespace
+
+class TstOutputPinWire : public QObject {
+    Q_OBJECT
+
+private slots:
+    void bytesAreUnchanged_data()
+    {
+        QTest::addColumn<int>("model");
+        QTest::addColumn<bool>("p2");
+        QTest::addColumn<QByteArray>("before");
+        QTest::newRow("Protocol 1, ANAN-100") << int(HPSDRModel::ANAN100) << false
+            << QByteArray("143622e38631598c0be88095b7468f7b48848e1b32d9fb44c88a7b3524506457");
+        QTest::newRow("Protocol 1, Hermes Lite 2") << int(HPSDRModel::HERMESLITE) << false
+            << QByteArray("77e3d0359ea8d025adbf6a594bfb05c721191b1b674c202cde5a6963be6ce5f4");
+        QTest::newRow("Protocol 1, Anvelina") << int(HPSDRModel::ANVELINAPRO3) << false
+            << QByteArray("8335317f3667146631fc25de382b3bea1b014aaad192747555eb43643d7bcbda");
+        QTest::newRow("Protocol 2, ANAN-G2") << int(HPSDRModel::ANAN_G2) << true
+            << QByteArray("5c8fe0b3ffbdf3e87c1b3de630b524eef079b96b284fa13a0b9c16dc50826597");
+        QTest::newRow("Protocol 2, ANAN-7000DLE") << int(HPSDRModel::ANAN7000D) << true
+            << QByteArray("5c8fe0b3ffbdf3e87c1b3de630b524eef079b96b284fa13a0b9c16dc50826597");
+        QTest::newRow("Protocol 2, Anvelina") << int(HPSDRModel::ANVELINAPRO3) << true
+            << QByteArray("b13308cc74793d5b677498301085714b269061ec740dcbb6b9db79277ce5306b");
+    }
+
+    void bytesAreUnchanged()
+    {
+        QFETCH(int, model);
+        QFETCH(bool, p2);
+        QFETCH(QByteArray, before);
+        OcMatrix oc;
+        fillPins(oc);
+        QCOMPARE(sent(HPSDRModel(model), p2, oc, 0x0A), before);
+    }
+
+    // The Anvelina's own ticks reach no other radio.
+    void anotherRadioIgnoresTheAnvelinasTicks_data() { bytesAreUnchanged_data(); }
+    void anotherRadioIgnoresTheAnvelinasTicks()
+    {
+        QFETCH(int, model);
+        QFETCH(bool, p2);
+        QFETCH(QByteArray, before);
+        if (HPSDRModel(model) == HPSDRModel::ANVELINAPRO3) { return; }
+        OcMatrix oc;
+        fillPins(oc);
+        oc.setDxFollowsBand(true);
+        for (int pin = OcMatrix::kPinCount; pin < OcMatrix::kAllPinCount; ++pin) {
+            oc.setPin(Band::Band20m, pin, false, true);
+            oc.setPin(Band::Band20m, pin, true, true);
+        }
+        QCOMPARE(sent(HPSDRModel(model), p2, oc, 0x0A), before);
+    }
+
+    void theAnvelinaFollowsTheBand_data()
+    {
+        QTest::addColumn<bool>("p2");
+        QTest::newRow("Protocol 1") << false;
+        QTest::newRow("Protocol 2") << true;
+    }
+    void theAnvelinaFollowsTheBand()
+    {
+        QFETCH(bool, p2);
+        OcMatrix oc;
+        oc.setDxFollowsBand(true);
+        // Nothing ticked: all four off, whatever the hand switches say.
+        for (int state = 0; state < 4; ++state) { QCOMPARE(dxByte(p2, oc, k20m, state), 0); }
+
+        constexpr int kOut7 = OcMatrix::kPinCount;
+        constexpr int kOut9 = kOut7 + 2;
+        constexpr int kOut10 = kOut7 + 3;
+        oc.setPin(Band::Band20m, kOut7, false, true);
+        oc.setPin(Band::Band40m, kOut10, false, true);
+        oc.setPin(Band::Band20m, kOut9, true, true);
+        oc.setPin(Band::Band40m, kOut10, true, true);
+        oc.setPinAction(kOut9, OcMatrix::TXPinAction::Tune);
+        // Receive, transmit, TUNE, two-tone. Bit 1 is DX OUT 7, bit 4 is 10.
+        const int on20[] = {0x02, 0x00, 0x08, 0x00};
+        const int on40[] = {0x10, 0x10, 0x10, 0x10};
+        for (int state = 0; state < 4; ++state) {
+            QCOMPARE(dxByte(p2, oc, k20m, state), on20[state]);
+            QCOMPARE(dxByte(p2, oc, k40m, state), on40[state]);
+            QCOMPARE(dxByte(p2, oc, k31m, state), 0);
+        }
+        // Back to hand switching: the hand switches, and the ticks kept.
+        oc.setDxFollowsBand(false);
+        QCOMPARE(dxByte(p2, oc, k20m, 0), 0x0A);
+        QVERIFY(oc.pinEnabled(Band::Band20m, kOut7, false));
+    }
+};
+
+QTEST_MAIN(TstOutputPinWire)
+#include "tst_output_pin_wire.moc"

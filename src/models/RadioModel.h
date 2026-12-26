@@ -12,6 +12,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - The Anvelina's DX outputs sent (dxOutputsByte). J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - Power limits for each band: requestPowerLimit and why not.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - The PA gain calibration ends with Stop All TX and with any
@@ -1461,6 +1463,11 @@ class NEREUS_CORE_EXPORT RadioModel : public QObject, public RotorCommandSink {
     // window only, and only to a peer that declared paGainCalibration.
     // Declared last so every earlier property keeps its wire ordinal.
     Q_PROPERTY(QString paGainCalibration READ paGainCalibration NOTIFY paGainCalStateChanged)
+    // The Anvelina PRO III's DX byte the Core's connection last sent (bit 1
+    // DX OUT 7 to bit 4 DX OUT 10), or -1 with none (outputPinsVersion 1).
+    // Core to window only, and only to a peer that declared outputPins.
+    // Declared last so every earlier property keeps its wire ordinal.
+    Q_PROPERTY(int dxOutputsByte READ dxOutputsByte NOTIFY bandOutputsChanged)
 
 
 public:
@@ -2489,6 +2496,11 @@ public:
     // Test seam: the production HL2 options -> connection push, for a test
     // that injects a connection.
     void wireHl2OptionsForTest() { connectHl2OptionsToConnection(); }
+
+    // The Anvelina's DX outputs (see the Q_PROPERTY).
+    int dxOutputsByte() const noexcept { return m_dxOutputsByte; }
+    // Test seam: stands in for the connection's report (local role).
+    void reportDxOutputsForTest(int bits) { setDxOutputsByte(bits); }
 
     // The Alex-1 low-pass filter bits the Core's connection selected (see
     // the Q_PROPERTY), or -1 before any.
@@ -8065,6 +8077,7 @@ private:
     void connectHl2OptionsToConnection();
     void onBandOutputsComposed(quint8 ocByte, int band, bool keyed);
     void onAlexLpfBitsComposed(quint8 bits);
+    void setDxOutputsByte(int bits);
     void resetBandOutputs();
 
     // Issue #177 — deferred completion of the TUN-off path.
@@ -9622,6 +9635,8 @@ private:
     int m_hl2NoPinsSliceId{-1};
     // alexLpfBits(): -1 until the connection (or the Core) reports one.
     int m_alexLpfBits{-1};
+    // dxOutputsByte(): -1 until the connection (or the Core) reports one.
+    int m_dxOutputsByte{-1};
     // Level Cal: the Core's run (local role), created on first use.
     class LevelCalibrationService* levelCalibrationService();
     class LevelCalibrationService* m_levelCalService{nullptr};

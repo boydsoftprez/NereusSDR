@@ -4,6 +4,7 @@
 //   2026-12-25: PA gain calibration for a device, and every way it ends.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25: Power limits for each band (powerLimitsVersion 1).
+//   2026-12-25: The Anvelina's outputs by band (outputPinsVersion 1).
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - The watt meter correction for each band
 //                (wattMeterCorrectionVersion 1), and its value check. J.J.
@@ -1937,6 +1938,8 @@ constexpr PeerOnlyProperty kPeerOnlyProperties[] = {
     {"RadioModel", "radio", false, "levelCalSucceeded", "levelCalibration"},
     // The Core's PA gain calibration run (paGainCalibrationVersion 1).
     {"RadioModel", "radio", false, "paGainCalibration", "paGainCalibration"},
+    // The Anvelina's DX outputs as sent (outputPinsVersion 1).
+    {"RadioModel", "radio", false, "dxOutputsByte", "outputPins"},
     // Each band's RF Power and Tune limit (powerLimitsVersion 1).
     {"TransmitModel", "transmit", false, "limitPowerByBandJson", "powerLimits"},
     {"TransmitModel", "transmit", false, "limitTunePowerByBandJson", "powerLimits"},
@@ -2293,6 +2296,8 @@ bool isTransmitDspOptionsKey(const QString& key)
 // Core refuses them as it refuses TransmitModel writes. Covered:
 //   hardware/<mac>/oc/tx/...            OC transmit pins (OcMatrix)
 //   hardware/<mac>/oc/actions/...       OC pin transmit actions (OcMatrix)
+//   hardware/<mac>/oc/dx/{tx,actions,followBand}/...  the same for the
+//                                       Anvelina's DX OUT 7 to 10
 //   hardware/<mac>/cal/{txDisplayOffset,paSens,paOffset}  (CalibrationController)
 //   hardware/<mac>/paCalibration/...    PA forward-power table (CalibrationController)
 //                                       and the Calibration tab's own copies of
@@ -2309,6 +2314,19 @@ bool isTransmitDspOptionsKey(const QString& key)
 //   any .../alex/lpf/...                the Alex TX low-pass table
 //                                       (AntennaAlexAlex1Tab, its own keys and
 //                                       the Hardware page's copies)
+// The part of an OC key that names what it sets: "tx", "actions" and so on,
+// for pins 1 to 7 (hardware/<mac>/oc/tx/...) and for the Anvelina's DX OUT 7
+// to 10 (hardware/<mac>/oc/dx/tx/...) alike. `parts` are lower-case; empty
+// for any other key.
+QString ocKeyItem(const QStringList& parts)
+{
+    if (parts.size() < 4 || parts[0] != QLatin1String("hardware")
+        || parts[2] != QLatin1String("oc")) {
+        return {};
+    }
+    return parts[3] == QLatin1String("dx") && parts.size() > 4 ? parts[4] : parts[3];
+}
+
 bool isTransmitHardwareKey(const QString& rawKey)
 {
     const QString key = rawKey.toLower();
@@ -2341,7 +2359,9 @@ bool isTransmitHardwareKey(const QString& rawKey)
     const QString& area = parts[2];
     const QString& item = parts[3];
     if (area == QLatin1String("oc")) {
-        return item == QLatin1String("tx") || item == QLatin1String("actions");
+        const QString kind = ocKeyItem(parts);
+        return kind == QLatin1String("tx") || kind == QLatin1String("actions")
+            || kind == QLatin1String("followband");
     }
     if (area == QLatin1String("cal")) {
         return item == QLatin1String("txdisplayoffset") || item == QLatin1String("pasens")
@@ -2418,8 +2438,9 @@ bool isPaPageTransmitKey(const QString& rawKey)
 // MOX edge from console.cs:14920 [v2.10.3.15] updateOCTXPins.
 bool isOcTransmitPinKey(const QStringList& parts)
 {
-    return parts.size() >= 4 && parts[0] == QLatin1String("hardware")
-        && parts[2] == QLatin1String("oc") && parts[3] == QLatin1String("tx");
+    // And the Anvelina's "Follow the band", which can switch an amplifier.
+    const QString kind = ocKeyItem(parts);
+    return kind == QLatin1String("tx") || kind == QLatin1String("followband");
 }
 
 // R-R3-46 / R-R3-49 (parity Task 13): the transmit settings of Hardware
@@ -2444,7 +2465,7 @@ bool isTransmitHardwareKeyTakenOnAir(const QStringList& parts)
     const QString& area = parts[2];
     const QString& item = parts[3];
     if (area == QLatin1String("oc")) {
-        return item == QLatin1String("actions");
+        return ocKeyItem(parts) == QLatin1String("actions");
     }
     if (area == QLatin1String("cal")) {
         return item == QLatin1String("txdisplayoffset") || item == QLatin1String("pasens")
@@ -16230,6 +16251,8 @@ StationCapabilities StationServer::buildCapabilitiesFor(SessionTransport* transp
                 peerGetsFeatureProperties(transport, QByteArrayLiteral("paGainCalibration")) ? 1 : 0;
             caps.powerLimitsVersion =
                 peerGetsFeatureProperties(transport, QByteArrayLiteral("powerLimits")) ? 1 : 0;
+            caps.outputPinsVersion =
+                peerGetsFeatureProperties(transport, QByteArrayLiteral("outputPins")) ? 1 : 0;
             caps.rxMeterStampsVersion =
                 peerGetsFeatureProperties(transport, QByteArrayLiteral("rxMeterStamps")) ? 1 : 0;
             caps.usbBcdVersion = peerGetsFeatureProperties(transport, QByteArrayLiteral("usbBcd"))

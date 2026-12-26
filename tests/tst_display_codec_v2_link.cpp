@@ -441,6 +441,9 @@ QStringList expectedAfterCodecField(const QStringList& names)
     if (names.contains(QStringLiteral("powerLimitsVersion"))) {
         tail.insert(tail.indexOf(QStringLiteral("coreBuildInfo")), QStringLiteral("powerLimitsVersion"));
     }
+    if (names.contains(QStringLiteral("outputPinsVersion"))) {
+        tail.insert(tail.indexOf(QStringLiteral("coreBuildInfo")), QStringLiteral("outputPinsVersion"));
+    }
     return expected + tail;
 }
 

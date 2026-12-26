@@ -30,6 +30,10 @@
 //   2026-10-26 - Fix wave: the raw-bits lookup cites Penny.cs:156-186, and
 //                the reduced group lookup keeps its inline comments
 //                (J.J. Boyd KG4VCF, AI-assisted: Claude Code)
+//   2026-12-25 - The Anvelina PRO III's DX OUT 7 to 10 can follow the band
+//                through this table (dxFollowsBand, dxMaskFor). Idea by Joe
+//                Torrey (WD5Y). J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 // =================================================================
 //
 // === Verbatim Thetis Console/HPSDR/Penny.cs header ===
@@ -106,6 +110,8 @@ mw0lge@grange-lane.co.uk
 
 #include "AppSettings.h"
 
+#include <algorithm>
+
 namespace NereusSDR {
 
 // Thetis Penny.cs:53-63 init: all pin actions default to MOX_TUNE_TWOTONE
@@ -119,7 +125,7 @@ OcMatrix::OcMatrix(QObject* parent) : QObject(parent)
 bool OcMatrix::pinEnabled(Band band, int pin, bool tx) const
 {
     const int b = int(band);
-    if (b < 0 || b >= kBandCount || pin < 0 || pin >= kPinCount) { return false; }
+    if (b < 0 || b >= kBandCount || pin < 0 || pin >= kAllPinCount) { return false; }
     QReadLocker locker(&m_lock);
     return m_pins[b][pin][tx ? 1 : 0];
 }
@@ -128,7 +134,7 @@ bool OcMatrix::pinEnabled(Band band, int pin, bool tx) const
 void OcMatrix::setPin(Band band, int pin, bool tx, bool enabled)
 {
     const int b = int(band);
-    if (b < 0 || b >= kBandCount || pin < 0 || pin >= kPinCount) { return; }
+    if (b < 0 || b >= kBandCount || pin < 0 || pin >= kAllPinCount) { return; }
     {
         QWriteLocker locker(&m_lock);
         auto& slot = m_pins[b][pin][tx ? 1 : 0];
@@ -156,13 +162,42 @@ quint8 OcMatrix::maskFor(Band band, bool tx) const
 // per-pin matrix; SplitPins and VFOBTX are not ported (one band in).
 quint8 OcMatrix::maskFor(Band band, bool tx, bool tune, bool twoTone) const
 {
+    constexpr int kPinBits = (1 << kPinCount) - 1;
+    return quint8(bitsFor(band, tx, tune, twoTone) & kPinBits);
+}
+
+quint8 OcMatrix::dxMaskFor(Band band, bool tx, bool tune, bool twoTone) const
+{
+    // Wire bit 1 is DX OUT 7 (AnvelinaDxOutputs::bitFor).
+    return quint8((bitsFor(band, tx, tune, twoTone) >> kPinCount) << 1);
+}
+
+bool OcMatrix::dxFollowsBand() const
+{
+    QReadLocker locker(&m_lock);
+    return m_dxFollowsBand;
+}
+
+void OcMatrix::setDxFollowsBand(bool on)
+{
+    {
+        QWriteLocker locker(&m_lock);
+        if (m_dxFollowsBand == on) { return; }
+        m_dxFollowsBand = on;
+    }
+    save();
+    emit changed();
+}
+
+int OcMatrix::bitsFor(Band band, bool tx, bool tune, bool twoTone) const
+{
     const int b = int(band);
     // [original inline comment from Penny.cs:162] //26
     if (b < 0 || b >= kBandCount) { return 0; }
     QReadLocker locker(&m_lock);
-    quint8 bits = 0;
-    for (int pin = 0; pin < kPinCount; ++pin) {
-        if (m_pins[b][pin][tx ? 1 : 0]) { bits |= quint8(1 << pin); }
+    int bits = 0;
+    for (int pin = 0; pin < kAllPinCount; ++pin) {
+        if (m_pins[b][pin][tx ? 1 : 0]) { bits |= 1 << pin; }
     }
 
     // adjust for pin action and/or PA
@@ -193,7 +228,7 @@ quint8 OcMatrix::maskFor(Band band, bool tx, bool tune, bool twoTone) const
 // Reduced lines' comments:
 //   [original inline comment from Penny.cs:271] // need to find the group that is VFOA/VFOB
 //   [original inline comment from Penny.cs:285] // some issue finding band, skip
-quint8 OcMatrix::adjustForRx(quint8 bits)
+int OcMatrix::adjustForRx(int bits)
 {
     // [original Thetis declaration: bool[,] RXPinPA, reduced to its default]
     constexpr bool kConsiderPa = false;  // From Thetis HPSDR/Penny.cs:61 [v2.10.3.15]
@@ -201,7 +236,7 @@ quint8 OcMatrix::adjustForRx(quint8 bits)
     constexpr bool kPa = false;          // pa only matters when a pin considers it
     int mask = 0;
 
-    for (int nPin = 0; nPin < kPinCount; nPin++) {
+    for (int nPin = 0; nPin < kAllPinCount; nPin++) {
         bool bConisderPA = kConsiderPa; // are we considering the PA state for this pin?
                                         // PA state is an override button on the front end console
 
@@ -210,7 +245,7 @@ quint8 OcMatrix::adjustForRx(quint8 bits)
         mask |= nBit << nPin;
     }
 
-    return quint8(bits & mask);
+    return bits & mask;
 }
 
 // From Thetis HPSDR/Penny.cs:297-360 [v2.10.3.15] adjustForTXAction
@@ -223,7 +258,7 @@ quint8 OcMatrix::adjustForRx(quint8 bits)
 // reduced as in adjustForRx; its comments:
 //   [original inline comment from Penny.cs:306] // need to find the group that is VFOA/VFOB
 //   [original inline comment from Penny.cs:320] // some issue finding band, skip
-quint8 OcMatrix::adjustForTxAction(quint8 bits, bool tx, bool tune, bool twoTone) const
+int OcMatrix::adjustForTxAction(int bits, bool tx, bool tune, bool twoTone) const
 {
     // [original Thetis declaration: bool[,] TXPinPA, reduced to its default]
     constexpr bool kConsiderPa = false;  // From Thetis HPSDR/Penny.cs:60 [v2.10.3.15]
@@ -231,7 +266,7 @@ quint8 OcMatrix::adjustForTxAction(quint8 bits, bool tx, bool tune, bool twoTone
     constexpr bool kPa = false;          // pa only matters when a pin considers it
     int mask = 0;
 
-    for (int nPin = 0; nPin < kPinCount; nPin++) {
+    for (int nPin = 0; nPin < kAllPinCount; nPin++) {
         const TXPinAction action = m_pinActions[nPin];
         bool bConisderPA = kConsiderPa; // are we considering the PA state for this pin?
                                         // PA state is an override button on the front end console
@@ -272,14 +307,14 @@ quint8 OcMatrix::adjustForTxAction(quint8 bits, bool tx, bool tune, bool twoTone
         mask |= nBit << nPin;
     }
 
-    return quint8(bits & mask);
+    return bits & mask;
 }
 
 // From Thetis HPSDR/Penny.cs:94-100 [@501e3f5] setTXPinAction
 // (group parameter collapsed; NereusSDR tracks one action per pin)
 OcMatrix::TXPinAction OcMatrix::pinAction(int pin) const
 {
-    if (pin < 0 || pin >= kPinCount) { return TXPinAction::MoxTuneTwoTone; }
+    if (pin < 0 || pin >= kAllPinCount) { return TXPinAction::MoxTuneTwoTone; }
     QReadLocker locker(&m_lock);
     return m_pinActions[pin];
 }
@@ -287,7 +322,7 @@ OcMatrix::TXPinAction OcMatrix::pinAction(int pin) const
 // From Thetis HPSDR/Penny.cs:94-100 [@501e3f5] setTXPinAction
 void OcMatrix::setPinAction(int pin, TXPinAction action)
 {
-    if (pin < 0 || pin >= kPinCount) { return; }
+    if (pin < 0 || pin >= kAllPinCount) { return; }
     {
         QWriteLocker locker(&m_lock);
         if (m_pinActions[pin] == action) { return; }
@@ -308,6 +343,30 @@ void OcMatrix::setMacAddress(const QString& mac)
 QString OcMatrix::persistenceKey() const
 {
     return QStringLiteral("hardware/%1/oc").arg(m_mac);
+}
+
+// Pins 1 to 7: hardware/<mac>/oc/{rx,tx}/<bandKey>/pin<n>
+// DX OUT 7 to 10: hardware/<mac>/oc/dx/{rx,tx}/<bandKey>/out<n>
+QString OcMatrix::pinKey(Band band, int pin, bool tx) const
+{
+    const QString where = tx ? QStringLiteral("tx") : QStringLiteral("rx");
+    return isDxPin(pin)
+        ? QStringLiteral("%1/dx/%2/%3/out%4").arg(persistenceKey(), where, bandKeyName(band))
+              .arg(pin - kPinCount + kFirstDxOutput)
+        : QStringLiteral("%1/%2/%3/pin%4").arg(persistenceKey(), where, bandKeyName(band)).arg(pin + 1);
+}
+
+// hardware/<mac>/oc/actions/pin<n>/action, oc/dx/actions/out<n>/action
+QString OcMatrix::actionKey(int pin) const
+{
+    return isDxPin(pin)
+        ? QStringLiteral("%1/dx/actions/out%2/action").arg(persistenceKey())
+              .arg(pin - kPinCount + kFirstDxOutput)
+        : QStringLiteral("%1/actions/pin%2/action").arg(persistenceKey()).arg(pin + 1);
+}
+
+namespace {
+constexpr char kDxFollowsBandKey[] = "dx/followBand";  // under hardware/<mac>/oc/
 }
 
 // Stable persistence slug for TXPinAction values
@@ -348,26 +407,26 @@ void OcMatrix::load()
         QWriteLocker locker(&m_lock);
 
         // Hydrate per-band per-pin bits (RX and TX)
-        // Key scheme: hardware/<mac>/oc/rx/<bandKey>/pin<n>  (n = 1..7)
-        //             hardware/<mac>/oc/tx/<bandKey>/pin<n>
+        // (pinKey)
         for (int b = 0; b < kBandCount; ++b) {
-            const QString bandSlug = bandKeyName(Band(b));
-            for (int pin = 0; pin < kPinCount; ++pin) {
-                const QString rxKey = QStringLiteral("%1/rx/%2/pin%3").arg(base, bandSlug).arg(pin + 1);
-                const QString txKey = QStringLiteral("%1/tx/%2/pin%3").arg(base, bandSlug).arg(pin + 1);
+            for (int pin = 0; pin < kAllPinCount; ++pin) {
+                const QString rxKey = pinKey(Band(b), pin, /*tx=*/false);
+                const QString txKey = pinKey(Band(b), pin, /*tx=*/true);
                 m_pins[b][pin][0] = s.value(rxKey, QStringLiteral("False")).toString() == QStringLiteral("True");
                 m_pins[b][pin][1] = s.value(txKey, QStringLiteral("False")).toString() == QStringLiteral("True");
             }
         }
 
-        // Hydrate per-pin TX actions
-        // Key scheme: hardware/<mac>/oc/actions/pin<n>/action
-        for (int pin = 0; pin < kPinCount; ++pin) {
-            const QString k = QStringLiteral("%1/actions/pin%2/action").arg(base).arg(pin + 1);
+        // Hydrate per-pin TX actions (actionKey)
+        for (int pin = 0; pin < kAllPinCount; ++pin) {
+            const QString k = actionKey(pin);
             const QString defaultSlug = actionSlug(TXPinAction::MoxTuneTwoTone);
             const QString slug = s.value(k, defaultSlug).toString();
             m_pinActions[pin] = actionFromSlug(slug);
         }
+
+        m_dxFollowsBand = s.value(QStringLiteral("%1/%2").arg(base, QLatin1String(kDxFollowsBandKey)),
+                                  QStringLiteral("False")).toString() == QStringLiteral("True");
     }
 
     emit changed();
@@ -394,20 +453,18 @@ void OcMatrix::save()
     const QString kTrue = QStringLiteral("True");
     const QString kFalse = QStringLiteral("False");
     for (int b = 0; b < kBandCount; ++b) {
-        const QString bandSlug = bandKeyName(Band(b));
-        for (int pin = 0; pin < kPinCount; ++pin) {
-            const QString rxKey = QStringLiteral("%1/rx/%2/pin%3").arg(base, bandSlug).arg(pin + 1);
-            const QString txKey = QStringLiteral("%1/tx/%2/pin%3").arg(base, bandSlug).arg(pin + 1);
-            store(rxKey, m_pins[b][pin][0] ? kTrue : kFalse, kFalse);
-            store(txKey, m_pins[b][pin][1] ? kTrue : kFalse, kFalse);
+        for (int pin = 0; pin < kAllPinCount; ++pin) {
+            store(pinKey(Band(b), pin, /*tx=*/false), m_pins[b][pin][0] ? kTrue : kFalse, kFalse);
+            store(pinKey(Band(b), pin, /*tx=*/true), m_pins[b][pin][1] ? kTrue : kFalse, kFalse);
         }
     }
 
     const QString defaultSlug = actionSlug(TXPinAction::MoxTuneTwoTone);
-    for (int pin = 0; pin < kPinCount; ++pin) {
-        const QString k = QStringLiteral("%1/actions/pin%2/action").arg(base).arg(pin + 1);
-        store(k, actionSlug(m_pinActions[pin]), defaultSlug);
+    for (int pin = 0; pin < kAllPinCount; ++pin) {
+        store(actionKey(pin), actionSlug(m_pinActions[pin]), defaultSlug);
     }
+    store(QStringLiteral("%1/%2").arg(base, QLatin1String(kDxFollowsBandKey)),
+          m_dxFollowsBand ? kTrue : kFalse, kFalse);
 }
 
 // Thetis Penny.cs:53-63 init: pins all 0; actions all MOX_TUNE_TWOTONE
@@ -416,12 +473,13 @@ void OcMatrix::resetDefaults()
 {
     {
         QWriteLocker locker(&m_lock);
+        // The DX ticks go only while they are on the page, so a reset in
+        // "Switch by hand" loses nothing the operator cannot see.
+        const int pins = m_dxFollowsBand ? kAllPinCount : kPinCount;
         for (auto& band : m_pins) {
-            for (auto& pin : band) {
-                for (auto& slot : pin) { slot = false; }
-            }
+            for (int pin = 0; pin < pins; ++pin) { band[pin].fill(false); }
         }
-        m_pinActions.fill(TXPinAction::MoxTuneTwoTone);
+        std::fill_n(m_pinActions.begin(), pins, TXPinAction::MoxTuneTwoTone);
     }
     // Issue #191: persist immediately. Reset OC defaults button calls
     // resetDefaults() with no follow-up save().

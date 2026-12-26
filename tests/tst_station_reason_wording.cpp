@@ -2492,6 +2492,9 @@ const QList<AppSideReason>& appSideReasons()
          "a window's own reason its power limits are disabled"},
         {"src/core/session/IStationLink.h", "powerLimitsUnavailableReason",
          "a remote window's own reason when its Core cannot take the request"},
+        // The same for the output pins.
+        {"src/core/session/IStationLink.h", "outputPinsUnavailableReason",
+         "a remote window's own reason when its Core cannot take the choice"},
         // The same for the watt meter correction for each band.
         {"src/models/RadioModel.cpp", "wattMeterCorrectionUnavailableReason",
          "a remote window's own reason its watt meter corrections are disabled"},

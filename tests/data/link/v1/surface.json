@@ -670,6 +670,11 @@
             "value": 1
         },
         {
+            "kind": "i64",
+            "name": "outputPinsVersion",
+            "value": 1
+        },
+        {
             "kind": "utf8",
             "name": "coreBuildInfo",
             "value": "{\"productVersion\":\"0.5.2\",\"sourceTag\":\"link-surface@fixture\"}"
@@ -7358,6 +7363,12 @@
                     "kind": "utf8",
                     "name": "paGainCalibration",
                     "ordinal": 49
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "i64",
+                    "name": "dxOutputsByte",
+                    "ordinal": 50
                 }
             ]
         },

@@ -62,6 +62,7 @@
 //   2026-12-25: paGainCalibrationVersion.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25: powerLimitsVersion.
+//   2026-12-25: outputPinsVersion.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-07: Zero beat: zeroBeatVersion, for a peer that declared zeroBeat.
 //               Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
@@ -420,6 +421,14 @@ struct StationCapabilities {
     /// with hfAutoVersion and only to a peer whose hello declared
     /// `hfAutoControl` 1. 0 (absent): the Core's tuner can only be read.
     int hfAutoControlVersion = 0;
+
+    /// The output pins: 1 on a Core whose `radio` object carries
+    /// dxOutputsByte and whose OC table takes the Anvelina's DX OUT 7 to
+    /// 10 (oc/dx/followBand and their ticks and transmit actions). Sent
+    /// after hfAutoControlVersion and before coreBuildInfo, only to a peer
+    /// at agreed minor 11 whose hello declared `outputPins` 1. 0 (absent):
+    /// a window shows the choice disabled.
+    int outputPinsVersion = 0;
     /// ProtocolVersion as an integer: 1 or 2. 0: not reported.
     int radioProtocol = 0;
     /// The radio's LAN address as the Core sees it. Empty: not reported.

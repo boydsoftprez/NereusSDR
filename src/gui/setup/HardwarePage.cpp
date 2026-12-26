@@ -7,6 +7,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - Whether the Anvelina's DX outputs may follow the band.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -492,6 +494,12 @@ void HardwarePage::applyTransmitHardwareGates()
     m_ocOutputsTab->setDxOutputsAvailable(
         !m_remote || (link != nullptr && link->radioHardwareAvailable(14)),
         IStationLink::dxOutputsUnavailableReason());
+    // outputPinsVersion 1: the choice that lets them follow the band, which
+    // waits while the radio is on the air as the TX pins do.
+    const bool bandOffered = !m_remote || (link != nullptr && link->outputPinsAvailable());
+    m_ocOutputsTab->setDxModePermitted(bandOffered && !onAir,
+                                       bandOffered ? RadioModel::onAirReason()
+                                                   : IStationLink::outputPinsUnavailableReason());
     m_paCalTab->setTransmitCalibrationPermitted(offered, notOffered);
     // The N2ADR switch: a Core at version 8 applies its whole preset, so
     // its tooltip no longer says it moves the receive filters only.

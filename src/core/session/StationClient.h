@@ -1647,6 +1647,9 @@ public:
     bool paGainCalibrationAvailable() const override;
     CommandOutcome requestStartPaGainCalibration(const QString& bands) override;
     CommandOutcome requestPaGainCalibrationAction(const QString& action) override;
+    /// The output pins (outputPinsVersion 1, sent only to a client that
+    /// declared outputPins).
+    bool outputPinsAvailable() const override;
     /// Power limits: the Core takes setPowerLimit (powerLimitsVersion 1,
     /// sent only to a client that declared powerLimits).
     bool powerLimitsAvailable() const override;

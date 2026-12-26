@@ -20,6 +20,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - The Anvelina's DX outputs sent (dxOutputsByte), and a remote
+//                window's band ticks for them. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - Power limits for each band: requestPowerLimit,
 //                 powerLimitUnavailableReason, setPowerLimitForStation.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -22388,6 +22391,14 @@ void RadioModel::connectBandOutputsReport()
                 onAlexLpfBitsComposed(bits);
             },
             Qt::QueuedConnection);
+    // The Anvelina's DX outputs, for their lamps in every window.
+    connect(conn, &RadioConnection::dxOutputsComposed, this,
+            [this, conn](quint8 bits) {
+                if (m_connection == conn && ownsLocalDsp()) {
+                    setDxOutputsByte(int(bits));
+                }
+            },
+            Qt::QueuedConnection);
     // Fix wave M2: a pin edit (this window's, or a remote window's through
     // the "oc" reload, which reloads this same matrix) reaches the
     // connection, which sends it at once on Protocol 2.
@@ -22422,6 +22433,7 @@ void RadioModel::onBandOutputsComposed(quint8 ocByte, int band, bool keyed)
 
 void RadioModel::resetBandOutputs()
 {
+    setDxOutputsByte(-1);
     if (m_bandOutputsFields == 0U && m_bandOutputsByte == 0
         && m_bandOutputsBand == -1 && !m_bandOutputsKeyed) {
         return;
@@ -22454,6 +22466,14 @@ bool RadioModel::applyStationBandOutputsValue(const QByteArray& name, const QVar
         }
         m_bandOutputsByte = byte;
         m_bandOutputsFields |= 1U;
+    } else if (name == "dxOutputsByte") {
+        bool ok = false;
+        const int bits = value.toInt(&ok);
+        if (!ok || bits < -1 || bits > 0xFF) {
+            return false;
+        }
+        setDxOutputsByte(bits);
+        return true;
     } else if (name == "bandOutputsBand") {
         bool ok = false;
         const int band = value.toInt(&ok);
@@ -22489,6 +22509,15 @@ void RadioModel::onAlexLpfBitsComposed(quint8 bits)
     }
     m_alexLpfBits = int(bits);
     emit alexLpfBitsChanged();
+}
+
+void RadioModel::setDxOutputsByte(int bits)
+{
+    if (m_dxOutputsByte == bits) {
+        return;
+    }
+    m_dxOutputsByte = bits;
+    emit bandOutputsChanged();
 }
 
 bool RadioModel::applyStationAlexLpfValue(const QByteArray& name, const QVariant& value)
@@ -38829,12 +38858,13 @@ void RadioModel::scheduleRemoteHardwareApply(const QString& key)
     }
     const QString rest = key.mid(prefix.size());
     QString reload;
-    if (rest.startsWith(QLatin1String("oc/dx/"), Qt::CaseInsensitive)) {
-        // The Anvelina DX outputs: not transmit settings and not the band
+    if (rest.startsWith(QLatin1String("oc/dx/out"), Qt::CaseInsensitive)) {
+        // The Anvelina DX hand switches: not transmit settings and not the band
         // OC byte, so they apply at once, keyed or not (no on-air hold in
         // flushRemoteHardwareApply).
         reload = QStringLiteral("ocDx");
     } else if (rest.startsWith(QLatin1String("oc/"))) {
+        // And the DX outputs' band ticks, actions and "Follow the band".
         reload = QStringLiteral("oc");
     } else if (rest == QLatin1String("hl2IoBoard/n2adrFilter")) {
         reload = QStringLiteral("n2adr");
