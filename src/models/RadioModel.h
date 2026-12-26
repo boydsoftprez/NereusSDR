@@ -5172,9 +5172,9 @@ public:
     QString requestOutputAmp(bool on);
     // Why it cannot be switched now; empty when it can.
     QString outputAmpUnavailableReason() const;
-    // Why the Amp pins boxes in Setup, and the resets that clear them, are
-    // locked while a PA gain calibration holds the pins off; empty when they
-    // are not. outputAmpChanged says when. The Core refuses a remote
+    // Why the Amp pins boxes in Setup, the resets that clear them, and the
+    // Anvelina's DX output choice and hand switches are locked while a PA
+    // gain calibration holds the pins off; empty when they are not. outputAmpChanged says when. The Core refuses a remote
     // window's change with the same words.
     QString ampPinTicksHeldReason() const;
 
@@ -8183,6 +8183,8 @@ private:
     // a PA gain calibration's first prompt until it has put the radio back
     // and the radio is certainly unkeyed.
     void syncAmpHold();
+    // The pins under Amp pins, and the Anvelina's DX outputs switched by hand.
+    void holdAmpPins(bool held);
     // A calibration runs or is still putting the radio back, here or on the
     // Core. Not while only its keep-or-revert question is open.
     bool paGainCalibrationHoldsTune() const;

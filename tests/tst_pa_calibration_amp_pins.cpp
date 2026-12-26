@@ -479,6 +479,77 @@ private slots:
         QVERIFY(oc.ampPin(OcMatrix::PinGroup::Hf, 1, true));
     }
 
+    // Nor does the DX output choice, which would hand DX OUT 7 to a switch
+    // that is on: refused, and a table read again without it waits.
+    void theDxChoiceWaitsWhileHeld_data() { betweenStepsTheyStayOff_data(); }
+    void theDxChoiceWaitsWhileHeld()
+    {
+        QFETCH(bool, p2);
+        Rig r(p2, true);
+        AnvelinaDxOutputs& dx = r.model.anvelinaDxOutputsMutable();
+        dx.setMacAddress(kMac);
+        dx.setAll(true);
+        QVERIFY(r.start());
+        QTRY_COMPARE(r.pins(), kPlain);
+        QTRY_COMPARE(r.dx(), kDxPlain);
+        r.forget();
+        OcMatrix& oc = r.model.ocMatrixMutable();
+        oc.setDxFollowsBand(false);
+        QVERIFY(oc.dxFollowsBand());
+        const QString key = QStringLiteral("hardware/%1/oc/dx/followBand").arg(kMac);
+        QCOMPARE(AppSettings::instance().value(key).toString(), QStringLiteral("True"));
+        AppSettings::instance().setValue(key, QStringLiteral("False"));
+        oc.load();
+        QTest::qWait(100);
+        QVERIFY(r.ampStayedOff());
+        QVERIFY(r.go());
+        QTest::qWait(60);
+        QVERIFY(r.ampStayedOff());
+        // Over, the table as it was read counts.
+        r.model.requestPaGainCalibrationStop();
+        QTRY_VERIFY(!oc.dxFollowsBand());
+        QTRY_COMPARE(r.dx(), int(kDxWireMask));
+        oc.setDxFollowsBand(true);
+        QVERIFY(oc.dxFollowsBand());
+    }
+
+    // Switched by hand, no output comes on while the pins are held.
+    void noDxOutputComesOnByHandWhileHeld_data() { betweenStepsTheyStayOff_data(); }
+    void noDxOutputComesOnByHandWhileHeld()
+    {
+        QFETCH(bool, p2);
+        Rig r(p2, true);
+        AnvelinaDxOutputs& dx = r.model.anvelinaDxOutputsMutable();
+        dx.setMacAddress(kMac);
+        dx.setOutputOn(8, true);
+        r.model.ocMatrixMutable().setDxFollowsBand(false);
+        QTRY_COMPARE(r.dx(), kDxPlain);
+        QVERIFY(r.start());
+        QTRY_COMPARE(r.pins(), kPlain);
+        r.forget();
+        dx.setOutputOn(7, true);
+        QVERIFY(!dx.outputOn(7));
+        dx.setAll(true);
+        QVERIFY(!dx.outputOn(7));
+        dx.setOutputOn(8, false);
+        QVERIFY(dx.outputOn(8));
+        dx.setLabel(7, QStringLiteral("Linear"));   // a name switches nothing
+        QCOMPARE(dx.label(7), QStringLiteral("Linear"));
+        AppSettings::instance().setValue(
+            QStringLiteral("hardware/%1/oc/dx/out7/enabled").arg(kMac), QStringLiteral("True"));
+        dx.load();
+        QTest::qWait(100);
+        QVERIFY(r.ampStayedOff());
+        QVERIFY(r.go());
+        QTest::qWait(60);
+        QVERIFY(r.ampStayedOff());
+        r.model.requestPaGainCalibrationStop();
+        QTRY_COMPARE(r.dx(), kDxWithAmp);
+        QVERIFY(r.ampCameBackUnkeyed());
+        dx.setOutputOn(7, false);
+        QTRY_COMPARE(r.dx(), kDxPlain);
+    }
+
     // TUNE takes longer to end than the calibration waits before it puts the
     // radio back: the pins wait for TUNE all the same.
     void aRadioSlowToUnkeyKeepsThemOff()

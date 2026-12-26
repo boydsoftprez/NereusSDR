@@ -8901,11 +8901,18 @@ void RadioModel::syncOutputAmp()
 
 // NereusSDR-original. A calibration keys TUNE into a dummy load, so an
 // amplifier must not be switched in. Any doubt keeps the pins off.
+void RadioModel::holdAmpPins(bool held)
+{
+    // The hand switches first: AMP and the pages follow the matrix.
+    m_anvelinaDxOutputs.setHeld(held);
+    m_ocMatrix.setAmpHeldOff(held);
+}
+
 void RadioModel::syncAmpHold()
 {
     const quint64 check = ++m_ampHoldCheck;
     if (m_paGainCalService && m_paGainCalService->holdsTuneSettings()) {
-        m_ocMatrix.setAmpHeldOff(true);
+        holdAmpPins(true);
         return;
     }
     if (!m_ocMatrix.ampHeldOff()) {
@@ -8928,7 +8935,7 @@ void RadioModel::syncAmpHold()
         return;
     }
     if (m_connection == nullptr) {
-        m_ocMatrix.setAmpHeldOff(false);
+        holdAmpPins(false);
         return;
     }
     // The connection reads the table on its own thread and gets the unkey
@@ -8944,7 +8951,7 @@ void RadioModel::syncAmpHold()
                 syncAmpHold();
                 return;
             }
-            m_ocMatrix.setAmpHeldOff(false);
+            holdAmpPins(false);
         }, Qt::QueuedConnection);
     }, Qt::QueuedConnection);
 }

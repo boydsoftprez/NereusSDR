@@ -573,6 +573,12 @@ void OcOutputsTab::setDxOutputsAvailable(bool available, const QString& reason)
     applyDxRunning();
 }
 
+void OcOutputsTab::setDxSwitchesHeld(const QString& reason)
+{
+    m_dxHeldReason = reason;
+    applyDxRunning();
+}
+
 void OcOutputsTab::applyDxRunning()
 {
     const bool followsBand = m_ocMatrix != nullptr && m_ocMatrix->dxFollowsBand();
@@ -580,8 +586,10 @@ void OcOutputsTab::applyDxRunning()
     const QString stopped = tr("The radio holds the DX outputs off while it is stopped.");
     // A remote window on a Core that cannot apply the outputs: everything
     // is a Core write, so all of it closes, and that reason wins.
-    const bool switchable = m_dxAvailable && running && !followsBand;
+    const bool switchable = m_dxAvailable && running && !followsBand
+        && m_dxHeldReason.isEmpty();
     const QString closed = !m_dxAvailable ? m_dxUnavailableReason
+        : !m_dxHeldReason.isEmpty() ? m_dxHeldReason
         : followsBand ? tr("The outputs follow the band now. Choose Switch by hand to use this.")
                       : stopped;
     for (int column = 0; column < kDxOutputs; ++column) {

@@ -33,7 +33,7 @@ bool AnvelinaDxOutputs::outputOn(int out) const
 
 void AnvelinaDxOutputs::setOutputOn(int out, bool on)
 {
-    if (!validOutput(out)) {
+    if (!validOutput(out) || m_held) {
         return;
     }
     const quint8 before = m_bits.load();
@@ -49,7 +49,7 @@ void AnvelinaDxOutputs::setOutputOn(int out, bool on)
 void AnvelinaDxOutputs::setAll(bool on)
 {
     const quint8 after = on ? kDxWireMask : quint8(0);
-    if (m_bits.load() == after) {
+    if (m_held || m_bits.load() == after) {
         return;
     }
     m_bits.store(after);
@@ -81,7 +81,17 @@ void AnvelinaDxOutputs::setLabel(int out, const QString& label)
 
 quint8 AnvelinaDxOutputs::wireByte() const
 {
-    return static_cast<quint8>(m_bits.load() & kDxWireMask);
+    return static_cast<quint8>(m_bits.load() & m_allowed.load() & kDxWireMask);
+}
+
+void AnvelinaDxOutputs::setHeld(bool held)
+{
+    if (m_held == held) {
+        return;
+    }
+    m_held = held;
+    m_allowed.store(held ? m_bits.load() : kAllOutputs);
+    emit changed();
 }
 
 void AnvelinaDxOutputs::setMacAddress(const QString& mac)

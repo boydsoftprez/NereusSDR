@@ -536,9 +536,13 @@ void HardwarePage::applyTransmitHardwareGates()
         !bandOffered       ? IStationLink::pennyExtCtrlUnavailableReason()
         : !board.isEmpty() ? board
                            : RadioModel::onAirReason());
-    m_ocOutputsTab->setDxModePermitted(bandOffered && !onAir,
-                                       bandOffered ? RadioModel::onAirReason()
-                                                   : IStationLink::outputPinsUnavailableReason());
+    // Both choices and the hand switches can switch an amp pin on, so they
+    // wait for a PA gain calibration too.
+    m_ocOutputsTab->setDxModePermitted(bandOffered && !onAir && held.isEmpty(),
+                                       !bandOffered ? IStationLink::outputPinsUnavailableReason()
+                                       : !held.isEmpty() ? held
+                                                         : RadioModel::onAirReason());
+    m_ocOutputsTab->setDxSwitchesHeld(held);
     // The amp ticks, receive and transmit, wait on the air as AMP itself does.
     m_ocOutputsTab->setAmpPinsAvailable(bandOffered && !onAir && held.isEmpty(),
                                         !bandOffered ? IStationLink::outputAmpUnavailableReason()

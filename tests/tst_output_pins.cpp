@@ -982,6 +982,80 @@ private slots:
         QVERIFY(!b.model.ocMatrix().ampPin(OcMatrix::PinGroup::Hf, 1, true));
     }
 
+    // So do the DX output choice and the hand switches, in either choice.
+    // The names stay open.
+    void theDxOutputsWaitForACalibration()
+    {
+        for (const bool followsBand : {false, true}) {
+            Bench b;
+            b.loadPaProfiles();
+            HardwarePage page(&b.model);
+            page.onCurrentRadioChanged(anvelina());
+            auto* tab = page.findChild<OcOutputsTab*>();
+            (followsBand ? tab->dxFollowBandForTest() : tab->dxByHandForTest())->click();
+            QList<QWidget*> closing{tab->dxByHandForTest(), tab->dxFollowBandForTest()};
+            QList<QWidget*> switches{resetButton(page, QStringLiteral("All on")),
+                                     resetButton(page, QStringLiteral("All off"))};
+            for (int out = 7; out <= 10; ++out) { switches << tab->dxCheckboxForTest(out); }
+            for (QWidget* w : closing) { QVERIFY(w->isEnabled()); }
+            for (QWidget* w : switches) { QCOMPARE(w->isEnabled(), !followsBand); }
+            QCOMPARE(b.model.requestStartPaGainCalibration({Band::Band40m}), QString());
+            for (QWidget* w : closing + switches) {
+                QVERIFY(!w->isEnabled());
+                QCOMPARE(w->toolTip(), kTicksHeld);
+            }
+            QVERIFY(tab->dxNameFieldForTest(7)->isEnabled());
+            b.model.requestPaGainCalibrationStop();
+            for (QWidget* w : closing) { QTRY_VERIFY(w->isEnabled()); }
+            for (QWidget* w : switches) {
+                QTRY_COMPARE(w->isEnabled(), !followsBand);
+                QVERIFY(w->toolTip() != kTicksHeld);
+            }
+        }
+    }
+
+    void aRemoteWindowsDxChangesWaitForACalibration()
+    {
+        Session s(m_securityDir.path(), this, /*coreUsesProcessSettings=*/true);
+        s.core.loadPaProfiles();
+        s.core.model.ocMatrixMutable().setDxFollowsBand(true);
+        QVERIFY(s.connectWithTransmit());
+        s.window.alexAntennaFacade()->setWindowAvailability(true, {});
+        HardwarePage page(&s.window);
+        auto* tab = page.findChild<OcOutputsTab*>();
+        QTRY_VERIFY(tab->dxByHandForTest()->isEnabled());
+        QCOMPARE(s.core.model.requestStartPaGainCalibration({Band::Band40m}), QString());
+        QTRY_VERIFY(!tab->dxByHandForTest()->isEnabled());
+        QCOMPARE(tab->dxByHandForTest()->toolTip(), kTicksHeld);
+        QVERIFY(!tab->dxCheckboxForTest(7)->isEnabled());
+
+        const QString choice = hw(QStringLiteral("oc/dx/followBand"));
+        const QString out7 = hw(QStringLiteral("oc/dx/out7/enabled"));
+        QSignalSpy refused(&s.window, &RadioModel::sliceAddRejected);
+        s.proxy.setValue(choice, QStringLiteral("False"));
+        QTRY_COMPARE(refused.count(), 1);
+        s.proxy.remove(choice);
+        QTRY_COMPARE(refused.count(), 2);
+        s.proxy.setValue(out7, QStringLiteral("True"));
+        QTRY_COMPARE(refused.count(), 3);
+        for (const QVariantList& one : refused) {
+            QCOMPARE(one.value(0).toString(), kTicksHeld);
+        }
+        s.proxy.setValue(hw(QStringLiteral("oc/dx/out7/label")), QStringLiteral("Linear"));
+        QTRY_COMPARE(s.core.model.anvelinaDxOutputs().label(7), QStringLiteral("Linear"));
+        QCOMPARE(refused.count(), 3);
+        QVERIFY(s.core.model.ocMatrix().dxFollowsBand());
+        QVERIFY(!s.core.model.anvelinaDxOutputs().outputOn(7));
+
+        s.core.model.requestPaGainCalibrationStop();
+        QTRY_VERIFY(tab->dxByHandForTest()->isEnabled());
+        QTRY_VERIFY(!s.core.model.ocMatrix().ampHeldOff());
+        s.proxy.setValue(choice, QStringLiteral("False"));
+        QTRY_VERIFY(!s.core.model.ocMatrix().dxFollowsBand());
+        s.proxy.setValue(out7, QStringLiteral("True"));
+        QTRY_VERIFY(s.core.model.anvelinaDxOutputs().outputOn(7));
+    }
+
     // The machine with the radio refuses it, also from a window that does
     // not gray the boxes.
     void aRemoteWindowsTicksWaitForACalibration()

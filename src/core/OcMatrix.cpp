@@ -191,14 +191,14 @@ quint8 OcMatrix::dxMaskFor(Band band, bool tx, bool tune, bool twoTone) const
 bool OcMatrix::dxFollowsBand() const
 {
     QReadLocker locker(&m_lock);
-    return m_dxFollowsBand;
+    return dxFollowsBandNow();
 }
 
 void OcMatrix::setDxFollowsBand(bool on)
 {
     {
         QWriteLocker locker(&m_lock);
-        if (m_dxFollowsBand == on) { return; }
+        if (m_ampHeldOff || m_dxFollowsBand == on) { return; }
         m_dxFollowsBand = on;
     }
     save();
@@ -293,7 +293,7 @@ void OcMatrix::setAmpPin(PinGroup group, int pin, bool tx, bool amp)
 bool OcMatrix::ampInUse(bool dxOutputs) const
 {
     QReadLocker locker(&m_lock);
-    const int pins = dxOutputs && m_dxFollowsBand ? kAllPinCount : kPinCount;
+    const int pins = dxOutputs && dxFollowsBandNow() ? kAllPinCount : kPinCount;
     for (const auto& group : m_ampPins) {
         for (int pin = 0; pin < pins; ++pin) {
             if (group[pin][0] || group[pin][1]) { return true; }
@@ -336,6 +336,7 @@ void OcMatrix::setAmpHeldOff(bool held)
         if (m_ampHeldOff == held) { return; }
         m_ampHeldOff = held;
         m_heldAmpPins = {};
+        m_heldDxFollowsBand = false;
         addHeldAmpPins();
     }
     emit changed();
@@ -344,6 +345,7 @@ void OcMatrix::setAmpHeldOff(bool held)
 void OcMatrix::addHeldAmpPins()
 {
     if (!m_ampHeldOff) { return; }
+    m_heldDxFollowsBand = dxFollowsBandNow();
     for (int group = 0; group < int(PinGroup::Count); ++group) {
         for (int pin = 0; pin < kAllPinCount; ++pin) {
             for (int tx = 0; tx < 2; ++tx) {

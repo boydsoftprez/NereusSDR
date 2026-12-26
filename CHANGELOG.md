@@ -183,8 +183,9 @@ the time of writing nobody had tried them on the equipment they are meant for:
   high SWR, too much power, no power, or power that disappears. The results go
   into a new profile, never the one you started from. While it runs, the output
   pins you ticked under **Amp pins** stay off, and **AMP** goes back to how you
-  had it afterward. The **Amp pins** boxes and the reset buttons in **OC
-  Outputs** are grayed out until then. **It has not yet been run on a real
+  had it afterward. The **Amp pins** boxes, the reset buttons and
+  the Anvelina's DX output choice and switches in **OC Outputs** are grayed out
+  until then. **It has not yet been run on a real
   radio.** Thanks to Simo (IU3QEZ).
 - Run **PA Gain Calibration** from a remote window that may transmit. The Core
   does the work and stops, unkeys and puts everything back if that window goes
