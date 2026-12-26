@@ -1218,7 +1218,7 @@ final class TransmitModel: ObservableObject {
     static let ampInUseProperty = "outputAmpInUse"
     static let ampPinsOlderCoreText = "This Core cannot switch amplifier pins for this app. Update the Core to use it."
     static let ampPinsNoRadioText = "Connect to a radio to switch the amplifier pins."
-    static let ampPinsAbsentText = "This radio has no output pins that can key an amplifier."
+    static let ampPinsAbsentText = "This radio has no output pins for an amplifier."
     /// What AMP is for, in the desktop's words.
     static let ampPinsText = "Lets the output pins ticked for an amplifier in Setup switch. This works on "
         + "amplifiers keyed from an open-collector pin, not from the PTT output jack or the network."

@@ -212,7 +212,7 @@ final class ReleaseTourUITests: XCTestCase {
         shoot("tx-panel-limits-calibrating")
         show(item(app, "txAmpPinsReason"), app, "why AMP is grayed out")
         XCTAssertFalse(app.buttons["txAmpPins"].isEnabled)
-        XCTAssertTrue(says(app, "This radio has no output pins that can key an amplifier."))
+        XCTAssertTrue(says(app, "This radio has no output pins for an amplifier."))
         shoot("tx-panel-amp-no-pins")
         setup(app, "Transmit", "Power")
         show(item(app, "powerLimits.tuneReason"), app, "Power Limits", up: true)
