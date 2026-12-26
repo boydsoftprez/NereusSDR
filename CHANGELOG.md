@@ -183,8 +183,9 @@ the time of writing nobody had tried them on the equipment they are meant for:
   transmitting. Before it starts, it names the antenna port that needs the
   dummy load. Esc in any NereusSDR window on the computer that started the run stops it, and
   so does leaving the PA Gain page. Before you start, take an automatic tuner
-  out of line or turn off HF-Auto's **Follow my transmit frequency**. While it runs, the
-  **Tune Pwr** number is the power in use.
+  out of line or turn off HF-Auto's **Follow my transmit frequency**. While it runs,
+  **Tune Pwr** shows the highest power the run goes to on that band, not the
+  power of each step.
 - **Copy Bands** on the same page copies the bands you choose from another PA
   profile into the active one. Thanks to Simo (IU3QEZ).
 - The old **Auto-Calibrate** box on that page is gone. While ticked, it saved

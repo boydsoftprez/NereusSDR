@@ -114,7 +114,8 @@ Which limit applies to TUNE and 2-Tone follows their drive source. **Use
 Drive Slider** takes the RF Power limit, **Use Tune Slider** takes the Tune
 limit, and **Use Fixed Drive** takes neither, so TUNE and 2-Tone on fixed
 drive ignore the limits. During a PA gain calibration
-the Tune limits cannot be set.
+the Tune limits cannot be set, and **Tune Pwr** shows the highest power the
+run goes to on that band, not the power of each step.
 
 ## Choose the TUNE drive source and transmit attenuation
 
