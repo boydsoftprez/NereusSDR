@@ -509,7 +509,7 @@ struct ModesTabBindingTests {
         await model.disconnect()
     }
 
-    @Test("APF switches in every mode as on the desktop flag; its tune moves in CW with APF on, -500 to 500 Hz (M2, I8)")
+    @Test("APF switches in every mode as on the desktop flag; its tune moves in CW with APF on, -250 to 250 Hz (M2, I8)")
     func apfInEveryModeAndItsTune() async throws {
         let (model, station) = try await connected(catalogue: Self.anan, frontEnd: false)
         let modes = model.main.modes
@@ -531,7 +531,7 @@ struct ModesTabBindingTests {
         #expect(await answer(station, key: "slice:0", "apfTuneHz") == .i64(120))
         #expect(await settle { modes.apfTuneHz == 120 })
         modes.setApfTune(900)
-        #expect(await answer(station, key: "slice:0", "apfTuneHz") == .i64(500))
+        #expect(await answer(station, key: "slice:0", "apfTuneHz") == .i64(250))
         await model.disconnect()
     }
 
