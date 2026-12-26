@@ -248,7 +248,7 @@ final class ReleaseTourUITests: XCTestCase {
     /// settings below them still show, held upright or on its side.
     @MainActor
     func testTxPanelAtLargeType() throws {
-        let app = launch("current", largeType: true)
+        let app = launch("current", keyed: true, largeType: true)
         txPanel(app)
         keysTakeTwoRows(app)
         shoot("tx-panel-large-type")
@@ -428,12 +428,12 @@ final class ReleaseTourUITests: XCTestCase {
     private func leave(_ app: XCUIApplication, _ back: () -> XCUIElement) {
         for _ in 0..<4 {
             let button = back()
-            guard button.exists, button.isHittable else {
+            // Tapped by its place, read in one look that may find nothing: the
+            // page can still be on its way out when the button is seen, and be
+            // gone when XCTest looks again.
+            guard button.exists, button.isHittable, let frame = try? button.snapshot().frame else {
                 return
             }
-            // Tapped by its place: the page can still be on its way out when
-            // the button is read, and be gone when XCTest looks again.
-            let frame = button.frame
             let window = app.windows.firstMatch
             window.coordinate(withNormalizedOffset: .zero)
                 .withOffset(CGVector(dx: frame.midX - window.frame.minX, dy: frame.midY - window.frame.minY)).tap()
@@ -543,8 +543,21 @@ final class ReleaseTourUITests: XCTestCase {
     private func keysTakeTwoRows(_ app: XCUIApplication) {
         let keys = ["txTune", "txAmpPins", "txMox", "txTwoTone", "txPsa"].map { app.buttons[$0] }
         show(keys[0], app, "the keys")
+        // Whole, inside the panel and above the tab bar.
+        let panel = item(app, pad ? "appletColumn" : "txPanelDrawer").frame.intersection(app.windows.firstMatch.frame)
+        let foot = min(panel.maxY, app.otherElements["Sections"].frame.minY)
         for key in keys {
-            XCTAssertTrue(key.isHittable, "\(key.label) is not on the screen")
+            let frame = key.frame
+            XCTAssertTrue(panel.insetBy(dx: -0.5, dy: -0.5).contains(frame) && frame.maxY <= foot + 0.5,
+                          "\(key.label) at \(frame) is not whole in the panel at \(panel), whose foot is at \(foot)")
+        }
+        // A finger reaches them. Not isHittable: slice A's flag, under the
+        // drawer on an iPhone held upright, answers that in place of the keys
+        // over it, and a tap still lands on the key.
+        let amp = keys[1]
+        for on in [true, false] {
+            amp.tap()
+            XCTAssertTrue(waitUntil { amp.isSelected == on }, "a tap on AMP did not turn it \(on ? "on" : "off")")
         }
         let rows = keys.map { $0.frame.midY }
         XCTAssertLessThan(abs(rows[0] - rows[2]), 10, "TUNE, AMP and MOX share the first row")
