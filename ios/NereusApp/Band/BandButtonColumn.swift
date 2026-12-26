@@ -970,7 +970,7 @@ private extension View {
 
 /// Diagnostic branch only.
 enum ColumnVariant {
-    static let name = ProcessInfo.processInfo.environment["NEREUS_COLUMN_VARIANT"] ?? "A"
+    nonisolated(unsafe) static var name = ProcessInfo.processInfo.environment["NEREUS_COLUMN_VARIANT"] ?? "A"
 }
 
 private struct ColumnGroupVariant: ViewModifier {
@@ -983,7 +983,7 @@ private struct ColumnGroupVariant: ViewModifier {
         case "C":
             content.accessibilityElement(children: .contain).accessibilityLabel(title)
                 .accessibilityIdentifier("bandColumn").hiddenUnderPanel(underPanel)
-        case "E":
+        case "D", "E":
             content.accessibilityElement(children: .contain).accessibilityLabel(title)
                 .accessibilityIdentifier("bandColumn")
         case "K":

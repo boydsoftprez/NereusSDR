@@ -284,7 +284,7 @@ final class ReleaseTourUITests: XCTestCase {
             out += line + "\n"
             print("COLTREE " + line)
         }
-        for variant in ["A", "B", "C", "E", "G", "H", "I", "J", "K"] {
+        for variant in ["D", "A"] {
             let app = launch("current", variant: variant)
             XCUIDevice.shared.orientation = .landscapeLeft
             wait(1.5)
