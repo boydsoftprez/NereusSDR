@@ -5852,6 +5852,7 @@ public:
     // The production frame tick and meter hook, for a test that injects a
     // connection.
     void wireFrameAndMeterForwardsForTest() { wireFrameAndMeterForwards(); }
+    void wireRadioStatusForwardsForTest() { wireRadioStatusForwards(); }
     void injectConnectionForTest(RadioConnection* conn) {
         m_connection = conn;
         syncTransmitCutTargets();
@@ -7836,6 +7837,10 @@ private:
     // main thread only what something there needs. Part of
     // wireConnectionSignals.
     void wireFrameAndMeterForwards();
+    // What the connection reports once per packet or status frame and the
+    // main thread acts on: the PureSignal feedback pair, the PA readings and
+    // the radio's PTT level. Part of wireConnectionSignals.
+    void wireRadioStatusForwards();
     /// Wire one slice's property changes to its OWN WDSP channel and to the
     /// radio. Call for every slice, not just the active one: this used to
     /// read m_activeSlice and run once, leaving 65 per-slice DSP handlers

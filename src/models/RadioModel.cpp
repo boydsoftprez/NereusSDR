@@ -20,6 +20,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - wireRadioStatusForwards: a main thread that is held collects
+//                 one posted event per kind, not one per packet, from the
+//                 PureSignal feedback, PA readings and radio PTT. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - Power limits for each band: requestPowerLimit,
 //                 powerLimitUnavailableReason, setPowerLimitForStation.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -2197,6 +2201,7 @@ mw0lge@grange-lane.co.uk
 #include "core/WdspEngine.h"
 #include "core/RxChannel.h"
 #include "core/DspControlThread.h"
+#include "core/EventBacklog.h"
 // Remote Daemon R2 Task 12: per-slice S-meter pump, constructed below only
 // for Role::Local.
 #include "core/meters/SliceMeterPump.h"
@@ -25166,26 +25171,6 @@ void RadioModel::wireConnectionSignals(int wdspInSize)
             m_receiverManager, &ReceiverManager::endIqBatch,
             Qt::DirectConnection);
 
-    // Phase 3M-4 bench-fix 2026-05-23 (J.J. Boyd KG4VCF): source-first
-    // PS pairing.  RadioConnection emits psPairedIqDataReceived once per
-    // packet that carries both PS DDCs (P2RadioConnection.cpp deinterleave
-    // loop + future P1RadioConnection EP6 deinterleave).  Both buffers
-    // are extracted in the same xrouter-equivalent pass, mirroring Thetis
-    // sync.c:53-58 [v2.10.3.15] InboundBlock(id=1) where pscc() takes two
-    // pointers that reference per-stream buffers from the same call.
-    //
-    // QVector<float> is NOT auto-metatyped (no Q_DECLARE_METATYPE), and
-    // the connection lives on the worker thread while PsccPump lives on
-    // main — so we go through a main-thread lambda for the same reason
-    // the iqDataReceived path does.
-    connect(m_connection, &RadioConnection::psPairedIqDataReceived,
-            this, [this](int psFbDdc, const QVector<float>& psFbSamples,
-                         int txMonDdc, const QVector<float>& txMonSamples) {
-        if (m_psccPump) {
-            m_psccPump->onPsPairedIqData(psFbDdc, psFbSamples,
-                                         txMonDdc, txMonSamples);
-        }
-    });
     connectSsbModFeedback();
 
     // Protocol 2 codec injection remains live for ReceiverManager's
@@ -25389,23 +25374,7 @@ void RadioModel::wireConnectionSignals(int wdspInSize)
 
     wireFrameAndMeterForwards();
 
-    // Phase 3P-H Task 4: PA telemetry → RadioStatus.
-    // Apply per-board scaling (console.cs computeAlexFwdPower / computeRefPower
-    // / convertToVolts / convertToAmps [@501e3f5]) and push the physical
-    // values into the RadioStatus model owned by RadioModel. Any UI bound to
-    // RadioStatus signals (Diagnostics → Radio Status page, S-meter PA tile)
-    // refreshes automatically.
-    //
-    // P1 full-parity §3.4 (2026-05-02): the FWD reading is routed through
-    // CalibrationController::calibratedFwdPowerWatts() inside
-    // handlePaTelemetry — see that method for the inline cite.
-    connect(m_connection, &RadioConnection::paTelemetryUpdated,
-            this, [this](quint16 fwdRaw, quint16 revRaw, quint16 exciterRaw,
-                         quint16 userAdc0Raw, quint16 userAdc1Raw,
-                         quint16 supplyRaw) {
-        handlePaTelemetry(fwdRaw, revRaw, exciterRaw,
-                          userAdc0Raw, userAdc1Raw, supplyRaw);
-    });
+    wireRadioStatusForwards();
 
     // R-R3-32 (parity Task 6): the connection's PA drain and supply volts
     // are PA readings too (paReadings()).
@@ -25440,22 +25409,6 @@ void RadioModel::wireConnectionSignals(int wdspInSize)
 
     // ReceiverManager → RadioConnection (hardware updates)
     wireReceiverManagerHardwarePushes();
-
-    // H.5: P1/P2 status-frame mic_ptt → MoxController PTT-source dispatch.
-    // Source: Thetis console.cs:25426 [v2.10.3.13] PollPTT:
-    //   bool mic_ptt = (dotdashptt & 0x01) != 0; // PTT from radio
-    // P1 bit-source: networkproto1.c:329 [v2.10.3.13] ControlBytesIn[0] & 0x1
-    // P2 bit-source: network.c:689 [v2.10.3.13] ReadBufp[0] & 0x1
-    //
-    // m_connection lives on the connection thread; m_moxController lives on the
-    // main thread.  Qt::AutoConnection would queue across threads automatically,
-    // but explicit QueuedConnection documents the intent and is always correct
-    // for cross-thread slot dispatch.
-    if (m_moxController) {
-        connect(m_connection, &RadioConnection::micPttFromRadio,
-                m_moxController, &MoxController::onMicPttFromRadio,
-                Qt::QueuedConnection);
-    }
 
     // CW transmit (R-CW-07, R-CW-10): the keyer's key status in and its
     // wire state out, pushed once now.
@@ -29450,6 +29403,103 @@ void RadioModel::wireFrameAndMeterForwards()
         Q_UNUSED(fwd);
         Q_UNUSED(rev);
     }, Qt::DirectConnection);
+}
+
+// Part of wireConnectionSignals; separate so a test can install exactly the
+// production wiring.
+void RadioModel::wireRadioStatusForwards()
+{
+    // Phase 3M-4 bench-fix 2026-05-23 (J.J. Boyd KG4VCF): source-first
+    // PS pairing.  RadioConnection emits psPairedIqDataReceived once per
+    // packet that carries both PS DDCs (P2RadioConnection.cpp deinterleave
+    // loop + future P1RadioConnection EP6 deinterleave).  Both buffers
+    // are extracted in the same xrouter-equivalent pass, mirroring Thetis
+    // sync.c:53-58 [v2.10.3.15] InboundBlock(id=1) where pscc() takes two
+    // pointers that reference per-stream buffers from the same call.
+    //
+    // QVector<float> is NOT auto-metatyped (no Q_DECLARE_METATYPE), and
+    // the connection lives on the worker thread while PsccPump lives on
+    // main — so we go through a main-thread lambda for the same reason
+    // the iqDataReceived path does.
+    //
+    // 2026-12-25: through an EventBacklog, as are the two below. One posted
+    // event per packet has no limit when the main thread is held.
+    struct PsPair {
+        int psFbDdc{0};
+        QVector<float> psFbSamples;
+        int txMonDdc{0};
+        QVector<float> txMonSamples;
+    };
+    // Over 2 s of Protocol 2 feedback packets.
+    constexpr std::size_t kPsPairsHeld = 4096;
+    const auto psPairs = makeEventBacklog<PsPair>(this, kPsPairsHeld,
+                                                  [this](const PsPair& pair) {
+        if (m_psccPump) {
+            m_psccPump->onPsPairedIqData(pair.psFbDdc, pair.psFbSamples,
+                                         pair.txMonDdc, pair.txMonSamples);
+        }
+    });
+    connect(m_connection, &RadioConnection::psPairedIqDataReceived,
+            this, [psPairs](int psFbDdc, const QVector<float>& psFbSamples,
+                            int txMonDdc, const QVector<float>& txMonSamples) {
+        // Connection thread: shares both buffers, takes no lock.
+        psPairs->push({psFbDdc, psFbSamples, txMonDdc, txMonSamples});
+    }, Qt::DirectConnection);
+
+    // Phase 3P-H Task 4: PA telemetry → RadioStatus.
+    // Apply per-board scaling (console.cs computeAlexFwdPower / computeRefPower
+    // / convertToVolts / convertToAmps [@501e3f5]) and push the physical
+    // values into the RadioStatus model owned by RadioModel. Any UI bound to
+    // RadioStatus signals (Diagnostics → Radio Status page, S-meter PA tile)
+    // refreshes automatically.
+    //
+    // P1 full-parity §3.4 (2026-05-02): the FWD reading is routed through
+    // CalibrationController::calibratedFwdPowerWatts() inside
+    // handlePaTelemetry — see that method for the inline cite.
+    struct PaTelemetry {
+        quint16 fwdRaw{0}, revRaw{0}, exciterRaw{0};
+        quint16 userAdc0Raw{0}, userAdc1Raw{0}, supplyRaw{0};
+    };
+    // About 1 s of the status frames a keyed radio sends, one per ms.
+    constexpr std::size_t kStatusFramesHeld = 1024;
+    const auto telemetry = makeEventBacklog<PaTelemetry>(this, kStatusFramesHeld,
+                                                         [this](const PaTelemetry& t) {
+        handlePaTelemetry(t.fwdRaw, t.revRaw, t.exciterRaw,
+                          t.userAdc0Raw, t.userAdc1Raw, t.supplyRaw);
+    });
+    connect(m_connection, &RadioConnection::paTelemetryUpdated,
+            this, [telemetry](quint16 fwdRaw, quint16 revRaw, quint16 exciterRaw,
+                              quint16 userAdc0Raw, quint16 userAdc1Raw,
+                              quint16 supplyRaw) {
+        // Connection thread: copies six numbers, takes no lock.
+        telemetry->push({fwdRaw, revRaw, exciterRaw,
+                         userAdc0Raw, userAdc1Raw, supplyRaw});
+    }, Qt::DirectConnection);
+
+    // H.5: P1/P2 status-frame mic_ptt → MoxController PTT-source dispatch.
+    // Source: Thetis console.cs:25426 [v2.10.3.13] PollPTT:
+    //   bool mic_ptt = (dotdashptt & 0x01) != 0; // PTT from radio
+    // P1 bit-source: networkproto1.c:329 [v2.10.3.13] ControlBytesIn[0] & 0x1
+    // P2 bit-source: network.c:689 [v2.10.3.13] ReadBufp[0] & 0x1
+    //
+    // m_connection lives on the connection thread; m_moxController lives on the
+    // main thread.  Qt::AutoConnection would queue across threads automatically,
+    // but explicit QueuedConnection documents the intent and is always correct
+    // for cross-thread slot dispatch.
+    if (m_moxController) {
+        // The newest level is never the one dropped, so a held main thread
+        // still ends on what the radio reports last.
+        MoxController* const mox = m_moxController;
+        const auto micPtt = makeEventBacklog<bool>(mox, kStatusFramesHeld,
+                                                   [mox](bool pressed) {
+            mox->onMicPttFromRadio(pressed);
+        }, Qt::QueuedConnection);
+        connect(m_connection, &RadioConnection::micPttFromRadio, mox,
+                [micPtt](bool pressed) {
+            // Connection thread: takes no lock.
+            micPtt->push(pressed);
+        }, Qt::DirectConnection);
+    }
 }
 
 void RadioModel::connectSsbModFeedback()

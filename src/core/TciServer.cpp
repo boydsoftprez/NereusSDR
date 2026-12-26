@@ -6,6 +6,11 @@
 //   Project Files/Source/Console/TCIServer.cs, original licence included below
 //
 // Modification history (NereusSDR):
+//   2026-12-25 - I/Q packets are taken on the connection thread, only for a
+//                stream an app wants, into a bounded store that posts one
+//                event at a time. One event per packet, app or not, locked up
+//                a main thread that had fallen behind. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-13 - #889. Notify connected loggers of desktop spot selections.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-11-01: CW compatibility reporting by J.J. Boyd (KG4VCF),
@@ -318,6 +323,7 @@ void  destroy_resampleFV(void* ptr);
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <tuple>
 #include <set>
 #include <ctime>
@@ -490,9 +496,17 @@ TciServer::TciServer(RadioModel* model, QObject* parent)
     // which wakes immediately on enqueue or after 20ms.  A 5ms timer drains
     // promptly without the per-thread overhead and stays well within TCI's
     // 20ms latency budget.
+    m_iqBacklog = makeEventBacklog<IqPacket, IqPairs>(
+        this, kIqPacketsHeld, [this](const IqPacket& packet) {
+            onRawIqDataReceived(packet.stream, packet.samples);
+        }, Qt::QueuedConnection);
+
     m_drainTimer = new QTimer(this);
     m_drainTimer->setInterval(5);   // 5ms drain tick; see rationale above
     connect(m_drainTimer, &QTimer::timeout, this, [this]() {
+        refreshIqDemand();
+        reportIqDrops();
+
         // Phase 15: collapse coalesced VFO updates into pending notifications
         // BEFORE per-client drain so the just-drained frames participate in
         // this tick. From Thetis TCIServer.cs:1722-1727 [v2.10.3.13].
@@ -886,18 +900,29 @@ void TciServer::hookAudioAndIqTaps()
 
     // ── (b) IQ tap ───────────────────────────────────────────────────────────
     //
-    // Phase 18 Task 18.1: hook the IQ tap from RadioModel::rawIqData.
-    // We use Qt::QueuedConnection so the slot always fires on the main thread
-    // (TciServer owner thread).  RadioModel emits rawIqData on the FFT worker
-    // thread; m_clients and QWebSocket must only be accessed on the main thread.
-    // The QVector is implicitly shared so the queued copy is O(1).
-    // Divergence from design doc §Phase 18 Qt::DirectConnection noted here.
+    // Phase 18 Task 18.1: hook the IQ tap from RadioModel::rawIqDataForStream.
+    // RadioModel emits it on the connection thread; m_clients and QWebSocket
+    // must only be accessed on the main thread (TciServer owner thread).
+    //
+    // 2026-12-25: the packets go through m_iqBacklog. A Qt::QueuedConnection
+    // here posted one event per packet, with or without an app that wanted
+    // I/Q, and once the main thread had been held for a while the list was too
+    // long for it to ever catch up. The QVector is implicitly shared, so
+    // keeping a packet is O(1).
     //
     // Idempotency guard: m_iqTapConnected — reset in stop(), set here.
     if (!m_iqTapConnected) {
-        connect(m_model, &RadioModel::rawIqDataForStream,
-                this, &TciServer::onRawIqDataReceived,
-                Qt::QueuedConnection);
+        connect(m_model, &RadioModel::rawIqDataForStream, this,
+                [backlog = m_iqBacklog, wanted = m_iqWantedStreams](
+                    int stream, const QVector<float>& samples) {
+            // Connection thread, on every packet: takes no lock, touches
+            // nothing of this server, and allocates nothing.
+            if (stream < 0 || stream >= std::numeric_limits<quint32>::digits
+                || (wanted->load(std::memory_order_relaxed) & (1u << stream)) == 0) {
+                return;
+            }
+            backlog->push({stream, samples});
+        }, Qt::DirectConnection);
         m_iqTapConnected = true;
         qCInfo(lcTci) << "TciServer: IQ tap connected to RadioModel::rawIqData";
     }
@@ -1048,6 +1073,7 @@ void TciServer::wireSliceForBroadcast(SliceModel* slice, int sliceId)
         || (m_desktopHostMode && desktopReceiverForSlice(sliceId) >= 0);
     if (!exposed) { return; }
     m_broadcastWiredSlices.append(QPointer<SliceModel>(slice));
+    connect(slice, &SliceModel::streamIndexChanged, this, &TciServer::refreshIqDemand);
 
     // Helper: a string-format frame template used by most one-shot handlers.
     // Each connect() captures the sliceId by value so per-slice routing is
@@ -2431,9 +2457,9 @@ void TciServer::stop()
     // (below) but before TciServer's vtable is gone, the slot accesses freed
     // memory.  Disconnecting here closes that window.
     //
-    // RadioModel::rawIqData uses Qt::QueuedConnection so its slot is marshalled
-    // to the main thread and cannot race with destruction, but we disconnect it
-    // here for symmetry and safety.
+    // The I/Q tap runs on the connection thread but touches only the store and
+    // the wanted streams it shares, so it cannot race with destruction; it is
+    // disconnected here, and what still waits is dropped once every app is gone.
     //
     // Phase 3J-1 review P2.3: reset guard flags so hookAudioAndIqTaps() re-arms
     // on the next start() call.
@@ -2515,6 +2541,8 @@ void TciServer::stop()
         ws->deleteLater();
     }
     m_clients.clear();
+    refreshIqDemand();
+    m_iqBacklog->clear();
     m_remoteAudioSockets.clear();
     // Every app is gone: the sensor timers go back to the idle default, so
     // a restarted server does not tick at a departed app's rate. They are
@@ -2728,6 +2756,7 @@ void TciServer::onNewConnection()
         }
 
         m_clients.insert(ws, session);
+        refreshIqDemand();
 
         connect(ws, &QWebSocket::textMessageReceived,
                 this, &TciServer::onTextMessageReceived);
@@ -2808,6 +2837,7 @@ void TciServer::onClientDisconnected()
     cleanupResamplers(it.value());
 
     m_clients.erase(it);
+    refreshIqDemand();
     ws->deleteLater();
 
     // A fast app that leaves without turning its sensors off no longer sets
@@ -4627,6 +4657,7 @@ void TciServer::onTextMessageReceived(const QString& msg)
             } else if (ok && rx >= 0 && rx <= 1) {
                 if (!session->iqStreamEnabled.contains(rx)) {
                     session->iqStreamEnabled.insert(rx);
+                    refreshIqDemand();
                     qCInfo(lcTci) << "TciServer: IQ stream subscribed rx" << rx
                                   << "peer" << session->peer;
                 }
@@ -4642,6 +4673,7 @@ void TciServer::onTextMessageReceived(const QString& msg)
             const int rx = trimmed.mid(kIqStop.size()).trimmed().toInt(&ok);
             if (ok && rx >= 0 && rx <= 1) {
                 if (session->iqStreamEnabled.remove(rx)) {
+                    refreshIqDemand();
                     qCInfo(lcTci) << "TciServer: IQ stream unsubscribed rx" << rx
                                   << "peer" << session->peer;
                 }
@@ -5749,8 +5781,8 @@ void TciServer::sendTxChronoFrame(QWebSocket* client)
 // ── onRawIqDataReceived() ─────────────────────────────────────────────────────
 //
 // Phase 18 Task 18.1: IQ binary stream tap.
-// Connected to RadioModel::rawIqData with Qt::QueuedConnection so this slot
-// always fires on the main thread (where m_clients and QWebSocket live).
+// Called for each packet read out of m_iqBacklog, always on the main thread
+// (where m_clients and QWebSocket live).
 //
 // Porting from Thetis TCIServer.cs:5397-5435 [v2.10.3.13] —
 //   wantsIQStream(receiver): AlwaysStreamIQ override OR per-client
@@ -5783,6 +5815,45 @@ void TciServer::onRawIqDataReceived(int streamIndex, const QVector<float>& inter
             }
         }
     }
+}
+
+void TciServer::refreshIqDemand()
+{
+    quint32 streams = 0;
+    // A remote window hooks no local tap.
+    if (m_model && !m_remoteWindow && !m_clients.isEmpty()) {
+        const bool alwaysStream =
+            AppSettings::instance().value(QStringLiteral("TciAlwaysStreamIq"),
+                                          QStringLiteral("False")).toString()
+            == QStringLiteral("True");
+        for (const SliceModel* slice : m_model->slices()) {
+            if (!slice || slice->streamIndex() < 0
+                || slice->streamIndex() >= std::numeric_limits<quint32>::digits) {
+                continue;
+            }
+            // The receiver onRawIqDataReceived sends this stream as.
+            const int receiver = m_desktopHostMode
+                ? desktopReceiverForSlice(slice->sliceIndex()) : slice->sliceIndex();
+            if (receiver >= 0 && receiver < kMaxTciRxSlices
+                && (alwaysStream || activeIqSubscriberCount(receiver) > 0)) {
+                streams |= 1u << slice->streamIndex();
+            }
+        }
+    }
+    m_iqWantedStreams->store(streams, std::memory_order_relaxed);
+}
+
+void TciServer::reportIqDrops()
+{
+    constexpr qint64 kReportGapMs = 10000;
+    const quint64 dropped = iqSamplesDropped();
+    if (dropped == m_iqDropsReported) { return; }
+    const qint64 nowMs = m_gapClock.elapsed();
+    if (m_iqDropsReported != 0 && nowMs - m_iqDropsReportedMs < kReportGapMs) { return; }
+    qCWarning(lcTci) << "TciServer: the window was held too long to send all I/Q;"
+                     << (dropped - m_iqDropsReported) << "samples dropped";
+    m_iqDropsReported = dropped;
+    m_iqDropsReportedMs = nowMs;
 }
 
 int TciServer::publishedIqRate() const

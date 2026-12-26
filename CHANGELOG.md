@@ -293,6 +293,8 @@ simulated reports.
 - **TCI loggers** receive the callsign and frequency when you select a spot
   on the desktop panadapter, even with automatic mode switching off
   ([#889](https://github.com/boydsoftprez/NereusSDR/issues/889)).
+- The window no longer freezes for good after the computer was slow while the
+  TCI server was on.
 - **Andromeda / G2-V2** honors saved button assignments. Band Shift can
   select a different band with band-plan tuning limits enabled. Thanks to
   Sigi, DH1KLM ([#906](https://github.com/boydsoftprez/NereusSDR/pull/906)).

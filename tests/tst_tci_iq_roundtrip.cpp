@@ -10,6 +10,10 @@
 // (KG4VCF), AI-assisted via Anthropic Claude Code: a remote window refuses
 // iq_start with no subscription and no echo, and tells the operator why,
 // never the app.
+//
+// 2026-12-25, J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code:
+// what a main thread held for tens of thousands of packets collects, and what
+// several apps on several streams receive.
 
 #ifdef HAVE_WEBSOCKETS
 
@@ -20,6 +24,9 @@
 #include <QVector>
 
 #include <cstring>
+#include <memory>
+#include <thread>
+#include <vector>
 
 #include "core/TciServer.h"
 #include "core/AppSettings.h"
@@ -31,6 +38,75 @@ using namespace NereusSDR;
 
 class TestTciIqRoundtrip : public QObject {
     Q_OBJECT
+
+    // Counts the queued calls posted to one object (QEvent::MetaCall).
+    struct MetaCallCounter : QObject {
+        int count{0};
+        bool eventFilter(QObject*, QEvent* event) override
+        {
+            if (event->type() == QEvent::MetaCall) { ++count; }
+            return false;
+        }
+    };
+
+    // Two slices on two streams, and the server that offers them.
+    struct Station {
+        RadioModel radio;
+        std::unique_ptr<TciServer> server;
+        int streams[2]{-1, -1};
+
+        bool start()
+        {
+            AppSettings::instance().setValue(QStringLiteral("TciIqSwap"), QStringLiteral("False"));
+            AppSettings::instance().setValue(QStringLiteral("TciAlwaysStreamIq"),
+                                             QStringLiteral("False"));
+            radio.setBoardForTest(HPSDRHW::Saturn);
+            radio.configureStreamPool(5, 5, 192000);
+            RadioInfo info;
+            info.protocol = ProtocolVersion::Protocol2;
+            radio.setLastRadioInfoForTest(info);
+            for (int i = 0; i < 2; ++i) {
+                SliceModel* const slice = radio.sliceById(radio.addSlice());
+                if (!slice) { return false; }
+                if (i == 1) { slice->setFrequency(18'123'456.0); }
+                streams[i] = slice->streamIndex();
+            }
+            server = std::make_unique<TciServer>(&radio);
+            return streams[0] >= 0 && streams[1] >= 0 && streams[0] != streams[1]
+                && server->start(0);
+        }
+        // From another thread, as the connection thread does; the main
+        // thread is held until all are out.
+        void sendHeld(int stream, int first, int last)
+        {
+            std::thread([this, stream, first, last] {
+                for (int i = first; i <= last; ++i) {
+                    emit radio.rawIqDataForStream(stream, QVector<float>(kFloats, float(i)));
+                }
+            }).join();
+        }
+        static constexpr int kFloats = 4;
+    };
+
+    // What one app received: the receiver and the packet number of each frame.
+    struct Received {
+        quint32 receiver;
+        int packet;
+        bool operator==(const Received&) const = default;
+    };
+    static std::vector<Received> received(const QSignalSpy& frames)
+    {
+        std::vector<Received> out;
+        for (const auto& call : frames) {
+            const QByteArray frame = call.at(0).toByteArray();
+            quint32 receiver = 0;
+            float value = 0.0f;
+            std::memcpy(&receiver, frame.constData(), sizeof(receiver));
+            std::memcpy(&value, frame.constData() + 64, sizeof(value));
+            out.push_back({receiver, int(value)});
+        }
+        return out;
+    }
 private slots:
     void iq_start_subscribes_then_frames_arrive();
     void iq_stop_early_out_no_frames();
@@ -40,6 +116,9 @@ private slots:
     void receiver_and_rate_are_reported();
     void tagged_local_stream_maps_receiver_and_accepted_rate();
     void remote_first_last_and_always_demand();
+    void no_iq_client_posts_nothing();
+    void held_main_thread_stays_bounded_and_recovers();
+    void several_apps_and_streams_keep_every_frame_in_order();
 };
 
 // ── iq_start_subscribes_then_frames_arrive() ─────────────────────────────────
@@ -469,6 +548,149 @@ void TestTciIqRoundtrip::remote_first_last_and_always_demand()
     QCOMPARE(releases.size(), 3);
     first.close();
     server.stop();
+}
+
+// An app that never asked for I/Q, on a radio that keeps sending it.
+void TestTciIqRoundtrip::no_iq_client_posts_nothing()
+{
+    Station station;
+    QVERIFY(station.start());
+    QWebSocket client;
+    QSignalSpy connected(&client, &QWebSocket::connected);
+    QSignalSpy binary(&client, &QWebSocket::binaryMessageReceived);
+    client.open(QUrl(QStringLiteral("ws://127.0.0.1:%1").arg(station.server->port())));
+    QVERIFY(connected.wait(2000));
+    QTRY_COMPARE(station.server->clientCount(), 1);
+    QTest::qWait(50);
+
+    MetaCallCounter counter;
+    station.server->installEventFilter(&counter);
+    station.sendHeld(station.streams[0], 1, 20000);
+    QTest::qWait(50);
+    QCOMPARE(counter.count, 0);
+    QCOMPARE(binary.size(), 0);
+
+    // The same after an app asked and stopped.
+    client.sendTextMessage(QStringLiteral("iq_start:0;"));
+    QTRY_COMPARE(station.server->activeIqSubscriberCount(0), 1);
+    client.sendTextMessage(QStringLiteral("iq_stop:0;"));
+    QTRY_COMPARE(station.server->activeIqSubscriberCount(0), 0);
+    counter.count = 0;
+    station.sendHeld(station.streams[0], 1, 20000);
+    // Nor for a stream nobody asked for while another is wanted.
+    client.sendTextMessage(QStringLiteral("iq_start:1;"));
+    QTRY_COMPARE(station.server->activeIqSubscriberCount(1), 1);
+    station.sendHeld(station.streams[0], 1, 20000);
+    QTest::qWait(50);
+    QCOMPARE(counter.count, 0);
+    QCOMPARE(binary.size(), 0);
+    client.close();
+    station.server->stop();
+}
+
+void TestTciIqRoundtrip::held_main_thread_stays_bounded_and_recovers()
+{
+    Station station;
+    QVERIFY(station.start());
+    QWebSocket client;
+    QSignalSpy connected(&client, &QWebSocket::connected);
+    QSignalSpy binary(&client, &QWebSocket::binaryMessageReceived);
+    client.open(QUrl(QStringLiteral("ws://127.0.0.1:%1").arg(station.server->port())));
+    QVERIFY(connected.wait(2000));
+    client.sendTextMessage(QStringLiteral("iq_start:0;"));
+    QTRY_COMPARE(station.server->activeIqSubscriberCount(0), 1);
+    QTest::qWait(50);
+
+    MetaCallCounter counter;
+    station.server->installEventFilter(&counter);
+    constexpr int kHeldPackets = 40000;
+    station.sendHeld(station.streams[0], 1, kHeldPackets);
+    QCoreApplication::sendPostedEvents(station.server.get());
+    QVERIFY2(counter.count >= 1 && counter.count <= 2, qPrintable(QString::number(counter.count)));
+
+    // What did not fit is counted, in I/Q pairs: all but the newest 4096.
+    QCOMPARE(station.server->iqSamplesDropped(),
+             quint64(kHeldPackets - 4096) * (Station::kFloats / 2));
+
+    // Back to normal: every later packet arrives, after the ones before it.
+    QTest::qWait(300);
+    const std::vector<Received> afterHold = received(binary);
+    QVERIFY(!afterHold.empty());
+    constexpr int kLater = 200;
+    for (int i = 1; i <= kLater; ++i) {
+        station.sendHeld(station.streams[0], kHeldPackets + i, kHeldPackets + i);
+        QCoreApplication::processEvents();
+    }
+    QTRY_COMPARE_WITH_TIMEOUT(received(binary).size(), afterHold.size() + kLater, 5000);
+    const std::vector<Received> all = received(binary);
+    for (std::size_t i = 1; i < all.size(); ++i) { QVERIFY(all[i].packet > all[i - 1].packet); }
+    for (int i = 1; i <= kLater; ++i) {
+        QCOMPARE(all[afterHold.size() + std::size_t(i) - 1].packet, kHeldPackets + i);
+    }
+    QCOMPARE(station.server->iqSamplesDropped(),
+             quint64(kHeldPackets - 4096) * (Station::kFloats / 2));
+    client.close();
+    station.server->stop();
+}
+
+void TestTciIqRoundtrip::several_apps_and_streams_keep_every_frame_in_order()
+{
+    Station station;
+    QVERIFY(station.start());
+    const QUrl url(QStringLiteral("ws://127.0.0.1:%1").arg(station.server->port()));
+    QWebSocket both, second;
+    QSignalSpy bothConnected(&both, &QWebSocket::connected);
+    QSignalSpy secondConnected(&second, &QWebSocket::connected);
+    QSignalSpy bothFrames(&both, &QWebSocket::binaryMessageReceived);
+    QSignalSpy secondFrames(&second, &QWebSocket::binaryMessageReceived);
+    both.open(url);
+    second.open(url);
+    QTRY_COMPARE(bothConnected.size(), 1);
+    QTRY_COMPARE(secondConnected.size(), 1);
+    both.sendTextMessage(QStringLiteral("iq_start:0;"));
+    both.sendTextMessage(QStringLiteral("iq_start:1;"));
+    second.sendTextMessage(QStringLiteral("iq_start:1;"));
+    QTRY_COMPARE(station.server->activeIqSubscriberCount(0), 1);
+    QTRY_COMPARE(station.server->activeIqSubscriberCount(1), 2);
+
+    std::vector<Received> expectBoth, expectSecond;
+    for (int i = 1; i <= 100; ++i) {
+        for (quint32 rx = 0; rx < 2; ++rx) {
+            station.sendHeld(station.streams[rx], i, i);
+            expectBoth.push_back({rx, i});
+            if (rx == 1) { expectSecond.push_back({rx, i}); }
+        }
+        if (i % 7 == 0) { QCoreApplication::processEvents(); }
+    }
+    QTRY_COMPARE(bothFrames.size(), qsizetype(expectBoth.size()));
+    QTRY_COMPARE(secondFrames.size(), qsizetype(expectSecond.size()));
+    QVERIFY(received(bothFrames) == expectBoth);
+    QVERIFY(received(secondFrames) == expectSecond);
+    QCOMPARE(bothFrames.at(0).at(0).toByteArray().size(),
+             qsizetype(64 + Station::kFloats * sizeof(float)));
+
+    // The app that goes takes only its own demand along.
+    both.close();
+    QTRY_COMPARE(station.server->clientCount(), 1);
+    station.sendHeld(station.streams[1], 101, 101);
+    QTRY_COMPARE(secondFrames.size(), qsizetype(expectSecond.size() + 1));
+
+    // A restarted server serves a new app as the first one did.
+    second.close();
+    station.server->stop();
+    QVERIFY(station.server->start(0));
+    QWebSocket again;
+    QSignalSpy againConnected(&again, &QWebSocket::connected);
+    QSignalSpy againFrames(&again, &QWebSocket::binaryMessageReceived);
+    again.open(QUrl(QStringLiteral("ws://127.0.0.1:%1").arg(station.server->port())));
+    QVERIFY(againConnected.wait(2000));
+    again.sendTextMessage(QStringLiteral("iq_start:0;"));
+    QTRY_COMPARE(station.server->activeIqSubscriberCount(0), 1);
+    station.sendHeld(station.streams[0], 102, 102);
+    QTRY_COMPARE(againFrames.size(), 1);
+    QVERIFY(received(againFrames) == (std::vector<Received>{{0, 102}}));
+    again.close();
+    station.server->stop();
 }
 
 QTEST_GUILESS_MAIN(TestTciIqRoundtrip)
