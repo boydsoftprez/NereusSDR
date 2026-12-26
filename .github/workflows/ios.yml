@@ -33,7 +33,8 @@
 # that need an iPad and skip themselves on part 2's iPhone, which no other
 # run does: one runner, only those tests. unit_tests_and, for a small change
 # after a full run, runs the app's unit tests and the picture tests it names,
-# on one runner. J.J. Boyd's rule, 2026-11-06
+# on one runner; unit_suites cuts the unit tests to the suites it names.
+# J.J. Boyd's rule, 2026-11-06
 # (docs/development/fast-test-loop.md).
 name: iOS
 
@@ -50,6 +51,10 @@ on:
         default: ''
       unit_tests_and:
         description: Only run the app's unit tests on an iPhone, and these picture tests on an iPhone and an iPad (one runner). Names such as testTuneLimitDuringCalibration with spaces between
+        type: string
+        default: ''
+      unit_suites:
+        description: With unit_tests_and, only these unit test suites. Names such as RoundtableToolsPageTests with spaces between
         type: string
         default: ''
   pull_request:
@@ -331,6 +336,7 @@ jobs:
           PART: ${{ matrix.part }}
           PICTURES_ONLY: ${{ inputs.pictures_only }}
           UNIT_TESTS_AND: ${{ inputs.unit_tests_and }}
+          UNIT_SUITES: ${{ inputs.unit_suites }}
           # Where part 1's Modes picture tests write what they draw; they
           # draw and check the same without it. NEREUS_MAIN_SHOTS writes
           # every other screen the same way, 1.4 GB of them, so it is left
@@ -350,6 +356,13 @@ jobs:
             selection=(-only-testing:NereusSDRUITests/ReleaseTourUITests)
           elif [ -n "$UNIT_TESTS_AND" ]; then
             selection=(-only-testing:NereusSDRTests -skip-testing:NereusSDRTests/ScrollViewIdentifierTests)
+            if [ -n "$UNIT_SUITES" ]; then
+              selection=()
+              read -ra names <<< "$UNIT_SUITES"
+              for name in "${names[@]}"; do
+                selection+=("-only-testing:NereusSDRTests/$name")
+              done
+            fi
             read -ra names <<< "$UNIT_TESTS_AND"
             for name in "${names[@]}"; do
               selection+=("-only-testing:NereusSDRUITests/ReleaseTourUITests/$name")
