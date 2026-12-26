@@ -20,12 +20,28 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - A PA gain calibration holds the amp pins off until the
+//                 radio is unkeyed (syncAmpHold). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-26 - AMP's reason names the Setup tab this radio has, and
+//                 amModulationEnded. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
+//   2026-12-26 - stationOnAirLockChanged: every input of that refusal
+//                 leads to a new look. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-12-25 - The window at the radio answers a PA gain calibration's
+//                 "Keep or Revert?" whoever started it, and the Tune limits
+//                 can be set while it waits. J.J. Boyd (KG4VCF), AI-assisted
+//                 via Anthropic Claude Code.
 //   2026-12-25 - Pulsed TUNE (Thetis SetupTunePulse): the option when TUNE
 //                 starts, and SWR protection on the pulse's readings alone.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - Pulsed TUNE goes steady when the power readings do not show
 //                 the pulses; PA readings carry the time they came. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - Only while SWR protection could act on this TUNE. A TUNE
+//                 pressed again always restarts a tone left pulsing. J.J.
+//                 Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - wireRadioStatusForwards: a main thread that is held collects
 //                 one posted event per kind, not one per packet, from the
 //                 PureSignal feedback, PA readings and radio PTT. Wideband
@@ -3090,7 +3106,11 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     // held behind another's filter. Recompute at once rather than at the
     // next slice or band change.
     connect(&m_ocMatrix, &OcMatrix::changed, this, &RadioModel::syncOutputAmp);
+    connect(&m_pennyLaneController, &PennyLaneController::extCtrlEnabledChanged,
+            this, &RadioModel::syncOutputPinsOff);
     connect(this, &RadioModel::infoChanged, this, &RadioModel::syncOutputAmp);
+    connect(this, &RadioModel::transmittingChanged, this, &RadioModel::syncAmpHold);
+    connect(this, &RadioModel::connectionStateChanged, this, &RadioModel::syncAmpHold);
     connect(&m_ocMatrix, &OcMatrix::changed, this, [this]() {
         if (m_hardwareProfile.model == HPSDRModel::HERMESLITE) {
             republishAlexAdcSlices();
@@ -4183,6 +4203,18 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     if (m_pureSignalFacade) {
         m_pureSignalFacade->followTwoToneController();
     }
+    // Everything stationOnAirRefusal counts, m_isTuning aside: that one is
+    // announced where it is written.
+    connect(m_twoToneController, &TwoToneController::twoToneActiveChanged, this,
+            [this](bool) { updateStationOnAirLock(); });
+    connect(&m_transmitModel, &TransmitModel::moxChanged, this,
+            [this](bool) { updateStationOnAirLock(); });
+    connect(&m_transmitModel, &TransmitModel::tuneChanged, this,
+            [this](bool) { updateStationOnAirLock(); });
+    if (m_moxController) {
+        connect(m_moxController, &MoxController::stateChanged, this,
+                [this](MoxState) { updateStationOnAirLock(); });
+    }
     // Group B fix wave: held work is released when the on-air rule clears
     // (see releaseHeldOnAirWork): two-tone's end here, MOX's return to
     // receive below, TUNE's completion in completeTuneOff.
@@ -4256,6 +4288,7 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     connect(m_tgxlConnection, &TgxlConnection::autotuneSent, this, [this](quint32 seq) {
         m_tgxlAnswers.autotuneSent(m_tgxlLinkEpoch, seq, m_tgxlAutotuneInProgress || m_isTuning,
                                    tgxlAnswerNowMs());
+        steadyTuneForTuner();
     });
     connect(m_tgxlConnection, &TgxlConnection::replyReceived, this,
             [this](quint32 seq, bool accepted, const QString&) {
@@ -4265,6 +4298,7 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     });
     connect(m_tunerModel, &TunerModel::tuningChanged, this, [this](bool tuning) {
         m_tgxlAnswers.tuningChanged(tuning, tgxlAnswerNowMs());
+        if (tuning) { steadyTuneForTuner(); }
     });
     connect(m_tgxlConnection, &TgxlConnection::disconnected, this, [this]() {
         if (!m_tgxlAutotuneInProgress) {
@@ -5016,6 +5050,7 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     connect(m_moxController, &MoxController::moxStateChanged, this, [this](bool on) {
         m_amModMoxOn.store(on, std::memory_order_release);
         if (on) {
+            m_amModKeyedOnce = true;
             if (m_amModTx) { m_amModTx->reset(); }
             if (m_amModFb) {
                 m_amModFb->reset();
@@ -6166,6 +6201,7 @@ QString RadioModel::applyMirroredValue(const QByteArray& propertyName, const QVa
             if (value.typeId() != QMetaType::Bool) { return QStringLiteral("Expected a boolean transmit observation."); }
             if (m_remoteTransmitting != value.toBool()) {
                 m_remoteTransmitting = value.toBool();
+                if (m_remoteTransmitting) { m_amModKeyedOnce = true; }
                 emit transmittingChanged(m_remoteTransmitting);
             }
             return {};
@@ -8610,8 +8646,8 @@ QString RadioModel::powerLimitUnavailableReason(bool tune) const
     // stored for the bands, and the transmit band has its own in use again
     // when it ends (PaGainCalibrationService). A change made in between would
     // put a limit in use on the band being keyed, under the power it needs.
-    if (tune && (paGainCalibrationStatus().isActive()
-                 || (m_paGainCalService && m_paGainCalService->holdsTuneSettings()))) {
+    // Not while the question waits: the operator's own is in use again.
+    if (tune && paGainCalibrationHoldsTune()) {
         return QStringLiteral(
             "PA gain calibration is running. Set the Tune limit when it has finished.");
     }
@@ -8738,9 +8774,23 @@ QString RadioModel::outputAmpUnavailableReason() const
     } else if (!isConnected()) {
         return QStringLiteral("Connect to a radio to switch the amplifier pins.");
     }
+    if (const BoardCapabilities& caps = boardCapabilities();
+        caps.ocOutputCount <= 0 && !caps.hasIoBoardHl2) {
+        return QStringLiteral("This radio has no output pins for an amplifier.");
+    }
     if (!m_outputAmpInUse) {
-        return QStringLiteral("No output pin is ticked for an amplifier. "
-                              "Tick one in Setup, Hardware Config, OC Outputs.");
+        // The tab by the name HardwarePage gives it on this radio.
+        return boardCapabilities().hasIoBoardHl2
+            ? QStringLiteral("No output pin is ticked for an amplifier. "
+                             "Tick one in Setup, Hardware Config, Hermes Lite Control.")
+            : QStringLiteral("No output pin is ticked for an amplifier. "
+                             "Tick one in Setup, Hardware Config, OC Outputs.");
+    }
+    // The rest of a hold is the wait for the radio to unkey; another key in
+    // that time has the reason below.
+    if (paGainCalibrationHoldsTune() || (m_ocMatrix.ampHeldOff() && !isCoreOnAir())) {
+        return QStringLiteral("PA gain calibration keeps the amplifier pins off. "
+                              "AMP comes back when it ends.");
     }
     // Thetis locks the button while transmitting unless "Allow hot
     // switching" is on, which NereusSDR does not offer.
@@ -8754,6 +8804,36 @@ QString RadioModel::outputAmpUnavailableReason() const
         return onAirReason();
     }
     return {};
+}
+
+QString RadioModel::pennyExtCtrlLockedReason() const
+{
+    const QString mac = m_ocMatrix.macAddress();
+    if (!boardCapabilities().hasIoBoardHl2 || mac.isEmpty()
+        || AppSettings::instance().hardwareValue(mac, QStringLiteral("hl2IoBoard/n2adrFilter"),
+                                                 QStringLiteral("True")).toString()
+               != QStringLiteral("True")) {
+        return {};
+    }
+    return QStringLiteral("The N2ADR filter board uses these pins to choose the transmit filters, "
+                          "so they stay on. To use this, turn off Enable N2ADR Filter board on the "
+                          "HL2 I/O tab.");
+}
+
+void RadioModel::syncOutputPinsOff()
+{
+    m_ocMatrix.setOutputsOff(!m_pennyLaneController.extCtrlEnabled()
+                             && pennyExtCtrlLockedReason().isEmpty());
+    emit pennyExtCtrlLockChanged();
+}
+
+QString RadioModel::ampPinTicksHeldReason() const
+{
+    if (!paGainCalibrationHoldsTune() && !m_ocMatrix.ampHeldOff()) {
+        return {};
+    }
+    return QStringLiteral("PA gain calibration keeps the amplifier pins off. "
+                          "You can change this when it ends.");
 }
 
 QString RadioModel::requestOutputAmp(bool on)
@@ -8806,13 +8886,67 @@ void RadioModel::syncOutputAmp()
         requestSettingsSave();
         return;
     }
-    const bool on = m_ocMatrix.ampOn();
-    if (inUse == m_outputAmpInUse && on == m_outputAmpOn) {
+    // The button never shows on while the pins are held off; the choice
+    // itself stays in the table.
+    const bool held = m_ocMatrix.ampHeldOff();
+    const bool on = m_ocMatrix.ampOn() && !held;
+    if (inUse == m_outputAmpInUse && on == m_outputAmpOn && held == m_outputAmpHeld) {
         return;
     }
     m_outputAmpInUse = inUse;
     m_outputAmpOn = on;
+    m_outputAmpHeld = held;
     emit outputAmpChanged();
+}
+
+// NereusSDR-original. A calibration keys TUNE into a dummy load, so an
+// amplifier must not be switched in. Any doubt keeps the pins off.
+void RadioModel::syncAmpHold()
+{
+    const quint64 check = ++m_ampHoldCheck;
+    if (m_paGainCalService && m_paGainCalService->holdsTuneSettings()) {
+        m_ocMatrix.setAmpHeldOff(true);
+        return;
+    }
+    if (!m_ocMatrix.ampHeldOff()) {
+        return;
+    }
+    // A radio whose link dropped may still be keyed: wait until it is back,
+    // through every new connection made to reach it, or until the operator
+    // disconnects.
+    const auto mayBeKeyed = [this]() {
+        return stationOnAirRefusal(nullptr) || isCoreOnAir() || cwRadioMayBeKeyed()
+            || m_radioLinkDown || (m_connection != nullptr && !isConnected());
+    };
+    if (mayBeKeyed()) {
+        constexpr int kAmpHoldRecheckMs = 50;
+        QTimer::singleShot(kAmpHoldRecheckMs, this, [this, check]() {
+            if (check == m_ampHoldCheck) {
+                syncAmpHold();
+            }
+        });
+        return;
+    }
+    if (m_connection == nullptr) {
+        m_ocMatrix.setAmpHeldOff(false);
+        return;
+    }
+    // The connection reads the table on its own thread and gets the unkey
+    // queued. Its answer comes after that unkey has run there, so no packet
+    // carries the pins with the old key. A key press or a lost link in the
+    // meantime starts a new check.
+    QMetaObject::invokeMethod(m_connection, [this, check, mayBeKeyed]() {
+        QMetaObject::invokeMethod(this, [this, check, mayBeKeyed]() {
+            if (check != m_ampHoldCheck) {
+                return;
+            }
+            if (mayBeKeyed()) {
+                syncAmpHold();
+                return;
+            }
+            m_ocMatrix.setAmpHeldOff(false);
+        }, Qt::QueuedConnection);
+    }, Qt::QueuedConnection);
 }
 
 // ── R-R3-49 (parity Task 3): TX profiles and the RADE vocoder for a window ─
@@ -10806,6 +10940,15 @@ void RadioModel::updateCoreOnAir()
     if (now != m_coreOnAir) {
         m_coreOnAir = now;
         emit coreOnAirChanged(now);
+    }
+}
+
+void RadioModel::updateStationOnAirLock()
+{
+    const bool now = stationOnAirRefusal(nullptr);
+    if (now != m_stationOnAirLocked) {
+        m_stationOnAirLocked = now;
+        emit stationOnAirLockChanged(now);
     }
 }
 
@@ -22749,6 +22892,11 @@ PaGainCalibrationService* RadioModel::paGainCalibrationService()
     }
     if (!m_paGainCalService) {
         m_paGainCalService = std::make_unique<PaGainCalibrationService>(this);
+        // First, so the amp pins are off before anything hears of the run.
+        connect(m_paGainCalService.get(), &PaGainCalibrationService::stateChanged,
+                this, &RadioModel::syncAmpHold);
+        connect(m_paGainCalService.get(), &PaGainCalibrationService::tuneSettingsReleased,
+                this, &RadioModel::syncAmpHold);
         connect(m_paGainCalService.get(), &PaGainCalibrationService::stateChanged,
                 this, &RadioModel::paGainCalStateChanged);
         connect(m_paGainCalService.get(), &PaGainCalibrationService::tuneSettingsReleased,
@@ -22838,7 +22986,9 @@ void RadioModel::answerPaGainCalibrationKeep(bool keep)
 {
     if (m_role == Role::Remote) {
         sendPaGainCalibrationAction(keep ? QStringLiteral("keep") : QStringLiteral("revert"));
-    } else if (paGainCalibrationMine()) {
+    } else if (m_paGainCalService) {
+        // Whoever started it, as Stop: the one who did may be gone, and
+        // nothing is keyed while the question waits.
         m_paGainCalService->answerKeep(keep);
     }
 }
@@ -22860,6 +23010,13 @@ PaGainCalibrationStatus RadioModel::paGainCalibrationStatus() const
     }
     return m_paGainCalService ? PaGainCalibrationStatus::fromRun(m_paGainCalService->run())
                               : PaGainCalibrationStatus{};
+}
+
+bool RadioModel::paGainCalibrationHoldsTune() const
+{
+    const PaGainCalibrationStatus run = paGainCalibrationStatus();
+    return (run.isActive() && run.state != PaGainCalibrationStatus::State::AskKeep)
+        || (m_paGainCalService && m_paGainCalService->holdsTuneSettings());
 }
 
 bool RadioModel::paGainCalibrationMine() const
@@ -22898,11 +23055,15 @@ bool RadioModel::applyStationPaGainCalibration(const QString& json)
         return true;
     }
     const bool wasActive = paGainCalibrationStatus().isActive();
+    const bool heldAmp = paGainCalibrationHoldsTune();
     m_stationPaGainCal = json;
     if (wasActive && !paGainCalibrationStatus().isActive()) {
         m_stationPaGainCalMine = false;
     }
     emit paGainCalStateChanged();
+    if (paGainCalibrationHoldsTune() != heldAmp) {
+        emit outputAmpChanged();   // AMP's reason
+    }
     return true;
 }
 
@@ -22927,6 +23088,7 @@ void RadioModel::clearStationPaGainCalibration()
     if (!m_stationPaGainCal.isEmpty()) {
         m_stationPaGainCal.clear();
         emit paGainCalStateChanged();
+        emit outputAmpChanged();
     }
 }
 
@@ -24487,8 +24649,7 @@ void RadioModel::connectToRadioImpl(const RadioInfo& info, bool preserveSlices)
             // Thetis sets `Audio.VOXActive` and lets the PollPTT loop
             // notice on its next tick; NereusSDR uses direct signal-driven
             // engagement (no polling).
-            connect(m_txChannel, &TxChannel::voxActiveChanged,
-                    m_moxController, &MoxController::onVoxActive);
+            wireVoxKeying();
 
             // ── Phase 3M-3a-iii Task 18 (bench fix) ───────────────────────────
             //
@@ -26026,10 +26187,8 @@ void RadioModel::handlePaTelemetry(quint16 fwdRaw, quint16 revRaw,
     // pulse on. Those from the gaps leave them as they were.
     const bool pulseReading = !inTx || !m_pulsedTuneGate.active()
         || m_pulsedTuneGate.accept(fwdW, revW, newPowerPair, takenNs);
-    // A latched wind-back holds the power down until the key is released,
-    // whatever is read.
-    if (inTx && m_pulsedTuneGate.shouldGoSteady() && !m_swrProt.windBackLatched()) {
-        goOnWithSteadyTune();
+    if (inTx && m_pulsedTuneGate.active()) {
+        checkPulsedTuneReadings();
     }
     if (pulseReading) {
         m_paMeasuredForwardWatts = inTx ? fwdW : 0.0;
@@ -29474,6 +29633,14 @@ void RadioModel::pushTxModeAndBandpass()
 }
 
 // ── AM Mod Monitor accessors (NereusSDR-original) ─────────────────────────
+bool RadioModel::amModulationEnded() const
+{
+    if (m_role == Role::Remote) {
+        return m_amModKeyedOnce && !m_remoteTransmitting;
+    }
+    return m_amModKeyedOnce && !m_amModMoxOn.load(std::memory_order_acquire);
+}
+
 AmModulationAnalyzer* RadioModel::amModulationAnalyzer(int source) const
 {
     return source == 1 ? m_amModFb.get() : m_amModTx.get();
@@ -29738,9 +29905,8 @@ void RadioModel::wireRadioStatusForwards(LevelBacklog::Clock pttClock)
         // reported again and the newest level is a current one. If the radio
         // has gone silent, the newest level is the last one it sent, and the
         // loss of the link ends it.
-        constexpr std::chrono::milliseconds kMicPttReplayLimit{250};
         MoxController* const mox = m_moxController;
-        const auto micPtt = makeLevelBacklog(mox, kStatusFramesHeld, kMicPttReplayLimit,
+        const auto micPtt = makeLevelBacklog(mox, kStatusFramesHeld, kOldPressLimit,
                                              [mox](bool pressed) {
             mox->onMicPttFromRadio(pressed);
         }, Qt::QueuedConnection, pttClock);
@@ -29750,6 +29916,57 @@ void RadioModel::wireRadioStatusForwards(LevelBacklog::Clock pttClock)
             micPtt->push(pressed);
         }, Qt::DirectConnection);
     }
+}
+
+void RadioModel::wireVoxKeying(std::chrono::steady_clock::time_point (*clock)(),
+                               std::function<bool()> hearsSound)
+{
+    m_voxHearsSound = hearsSound ? std::move(hearsSound)
+                                 : [this]() { return m_txChannel->voxHearsSound(); };
+    constexpr std::chrono::milliseconds kCheckEvery{20};
+    if (!m_voxFreshSoundTimer) {
+        m_voxFreshSoundTimer = new QTimer(this);
+        m_voxFreshSoundTimer->setInterval(kCheckEvery);
+        connect(m_voxFreshSoundTimer, &QTimer::timeout, this, &RadioModel::checkVoxFreshSound);
+    }
+    constexpr std::size_t kVoxLevelsHeld = 64;
+    const auto levels = makeLevelBacklog(this, kVoxLevelsHeld, kOldPressLimit,
+                                         [this](bool active, bool old) { onVoxLevel(active, old); },
+                                         Qt::AutoConnection, clock);
+    connect(m_txChannel, &TxChannel::voxActiveChanged, this, [levels](bool active) {
+        // The transmit worker's thread: takes no lock.
+        levels->push(active);
+    }, Qt::DirectConnection);
+}
+
+void RadioModel::onVoxLevel(bool active, bool old)
+{
+    m_voxFreshSoundTimer->stop();
+    if (!m_moxController) { return; }
+    if (active && old) {
+        // The main thread was held, and the sound that set VOX off is from
+        // then. VOX stays active for its hang time after a sound and says
+        // nothing more while a sound goes on, so look for sound made now.
+        m_moxController->onVoxActive(false);
+        m_voxFreshSoundChecks = 0;
+        m_voxFreshSoundTimer->start();
+        return;
+    }
+    m_moxController->onVoxActive(active);
+}
+
+void RadioModel::checkVoxFreshSound()
+{
+    if (!m_txChannel || !m_moxController || !m_transmitModel.voxEnabled()) {
+        m_voxFreshSoundTimer->stop();
+        return;
+    }
+    // The first 100 ms may still bring audio that was on its way here.
+    constexpr int kChecksSkipped = 5;
+    const bool sound = m_voxHearsSound();
+    if (++m_voxFreshSoundChecks <= kChecksSkipped || !sound) { return; }
+    m_voxFreshSoundTimer->stop();
+    m_moxController->onVoxActive(true);
 }
 
 void RadioModel::connectSsbModFeedback()
@@ -32886,6 +33103,7 @@ void RadioModel::teardownConnection()
     // [v2.10.3.13]) at session end.
     m_pendingTuneOff = false;
     m_isTuning       = false;
+    updateStationOnAirLock();
     endTunePulsing();
     // Task 7: the manual key TUN set is cleared with the session's TUN state
     // (completeTuneOff will not run for it now).
@@ -34696,9 +34914,13 @@ bool RadioModel::endTuneIfRequest(quint64 tag, quint64 expectedAcceptedGeneratio
 // The calibration reads the power of a steady carrier; Thetis's runs without
 // chkTUN, on a sine of its own (CalibratePAGain, console.cs:10241
 // [v2.10.3.15]), so its pulse option never reaches it either.
+// A tuner starts its TUNE through continueTgxlAutotuneAfterStandby, on every
+// path: its own button, the Tuner panel, a remote device's tuner button, and
+// a client that asks as it asks a FlexRadio.
 bool RadioModel::tuneShouldPulse() const
 {
     return m_transmitModel.pulsedTune() && m_transmitModel.pulsedTuneTiming().pulses()
+        && !m_tunerStartsTune && !(m_tunerModel && m_tunerModel->isTuning())
         && !(m_paGainCalService && m_paGainCalService->holdsTuneSettings());
 }
 
@@ -34710,6 +34932,9 @@ void RadioModel::startTuneTone(double signedFreqHz, double magnitude)
 {
     refreshPulsedTuneMinOnMs();
     const bool pulse = tuneShouldPulse();
+    m_tuneTonePulses = pulse;
+    m_tuneMostWatts = 0.0;
+    m_swrCouldTripTune = true;
     if (m_txChannel) {
         if (pulse) {
             m_txChannel->setTunePulse(signedFreqHz, magnitude, m_transmitModel.pulsedTuneRate(),
@@ -34731,9 +34956,57 @@ void RadioModel::startTuneTone(double signedFreqHz, double magnitude)
     m_transmitModel.setTunePulsing(pulse);
 }
 
+// What the tune power is set to, before any limit, so it is never less than
+// what is sent. SetPowerUsingTargetDBM's txMode 1 (TransmitModel::
+// setPowerUsingTargetDbm). The Hermes Lite 2's Tune slider is not in watts; it
+// is a radio of 5 W, so the number is not below its watts either.
+double RadioModel::commandedTuneWatts() const
+{
+    switch (m_transmitModel.tuneDrivePowerSource()) {
+        case DrivePowerSource::DriveSlider: return m_transmitModel.power();
+        case DrivePowerSource::TuneSlider:  return m_transmitModel.tunePowerForBand(driveTxBand());
+        case DrivePowerSource::Fixed:       break;
+    }
+    return m_transmitModel.tunePower();
+}
+
+// A pulsing TUNE whose readings cannot be believed goes steady, so that SWR
+// protection reads it as it reads any TUNE. It goes on pulsing where a steady
+// TUNE would get nothing from the protection either (couldTripTune):
+//   - protection is off, or the HF PA is: ingest() never trips;
+//   - "Ignore when Tune Pwr <" covers it: ingest() passes any SWR;
+//   - its power is no more than the trip floor, 5 W (2 x PWR on an
+//     ANAN-8000D): ingest() takes no SWR there as high.
+// The power for the last two is the larger of the highest set in this TUNE,
+// which no reading can get wrong, and the highest the readings allow, for a
+// radio that sends more than was set. Every setting is read each time, so the
+// first reading after a change decides.
+void RadioModel::checkPulsedTuneReadings()
+{
+    m_tuneMostWatts = std::max(m_tuneMostWatts, commandedTuneWatts());
+    m_swrProt.setAlexFwdLimit(swrAlexFwdLimit(m_hardwareProfile.model, m_transmitModel.power()));
+    const bool could =
+        m_swrProt.couldTripTune(std::max(m_tuneMostWatts, m_pulsedTuneGate.mostPulseWatts()));
+    if (could && !m_swrCouldTripTune) {
+        // The drive may only now have come up.
+        m_pulsedTuneGate.countNoPowerAgain();
+    }
+    m_swrCouldTripTune = could;
+    // A latched wind-back holds the power down until the key is released,
+    // whatever is read.
+    if (could && m_pulsedTuneGate.shouldGoSteady() && !m_swrProt.windBackLatched()) {
+        goOnWithSteadyTune();
+    }
+}
+
 void RadioModel::goOnWithSteadyTune()
 {
     qCInfo(lcDsp) << "Pulsed TUNE: the power readings do not show the pulses; the carrier goes steady";
+    holdTuneSteady();
+}
+
+void RadioModel::holdTuneSteady()
+{
     if (m_txChannel) {
         m_txChannel->holdTunePulse();
     }
@@ -34741,8 +35014,17 @@ void RadioModel::goOnWithSteadyTune()
     m_transmitModel.setTunePulsing(false);
 }
 
+void RadioModel::steadyTuneForTuner()
+{
+    if (m_isTuning && m_transmitModel.tunePulsing()) {
+        qCInfo(lcDsp) << "Pulsed TUNE: a tuner is tuning on it; the carrier goes steady";
+        holdTuneSteady();
+    }
+}
+
 void RadioModel::endTunePulsing()
 {
+    m_tuneTonePulses = false;
     m_pulsedTuneGate.stop();
     m_transmitModel.setTunePulsing(false);
 }
@@ -34905,8 +35187,10 @@ void RadioModel::setTune(bool on)
             applyDriveSliderPower();
             if (!lifetime || !tuneCycleCurrent(serial)) { return; }
             // Pressed again before the last TUNE had wound down: a new TUNE,
-            // so it takes the pulse option as it is now.
-            if (pendingOff && (tuneShouldPulse() || m_transmitModel.tunePulsing())) {
+            // so it takes the pulse option as it is now. A pulse generator
+            // held on (goOnWithSteadyTune) that the unkey has stopped sends
+            // nothing when keyed again, so its tone is always put on again.
+            if (pendingOff && (tuneShouldPulse() || m_tuneTonePulses)) {
                 const bool levelInTone = m_hardwareProfile.model == HPSDRModel::HERMESLITE
                     && m_transmitModel.tuneDrivePowerSource() == DrivePowerSource::TuneSlider;
                 startTuneTone(signedTuneToneHz(m_savedTxDspMode, m_tunePitchHz),
@@ -34924,6 +35208,7 @@ void RadioModel::setTune(bool on)
         // in 3M-1a (no subscriber reads m_isTuning during TUN-on setup), but
         // matches Thetis ordering for future maintainers reading side-by-side.
         m_isTuning = true;
+        updateStationOnAirLock();
 
         // #202 deep-fix: propagate TUNE state to TransmitModel so its
         // m_tune flag (read by SetPowerUsingTargetDBM at TransmitModel.cpp:935-945)
@@ -36517,6 +36802,7 @@ void RadioModel::completeTuneOff()
         if (!lifetime || !tuneCycleCurrent(serial)) { return; }
     }
     // Group B fix wave: TUNE's end clears the on-air rule last.
+    updateStationOnAirLock();
     releaseHeldOnAirWork();
 }
 
@@ -39239,6 +39525,8 @@ void RadioModel::scheduleRemoteHardwareApply(const QString& key)
         reload = QStringLiteral("oc");
     } else if (rest == QLatin1String("hl2IoBoard/n2adrFilter")) {
         reload = QStringLiteral("n2adr");
+    } else if (rest == QLatin1String("penny/extCtrlEnabled")) {
+        reload = QStringLiteral("penny");
     } else if (rest.startsWith(QLatin1String("cal/Diy"), Qt::CaseInsensitive)) {
         // Home-built (DIY) sensors: display only, so they apply at once,
         // keyed or not (no on-air hold in flushRemoteHardwareApply).
@@ -39336,7 +39624,8 @@ void RadioModel::flushRemoteHardwareApply()
     // therefore reaches the radio once it is back on receive.
     if (stationOnAirRefusal(nullptr)) {
         for (const QString& held : {QStringLiteral("pa"), QStringLiteral("cal"),
-                                    QStringLiteral("oc"), QStringLiteral("n2adr")}) {
+                                    QStringLiteral("oc"), QStringLiteral("n2adr"),
+                                    QStringLiteral("penny")}) {
             if (reloads.remove(held)) {
                 m_pendingHardwareReloads.insert(held);
             }
@@ -39385,7 +39674,14 @@ void RadioModel::flushRemoteHardwareApply()
         // applies it (Hl2IoBoardTab::onN2adrToggled).
         applyN2adrPreset(m_ocMatrix, n2adrOn);
         m_ocMatrix.save();
+        syncOutputPinsOff();
         observe(QStringLiteral("n2adr"));
+    }
+    // "Penny Ext Control enabled": load() hands it to the pins.
+    if (reloads.contains(QStringLiteral("penny"))) {
+        m_pennyLaneController.setMacAddress(mac);
+        m_pennyLaneController.load();
+        observe(QStringLiteral("penny"));
     }
     // The P2 codec reads effectiveFreqCorrectionFactor() for every
     // high-priority command, so the reloaded factor goes out with the next.
@@ -39781,8 +40077,12 @@ void RadioModel::scheduleRemoteOcReload(const QString& key)
     // The Core's radio, as its capabilities named it (a remote model has
     // no connection of its own).
     const QString mac = m_lastRadioInfo.macAddress;
+    const auto under = [&](const char* rest) {
+        return key.startsWith(QStringLiteral("hardware/%1/%2").arg(mac, QLatin1String(rest)),
+                              Qt::CaseInsensitive);
+    };
     if (mac.isEmpty()
-        || !key.startsWith(QStringLiteral("hardware/%1/oc/").arg(mac), Qt::CaseInsensitive)) {
+        || !(under("oc/") || under("penny/extCtrlEnabled") || under("hl2IoBoard/n2adrFilter"))) {
         return;
     }
     if (m_remoteOcReloadTimer == nullptr) {
@@ -39798,6 +40098,8 @@ void RadioModel::scheduleRemoteOcReload(const QString& key)
             // The Anvelina DX outputs sit under the same oc/ prefix.
             m_anvelinaDxOutputs.setMacAddress(current);
             m_anvelinaDxOutputs.load();
+            m_pennyLaneController.setMacAddress(current);
+            m_pennyLaneController.load();
         });
     }
     if (!m_remoteOcReloadTimer->isActive()) {
@@ -41169,6 +41471,7 @@ void RadioModel::continueTgxlAutotuneAfterStandby()
                               [&gateRefusal](const TxRefusal& refusal) { gateRefusal = refusal; });
     }
     m_awaitingInterlockForAutotune = !m_tgxlAutotuneFromHardware;
+    m_tunerStartsTune = true;
     if (!m_tgxlAutotuneDeviceId.isEmpty()) {
         // iPhone app plan Task 77: a device's cycle keys as that device,
         // through the keying gate (its session, the holder, the watchdog).
@@ -41188,6 +41491,7 @@ void RadioModel::continueTgxlAutotuneAfterStandby()
     } else {
         setTune(true);
     }
+    m_tunerStartsTune = false;
     disconnect(refusalCapture);
     disconnect(gateCapture);
     if (!m_isTuning && m_tgxlAutotuneTunerPress && m_moxController

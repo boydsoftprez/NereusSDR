@@ -30,9 +30,6 @@ struct SetupNumberRow: View {
     var readCurrent: (() -> Double?)? = nil
     /// Closed editors capture their gesture before opening the shared pad.
     var openValuePad: (() -> Void)? = nil
-    /// What the row shows in place of a number the phone does not know;
-    /// minus and plus wait for a typed one. Nil shows `value`.
-    var unsetText: String? = nil
     let set: (Double) -> Void
 
     @Environment(\.valuePadHost) private var pads
@@ -81,7 +78,7 @@ struct SetupNumberRow: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
-        let shown = unsetText ?? Self.text(value, decimals: decimals, unit: unit)
+        let shown = Self.text(value, decimals: decimals, unit: unit)
         let stacked = SetupValueRowLayout<EmptyView, EmptyView>.stacks(dynamicTypeSize)
         // The value in the inset field, raised minus and plus beside it
         // (spec section 7.1); under the title at the accessibility sizes (W9).
@@ -108,16 +105,12 @@ struct SetupNumberRow: View {
                 .buttonStyle(.plain)
                 .disabled(!typable)
                 .accessibilityIdentifier("\(id).value")
-                Group {
-                    SetupStepButton(systemImage: "minus") {
-                        decrement()
-                    }
-                    SetupStepButton(systemImage: "plus") {
-                        increment()
-                    }
+                SetupStepButton(systemImage: "minus") {
+                    decrement()
                 }
-                .disabled(unsetText != nil)
-                .opacity(unsetText != nil && enabled ? Self.greyedOpacity : 1)
+                SetupStepButton(systemImage: "plus") {
+                    increment()
+                }
             }
         }
         .disabled(!enabled)
@@ -128,7 +121,7 @@ struct SetupNumberRow: View {
         .accessibilityLabel(title)
         .accessibilityValue(shown)
         .accessibilityAdjustableAction { direction in
-            guard enabled, unsetText == nil else {
+            guard enabled else {
                 return
             }
             switch direction {

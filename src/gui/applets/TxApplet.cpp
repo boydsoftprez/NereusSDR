@@ -12,6 +12,12 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - A remote window's SWR Prot light follows the Core's
+//                 protection. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-12-25 - AMP shows, disabled with the reason, before a radio connects
+//                and on one without output pins. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - The Tune slider's number during a PA gain calibration is the
 //                 power the run uses; the TUNE button says when TUNE pulses.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -443,6 +449,7 @@
 #include "core/MicProfileManager.h"
 #include "core/MoxController.h"
 #include "core/PaGainCalibrationStatus.h"
+#include "core/session/TransmitStateFacade.h"
 #include "core/PureSignal.h"
 #include "models/MainPowerMeter.h"
 #include "gui/applets/AccessoryReadouts.h"
@@ -2065,8 +2072,6 @@ void TxApplet::syncAmpButtons()
     // Transmit permission first, as TUNE and MOX beside it.
     const QString reason = m_transmitPermitted ? m_model->outputAmpUnavailableReason()
                                                : m_transmitPermissionReason;
-    const BoardCapabilities& caps = m_model->boardCapabilities();
-    const bool hasPins = caps.ocOutputCount > 0 || caps.hasIoBoardHl2;
     for (TxKeyingSection* s : allKeyingSections()) {
         QPushButton* const amp = s->ampButton();
         // The state that holds, not the press: a window waits for its Core.
@@ -2079,7 +2084,6 @@ void TxApplet::syncAmpButtons()
                  "Right-click to choose the pins.");
         amp->setToolTip(words);
         amp->setAccessibleDescription(words);
-        s->parts().setDynamicVisible(QStringLiteral("amp"), hasPins);
     }
 }
 
@@ -2403,6 +2407,18 @@ void TxApplet::requestOpenCfcDialog()
     m_cfcDialog->show();
     m_cfcDialog->raise();
     m_cfcDialog->activateWindow();
+}
+
+void TxApplet::followStationSwr(TransmitState* state)
+{
+    if (state == nullptr) { return; }
+    const auto follow = [this, state]() {
+        if (state->highSwr() == m_stationHighSwr) { return; }
+        m_stationHighSwr = state->highSwr();
+        emit stationHighSwrChanged(m_stationHighSwr);
+    };
+    connect(state, &TransmitState::swrChanged, this, follow);
+    follow();
 }
 
 void TxApplet::setStationCfcBarChart(std::function<void(bool)> setWanted)
@@ -3047,12 +3063,13 @@ void TxApplet::wirePowerSection(TxPowerSection* s)
     //       the visible digits stable even when RadioStatus::powerChanged
     //       fires twice per hardware sample (documented in
     //       RadioModel.cpp:572).  Without this throttle the digit
-    //       characters update too fast to read.
+    //       characters update too fast to read.  powerChanged comes only
+    //       with a new number, so the timer also finishes the smoothing
+    //       when the reading stands still (settleForwardReading).
     connectRow(s, &m_model->radioStatus(), &RadioStatus::powerChanged,
             [this, s](double fwdW, double /*revW*/, double /*swr*/) {
         if (!m_model->mainPowerMeter()->onAmplifier()) {
-            constexpr double kAlpha = 0.30;
-            s->setSmoothedForwardPowerW(kAlpha * fwdW + (1.0 - kAlpha) * s->smoothedForwardPowerW());
+            s->takeForwardReading(fwdW);
         }
     });
     // One refresh for every power row: refreshPowerReadouts walks the
@@ -3060,8 +3077,15 @@ void TxApplet::wirePowerSection(TxPowerSection* s)
     if (s == m_powerSection) {
         auto* fwdGaugeRefreshTimer = new QTimer(this);
         fwdGaugeRefreshTimer->setInterval(50);   // 20 Hz UI refresh
-        connect(fwdGaugeRefreshTimer, &QTimer::timeout,
-                this, &TxApplet::refreshPowerReadouts);
+        connect(fwdGaugeRefreshTimer, &QTimer::timeout, this, [this] {
+            if (m_model->isTransmitting() && !m_model->mainPowerMeter()->onAmplifier()) {
+                const double watts = m_model->radioStatus().forwardPowerWatts();
+                for (TxPowerSection* row : allPowerSections()) {
+                    row->settleForwardReading(watts);
+                }
+            }
+            refreshPowerReadouts();
+        });
         fwdGaugeRefreshTimer->start();
     }
 
@@ -3907,8 +3931,10 @@ void TxApplet::wireProcessingSection(TxProcessingSection* s)
         connectRow(s, &m_model->swrProt(),
                 &safety::SwrProtectionController::highSwrChanged,
                 updateSwrProtLed);
+        // A remote window's own controller measures nothing; the Core says.
+        connectRow(s, this, &TxApplet::stationHighSwrChanged, updateSwrProtLed);
         // Initialise to current state.
-        updateSwrProtLed(m_model->swrProt().highSwr());
+        updateSwrProtLed(m_model->swrProt().highSwr() || m_stationHighSwr);
     }
 
 

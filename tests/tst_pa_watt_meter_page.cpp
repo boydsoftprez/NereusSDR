@@ -14,6 +14,7 @@
 
 #include <QtTest/QtTest>
 
+#include "core/BoardCapabilities.h"
 #include "core/CalibrationController.h"
 #include "core/PaCalProfile.h"
 #include "gui/setup/PaSetupPages.h"
@@ -29,6 +30,7 @@ private slots:
     void page_constructs_with_PaCalibrationGroup_child();
     void group_populated_from_controller_on_construction();
     void page_repopulates_on_paCalProfileChanged();
+    void no_empty_box_before_the_table_arrives();
     void persistence_round_trip_through_page();
 };
 
@@ -151,6 +153,25 @@ void TstPaWattMeterPage::persistence_round_trip_through_page()
         QCOMPARE(grp->spinValueForTest(1), 10.0);
         QCOMPARE(grp->spinValueForTest(10), 100.0);
     }
+}
+
+// A window whose Core is known and whose table has not come yet: no box
+// with nothing in it.
+void TstPaWattMeterPage::no_empty_box_before_the_table_arrives()
+{
+    RadioModel model{RadioModel::Role::Remote};
+    CalibrationController& ctrl = model.calibrationControllerMutable();
+    QCOMPARE(ctrl.paCalProfile().boardClass, PaCalBoardClass::None);
+    PaWattMeterPage page(&model);
+    auto* grp = page.findChild<PaCalibrationGroup*>();
+    QVERIFY(grp);
+    page.applyCapabilityVisibility(BoardCapsTable::forBoard(HPSDRHW::Angelia));
+    QVERIFY(grp->isHidden());
+    ctrl.setPaCalProfile(PaCalProfile::defaults(PaCalBoardClass::Anan100));
+    QVERIFY(!grp->isHidden());
+    QCOMPARE(grp->spinBoxCountForTest(), 10);
+    page.applyCapabilityVisibility(BoardCapsTable::forBoard(HPSDRHW::Angelia));
+    QVERIFY(!grp->isHidden());
 }
 
 QTEST_MAIN(TstPaWattMeterPage)

@@ -429,6 +429,7 @@ class ControllerHost;
 class DeckLink;
 class HotKeyStateFeed;
 class HotKeyDispatcher;
+class HeldLoopWatch;
 class KeyboardRouter;
 class MainWindowHotKeyTargets;
 class AndromedaPanel;
@@ -1588,6 +1589,7 @@ private:
     void tryAutoReconnect();
     void beginStartupRadioWait(const SavedRadio& saved);
     void endStartupRadioWait();
+    void leaveStartupRadioWait();
     void setStartupRadioWaitText(const QString& text);
     void connectStartupRadio(const RadioInfo& info);
     // An attempt got no answer: try again, or stop with `message`.
@@ -2048,6 +2050,7 @@ private:
     // Hot keys. In this order, so the dispatcher goes before what it calls.
     std::unique_ptr<HotKeyBindings> m_hotKeyBindings;
     std::unique_ptr<MainWindowHotKeyTargets> m_hotKeyTargets;
+    std::unique_ptr<HeldLoopWatch> m_heldLoopWatch;
     std::unique_ptr<HotKeyDispatcher> m_hotKeyDispatcher;
     // Declared after what it calls, so it stops watching events before they go.
     std::unique_ptr<KeyboardRouter> m_keyboardRouter;

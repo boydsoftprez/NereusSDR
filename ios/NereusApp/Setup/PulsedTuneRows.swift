@@ -34,9 +34,9 @@ struct PulsedTuneRows: View {
         }
         VStack(alignment: .leading, spacing: 2) {
             small(pulse.figures)
-            Text(pulse.fits ? PulsedTune.fitsText : PulsedTune.doesNotFitText)
+            Text(pulse.steadyReason ?? PulsedTune.fitsText)
                 .font(.footnote)
-                .foregroundStyle(pulse.fits ? ChromeColours.linkUp : ConnectChrome.badText)
+                .foregroundStyle(pulse.steadyReason == nil ? ChromeColours.linkUp : ConnectChrome.badText)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .opacity(numbersReason == nil ? 1 : SetupNumberRow.greyedOpacity)

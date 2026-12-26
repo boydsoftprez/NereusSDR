@@ -340,6 +340,7 @@ UsbBcdOutput::UsbBcdOutput(RadioModel* radio, std::unique_ptr<Driver> driver)
     connect(radio, &RadioModel::transmittingChanged, this, &UsbBcdOutput::refresh);
     connect(radio, &RadioModel::txSliceSelected, this, &UsbBcdOutput::refresh);
     connect(radio, &RadioModel::coreOnAirChanged, this, &UsbBcdOutput::refresh);
+    connect(radio, &RadioModel::stationOnAirLockChanged, this, &UsbBcdOutput::refresh);
     followReceiver();
     // A directly attached desktop also hosts this adapter for its clients.
     if (!remoteWindow()) { load(QStringLiteral("UsbBcd/Core/")); }

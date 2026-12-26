@@ -4869,7 +4869,8 @@ void SessionCommandDispatcher::handleSetPgxlAddress(const SessionMessage& invoke
 // Power slider. The Core sets its transmit band's tune power and the tune
 // drive source to the tune slider, as the local slider does; the window
 // sees both on the `transmit` object. Refused while the radio is on the air
-// and outside the tune power range; nothing changes then. Keys nothing.
+// and outside the tune power range; nothing changes then. StationServer has
+// asked for transmit permission. Keys nothing.
 void SessionCommandDispatcher::handleTunePowerForTxBand(const SessionMessage& invoke)
 {
     const QByteArray& verb = invoke.commandVerb;
@@ -4902,7 +4903,8 @@ void SessionCommandDispatcher::handleTunePowerForTxBand(const SessionMessage& in
 
 // Power limits (powerLimitsVersion 1): one band's RF Power or Tune limit.
 // The Core saves it and holds its drive to it, by the same rules as the
-// tune power above. It can only lower power, and keys nothing.
+// tune power above. Raising a limit, or taking it away, lets the drive go
+// higher, so StationServer has asked for transmit permission. Keys nothing.
 void SessionCommandDispatcher::handleSetPowerLimit(const SessionMessage& invoke)
 {
     const QByteArray& verb = invoke.commandVerb;

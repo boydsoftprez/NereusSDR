@@ -124,6 +124,52 @@ private slots:
         QCOMPARE(bar.width(), windowWidth);
     }
 
+    // In a narrow window the profile badge floats over the left end of the
+    // bar. The startup wait gets its room, as the prompt above does; the
+    // rates, which would push the volume sliders about, end before it.
+    void narrowBarKeepsTheConnectionTextClearOfTheProfileBadge() {
+        WorkspacePreview::setEnabledForTest(true);
+        const auto restore = qScopeGuard([] { WorkspacePreview::setEnabledForTest(false); });
+        AudioEngine engine;
+        QWidget host;
+        TitleBar bar(&engine, &host);
+        ConnectionSegment* segment = bar.connectionSegment();
+        QLabel* title = nullptr;
+        for (QLabel* label : bar.findChildren<QLabel*>(QString(), Qt::FindDirectChildrenOnly)) {
+            if (label->text() == QStringLiteral("NereusSDR")) { title = label; }
+        }
+        QVERIFY(title);
+        segment->setState(ConnectionState::Connected);
+        const int windowWidth = bar.sizeHint().width();
+        host.resize(2 * windowWidth, bar.height());
+        bar.resize(host.size());
+        host.show();
+        ProfileRailDock dock(nullptr, title, &host, &bar);
+        dock.show();
+        bar.resize(windowWidth, bar.height());
+        const auto badgeOver = [&] { return dock.isVisible() && dock.x() < segment->geometry().right(); };
+        QTRY_VERIFY(badgeOver());
+        const bool stackedBefore = bar.volumeStacked();
+        segment->setRates(125.9, 0.4);
+        segment->setRttMs(12);
+        QTRY_VERIFY(segment->coveredFrom() >= 0);
+        QVERIFY(segment->x() + segment->coveredFrom() < dock.x());
+        segment->grab();
+        QVERIFY2(segment->textRightForTest() <= segment->coveredFrom(), qPrintable(
+            QStringLiteral("text ends at %1, badge at %2").arg(segment->textRightForTest())
+                .arg(segment->coveredFrom())));
+        QCOMPARE(bar.volumeStacked(), stackedBefore);
+
+        segment->setState(ConnectionState::Disconnected);
+        segment->setStartupWaitText(QStringLiteral("Waiting for the radio"));
+        QTRY_VERIFY(!badgeOver());
+        QTRY_COMPARE(segment->coveredFrom(), -1);
+        segment->grab();
+        const QFontMetrics metrics(WorkspacePreview::readableFont(
+            QFont(QStringLiteral("SF Mono"), 10, QFont::DemiBold), segment), segment);
+        QVERIFY(segment->textRightForTest() >= 25 + metrics.horizontalAdvance(QStringLiteral("Waiting for the radio")));
+    }
+
     void fullVolumeFitsBothReadoutFormsAfterReapplication() {
         WorkspacePreview::setEnabledForTest(true);
         QWidget host;

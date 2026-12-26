@@ -155,11 +155,13 @@ const QStringList kExemptClasses = {
     QStringLiteral("DexpPeakMeter"),
 };
 
-// By object name: the platform's message box icon (artwork) and the
+// By object name: the platform's message box icon (artwork), the same
+// platform's warning icon on PA Gain, the WaveNode's meter face, HF-Auto's
+// power gauge and the
 // user's spot colours (SpotHubDialog.cpp:876, :1123 and the WSJT-X and
 // FreeDV pickers, each drawn by swatchStyle()).
 const QRegularExpression kExemptObjects(QStringLiteral(
-    "^(qt_msgboxex_icon_label|clusterColorBtn|rbnColorBtn|freedvColorBtn|wsjtxColor\\w+)$"));
+    "^(qt_msgboxex_icon_label|paProfileWarningIcon|waveNodeFace|hfAutoPower|clusterColorBtn|rbnColorBtn|freedvColorBtn|wsjtxColor\\w+)$"));
 
 // Identity colours: the slice colours (ControlRanges kSliceColours) on
 // the A/B badges and slice buttons.
@@ -227,6 +229,8 @@ const Listed kKeptByDecision[] = {
     { "look-dialog-lit-psa-on", "QLabel", "#ffaa70",
       "kept (settled 2026-10-10): the TX filter overlay label is the user's colour setting "
       "(StyleConstants:388)" },
+    { "look-dialog-tx-panel--*", "QLabel", "#ffaa70",
+      "kept (settled 2026-10-10): the same label, on the transmit panel's own scenes" },
     { "look-dialog-overlay-colour", "QPushButton", "#00e5ff",
       "kept under the sweep's user-colour rule: Qt's alpha colour dialog paints its current-colour "
       "preview as a plain QPushButton; this is the DisplayFillColor default, not dialog chrome" },
@@ -236,11 +240,17 @@ const Listed kKeptByDecision[] = {
       "shape and the text are Fusion's" },
 };
 // Stopped for JJ: the meaning or the mechanism is his to choose. Empty
-// since 2026-10-10: the connection pill, the default button and the LAN
+// from 2026-10-10 to 2026-12-26: the connection pill, the default button and the LAN
 // scan list's current cell were all answered. To stop a finding for JJ
 // again, raise the count and add a { image, owner, colour, why } entry as
 // in kKeptByDecision; the sweep counts and prints it without failing.
-const std::array<Listed, 0> kStoppedForJJ = {};
+const std::array<Listed, 2> kStoppedForJJ = { {
+    { "look-dialog-am-mod-monitor*", "NereusSDR::ModScopeWidget", "#0a0a18",
+      "the modulation scope's background is still the old navy (ModMonitorApplet.cpp), not the black look's" },
+    { "look-dialog-tx-panel--stage-lights-too-loud", "QAbstractButton#TxStageLight_*", "#e0483d",
+      "the red of a stage light that is too loud is the stage lights mockup's own "
+      "(TxStageLights.cpp:114), not the palette's red" },
+} };
 
 const Listed* listedIn(const Listed* first, const Listed* last, const QString& image, const QString& owner,
                        const QString& colour)

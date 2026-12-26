@@ -59,6 +59,8 @@
 //                 ends, so a background save still writing at exit no
 //                 longer leaves the Windows process waiting forever.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - keepSpeakerStartVolume(), hadSavedSettings(). J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-17 - forgetOldDefaultGridTextColor(): the stored grid text
 //                 colour equal to the old yellow default is forgotten once,
 //                 so the new white-grey default reaches everyone who never
@@ -982,6 +984,21 @@ public:
     // does, and SettingsSchemaVersion is not involved.
     static void forgetOldDefaultGridTextColor(AppSettings& settings);
 
+    // Where this computer's speaker volume starts while none is saved
+    // (audio/Master/Volume). Until 2026-12-25 that was full level; now a
+    // first run starts at half. A volume is saved only when the slider
+    // moves, so someone who never moved it has nothing saved and would drop
+    // to half on upgrading. Kept once in audio/Master/StartVolume: "1.0"
+    // where settings were already on disk, "0.5" where there were none. The
+    // volume key itself is not written: a Core that runs on the same
+    // settings reads that key for its own speaker. The window calls this
+    // (src/main.cpp), the Core never does.
+    static void keepSpeakerStartVolume(AppSettings& settings);
+
+    /// load() read settings from disk (the file or its backup). False on a
+    /// first run.
+    bool hadSavedSettings() const { return m_hadSavedSettings; }
+
 private:
     // Private default constructor — used only by instance().
     AppSettings();
@@ -1026,6 +1043,7 @@ private:
     bool    m_wasCorruptedOnLoad{false};
     QString m_preservedCorruptFilePath;
     bool    m_recoveredFromBackup{false};
+    bool    m_hadSavedSettings{false};
 
     // Set by importFileForNextLaunch(); never cleared (see its comment).
     bool    m_savesHeldUntilRestart{false};

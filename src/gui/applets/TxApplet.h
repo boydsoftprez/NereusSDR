@@ -279,6 +279,7 @@ class QTimer;
 namespace NereusSDR {
 
 class HGauge;
+class TransmitState;
 class BarInstrument;
 class MicProfileManager;
 class PureSignal;
@@ -493,6 +494,9 @@ public slots:
     void setStationCfcBarChart(std::function<void(bool)> setWanted);
     void applyStationCfcCompression(const QList<double>& binsDb);
     void setStationCfcBarChartUnavailable(const QString& reason);
+    /// A remote window's "SWR Prot" lights follow the Core's protection, as
+    /// its HIGH SWR banner does. A Core that does not send it changes nothing.
+    void followStationSwr(TransmitState* state);
     // Parity Task 33: the RF Pwr and SWR bars, for a test.
     BarInstrument* fwdPowerGauge() const;
     BarInstrument* swrGauge() const;
@@ -597,6 +601,8 @@ public:
     void updatePowerSliderLabels();
 
 signals:
+    /// The Core's high-SWR protection tripped or cleared (followStationSwr).
+    void stationHighSwrChanged(bool high);
     /// Task 78: the Take transmit button was clicked.
     void takeTransmitRequested();
     /// A stage light was clicked: open the Audio Chain window.
@@ -865,6 +871,7 @@ private:
     QString m_liveSpectrumReason;   // why the CFC window's spectrum is off; empty when it works
     // Parity Task 33: a remote window's CFC chart source and its note.
     std::function<void(bool)> m_stationCfcBarChart;
+    bool m_stationHighSwr{false};
     QString m_stationCfcBarChartReason;
     // 5. MOX
     // 6. TUNE

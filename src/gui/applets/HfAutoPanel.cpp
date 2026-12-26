@@ -273,6 +273,9 @@ QWidget* hfAutoPanel(HfAutoMonitor* monitor, bool controls, QWidget* parent)
     powerScale.threshold.reset();
     auto* power = AccessoryReadouts::makeLargeBar(powerScale, Q::tr("Power"), panel);
     power->setObjectName(QStringLiteral("hfAutoPower"));
+    // The large watts stand clear of the scale's numbers above them.
+    constexpr int kPowerReadoutGapPx = 6;
+    power->setFixedHeight(power->sizeHint().height() + kPowerReadoutGapPx);
     auto* swr = AccessoryReadouts::makeSlimBar(AccessoryReadouts::swr(), AccessoryReadouts::swrName(), panel);
     swr->setObjectName(QStringLiteral("hfAutoSwr"));
     layout->addWidget(power);

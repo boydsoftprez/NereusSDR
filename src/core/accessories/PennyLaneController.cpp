@@ -129,8 +129,8 @@ bool PennyLaneController::extCtrlEnabled() const { return m_extCtrlEnabled; }
 //    int bits = Penny.getPenny().ExtCtrlEnable(lo_band, lo_bandb, _mox, value, _tuning, SetupForm.TestIMD, chkExternalPA.Checked); // MW0LGE_21j
 //    if (!IsSetupFormNull) SetupForm.UpdateOCLedStrip(_mox, bits);
 //  }"
-// NereusSDR: protocol wire-up (Penny.ExtCtrlEnable / NetworkIO.SetOCBits) and
-// LED strip update deferred to the codec layer.
+// NereusSDR: RadioModel::syncOutputPinsOff hands the value to OcMatrix, which
+// makes the connection send, and the pin display shows what was sent.
 // Inline comment "// need side effect of this to push change to native code"
 // [setup.cs:12679 — repeated for each chkPenOCrcv/chkPenOCxmit handler] [@501e3f5]
 void PennyLaneController::setExtCtrlEnabled(bool on)

@@ -38,6 +38,7 @@ struct PowerLimits: Equatable {
     static let offText = "Off"
     static let enterText = "Enter a number"
     static let olderCoreText = "This Core cannot set power limits for this app. Update the Core to use them."
+    static let calibratingText = "PA gain calibration is running. Set the Tune limit when it has finished."
     static let noSliceText = "No slice here is set to transmit. Setup > Transmit > Power has the limits for every band."
 
     static func noBandText(_ band: String) -> String {
@@ -64,6 +65,16 @@ struct PowerLimits: Equatable {
         numbers[band] = limit
         let data = try? JSONSerialization.data(withJSONObject: numbers, options: .sortedKeys)
         return data.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+    }
+
+    /// Where a PA gain calibration at the Core stands (`radio`'s
+    /// `paGainCalibration`); nil with none running.
+    static func calibrationState(_ json: String?) -> String? {
+        guard let json, let object = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
+              let state = object["state"] as? String, !["idle", "done"].contains(state) else {
+            return nil
+        }
+        return state
     }
 
     private static func numbers(_ json: String?) -> [String: Int] {
@@ -211,7 +222,8 @@ struct PowerLimitRow: View {
         let band = transmit.powerLimitBand
         return PowerLimitMenu(slider: slider, band: band,
                               limit: band.map { transmit.powerLimits.limit(slider, $0) } ?? PowerLimits.off,
-                              control: control, reason: transmit.powerLimitRowReason, prefix: prefix, place: place,
+                              control: control, reason: transmit.powerLimitRowReason ?? transmit.powerLimitsReason(slider),
+                              prefix: prefix, place: place,
                               identifier: id) { value in
             if let band {
                 transmit.setPowerLimit(slider, band: band, value)

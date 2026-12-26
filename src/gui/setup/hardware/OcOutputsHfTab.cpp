@@ -9,6 +9,12 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - The TX pin actions and Penny Ext Control wait on the air as
+//                the transmit pins do. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - The reset says it clears the amp pins, and does nothing if
+//                the radio went on the air while it asked. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - "Amp pins" in place of the unused External PA control.
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - DX OUT 7 to 10 beside pins 1 to 7 while an Anvelina PRO III
@@ -173,7 +179,7 @@ OcOutputsHfTab::OcOutputsHfTab(RadioModel* model, OcMatrix* ocMatrix,
     // Issue #174 cleanup: removed the redundant "N2ADR Filter (HERCULES)"
     // checkbox.  It wrote to a global key (hardware/oc/n2adrFilter) that
     // had no consumer — the actual N2ADR control lives on the HL2 I/O
-    // Board tab and writes to a per-MAC key (hardware/<mac>/hl2IoBoard/
+    // tab and writes to a per-MAC key (hardware/<mac>/hl2IoBoard/
     // n2adrFilter).  The dual surface confused users into toggling the
     // dead checkbox and concluding N2ADR was broken.  An italic hint
     // pointer is shown in its place to preserve discoverability.
@@ -181,11 +187,12 @@ OcOutputsHfTab::OcOutputsHfTab(RadioModel* model, OcMatrix* ocMatrix,
         auto* row = new QHBoxLayout();
 
         m_pennyExtCtrl = new QCheckBox(tr("Penny Ext Control enabled"), this);
-        m_pennyExtCtrl->setToolTip(tr("Enable the Penelope/Hermes open-collector external control outputs"));
+        m_pennyExtCtrl->setToolTip(tr("Off, output pins 1 to 7 stay off on receive and transmit, and so do "
+                                      "DX OUT 7 to 10 while they follow the band."));
         row->addWidget(m_pennyExtCtrl);
 
         auto* n2adrHint = new QLabel(
-            tr("N2ADR Filter (HL2): Hardware → HL2 I/O Board"),
+            tr("N2ADR Filter (HL2): Hardware Config → HL2 I/O"),
             this);
         // The pointer names an HL2 tab, so it shows on an HL2 only
         // (setN2adrHintVisible, from HardwarePage). mi0bot shows its N2ADR
@@ -203,7 +210,7 @@ OcOutputsHfTab::OcOutputsHfTab(RadioModel* model, OcMatrix* ocMatrix,
             "QLabel { color: #888; font-style: italic; font-size: 10px; }"));
         n2adrHint->setToolTip(tr(
             "On Hermes Lite 2, N2ADR filter board control is configured "
-            "on the HL2 I/O Board tab."));
+            "on the HL2 I/O tab."));
         row->addWidget(n2adrHint, 1);
 
         m_allowHotSwitching = new QCheckBox(tr("Allow hot switching"), this);
@@ -218,7 +225,8 @@ OcOutputsHfTab::OcOutputsHfTab(RadioModel* model, OcMatrix* ocMatrix,
         row->addStretch();
 
         auto* resetBtn = new QPushButton(tr("Reset OC defaults"), this);
-        resetBtn->setToolTip(tr("Reset all OC matrix pin assignments and pin actions to Thetis defaults"));
+        resetBtn->setToolTip(tr("Clear every pin on this tab and the SWL tab, the amp pins too, "
+                                "and set the pin actions to Thetis defaults"));
         row->addWidget(resetBtn);
         connect(resetBtn, &QPushButton::clicked, this, &OcOutputsHfTab::onResetClicked);
         // R-R3-46 / R-R3-49 (parity Task 13): the reset clears the TX pins
@@ -818,10 +826,16 @@ void OcOutputsHfTab::onResetClicked()
     auto reply = QMessageBox::question(
         this, tr("Reset OC defaults"),
         tr("Reset all OC pin assignments and TX pin actions to Thetis defaults?\n\n"
-           "All custom band/pin mappings will be cleared."),
+           "Every pin on this tab and the SWL tab will be cleared, the amp pins too."),
         QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
 
     if (reply == QMessageBox::Yes) {
+        // The radio may have gone on the air while the question was open.
+        if (!m_resetButton->isEnabled()) {
+            QMessageBox::information(this, tr("Reset OC defaults"),
+                                     tr("%1 Nothing was reset.").arg(m_resetButton->toolTip()));
+            return;
+        }
         m_ocMatrix->resetDefaults();  // fires changed() → syncFromMatrix()
     }
 }
@@ -855,12 +869,21 @@ void OcOutputsHfTab::setTransmitPinsPermitted(bool permitted, const QString& rea
 {
     HardwareTransmitGate::apply(m_txGroup, permitted, reason);
     m_ampPins->setTransmitPermitted(permitted, reason);
+}
+
+void OcOutputsHfTab::setResetPermitted(bool permitted, const QString& reason)
+{
     HardwareTransmitGate::apply(m_resetButton, permitted, reason);
 }
 
 void OcOutputsHfTab::setPinActionsPermitted(bool permitted, const QString& reason)
 {
     HardwareTransmitGate::apply(m_actionGroup, permitted, reason);
+}
+
+void OcOutputsHfTab::setPennyExtCtrlPermitted(bool permitted, const QString& reason)
+{
+    HardwareTransmitGate::apply(m_pennyExtCtrl, permitted, reason);
 }
 
 } // namespace NereusSDR

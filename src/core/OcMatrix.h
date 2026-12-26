@@ -17,6 +17,9 @@
 //                RXPinPA and TXPinPA and their use in adjustForRX and
 //                adjustForTXAction. Idea by Joe Torrey (WD5Y). J.J. Boyd
 //                (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-26 - The amp pins can be held off without touching the AMP
+//                button (ampHeldOff). J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-04-20 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                (KG4VCF), with AI-assisted transformation via Anthropic
 //                Claude Code. Per-MAC persistence via AppSettings;
@@ -260,6 +263,22 @@ public:
     // setAmpOn, on the machine that runs the radio, saves it.
     bool ampOn() const;
     void setAmpOn(bool on);
+    // NereusSDR: while held, the ticked pins are off whatever ampOn() says,
+    // on receive and transmit. Never saved, and load() leaves it alone.
+    // RadioModel::syncAmpHold sets it, for a PA gain calibration. A held pin
+    // stays an amp pin to the end of the hold: setAmpPin and resetDefaults
+    // change nothing, and a load() can add amp pins but not free one.
+    bool ampHeldOff() const;
+    void setAmpHeldOff(bool held);
+
+    // "Penny Ext Control enabled" unticked: maskFor and dxMaskFor are 0, on
+    // receive and transmit. Hand-switched DX outputs never come from here and
+    // are left alone: Thetis-Enhanced (EU2AV) has the DX byte (netInterface.c
+    // SetOCExtraBits [@567a7ec]) but never clears it with this box.
+    // Never saved here (PennyLaneController saves the box), and load() leaves
+    // it alone. RadioModel::syncOutputPinsOff sets it.
+    bool outputsOff() const;
+    void setOutputsOff(bool off);
 
     // Shared-input filters, ruling (c) 2026-09-30: a band's index as
     // mi0bot's UpdateExtCtrl computes it, the order its HL2 receive arm
@@ -297,6 +316,7 @@ public:
 
     // ── Persistence ─────────────────────────────────────────────────────────
     void setMacAddress(const QString& mac);
+    QString macAddress() const { return m_mac; }
     void load();   // hydrate from AppSettings under hardware/<mac>/oc/...
     void save();   // persist current state to AppSettings
 
@@ -325,6 +345,13 @@ private:
     //   // group=0-2, 7 output pins = 0-6
     std::array<std::array<std::array<bool, 2>, kAllPinCount>, int(PinGroup::Count)> m_ampPins{};
     bool m_ampOn{false};
+    bool m_ampHeldOff{false};
+    bool m_outputsOff{false};
+    // Every amp tick seen during the hold; empty outside one.
+    std::array<std::array<std::array<bool, 2>, kAllPinCount>, int(PinGroup::Count)> m_heldAmpPins{};
+
+    // Callers hold m_lock for writing.
+    void addHeldAmpPins();
 
     QString m_mac;
 
@@ -346,6 +373,7 @@ private:
 
     // Penny.cs adjustForTXAction / adjustForRX over the stored actions.
     // Callers hold m_lock for reading.
+    bool isAmpPin(Band band, int pin, bool tx) const;
     int adjustForTxAction(Band band, int bits, bool tx, bool tune, bool twoTone, bool pa) const;
     int adjustForRx(Band band, int bits, bool pa) const;
 

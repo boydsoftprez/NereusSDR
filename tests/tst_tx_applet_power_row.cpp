@@ -145,6 +145,26 @@ private slots:
         }
         QVERIFY(radio.mainPowerMeter()->waveNodeReport().isEmpty());
     }
+    // The radio's reading is announced only when it changes. The row goes on
+    // to the real number by itself, 0 W too.
+    void theReadingSettlesWhenTheRadiosStopsChanging()
+    {
+        RadioModel radio(RadioModel::Role::Remote);
+        TxApplet applet(&radio);
+        auto* power = row(applet, QStringLiteral("Forward power gauge"));
+        QVERIFY(power);
+        QVERIFY(radio.applyMirroredValue("transmitting", true).isEmpty());
+        radio.radioStatus().setPowerReadings(50.0, 0.5, 1.2);
+        auto* section = applet.findChild<TxPowerSection*>();
+        QVERIFY(section);
+        QCOMPARE(section->smoothedForwardPowerW(), 15.0);   // smoothed: one step of 0.30
+        QTRY_COMPARE(power->value(), 50.0);
+        radio.radioStatus().setPowerReadings(0.0, 0.0, 1.0);
+        QCOMPARE(section->smoothedForwardPowerW(), 35.0);
+        QTRY_COMPARE(power->value(), 0.0);
+        QVERIFY(power->hasValue());
+    }
+
     void qrpUsesOneDecimal()
     {
         RadioModel radio(RadioModel::Role::Remote);

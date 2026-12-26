@@ -1854,6 +1854,10 @@ private:
     /// remove of a key on isTransmitSettingKeyAcceptedOffAir's list on a
     /// receive-only Core; empty when the key may be applied now.
     QString transmitSettingOnAirRefusal(const QString& key) const;
+    /// Why a tick under Amp pins waits (a PA gain calibration holds the
+    /// pins), empty for any other key or when it need not. Said ahead of who
+    /// has the transmitter.
+    QString ampPinTickRefusal(const QString& key) const;
     // R-R3-49 / R-IOS-27 (JJ's ruling, follow Thetis): a raw PA profile
     // key on the air (RadioModel::paSettingOnAirRefusal), for this peer:
     // taken only for the active profile's transmitting band, from the

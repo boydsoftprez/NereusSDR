@@ -42,6 +42,9 @@
 #include "gui/applets/AudioToolsDialog.h"
 #include "gui/applets/TxApplet.h"
 #include "gui/applets/TxCfcDialog.h"
+#include "gui/applets/TxProcessingSection.h"
+#include "core/safety/SwrProtectionController.h"
+#include "core/session/TransmitStateFacade.h"
 #include "gui/applets/TxEqDialog.h"
 #include "gui/applets/TxStageLights.h"
 #include "gui/widgets/ScrollableLabel.h"
@@ -268,6 +271,72 @@ private slots:
         light->click();   // already open: brought to the front
         QCOMPARE(chains(), 1);
     }
+    // "SWR Prot" lights and goes dark with the Core's protection, as the HIGH
+    // SWR banner does; the window at the radio lights from its own.
+    void swrProtLightsWithTheCoresProtection()
+    {
+        QTemporaryDir directory;
+        AppSettings stationSettings(directory.filePath(QStringLiteral("station.settings")));
+        stationSettings.setValue(QLatin1String(AppSettings::kDaemonProfileSeededKey),
+                                 QStringLiteral("True"));
+        RadioModel station;
+        station.setBoardForTest(HPSDRHW::Saturn);
+        station.configureStreamPool(5, 5, 192000);
+        station.setConnectionStateForTest(ConnectionState::Connected);
+        station.addSlice(QStringLiteral("pan-0"));
+        StationServer server(&station, stationSettings,
+                             NereusSDR::Test::seedUpgradedCoreToken(directory.path()));
+        SettingsProxy proxy;
+        BackendScope backend(&proxy);
+        MainWindow window({QStringLiteral("ws://127.0.0.1:1"), {}, {}, true}, nullptr,
+                          MainWindow::ConnectionStartup::Deferred);
+        auto* client = window.findChild<StationClient*>();
+        QVERIFY(client);
+        auto* stationLink = new Test::LoopbackTransport(QStringLiteral("station"));
+        auto* clientLink = new Test::LoopbackTransport(QStringLiteral("client"));
+        stationLink->linkTo(clientLink);
+        client->startSession(clientLink, server.token());
+        server.acceptTransport(stationLink);
+        QTRY_VERIFY(client->isHandshakeComplete());
+        TxApplet local(&station);
+        TxApplet* remote = window.findChild<TxApplet*>();
+        QVERIFY(remote);
+        const auto lit = [](const TxApplet& applet) {
+            const auto* section = applet.findChild<TxProcessingSection*>();
+            return section->swrProtectionLed()->styleSheet().contains(QStringLiteral("#ffaa00"));
+        };
+        QVERIFY(!lit(local) && !lit(*remote));
+
+        const auto trip = [&station] {
+            for (int sample = 0; sample < 50 && !station.swrProt().highSwr(); ++sample) {
+                station.swrProt().ingest(50.0f, 30.0f, /*tuneActive=*/false);
+            }
+            return station.swrProt().highSwr();
+        };
+        station.swrProt().setEnabled(true);
+        QVERIFY(trip());
+        QVERIFY(lit(local));
+        QTRY_VERIFY(client->transmitState()->highSwr());
+        QVERIFY(lit(*remote));
+        // A copy of the row, opened while it is up.
+        QWidget host;
+        TxProcessingSection* copy = remote->createProcessingSection(&host);
+        QVERIFY(copy->swrProtectionLed()->styleSheet().contains(QStringLiteral("#ffaa00")));
+
+        station.swrProt().setEnabled(false);
+        station.swrProt().ingest(50.0f, 30.0f, false);
+        QVERIFY(!lit(local));
+        QTRY_VERIFY(!client->transmitState()->highSwr());
+        QVERIFY(!lit(*remote));
+
+        // The link lost while it is up: dark, not stuck.
+        station.swrProt().setEnabled(true);
+        QVERIFY(trip());
+        QTRY_VERIFY(lit(*remote));
+        stationLink->closeLink(QStringLiteral("Link lost"));
+        QTRY_VERIFY(!lit(*remote));
+    }
+
     // Transmit group fix wave 2 (the re-review's minor): the window-only
     // transmit controls that key nothing (MON, LEV, EQ, CFC, the TX profile,
     // VOX threshold and hold) reach the Core through the real gate: the

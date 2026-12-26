@@ -190,14 +190,22 @@ void pump(int passes = 6)
     }
 }
 
+// The clock of the waiting PTT levels; the reader's thread reads it too.
+std::atomic<int> g_heldMs{0};
+std::chrono::steady_clock::time_point heldNow()
+{
+    return std::chrono::steady_clock::time_point{std::chrono::hours(1)}
+        + std::chrono::milliseconds(g_heldMs.load());
+}
+
 // A reader on fake lines with the gate allowed and a key line.
 struct Reader {
     Lines lines;
     std::shared_ptr<CwKeyLine> line = std::make_shared<CwKeyLine>();
     std::unique_ptr<CwSerialKeyInput> input;
 
-    explicit Reader(bool gate = true)
-        : input(std::make_unique<CwSerialKeyInput>(lines.source()))
+    explicit Reader(bool gate = true, LevelBacklog::Clock clock = &std::chrono::steady_clock::now)
+        : input(std::make_unique<CwSerialKeyInput>(lines.source(), nullptr, clock))
     {
         input->setKeyLine(line);
         input->setGateAllowed(gate);
@@ -464,6 +472,42 @@ private slots:
         pump();
         QCOMPARE(ptt.count(), 2);
         QCOMPARE(ptt.at(1).at(0).toBool(), false);
+    }
+
+    // Taps made while the window was held up: a short wait plays them all, a
+    // long one only the level the line has now.
+    void pttLine_afterAStall_data()
+    {
+        QTest::addColumn<int>("heldMs");
+        QTest::addColumn<QList<bool>>("levels");
+        QTest::addColumn<QList<bool>>("said");
+        QTest::newRow("short, two taps")
+            << 60 << QList<bool>{true, false, true, false} << QList<bool>{true, false, true, false};
+        QTest::newRow("long, two taps")
+            << 500 << QList<bool>{true, false, true, false} << QList<bool>{false};
+        QTest::newRow("long, still held") << 500 << QList<bool>{true, false, true} << QList<bool>{true};
+    }
+    void pttLine_afterAStall()
+    {
+        QFETCH(int, heldMs);
+        QFETCH(QList<bool>, levels);
+        QFETCH(QList<bool>, said);
+        Reader r(/*gate=*/true, &heldNow);
+        QSignalSpy ptt(r.input.get(), &CwSerialKeyInput::pttLineChanged);
+        QVERIFY(r.start(/*paddles=*/false, CwSerialLine::None, CwSerialLine::Cts));
+        for (bool level : levels) { r.push(false, level); }
+        g_heldMs += heldMs;
+        pump();
+        QList<bool> got;
+        for (const QVariantList& one : ptt) { got.append(one.at(0).toBool()); }
+        QCOMPARE(got, said);
+        // What it holds is let go by a release and by a stop.
+        if (levels.last()) {
+            r.input->releaseKeys();
+            g_heldMs += 500;
+            pump();
+            QCOMPARE(ptt.last().at(0).toBool(), false);
+        }
     }
 
     // ── The gate ─────────────────────────────────────────────────────────

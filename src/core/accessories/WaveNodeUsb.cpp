@@ -18,6 +18,7 @@
 #include <windows.h>
 #elif defined(NEREUS_HAVE_LIBFTDI)
 #include <ftdi.h>
+#include <libusb.h>
 #endif
 
 namespace NereusSDR {

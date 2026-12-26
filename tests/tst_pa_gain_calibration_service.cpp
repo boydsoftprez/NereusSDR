@@ -25,7 +25,12 @@
 #include "core/PaTelemetryScaling.h"
 #include "core/PureSignal.h"
 #include "core/RadioConnection.h"
+#include "core/SliceOwnership.h"
+#include "core/TwoToneController.h"
+#include "core/TxChannel.h"
 #include "core/TxSliceArbiter.h"
+#include "core/cat/CatTxCoordinator.h"
+#include "core/session/PureSignalSessionFacade.h"
 #include "core/safety/BandPlanGuard.h"
 #include "models/Band.h"
 #include "models/RadioModel.h"
@@ -146,23 +151,19 @@ QString expectedCopy(const QString& source)
         .arg(QDate::currentDate().toString(QStringLiteral("yyyy-MM-dd")), source);
 }
 
-// Finishes 20 m in one reading: with a Max Power of 10 W the band has only
-// its full-power step, and the meter reads 10 W. 17 m stays to do, so a stop
-// has something to keep or revert.
+// Finishes 20 m in one reading: on a 10 W radio (Fixture f(ANAN10)) the band
+// has only its last step, and the meter reads 10 W. 17 m stays to do, so a
+// stop has something to keep or revert. (This used to set the profile's Max W
+// to 10, which no longer moves the run: the radio's own rating does.)
 void finishTwentyMeters(Fixture& f, PaGainCalibrationService* s)
 {
-    PaProfileManager* bank = f.bank();
-    PaProfile source = *bank->activeProfile();
-    source.setMaxPower(Band::Band20m, 10.0f);
-    QVERIFY(bank->saveProfile(bank->activeProfileName(), source));
-
     QCOMPARE(s->start({Band::Band20m, Band::Band17m}), QString());
     QCOMPARE(s->run().state(), State::AwaitFull);
     s->go();
     pump();
     QVERIFY(f.model.isTune());
     quint16 raw = 0;
-    while (raw < 4095 && scaleFwdPowerWatts(HPSDRModel::ANVELINAPRO3, raw) < 10.0) {
+    while (raw < 4095 && scaleFwdPowerWatts(HPSDRModel::ANAN10, raw) < 10.0) {
         ++raw;
     }
     for (int i = 0; i < 6 && s->run().currentBand() == Band::Band20m; ++i) {
@@ -393,7 +394,7 @@ private slots:
 
     void declineToKeepRestoresTheSourceUnchanged()
     {
-        Fixture f;
+        Fixture f(HPSDRModel::ANAN10);
         const QString source = f.bank()->activeProfileName();
         PaGainCalibrationService* s = f.service();
         finishTwentyMeters(f, s);
@@ -404,6 +405,9 @@ private slots:
         s->stop();
         pump();
         QCOMPARE(s->run().state(), State::AskKeep);
+        // Only the question is left: the tune settings are the operator's.
+        QVERIFY(!s->holdsTuneSettings());
+        QCOMPARE(f.model.powerLimitUnavailableReason(true), QString());
         s->answerKeep(false);
         QCOMPARE(f.bank()->activeProfileName(), source);
         QVERIFY(f.bank()->profileNames().contains(copy));
@@ -505,7 +509,7 @@ private slots:
     // still has its radio: the next connect drives with the source profile.
     void disconnectAfterAFinishedBandRevertsToTheSource()
     {
-        Fixture f;
+        Fixture f(HPSDRModel::ANAN10);
         const QString source = f.bank()->activeProfileName();
         PaGainCalibrationService* s = f.service();
         finishTwentyMeters(f, s);
@@ -513,7 +517,7 @@ private slots:
         f.model.disconnectFromRadio();
         QCOMPARE(s->run().state(), State::Done);
         f.bank()->setMacAddress(QStringLiteral("AABBCCDDEEFF"));
-        f.bank()->load(HPSDRModel::ANVELINAPRO3);
+        f.bank()->load(HPSDRModel::ANAN10);
         QCOMPARE(f.bank()->activeProfileName(), source);
         QVERIFY(f.bank()->profileNames().contains(expectedCopy(source)));
     }
@@ -584,6 +588,210 @@ private slots:
             press(false);
             QTRY_VERIFY(!mox->isMox());
         }
+    }
+
+    // 2-Tone turns an ordinary TUNE off, waits 300 ms and keys. Pressed over
+    // a calibration it ends the calibration and never keys, whatever moment
+    // it lands in and wherever it comes from. CAT's TX and TUNE, which the
+    // carrier used to refuse, end it too.
+    void twoToneOnlyStopsTheRun_data()
+    {
+        QTest::addColumn<QString>("from");
+        QTest::addColumn<QString>("moment");
+        for (const char* from : {"button", "PureSignal", "CAT two-tone", "CAT TUNE", "CAT TX"}) {
+            for (const char* moment : {"carrier on", "between steps", "restoring", "at a prompt"}) {
+                QTest::addRow("%s, %s", from, moment)
+                    << QString::fromLatin1(from) << QString::fromLatin1(moment);
+            }
+        }
+    }
+    void twoToneOnlyStopsTheRun()
+    {
+        QFETCH(QString, from);
+        QFETCH(QString, moment);
+        TxChannel channel(1);
+        Fixture f;
+        f.model.injectTxChannelForTest(&channel);
+        TwoToneController* tones = f.model.twoToneController();
+        tones->setTxChannel(&channel);
+        tones->setPowerOn(true);
+        MoxController* mox = f.model.moxController();
+        const double before = f.slice()->frequency();
+        const int sliceId = f.slice()->sliceIndex();
+        f.model.sliceOwnership()->setOwner(sliceId, SliceOwnership::stationDevice());
+        CatTxCoordinator cat(f.model);
+        // The PureSignal window's own 2-Tone button.
+        PureSignal pureSignal(nullptr, &channel, nullptr, nullptr, nullptr, tones);
+        pureSignal.setTimersEnabled(false);
+        PureSignalSessionFacade window(&f.model, &pureSignal);
+
+        PaGainCalibrationRun::Timings timings = slowTimings();
+        timings.pauseMs = 600000;
+        PaGainCalibrationService* s = f.service();
+        s->setTimingsForTest(timings);
+        QCOMPARE(s->start({Band::Band40m}), QString());
+        if (moment != QLatin1String("at a prompt")) {
+            s->go();
+            pump();
+            QVERIFY(f.model.isTune());
+            QVERIFY(mox->isMox());
+        }
+        if (moment == QLatin1String("between steps")) {
+            quint16 raw = 0;
+            while (raw < 4095 && scaleFwdPowerWatts(HPSDRModel::ANVELINAPRO3, raw) < 10.0) {
+                ++raw;
+            }
+            for (int i = 0; i < 40 && f.model.isTune(); ++i) {
+                f.model.handlePaTelemetryForTest(raw, 0, 0, 0, 0, 0);
+                QTest::qWait(20);
+            }
+            QVERIFY(!f.model.isTune());
+            QTRY_VERIFY(!mox->isMox());
+            QCOMPARE(s->run().state(), State::StepsKeying);
+        } else if (moment == QLatin1String("restoring")) {
+            f.model.setTuneOffSettleMsForTest(100);
+            s->stop();
+            QVERIFY(!s->isActive());
+            QVERIFY(s->holdsTuneSettings());
+        }
+
+        QStringList said;
+        QObject::connect(mox, &MoxController::moxRefused, &f.model,
+                         [&said](const TxRefusal& refusal) { said.append(refusal.text); });
+        QSignalSpy lit(tones, &TwoToneController::twoToneActiveChanged);
+        QSignalSpy answered(&window, &PureSignalSessionFacade::actionResult);
+        f.conn->mox.clear();
+        const auto press = [&](bool on) {
+            if (from == QLatin1String("button")) {
+                f.model.setTwoTone(on);
+            } else if (from == QLatin1String("PureSignal")) {
+                QVERIFY(window.requestAction(
+                            Ps3Action::SetTwoTone, QVariantMap{{QStringLiteral("enabled"), on}}) != 0);
+                pump();
+            } else {
+                const CatTransmitKind kind = from == QLatin1String("CAT TX") ? CatTransmitKind::Ptt
+                    : from == QLatin1String("CAT TUNE") ? CatTransmitKind::Tune
+                                                        : CatTransmitKind::TwoTone;
+                if (on) {
+                    (void)cat.requestTransmit(1, sliceId, kind, [] {});
+                } else {
+                    cat.releaseTransmit(1, kind);
+                }
+            }
+        };
+        press(true);
+        // Past the 300 ms and 200 ms waits: not one key reaches the radio.
+        QTest::qWait(900);
+        QVERIFY(!f.conn->mox.contains(true));
+        QVERIFY(!s->run().isActive());
+        QCOMPARE(said, QStringList{MoxController::stoppedCalibrationText()});
+        QVERIFY(!tones->isActive());
+        QVERIFY(!tones->isActivationInFlight());
+        if (!from.startsWith(QLatin1String("CAT"))) {
+            // The lit buttons go back to off.
+            QCOMPARE(lit.count(), 1);
+            QCOMPARE(lit.at(0).at(0).toBool(), false);
+        }
+        if (from == QLatin1String("PureSignal")) {
+            QVERIFY(!answered.isEmpty());
+            QCOMPARE(answered.last().at(2).toString(), MoxController::stoppedCalibrationText());
+        }
+        QVERIFY(!mox->isMox());
+        QVERIFY(!f.model.isTune());
+        QVERIFY(!tones->isActive());
+        QVERIFY(!s->holdsTuneSettings());
+        QCOMPARE(f.slice()->frequency(), before);
+
+        // The next press works as always.
+        press(true);
+        QTRY_VERIFY(mox->isMox());
+        QTRY_VERIFY(f.conn->mox.contains(true));
+        press(false);
+        QTRY_VERIFY(!mox->isMox());
+        QTRY_VERIFY(!tones->isActive() && !tones->isActivationInFlight());
+        QTRY_VERIFY(!f.model.isTune());
+        f.model.injectTxChannelForTest(nullptr);
+        tones->setTxChannel(nullptr);
+    }
+
+    // Over an ordinary TUNE, 2-Tone still turns TUNE off, waits and keys.
+    void twoToneOverAnOrdinaryTuneStillKeys()
+    {
+        TxChannel channel(1);
+        Fixture f;
+        f.model.injectTxChannelForTest(&channel);
+        TwoToneController* tones = f.model.twoToneController();
+        tones->setTxChannel(&channel);
+        tones->setPowerOn(true);
+        QVERIFY(!f.service()->isActive());
+        f.model.setTune(true);
+        pump();
+        QVERIFY(f.model.isTune());
+        f.model.setTwoTone(true);
+        QVERIFY(tones->isActivationInFlight());
+        QTRY_VERIFY(tones->isActive());
+        QVERIFY(!f.model.isTune());
+        QVERIFY(f.model.moxController()->isMox());
+        f.model.setTwoTone(false);
+        QTRY_VERIFY(!tones->isActive());
+        f.model.injectTxChannelForTest(nullptr);
+        tones->setTxChannel(nullptr);
+    }
+
+    // A calibration that starts while 2-Tone still waits after turning an
+    // ordinary TUNE off: at its question or with its carrier on, the waiting
+    // 2-Tone ends it and never keys.
+    void aCalibrationStartedInsideTheTwoToneWaitIsStopped_data()
+    {
+        QTest::addColumn<bool>("carrier");
+        QTest::newRow("at its question") << false;
+        QTest::newRow("carrier on") << true;
+    }
+    void aCalibrationStartedInsideTheTwoToneWaitIsStopped()
+    {
+        QFETCH(bool, carrier);
+        TxChannel channel(1);
+        Fixture f;
+        f.model.injectTxChannelForTest(&channel);
+        TwoToneController* tones = f.model.twoToneController();
+        tones->setTxChannel(&channel);
+        tones->setPowerOn(true);
+        PaGainCalibrationService* s = f.service();
+        f.model.setTune(true);
+        pump();
+        QVERIFY(f.model.isTune());
+        f.model.setTwoTone(true);
+        QVERIFY(tones->isActivationInFlight());
+        MoxController* mox = f.model.moxController();
+        QTRY_VERIFY_WITH_TIMEOUT(!f.model.isTune() && mox->state() == MoxState::Rx, 200);
+
+        QCOMPARE(s->start({Band::Band40m}), QString());
+        if (carrier) {
+            s->go();
+            pump();
+            QVERIFY(f.model.isTune());
+            QVERIFY(f.model.moxController()->isMox());
+        }
+        QVERIFY(s->run().isActive());
+        QVERIFY(tones->isActivationInFlight());
+        QStringList said;
+        QObject::connect(f.model.moxController(), &MoxController::moxRefused, &f.model,
+                         [&said](const TxRefusal& refusal) { said.append(refusal.text); });
+        QSignalSpy lit(tones, &TwoToneController::twoToneActiveChanged);
+        f.conn->mox.clear();
+        QTest::qWait(1200);
+        QVERIFY(!f.conn->mox.contains(true));
+        QVERIFY(!s->run().isActive());
+        QVERIFY(!s->holdsTuneSettings());
+        QCOMPARE(said, QStringList{MoxController::stoppedCalibrationText()});
+        QVERIFY(!tones->isActive() && !tones->isActivationInFlight());
+        QVERIFY(!f.model.moxController()->isMox());
+        QVERIFY(!f.model.isTune());
+        // The lit button goes back to off.
+        QVERIFY(!lit.isEmpty());
+        QCOMPARE(lit.last().at(0).toBool(), false);
+        f.model.injectTxChannelForTest(nullptr);
+        tones->setTxChannel(nullptr);
     }
 
     // Any Stop All TX (the button, a protection, the watchdog) ends the run.
@@ -693,6 +901,28 @@ private slots:
         s->stop();
     }
 
+    // The profile's Max W, grayed while its box is clear, does not move the
+    // run: a low one would leave the band's higher steps uncalibrated.
+    void theProfilesMaxWattsDoesNotMoveTheRun()
+    {
+        Fixture f;
+        PaProfile source = *f.bank()->activeProfile();
+        source.setMaxPower(Band::Band20m, 30.0f);
+        QVERIFY(f.bank()->saveProfile(f.bank()->activeProfileName(), source));
+        PaGainCalibrationService* s = f.service();
+        QCOMPARE(s->start({Band::Band20m}), QString());
+        QCOMPARE(s->run().state(), State::AwaitSteps);
+        s->go();
+        pump();
+        // The tune power stays at the last step's.
+        QCOMPARE(f.model.transmitModel().tunePowerForBand(Band::Band20m), 100);
+        s->stop();
+        // The words on the page say the same watts, for every radio.
+        QCOMPARE(PaGainCalibrationService::fullStepWatts(HPSDRModel::ANAN8000D, Band::Band20m), 100.0);
+        QCOMPARE(PaGainCalibrationService::fullStepWatts(HPSDRModel::ANAN10, Band::Band20m), 10.0);
+        QCOMPARE(PaGainCalibrationService::fullStepWatts(HPSDRModel::ANVELINAPRO3, Band::Band6m), 75.0);
+    }
+
     // Every band is calibrated where the operator's region may transmit.
     void calibrationFrequencyFollowsTheRegion()
     {
@@ -751,7 +981,7 @@ private slots:
     {
         QFETCH(bool, moveSlice);
         QFETCH(bool, bandFinished);
-        Fixture f;
+        Fixture f(bandFinished ? HPSDRModel::ANAN10 : HPSDRModel::ANVELINAPRO3);
         TransmitModel& tx = f.model.transmitModel();
         SliceModel* slice = f.slice();
         const double before = slice->frequency();

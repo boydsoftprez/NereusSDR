@@ -16,6 +16,8 @@ enum UITestReleaseTour: String, Sendable {
     case current
     /// The same Core with no radio.
     case noRadio
+    /// A PA gain calibration under way, on a radio without output pins.
+    case calibrating
     /// A Core from before them: each control stays, greyed, with its reason.
     case older
 
@@ -61,12 +63,18 @@ enum UITestReleaseTour: String, Sendable {
         }
         board["rx1Preamp"] = true
         if self == .older {
-            board.removeValue(forKey: "rx1PreampReason")
+            for key in ["rx1PreampReason", "outputPins", "wattMeterStartingValues"] {
+                board.removeValue(forKey: key)
+            }
             var reducers = root["noiseReduction"] as? [String: Any] ?? [:]
             reducers.removeValue(forKey: "anf")
             root["noiseReduction"] = reducers
         } else {
             board["rx1PreampReason"] = "This radio has no switchable RX1 preamp. Use the step attenuator instead."
+            board["outputPins"] = self != .calibrating
+            var starting = Dictionary(uniqueKeysWithValues: PowerLimits.bands.map { ($0, 0.9) })
+            starting["160m"] = 0.87
+            board["wattMeterStartingValues"] = starting
         }
         root["board"] = board
         return Self.text(root) ?? json
@@ -130,8 +138,9 @@ enum UITestReleaseTour: String, Sendable {
             .objectCreate(transmit),
             // An output pin ticked for an amplifier; on the older Core, none told.
             .objectCreate(.init(key: "radio", className: "RadioModel", properties: self == .older ? [] : [
-                .init(name: "outputAmpInUse", value: .bool(self != .noRadio)),
+                .init(name: "outputAmpInUse", value: .bool(self == .current)),
                 .init(name: "outputAmpOn", value: .bool(false)),
+                .init(name: "paGainCalibration", value: .utf8(self == .calibrating ? #"{"state":"awaitSteps"}"# : "")),
             ])),
             .objectCreate(.init(key: "stepAtt", className: "StepAttenuatorFacade", properties: [
                 .init(ordinal: 0, name: "enabled", value: .bool(true)),
@@ -189,7 +198,8 @@ enum UITestReleaseTour: String, Sendable {
                         .init(ordinal: 123, name: "pulsedTuneRate", value: .i64(10)),
                         .init(ordinal: 124, name: "pulsedTuneOnPercent", value: .i64(25)),
                         .init(ordinal: 125, name: "pulsedTuneRampMs", value: .i64(9)),
-                        .init(ordinal: 126, name: "tunePulsing", value: .bool(false))]
+                        .init(ordinal: 126, name: "tunePulsing", value: .bool(false)),
+                        .init(ordinal: 127, name: "pulsedTuneMinOnMs", value: .i64(8))]
         }
         return .init(key: "transmit", className: "TransmitModel", properties: entries)
     }
@@ -210,6 +220,8 @@ enum UITestReleaseTour: String, Sendable {
         let settings = app.settings
         let commands = app.commands
         let mirror = app.mirror
+        // In a calibration's pictures the Core refuses a limit, for its line.
+        let refused = self == .calibrating ? PowerLimits.verb : ""
         app.useBandFixtureCommandSender { [weak settings] message in
             switch message {
             case .settingsWrite(let write):
@@ -233,8 +245,10 @@ enum UITestReleaseTour: String, Sendable {
                             .init(name: "tune", value: .bool(on)), .init(name: "tunePulsing", value: .bool(on)),
                         ])))
                     }
+                    let accepted = invoke.verb != refused
                     await commands.handle(.message(.commandResult(.init(
-                        verb: invoke.verb, id: invoke.id, accepted: true, reason: "", affected: [],
+                        verb: invoke.verb, id: invoke.id, accepted: accepted,
+                        reason: accepted ? "" : "Pair this device with the Core to transmit through it.", affected: [],
                         values: tune && on ? [.init(name: "epoch", value: .i64(1))] : nil))))
                 }
             default:

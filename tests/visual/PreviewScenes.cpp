@@ -374,6 +374,7 @@
 #include "models/AmplifierModel.h"
 #include "gui/instruments/PowerReadingDescriptor.h"
 #include "gui/instruments/NeedleInstrument.h"
+#include "gui/meters/FilterDisplayItem.h"
 #include "gui/meters/ItemGroup.h"
 #include "gui/meters/presets/CompositePresetItem.h"
 #include "gui/applets/SectionParts.h"
@@ -461,6 +462,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 #include <iterator>
 #include <memory>
 #include <optional>
@@ -590,6 +592,24 @@
 #include "core/StationTciController.h"
 #include "models/StationTciModel.h"
 #include "fakes/FakeStationLink.h"
+#include "FakePaGainCalibrationHost.h"
+#include "core/PaGainCalibrationStatus.h"
+#include "core/safety/PulsedTuneSampleGate.h"
+#include "gui/PureSignalInstruments.h"
+#include "gui/hotkeys/devices/AndromedaPanel.h"
+#include "core/PaGainCalibrationService.h"
+#include "core/PaProfileManager.h"
+#include "core/CalibrationController.h"
+#include "core/accessories/HfAutoControl.h"
+#include "core/accessories/HfAutoMonitor.h"
+#include "core/accessories/WaveNodeUsb.h"
+#include "gui/applets/AudioToolsDialog.h"
+#include "gui/applets/DisplayApplet.h"
+#include "gui/applets/HfAutoPanel.h"
+#include "gui/applets/ModMonitorApplet.h"
+#include "gui/setup/ActionSearchCombo.h"
+#include "gui/setup/PaSetupPages.h"
+#include "models/AudioTools.h"
 #include "fakes/FakeRecordingsAccess.h"
 #include "gui/recordings/FlagRecordPlay.h"
 #include "gui/recordings/RecordingsPanel.h"
@@ -11673,6 +11693,11 @@ void appendContainerParityScenes(QVector<Scene>& scenes)
 
 } // namespace
 
+// The screens release 2026.12.3 changed, at the end of this file.
+// `setupPages`: the dialog-setup-* scenes, which the runner looks for in
+// setupPageScenes only; otherwise all the others.
+void appendReleaseScenes(QVector<Scene>& scenes, bool setupPages);
+
 QVector<Scene> fixedScenes()
 {
     QVector<Scene> scenes;
@@ -12683,6 +12708,7 @@ QVector<Scene> fixedScenes()
     appendInventoryDialogScenes(scenes);
     appendRoundtableScenes(scenes);
     appendMenuScenes(scenes);
+    appendReleaseScenes(scenes, false);
     return scenes;
 }
 
@@ -13759,7 +13785,865 @@ QVector<Scene> setupPageScenes(MainWindow* window)
         }});
     }
     dialog->close();
+    appendReleaseScenes(scenes, true);
     return scenes;
+}
+
+// ---- the screens release 2026.12.3 changed ---------------------------------
+//
+// States the page and window scenes above do not reach: an older Core, a
+// value set, a calibration under way, a meter that sends. Each uses a radio
+// model of its own, so nothing here changes the window's, and nothing
+// connects, keys or opens a device.
+
+namespace {
+
+constexpr auto kReleaseMac = "02:00:00:00:12:03";
+
+// A radio model that says it is connected to `model`. It has no connection.
+std::unique_ptr<RadioModel> releaseRadio(HPSDRModel model)
+{
+    auto radio = std::make_unique<RadioModel>();
+    radio->setHpsdrModelForTest(model);
+    RadioInfo info;
+    info.macAddress = QString::fromLatin1(kReleaseMac);
+    info.boardType = radio->hardwareProfile().effectiveBoard;
+    radio->setLastRadioInfoForTest(info);
+    radio->setConnectionStateForTest(ConnectionState::Connected);
+    radio->addSlice(QStringLiteral("pan-0"));
+    CalibrationController& cal = radio->calibrationControllerMutable();
+    cal.setMacAddress(QString::fromLatin1(kReleaseMac));
+    cal.load();
+    if (cal.paCalProfile().boardClass == PaCalBoardClass::None) {
+        cal.setPaCalProfile(PaCalProfile::defaults(paCalBoardClassFor(model)));
+    }
+    if (PaProfileManager* profiles = radio->paProfileManager()) {
+        profiles->setMacAddress(QString::fromLatin1(kReleaseMac));
+        profiles->load(model);
+    }
+    return radio;
+}
+
+// A window's model on a Core that has none of this release's features.
+struct OlderCore {
+    Test::FakeStationLink link;
+    RadioModel model{RadioModel::Role::Remote};
+
+    OlderCore()
+    {
+        model.setHpsdrModelForTest(HPSDRModel::ANVELINAPRO3);
+        model.attachStation(&link);
+        model.setConnectionStateForTest(ConnectionState::Connected);
+        model.setStationAnfTuningVersion(0);
+        model.setStationApfShapeVersion(0);
+        model.setStationWattMeterCorrectionVersion(0);
+        model.setStationPowerLimitsVersion(0);
+        model.setStationPaGainCalibrationVersion(0);
+        model.setStationPulsedTuneVersion(0);
+        // As a remote window has them once it is connected: the Core's
+        // receiver, and the radio's own table until the Core's arrives.
+        model.addSliceWithStationId(0);
+        model.calibrationControllerMutable().setPaCalProfile(
+            PaCalProfile::defaults(paCalBoardClassFor(HPSDRModel::ANVELINAPRO3)));
+    }
+    ~OlderCore() { model.detachStation(); }
+};
+
+// Setup over `model`, on a page and tab, with `show` scrolled into view.
+std::unique_ptr<SetupDialog> releaseSetup(SceneContext& ctx, RadioModel* model, const QString& page,
+                                          const QStringList& tabs = {}, const QString& show = {})
+{
+    prepareForDialog(ctx);
+    auto dialog = std::make_unique<SetupDialog>(model);
+    dialog->selectPage(page);
+    dialog->show();
+    pump(kDialogSettleMs);
+    poseSetupTree(dialog.get(), page);
+    if (!selectSetupTabs(ctx, dialog.get(), tabs)) {
+        return nullptr;
+    }
+    if (!show.isEmpty()) {
+        QWidget* target = nullptr;
+        for (QWidget* w : dialog->findChildren<QWidget*>()) {
+            const auto* box = qobject_cast<QGroupBox*>(w);
+            if (w->objectName() == show || (box != nullptr && box->title() == show)) {
+                target = w;
+            }
+        }
+        if (target == nullptr) {
+            ctx.failure = QStringLiteral("Setup > %1 has no %2").arg(page, show);
+            return nullptr;
+        }
+        for (QWidget* up = target->parentWidget(); up != nullptr; up = up->parentWidget()) {
+            if (auto* area = qobject_cast<QScrollArea*>(up)) {
+                area->verticalScrollBar()->setValue(target->mapTo(area->widget(), QPoint()).y() - kScrollOverlapPx);
+                break;
+            }
+        }
+        pump(kTabSettleMs);
+    }
+    clearScrollBarHover(dialog.get());
+    return dialog;
+}
+
+// Runs `open`, which blocks in a modal dialog, and grabs that dialog. Not
+// captureModal: Setup, under it, is a visible QDialog too.
+void captureOverSetup(SceneContext& ctx, const QString& name, const std::function<void()>& open)
+{
+    bool shown = false;
+    QTimer::singleShot(kDialogSettleMs, ctx.window, [&ctx, &shown, name] {
+        QWidget* const dialog = QApplication::activeModalWidget();
+        if (dialog == nullptr) { return; }
+        shown = true;
+        captureDialog(ctx, dialog, name);
+        dialog->close();
+    });
+    open();
+    pump(kDialogSettleMs);
+    if (!shown && ctx.failure.isEmpty()) {
+        ctx.failure = QStringLiteral("%1: the dialog never opened").arg(name);
+    }
+}
+
+enum class CalPose { Idle, Prompt, Keyed, Keep, Results, Question, CopyBands };
+
+// The PA Gain calibration box against a fake power amplifier.
+void scenePaGainCalibration(SceneContext& ctx, const QString& name, CalPose pose)
+{
+    PaGainCalTest::FakePaHost host;
+    const auto radio = releaseRadio(HPSDRModel::ANVELINAPRO3);
+    PaGainCalibrationRun::Timings timings;
+    timings.pollMs = 1;
+    timings.capMs = pose == CalPose::Keyed ? 60000 : 40;
+    timings.pauseMs = 0;
+    timings.agreement = 0.02;
+    radio->paGainCalibrationService()->setHostForTest(&host);
+    radio->paGainCalibrationService()->setTimingsForTest(timings);
+    host.trueGain[int(Band::Band20m)] = 48.0;
+    const auto dialog = releaseSetup(ctx, radio.get(), QStringLiteral("PA Gain"));
+    auto* page = dialog ? dialog->findChild<PaGainByBandPage*>() : nullptr;
+    if (page == nullptr) {
+        ctx.failure = QStringLiteral("%1: no PA Gain page").arg(name);
+        return;
+    }
+    using State = PaGainCalibrationRun::State;
+    const auto waitFor = [&](State state) {
+        QElapsedTimer t;
+        t.start();
+        while (radio->paGainCalibrationStatus().state != state && t.elapsed() < 10000) {
+            pump(5);
+        }
+        if (radio->paGainCalibrationStatus().state != state && ctx.failure.isEmpty()) {
+            ctx.failure = QStringLiteral("%1: the calibration did not get to state %2").arg(name).arg(int(state));
+        }
+    };
+    const auto start = [&](const QVector<Band>& bands) {
+        for (int i = 0; i <= int(Band::Band6m); ++i) {
+            page->calibrationBandCheckForTest(Band(i))->setChecked(bands.contains(Band(i)));
+        }
+        page->setLoadConfirmedForTest(true);
+        page->calStartButtonForTest()->click();
+        waitFor(State::AwaitSteps);
+    };
+    if (pose == CalPose::Question) {
+        captureOverSetup(ctx, name, [page] { page->calStartButtonForTest()->click(); });
+    } else if (pose == CalPose::CopyBands) {
+        PaProfileManager* const profiles = radio->paProfileManager();
+        const PaProfile second = *profiles->activeProfile();
+        profiles->saveProfile(QStringLiteral("Bench 100 W"), second);
+        captureOverSetup(ctx, name, [page] { page->copyBandsButtonForTest()->click(); });
+    } else {
+        if (pose == CalPose::Prompt) {
+            start({Band::Band20m, Band::Band17m});
+        } else if (pose == CalPose::Keyed) {
+            start({Band::Band20m});
+            host.frozenSample = true;
+            host.lastForward = 9.2;
+            page->calGoButtonForTest()->click();
+        } else if (pose != CalPose::Idle) {
+            start({Band::Band20m, Band::Band17m});
+            page->calGoButtonForTest()->click();
+            waitFor(State::AwaitFull);
+            page->calGoButtonForTest()->click();
+            waitFor(State::AwaitSteps);
+            (pose == CalPose::Keep ? page->calStopButtonForTest() : page->calSkipButtonForTest())->click();
+            waitFor(pose == CalPose::Keep ? State::AskKeep : State::Done);
+        }
+        pump(kDialogSettleMs);
+        for (QScrollArea* area : page->findChildren<QScrollArea*>()) {
+            if (area->objectName() != QLatin1String("paGainTableFrame")) {
+                area->verticalScrollBar()->setValue(area->verticalScrollBar()->maximum());
+            }
+        }
+        if (ctx.failure.isEmpty()) {
+            captureDialog(ctx, dialog.get(), name);
+        }
+    }
+    radio->requestPaGainCalibrationStop();
+    radio->answerPaGainCalibrationKeep(false);
+}
+
+// A panel `width` wide, in a tool window over the main window.
+void capturePanel(SceneContext& ctx, const QString& name, QWidget* panel, int width)
+{
+    prepareForDialog(ctx);
+    QWidget host(ctx.window, Qt::Tool);
+    host.setObjectName(QStringLiteral("ReleasePanelHost"));
+    host.setAttribute(Qt::WA_StyledBackground);
+    auto* column = new QVBoxLayout(&host);
+    column->setContentsMargins(0, 0, 0, 0);
+    column->addWidget(panel);
+    column->addStretch();
+    host.setFixedWidth(width);
+    host.show();
+    pump(kDialogSettleMs);
+    host.adjustSize();
+    captureDialog(ctx, &host, name);
+    column->removeWidget(panel);
+    panel->setParent(nullptr);
+}
+
+// The docked panel's default width.
+constexpr int kReleasePanelPx = 260;
+
+void appendReleaseSetupScenes(QVector<Scene>& scenes)
+{
+    const auto add = [&scenes](const QString& name, const std::function<void(SceneContext&, const QString&)>& run) {
+        scenes.append({name, QStringLiteral("2v"), true, [name, run](SceneContext& ctx) { run(ctx, name); }});
+    };
+    // This release's settings on a Core that does not have them.
+    const struct { const char* name; const char* page; const char* tab; const char* show; } older[] = {
+        {"dialog-remote-setup-nr-anf--anf--older-core", "NR/ANF", "ANF", ""},
+        {"dialog-remote-setup-cw--older-core", "CW", "", "APF"},
+        {"dialog-remote-setup-pa-gain--older-core", "PA Gain", "", "paGainCalibrationPanel"},
+        {"dialog-remote-setup-watt-meter--older-core", "Watt Meter", "", "wattMeterCorrectionGroup"},
+        {"dialog-remote-setup-power--older-core", "Power", "", "grpPowerLimits"},
+        {"dialog-remote-setup-power--pulsed-tune-older-core", "Power", "", "chkPulsedTune"}};
+    for (const auto& s : older) {
+        add(QString::fromLatin1(s.name),
+            [page = QString::fromLatin1(s.page), tab = QString::fromLatin1(s.tab),
+             show = QString::fromLatin1(s.show)](SceneContext& ctx, const QString& name) {
+            OlderCore core;
+            const auto dialog = releaseSetup(ctx, &core.model, page,
+                                             tab.isEmpty() ? QStringList() : QStringList{tab}, show);
+            if (!dialog) { return; }
+            // What the main window pushes once this window may transmit, so
+            // only what the Core lacks is gray.
+            dialog->setTransmitPermitted(true);
+            constexpr int kNewestTransmitSettings = 20;   // past the newest version
+            for (int version = 1; version <= kNewestTransmitSettings; ++version) {
+                dialog->setTransmitSettingsPermitted(true, QString(), version);
+            }
+            pump(kTabSettleMs);
+            captureDialog(ctx, dialog.get(), name);
+        });
+    }
+    // Every slider gray: a window with no Core.
+    for (const char* tab : {"NR2", "NR4"}) {
+        add(QStringLiteral("dialog-remote-setup-nr-anf--%1--no-core").arg(QString::fromLatin1(tab).toLower()),
+            [tab = QString::fromLatin1(tab)](SceneContext& ctx, const QString& name) {
+            RadioModel model{RadioModel::Role::Remote};
+            const auto dialog = releaseSetup(ctx, &model, QStringLiteral("NR/ANF"), {tab});
+            if (!dialog) { return; }
+            dialog->setStationSettingsAvailable(false, QStringLiteral("Connect to a Core to change this."));
+            captureDialog(ctx, dialog.get(), name);
+        });
+    }
+    add(QStringLiteral("dialog-setup-watt-meter--corrected"), [](SceneContext& ctx, const QString& name) {
+        const auto radio = releaseRadio(HPSDRModel::ANVELINAPRO3);
+        const auto dialog = releaseSetup(ctx, radio.get(), QStringLiteral("Watt Meter"), {},
+                                         QStringLiteral("wattMeterCorrectionGroup"));
+        if (dialog) { captureDialog(ctx, dialog.get(), name); }
+    });
+    add(QStringLiteral("dialog-setup-power--limits-set"), [](SceneContext& ctx, const QString& name) {
+        const auto radio = releaseRadio(HPSDRModel::ANVELINAPRO3);
+        radio->requestPowerLimit(false, Band::Band20m, 40);
+        radio->requestPowerLimit(true, Band::Band20m, 55);
+        radio->requestPowerLimit(false, Band::Band160m, 0);
+        const auto dialog = releaseSetup(ctx, radio.get(), QStringLiteral("Power"), {},
+                                         QStringLiteral("grpPowerLimits"));
+        if (dialog) { captureDialog(ctx, dialog.get(), name); }
+    });
+    // Pulsed TUNE's rows, on: pulses that fit, and an on time that does not.
+    for (const bool fits : {true, false}) {
+        add(fits ? QStringLiteral("dialog-setup-power--pulsed-tune-on")
+                 : QStringLiteral("dialog-setup-power--pulsed-tune-does-not-fit"),
+            [fits](SceneContext& ctx, const QString& name) {
+            const auto radio = releaseRadio(HPSDRModel::ANVELINAPRO3);
+            TransmitModel& tx = radio->transmitModel();
+            tx.setPulsedTuneMinOnMs(safety::PulsedTuneSampleGate::kMinFullPowerPairedMs);
+            tx.setPulsedTune(true);
+            if (!fits) { tx.setPulsedTuneOnPercent(90); }
+            const auto dialog = releaseSetup(ctx, radio.get(), QStringLiteral("Power"), {},
+                                             QStringLiteral("chkPulsedTune"));
+            if (dialog) { captureDialog(ctx, dialog.get(), name); }
+        });
+    }
+    // The output pins while TUNE is on, and open again after it.
+    for (const bool after : {false, true}) {
+        add(after ? QStringLiteral("dialog-setup-oc-outputs--after-tune")
+                  : QStringLiteral("dialog-setup-oc-outputs--tune-on"),
+            [after](SceneContext& ctx, const QString& name) {
+            const auto radio = releaseRadio(HPSDRModel::ANVELINAPRO3);
+            const auto dialog = releaseSetup(ctx, radio.get(), QStringLiteral("Hardware Config"));
+            auto* page = dialog ? dialog->findChild<HardwarePage*>() : nullptr;
+            if (page == nullptr) {
+                ctx.failure = QStringLiteral("%1: no Hardware Config page").arg(name);
+                return;
+            }
+            page->onCurrentRadioChanged(posedRadio(HPSDRHW::OrionMKII, HPSDRModel::ANVELINAPRO3));
+            if (!selectSetupTabs(ctx, dialog.get(), {QStringLiteral("OC Outputs")})) { return; }
+            radio->transmitModel().setTune(true);
+            pump(kTabSettleMs);
+            if (after) {
+                radio->transmitModel().setTune(false);
+                pump(kTabSettleMs);
+            }
+            captureDialog(ctx, dialog.get(), name);
+        });
+    }
+    // The table after a calibration saved new gains for 40 m and 20 m, with
+    // the page open.
+    add(QStringLiteral("dialog-setup-pa-gain--table-after-calibration"),
+        [](SceneContext& ctx, const QString& name) {
+        const auto radio = releaseRadio(HPSDRModel::ANVELINAPRO3);
+        PaProfileManager* const profiles = radio->paProfileManager();
+        const QString copy = QStringLiteral("AutoCal 2026-12-26 ANVELINAPRO3");
+        PaProfile calibrated(copy, HPSDRModel::FIRST, /*isFactoryDefault=*/false);
+        calibrated.copySettings(*profiles->activeProfile());
+        profiles->saveProfile(copy, calibrated);
+        profiles->setActiveProfile(copy);
+        const auto dialog = releaseSetup(ctx, radio.get(), QStringLiteral("PA Gain"));
+        if (!dialog) { return; }
+        calibrated.setGainForBand(Band::Band40m, 48.7f);
+        calibrated.setGainForBand(Band::Band20m, 47.3f);
+        for (int step = 0; step < 9; ++step) {
+            calibrated.setAdjust(Band::Band40m, step, 0.9f - 0.1f * float(step));
+            calibrated.setAdjust(Band::Band20m, step, 1.8f - 0.2f * float(step));
+        }
+        profiles->saveProfile(copy, calibrated);
+        pump(kTabSettleMs);
+        captureDialog(ctx, dialog.get(), name);
+    });
+    const struct { const char* name; CalPose pose; } calibration[] = {
+        {"dialog-setup-pa-gain--calibration-idle", CalPose::Idle},
+        {"dialog-setup-pa-gain--calibration-prompt", CalPose::Prompt},
+        {"dialog-setup-pa-gain--calibration-keyed", CalPose::Keyed},
+        {"dialog-setup-pa-gain--calibration-keep", CalPose::Keep},
+        {"dialog-setup-pa-gain--calibration-results", CalPose::Results},
+        {"dialog-pa-gain-calibration-question", CalPose::Question},
+        {"dialog-pa-gain-copy-bands", CalPose::CopyBands}};
+    for (const auto& s : calibration) {
+        add(QString::fromLatin1(s.name), [pose = s.pose](SceneContext& ctx, const QString& name) {
+            scenePaGainCalibration(ctx, name, pose);
+        });
+    }
+    // The searchable action list, whole and searched, with a refused action's row.
+    for (const bool searched : {false, true}) {
+        add(searched ? QStringLiteral("dialog-action-search--searched") : QStringLiteral("dialog-action-search"),
+            [searched](SceneContext& ctx, const QString& name) {
+            const auto radio = releaseRadio(HPSDRModel::ANVELINAPRO3);
+            const auto dialog = releaseSetup(ctx, radio.get(), QStringLiteral("MIDI"));
+            auto* combo = dialog ? dialog->findChild<ActionSearchCombo*>() : nullptr;
+            if (combo == nullptr) {
+                ctx.failure = QStringLiteral("%1: no action list on the MIDI page").arg(name);
+                return;
+            }
+            combo->setEnabled(true);
+            combo->showPopup();
+            auto* popup = combo->findChild<QFrame*>(QStringLiteral("actionSearchPopup"));
+            if (popup == nullptr) {
+                ctx.failure = QStringLiteral("%1: the action list did not open").arg(name);
+                return;
+            }
+            if (searched) { combo->searchFieldForTest()->setText(QStringLiteral("nr")); }
+            captureDialog(ctx, popup, name);
+            popup->close();
+        });
+    }
+}
+
+void appendReleaseTransmitScenes(QVector<Scene>& scenes)
+{
+    enum class Tx { LimitsOff, LimitsSet, LimitsOlderCore, Pulsing, LightsIdle, LightsTalking, LightsLoud, LightsOlderCore };
+    const struct { const char* name; Tx pose; } poses[] = {
+        {"dialog-tx-panel--limits-off", Tx::LimitsOff},
+        {"dialog-tx-panel--limits-set", Tx::LimitsSet},
+        {"dialog-tx-panel--limits-older-core", Tx::LimitsOlderCore},
+        {"dialog-tx-panel--pulsing", Tx::Pulsing},
+        {"dialog-tx-panel--stage-lights-idle", Tx::LightsIdle},
+        {"dialog-tx-panel--stage-lights-talking", Tx::LightsTalking},
+        {"dialog-tx-panel--stage-lights-too-loud", Tx::LightsLoud},
+        {"dialog-tx-panel--stage-lights-older-core", Tx::LightsOlderCore}};
+    for (const auto& s : poses) {
+        const QString name = QString::fromLatin1(s.name);
+        scenes.append({name, QStringLiteral("2v"), true, [name, pose = s.pose](SceneContext& ctx) {
+            const bool limits = pose == Tx::LimitsOff || pose == Tx::LimitsSet || pose == Tx::Pulsing;
+            const auto radio = limits ? releaseRadio(HPSDRModel::ANVELINAPRO3) : nullptr;
+            OlderCore core;
+            RadioModel* const model = limits ? radio.get() : &core.model;
+            model->transmitModel().setPower(80);
+            const Band band = Band::Band20m;
+            if (SliceModel* slice = model->activeSlice()) { slice->setFrequency(14.2e6); }
+            model->transmitModel().setTunePowerForBand(band, 30);
+            if (pose == Tx::LimitsSet) {
+                model->requestPowerLimit(false, band, 40);
+                model->requestPowerLimit(true, band, 55);
+            }
+            auto applet = std::make_unique<TxApplet>(model);
+            const bool lights = !limits && pose != Tx::LimitsOlderCore;
+            applet->stageLightsAction()->setChecked(lights);
+            if (lights) {
+                TransmitModel& tx = model->transmitModel();
+                tx.setTxLevelerOn(true);
+                tx.setTxEqEnabled(true);
+                tx.setCfcEnabled(pose == Tx::LightsLoud);
+                tx.setCpdrOn(true);
+                if (pose == Tx::LightsOlderCore) { applet->setStageLightsAvailable(false); }
+            }
+            // The levels go in just before the grab, past the timers' stop.
+            const auto before = ctx.beforeGrab;
+            ctx.beforeGrab = [&](QWidget* w) {
+                if (before) { before(w); }
+                auto* tools = model->findChild<AudioTools*>();
+                if (tools != nullptr && pose == Tx::LightsTalking) {
+                    emit tools->audioFrame(-1, {}, 0, {-20.0, -14.0, -60.0, -7.0, -9.0, -3.0});
+                } else if (tools != nullptr && pose == Tx::LightsLoud) {
+                    emit tools->audioFrame(-1, {}, 0, {-20.0, -6.0, -3.0, 2.1, -4.0, -1.0});
+                }
+            };
+            if (pose == Tx::Pulsing) {
+                // The TUNE button as it looks while TUNE pulses; nothing keys.
+                QPushButton* const tune = applet->tuneButton();
+                const QSignalBlocker blocked(tune);
+                tune->setChecked(true);
+                model->transmitModel().setTunePulsing(true);
+            }
+            capturePanel(ctx, name, applet.get(), kReleasePanelPx);
+            ctx.beforeGrab = before;
+            if (!ctx.failure.isEmpty() || lights || pose == Tx::Pulsing) { return; }
+            // The right-click menus of RF Power and Tune.
+            for (const bool tune : {false, true}) {
+                QMenu menu(ctx.window);
+                applet->fillPowerLimitMenu(menu, tune);
+                menu.popup(ctx.window->mapToGlobal(QPoint(40, 40)));
+                const QString stem = name + (tune ? QStringLiteral("--menu-tune") : QStringLiteral("--menu-rf-power"));
+                captureDialog(ctx, &menu, stem);
+                QAction* entry = menu.actions().value(0);
+                if (entry != nullptr && entry->isEnabled() && entry->menu() != nullptr) {
+                    entry->menu()->popup(ctx.window->mapToGlobal(QPoint(80, 80)));
+                    captureDialog(ctx, entry->menu(), stem + QStringLiteral("-choices"));
+                    entry->menu()->close();
+                }
+                menu.close();
+            }
+        }});
+    }
+}
+
+// A WaveNode on the bench: the meters found, and the bytes each read gives.
+class PreviewWaveNode final : public WaveNodeInput {
+public:
+    PreviewWaveNode(QList<Device> found, Fault fault, bool sends)
+        : m_found(std::move(found)), m_fault(fault), m_sends(sends) {}
+    Fault scan(QList<Device>* found) override { *found = m_found; return Fault::None; }
+    Fault open(const Device&) override { return m_fault; }
+    bool read(QByteArray* bytes) override
+    {
+        *bytes = m_sends ? packet() : QByteArray();
+        return true;
+    }
+    void close() override {}
+    int pollMs() const override { return 100; }
+
+private:
+    // docs/protocols/wavenode-usb.md: about 100 W forward on sensor 1.
+    QByteArray packet()
+    {
+        QByteArray p(64, '\0');
+        const auto put = [&p](int at, double volts) {
+            const int count = int(std::lround(volts / 3.6 * 4095));
+            p[at] = char(count & 0xff);
+            p[at + 1] = char(count >> 8);
+        };
+        p[0] = 0x01;
+        put(1, 1.0);
+        put(3, 0.2);
+        put(17, 1.4);
+        p[56] = char(m_number++);
+        p[61] = char(0xff);
+        p[62] = char(0xf0);
+        return p;
+    }
+
+    QList<Device> m_found;
+    Fault m_fault;
+    bool m_sends;
+    quint8 m_number{0};
+};
+
+QDialog* openFromMenu(QMenu& menu, const QString& words, QWidget& owner)
+{
+    for (QAction* action : menu.actions()) {
+        if (action->text().contains(words)) { action->trigger(); }
+    }
+    return owner.findChild<QDialog*>();
+}
+
+void appendReleaseAccessoryScenes(QVector<Scene>& scenes)
+{
+    using Fault = WaveNodeInput::Fault;
+    enum class Wave { NoneFound, Off, Waiting, Live, Missing, NoDriver, Denied, Busy, OlderCore };
+    const struct { const char* name; Wave pose; } waves[] = {
+        {"none-found", Wave::NoneFound}, {"off", Wave::Off}, {"waiting", Wave::Waiting}, {"live", Wave::Live},
+        {"missing", Wave::Missing}, {"no-driver", Wave::NoDriver}, {"denied", Wave::Denied}, {"busy", Wave::Busy},
+        {"older-core", Wave::OlderCore}};
+    for (const auto& s : waves) {
+        const QString name = QStringLiteral("dialog-wavenode--") + QLatin1String(s.name);
+        scenes.append({name, QStringLiteral("2v"), true, [name, pose = s.pose](SceneContext& ctx) {
+            prepareForDialog(ctx);
+            const WaveNodeInput::Device meter{WaveNodeInput::kUsbId, QStringLiteral("WN200123"), 1};
+            RadioModel model(pose == Wave::OlderCore ? RadioModel::Role::Remote : RadioModel::Role::Local);
+            // The window's own reader stands aside for the bench's.
+            qDeleteAll(model.findChildren<WaveNodeUsb*>());
+            const Fault fault = pose == Wave::NoDriver ? Fault::NoDriver : pose == Wave::Denied ? Fault::Denied
+                : pose == Wave::Busy ? Fault::Busy : Fault::None;
+            const bool found = pose != Wave::NoneFound && pose != Wave::Missing;
+            auto* usb = new WaveNodeUsb(&model, pose == Wave::OlderCore ? nullptr
+                : std::make_unique<PreviewWaveNode>(found ? QList<WaveNodeInput::Device>{meter}
+                                                          : QList<WaveNodeInput::Device>{}, fault, pose == Wave::Live));
+            if (pose != Wave::NoneFound && pose != Wave::Off && pose != Wave::OlderCore) {
+                usb->select(false, meter.serial);
+            }
+            QWidget owner(ctx.window);
+            QMenu menu;
+            registerAudioTools(&menu, &model, &owner);
+            QDialog* dialog = openFromMenu(menu, QStringLiteral("WaveNode"), owner);
+            pump(1500);
+            captureDialog(ctx, dialog, name);
+            if (pose == Wave::Live && ctx.failure.isEmpty()) {
+                ContainerContentRegistry registry;
+                registerWaveNode(registry, &model);
+                QWidget* panel = registry.createWidget(
+                    registry.makeEntry(QStringLiteral("meter.waveNodePanel")), &owner);
+                if (panel == nullptr) {
+                    ctx.failure = QStringLiteral("no WaveNode container panel");
+                    return;
+                }
+                panel->setParent(ctx.window, Qt::Tool);
+                panel->resize(kReleasePanelPx, 180);
+                panel->show();
+                pump(1000);
+                captureDialog(ctx, panel, QStringLiteral("dialog-wavenode--live--container"));
+                delete panel;
+            }
+            AppSettings::instance().remove(QStringLiteral("WaveNodeUsb/Device"));
+        }});
+    }
+
+    enum class Auto { Idle, PortBusy, OlderCore, On, Unconfirmed, Transmitting, ReadOnly };
+    const struct { const char* name; Auto pose; } autos[] = {
+        {"idle", Auto::Idle}, {"port-busy", Auto::PortBusy}, {"older-core", Auto::OlderCore}, {"on", Auto::On},
+        {"unconfirmed", Auto::Unconfirmed}, {"transmitting", Auto::Transmitting}, {"read-only", Auto::ReadOnly}};
+    for (const auto& s : autos) {
+        const QString name = QStringLiteral("dialog-hf-auto--") + QLatin1String(s.name);
+        scenes.append({name, QStringLiteral("2v"), true, [name, pose = s.pose](SceneContext& ctx) {
+            prepareForDialog(ctx);
+            // The Core's side of the link, played here.
+            QJsonObject tuner{{"allowed", pose != Auto::ReadOnly}, {"following", pose == Auto::Unconfirmed},
+                              {"refusal", ""}, {"frequencyRefusal", ""}, {"status", ""}};
+            if (pose == Auto::Unconfirmed) { tuner["status"] = QStringLiteral("The tuner did not confirm."); }
+            if (pose == Auto::Transmitting || pose == Auto::ReadOnly) {
+                tuner["refusal"] = tuner["frequencyRefusal"] = pose == Auto::ReadOnly
+                    ? QStringLiteral("Turn on Allow control first.")
+                    : QStringLiteral("Wait until the radio stops transmitting.");
+            }
+            HfAutoMonitor input;
+            quint32 id = 0;
+            QObject::connect(&input, &HfAutoMonitor::readCore, &input, [&] {
+                if (input.beginRequest(++id)) {
+                    input.acceptReply(id, QStringLiteral("20 77013764000400802a007ec1"));
+                }
+            });
+            QObject::connect(input.control(), &HfAutoControl::requestCore, &input, [&] {
+                if (input.control()->beginRequest(++id)) {
+                    input.control()->acceptReply(id, QString::fromUtf8(QJsonDocument(tuner).toJson()));
+                }
+            });
+            if (pose != Auto::Idle && pose != Auto::PortBusy) {
+                input.offerCore(true);
+                input.chooseCore();
+                input.control()->offerCore(pose != Auto::OlderCore);
+            }
+            QWidget owner(ctx.window);
+            QMenu menu;
+            registerHfAutoTools(&menu, &input, &owner);
+            QDialog* dialog = openFromMenu(menu, QString(), owner);
+            pump(900);
+            if (dialog != nullptr && pose == Auto::PortBusy) {
+                // The words a busy port gives, without opening a real port.
+                // The panel writes its note again on a timer: stopped.
+                for (QTimer* timer : dialog->findChildren<QTimer*>()) { timer->stop(); }
+                if (auto* note = dialog->findChild<QLabel*>(QStringLiteral("hfAutoNote"))) {
+                    note->setText(QStringLiteral("Could not open /dev/cu.usbserial-AB0123CD. If another tuner "
+                                                 "program is running, close it. Only one program can use the "
+                                                 "tuner's cable at a time."));
+                }
+            }
+            captureDialog(ctx, dialog, name);
+        }});
+    }
+    // The front panel's own page, with the searchable action lists.
+    scenes.append({QStringLiteral("dialog-front-panel-settings"), QStringLiteral("2v"), true, [](SceneContext& ctx) {
+        prepareForDialog(ctx);
+        AndromedaPanel panel(ctx.window);
+        const std::unique_ptr<QWidget> page(panel.createSettings(nullptr));
+        page->setParent(ctx.window, Qt::Tool);
+        page->resize(kSetupMinimumSize);
+        page->show();
+        captureDialog(ctx, page.get(), QStringLiteral("dialog-front-panel-settings"));
+    }});
+    // PureSignal's readings with peaks too low to calibrate on.
+    scenes.append({QStringLiteral("dialog-puresignal-low-peaks"), QStringLiteral("2v"), true, [](SceneContext& ctx) {
+        PureSignalInstruments readings(QStringLiteral("preview"), true);
+        Ps3StatusSnapshot status;
+        status.feedbackLevel = 142;
+        status.solutionStatusBits = 0x04;
+        status.successfulCalibrations = 12;
+        status.attemptedCalibrations = 15;
+        status.correctionsApplied = true;
+        status.engineState = 4;
+        readings.setStatus(status, true);
+        capturePanel(ctx, QStringLiteral("dialog-puresignal-low-peaks"), &readings, kReleasePanelPx);
+    }});
+    // Tools > Audio Chain, and the AM Mod Monitor with and without its readings.
+    scenes.append({QStringLiteral("dialog-audio-chain"), QStringLiteral("2v"), true, [](SceneContext& ctx) {
+        prepareForDialog(ctx);
+        QWidget owner(ctx.window);
+        QMenu menu;
+        registerAudioTools(&menu, ctx.model, &owner);
+        captureDialog(ctx, openFromMenu(menu, QStringLiteral("Audio Chain"), owner),
+                      QStringLiteral("dialog-audio-chain"));
+    }});
+    for (const bool remote : {false, true}) {
+        const QString name = remote ? QStringLiteral("dialog-am-mod-monitor--older-core")
+                                    : QStringLiteral("dialog-am-mod-monitor");
+        scenes.append({name, QStringLiteral("2v"), true, [name, remote](SceneContext& ctx) {
+            OlderCore core;
+            const auto radio = releaseRadio(HPSDRModel::ANVELINAPRO3);
+            ModMonitorApplet applet(remote ? &core.model : radio.get());
+            capturePanel(ctx, name, &applet, kReleasePanelPx);
+        }});
+    }
+    scenes.append({QStringLiteral("dialog-display-panel"), QStringLiteral("2v"), true, [](SceneContext& ctx) {
+        DisplayApplet applet(ctx.model);
+        capturePanel(ctx, QStringLiteral("dialog-display-panel"), &applet, kReleasePanelPx);
+        // Every slider at its end, for the longest value of each row.
+        for (auto* slider : applet.findChildren<QSlider*>()) {
+            const QSignalBlocker quiet(ctx.model);
+            slider->setValue(slider->objectName().contains(QLatin1String("Ref")) ? slider->minimum()
+                                                                                 : slider->maximum());
+        }
+        capturePanel(ctx, QStringLiteral("dialog-display-panel--longest"), &applet, kReleasePanelPx);
+    }});
+}
+
+void appendReleaseWindowScenes(QVector<Scene>& scenes)
+{
+    // The flag's DSP tab in CW: the peak filter's type, width and gain.
+    scenes.append({QStringLiteral("flag-tab--dsp-cw-look"), QStringLiteral("2v"), false, [](SceneContext& ctx) {
+        runWindowScene(ctx, cwDigitalPoses(), 0, {}, [](SceneContext& c) {
+            if (VfoWidget* flag = flagA(c)) { flag->showTab(VfoWidget::Tab::Dsp); }
+            pump(kFinalSettleMs);
+        });
+        if (ctx.failure.isEmpty()) { captureWindow(ctx, QStringLiteral("flag-tab--dsp-cw-look")); }
+    }, true});
+    // And with the peak filter on, which shows those three rows.
+    scenes.append({QStringLiteral("flag-tab--dsp-cw-apf-look"), QStringLiteral("2v"), false, [](SceneContext& ctx) {
+        runWindowScene(ctx, cwDigitalPoses(), 0, {}, [](SceneContext& c) {
+            SliceModel* slice = sliceOnPan(c.window, panIdAt(0));
+            VfoWidget* flag = flagA(c);
+            if (slice == nullptr || flag == nullptr) {
+                c.failure = QStringLiteral("no slice or flag");
+                return;
+            }
+            slice->setApfEnabled(true);
+            flag->showTab(VfoWidget::Tab::Dsp);
+            pump(kFinalSettleMs);
+            auto* gain = flag->findChild<QSlider*>(QStringLiteral("apfFlagGainSlider"));
+            if (gain == nullptr || !gain->isVisible()) {
+                c.failure = QStringLiteral("the peak filter's rows are not shown");
+            }
+        });
+        if (ctx.failure.isEmpty()) { captureWindow(ctx, QStringLiteral("flag-tab--dsp-cw-apf-look")); }
+    }, true});
+    // The wheel tunes the digit under the pointer: 1 kHz lit.
+    scenes.append({QStringLiteral("flag-digit-wheel-look"), QStringLiteral("1"), false, [](SceneContext& ctx) {
+        VfoWidget::setWheelTunesDigits(true);
+        runWindowScene(ctx, defaultPoses(), 0, {}, [](SceneContext& c) {
+            VfoWidget* flag = flagA(c);
+            if (flag == nullptr) {
+                c.failure = QStringLiteral("no flag");
+                return;
+            }
+            const QPoint at = flag->digitBoxForTest(3).center();
+            QWidget* target = flag->childAt(at);
+            if (target == nullptr) { target = flag; }
+            QMouseEvent move(QEvent::MouseMove, QPointF(target->mapFrom(flag, at)), QPointF(flag->mapToGlobal(at)),
+                             Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+            QApplication::sendEvent(target, &move);
+            if (flag->litDigitPlaceForTest() != 3) { c.failure = QStringLiteral("the 1 kHz digit is not lit"); }
+        });
+        if (ctx.failure.isEmpty()) { captureWindow(ctx, QStringLiteral("flag-digit-wheel-look")); }
+        VfoWidget::setWheelTunesDigits(false);
+    }, true});
+    // Messages with a button, in the order the window raises them: shown,
+    // then the button. The startup wait, the longest and the shortest.
+    const struct { const char* name; const char* words; const char* button; } buttoned[] = {
+        {"toast-startup-wait", "Waiting for Shack radio to answer. It connects when the radio is ready.",
+         "Stop waiting"},
+        {"toast-take-transmit", "A program asked to transmit, but nothing is going out because this window does "
+         "not have transmit. Shack PC has transmit.", "Take transmit"},
+        {"toast-undo", "Removed 1 expired entry", "Undo"}};
+    for (const auto& t : buttoned) {
+        const QString name = QString::fromLatin1(t.name);
+        scenes.append({name, QStringLiteral("2v"), false,
+                       [name, words = QString::fromLatin1(t.words),
+                        button = QString::fromLatin1(t.button)](SceneContext& ctx) {
+            runPopupScene(ctx, [&](SceneContext& c) {
+                auto* segment = c.window->findChild<ConnectionSegment*>();
+                if (segment == nullptr) {
+                    c.failure = QStringLiteral("no connection segment");
+                    return;
+                }
+                const bool startup = name == QStringLiteral("toast-startup-wait");
+                if (startup) { segment->setStartupWaitText(QStringLiteral("Waiting for the radio")); }
+                shootToast<StatusToast>(c, name,
+                    QStringLiteral("the window's words and button, raised in its order; no radio is looked for"),
+                    [&] {
+                        auto* toast = new StatusToast(words, ToastSeverity::Info, StatusToast::kUntilClosed, c.window);
+                        toast->show();
+                        toast->setAction(button, [] {});
+                        toast->move(c.window->mapToGlobal(c.window->rect().bottomRight())
+                                    - QPoint(toast->width() + 16, toast->height() + 60));
+                    });
+                if (startup) { segment->setStartupWaitText({}); }
+            });
+        }});
+    }
+    // Text, Text box and Filter display in containers, then the editor on each.
+    scenes.append({QStringLiteral("container-text-items"), QStringLiteral("2v"), false, [](SceneContext& ctx) {
+        const QString name = QStringLiteral("container-text-items");
+        ParityBuilt built;
+        const QVector<ParityBox> boxes = {
+            {QStringLiteral("Words"), DockEdge::Left,
+             {{QString::fromLatin1(ContainerContentRegistry::kPlainTextCreationId), QStringLiteral("Text")},
+              {QString::fromLatin1(ContainerContentRegistry::kTextBoxCreationId), QStringLiteral("Text box")},
+              {QStringLiteral("TEXT"), QStringLiteral("Text readout")}}},
+            {QStringLiteral("Filter display"), DockEdge::Left, {{QStringLiteral("FILTERDISPLAY")}}}};
+        if (!runParityWindow(ctx, boxes, {{DockEdge::Left, kParitySideStripPx}}, built)) { return; }
+        // The window's own feed needs a receiver and blanks the display
+        // without one, so a frame is given here until the pictures are taken.
+        const auto filters = parityItems<FilterDisplayItem>(ctx, built.containers.at(1));
+        if (filters.isEmpty()) {
+            ctx.failure = QStringLiteral("no filter display in its container");
+            return;
+        }
+        const auto feed = [&filters] {
+            constexpr double kDialHz = 7185000.0;
+            constexpr double kSpanHz = 6000.0;
+            FilterDisplayItem::SliceFilterState state;
+            state.sliceIndex = 0;
+            state.mode = DSPMode::LSB;
+            state.vfoHz = kDialHz;
+            state.rxLowHz = -2850;
+            state.rxHighHz = -150;
+            state.filterName = QStringLiteral("2.7K");
+            QVector<float> trace(FilterDisplayItem::kSpectrumPixels);
+            for (int i = 0; i < trace.size(); ++i) {
+                const float hill = std::exp(-std::pow((i - 430) / 60.0F, 2.0F));
+                trace[i] = -118.0F + 5.0F * std::sin(i * 1.7F) + 45.0F * hill;
+            }
+            for (const auto& [meter, item] : filters) {
+                item->presentFrame(trace, trace, kDialHz, kSpanHz, false, true);
+                item->setSliceFilterState(state);
+                meter->invalidatePresentation(item);
+            }
+        };
+        QTimer feeder;
+        QObject::connect(&feeder, &QTimer::timeout, &feeder, feed);
+        feed();
+        feeder.start(20);
+        captureParityWindow(ctx, name);
+        captureParityContainer(ctx, name + QStringLiteral("--words"), built.containers.at(0));
+        captureParityContainer(ctx, name + QStringLiteral("--filter"), built.containers.at(1));
+        feeder.stop();
+        // The right-click menu of the text item, with Edit text.
+        const auto texts = parityItems<TextOverlayItem>(ctx, built.containers.at(0));
+        if (texts.isEmpty()) {
+            ctx.failure = QStringLiteral("no text item in the Words container");
+            return;
+        }
+        MeterWidget* const words = texts.first().first;
+        shootPopup(ctx, name + QStringLiteral("--menu"), [words] { sendContextMenu(words, middleOf(words)); },
+                   {.anchor = globalAt(words, middleOf(words))});
+        const QStringList keys = {QStringLiteral("text"), QStringLiteral("text-box"), QStringLiteral("text-readout")};
+        for (int i = 0; i < keys.size() && ctx.failure.isEmpty(); ++i) {
+            ContainerSettingsDialog* dialog = openParityDialog(ctx, built.containers.at(0));
+            ContentPropertyEditor* editor =
+                dialog != nullptr ? selectParityEntry(ctx, dialog, built.entries.at(0).value(i)) : nullptr;
+            if (editor != nullptr) {
+                const QString stem = name + QStringLiteral("--editor-") + keys.at(i);
+                captureDialog(ctx, dialog, stem);
+                // Every property, which the dialog shows a few rows of.
+                captureParityEditor(ctx, editor, stem + QStringLiteral("-properties"), keys.at(i));
+            }
+            closeParityDialog(dialog);
+            pump(kFinalSettleMs);
+        }
+    }, true});
+    // Three panels in the bottom strip, the first told to keep its width.
+    for (const bool kept : {false, true}) {
+        const QString name = kept ? QStringLiteral("strip-keep-width--on") : QStringLiteral("strip-keep-width--off");
+        scenes.append({name, QStringLiteral("2v"), false, [name, kept](SceneContext& ctx) {
+            sceneProposedEdges(ctx, name, [kept](SceneContext& c) {
+                const QStringList ids = {addMetersContainer(c, DockEdge::Bottom), addBandContainer(c, DockEdge::Bottom),
+                                         addLevelsContainer(c, DockEdge::Bottom)};
+                auto* manager = c.window->findChild<ContainerManager*>();
+                ContainerWidget* first = manager != nullptr ? manager->container(ids.first()) : nullptr;
+                if (kept && first != nullptr) { emit first->keepWidthRequested(first->width()); }
+            });
+            auto* manager = ctx.window->findChild<ContainerManager*>();
+            ContainerWidget* panel = manager != nullptr ? manager->container(QStringLiteral("preview-meters")) : nullptr;
+            if (!ctx.failure.isEmpty() || panel == nullptr) { return; }
+            const auto shootMenu = [&ctx](ContainerWidget* of, const QString& stem) {
+                QMenu menu(ctx.window);
+                of->populateWorkspaceMenu(menu);
+                menu.popup(ctx.window->mapToGlobal(QPoint(40, 40)));
+                captureDialog(ctx, &menu, stem);
+                menu.close();
+            };
+            shootMenu(panel, name + QStringLiteral("--menu"));
+            // A side strip has no width of its own to keep: gray, with the reason.
+            if (ContainerWidget* side = mainPanel(ctx); side != nullptr && !kept) {
+                shootMenu(side, name + QStringLiteral("--menu-side"));
+            }
+        }, true});
+    }
+}
+
+} // namespace
+
+void appendReleaseScenes(QVector<Scene>& scenes, bool setupPages)
+{
+    QVector<Scene> added;
+    appendReleaseSetupScenes(added);
+    appendReleaseTransmitScenes(added);
+    appendReleaseAccessoryScenes(added);
+    appendReleaseWindowScenes(added);
+    for (const Scene& scene : std::as_const(added)) {
+        if (scene.name.startsWith(QLatin1String("dialog-setup-")) == setupPages) { scenes.append(scene); }
+    }
 }
 
 } // namespace NereusSDR::Preview

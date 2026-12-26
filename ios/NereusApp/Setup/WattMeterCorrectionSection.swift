@@ -24,9 +24,6 @@ struct WattMeterCorrectionSection: View {
             ForEach(WattMeterCorrectionModel.bands, id: \.self) { band in
                 row(band)
             }
-            if model.showsDefault {
-                small(WattMeterCorrectionModel.defaultNote, id: "wattMeterCorrection.defaultNote")
-            }
             VStack(alignment: .leading, spacing: 8) {
                 Button(WattMeterCorrectionModel.resetLabel) { model.reset() }
                     .buttonStyle(SetupButtonStyle())
@@ -49,17 +46,15 @@ struct WattMeterCorrectionSection: View {
 
     private func row(_ band: String) -> some View {
         let shown = model.shown(band)
-        return SetupNumberRow(title: band, value: shown ?? WattMeterCorrectionModel.noCorrection,
+        return SetupNumberRow(title: band, value: shown,
                               range: WattMeterCorrectionModel.range, step: WattMeterCorrectionModel.step, unit: "",
                               decimals: WattMeterCorrectionModel.decimals, enabled: model.reason == nil,
                               id: "wattMeterCorrection.\(band)", padTitle: "Watt meter correction, \(band)",
-                              enterWithLate: { typed, late in await model.enter(band, typed, onLateOutcome: late) },
-                              unsetText: shown == nil ? WattMeterCorrectionModel.defaultText : nil) {
+                              enterWithLate: { typed, late in await model.enter(band, typed, onLateOutcome: late) }) {
             model.set(band, $0)
         }
         .spokenAsGreyed(model.reason, label: band,
-                        value: shown.map { SetupNumberRow.text($0, decimals: WattMeterCorrectionModel.decimals, unit: "") }
-                            ?? WattMeterCorrectionModel.defaultText,
+                        value: SetupNumberRow.text(shown, decimals: WattMeterCorrectionModel.decimals, unit: ""),
                         id: "wattMeterCorrection.\(band)")
     }
 

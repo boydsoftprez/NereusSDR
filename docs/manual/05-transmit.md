@@ -75,10 +75,15 @@ PTT uses the flag's slice. Check the actual flag, holder and station wiring
 before relying on a physical PTT; a shared receiver view does not determine
 that target.
 
-If NereusSDR or the Core stalls for more than a quarter of a second, a press of
-the radio's own PTT that is already over when it catches up does not key. If
-you are still holding PTT, it keys then. This covers the radio's own PTT only:
-a CAT or TCI command or a controller button can still act late after a stall.
+If NereusSDR or the Core stalls for more than a quarter of a second, a press
+that is already over when it catches up does not key. If you are still holding
+it, it keys then. Letting go always unkeys at once. This covers the radio's own
+PTT, a foot switch on a serial port, MIDI and USB controller buttons and
+pedals, deck keys, a front panel, the space bar and the transmit hot keys. A
+key that switches MOX, TUNE, two-tone or VOX on and off can turn it off after a
+stall, but not on: press it again. A CW or voice message key pressed during the
+stall sends nothing. VOX does not key on sound from during the stall. A CAT or
+TCI command can still act late, and so can a click on a button in the window.
 This rule has not been tried on a radio.
 
 ## Set drive and read the meters
@@ -114,7 +119,8 @@ Which limit applies to TUNE and 2-Tone follows their drive source. **Use
 Drive Slider** takes the RF Power limit, **Use Tune Slider** takes the Tune
 limit, and **Use Fixed Drive** takes neither, so TUNE and 2-Tone on fixed
 drive ignore the limits. During a PA gain calibration
-the Tune limits cannot be set.
+the Tune limits cannot be set, and **Tune Pwr** shows the highest power the
+run goes to on that band, not the power of each step.
 
 ## Choose the TUNE drive source and transmit attenuation
 
@@ -187,11 +193,13 @@ arriving. The button then reads **TUNING...**, and the next press of **TUNE**
 tries pulses again. With protection off, or at a power too low for it to act
 on, TUNE keeps pulsing.
 
-<!-- LAST PASS: tuner cycles -->
-A tuner that starts TUNE itself, such as a Tuner Genius XL, gets pulses too. A
-tuner that tunes on your carrier, such as an HF-Auto, sees the pulses. If your
-tuner cannot find a match on them, turn **Pulsed tune** off before you start
-it.
+TUNE sends pulses only when a person presses it. When a Tuner Genius XL starts
+a tune cycle, or a tuner or amplifier asks NereusSDR to tune the way it asks a
+FlexRadio, it gets a steady carrier and the button reads **TUNING...**. If a
+Tuner Genius XL starts to tune while your own TUNE is pulsing, that TUNE stays
+steady until it ends. An HF-Auto does not start TUNE: it tunes on your carrier
+and sees the pulses. If it cannot find a match on them, turn **Pulsed tune**
+off before you start it.
 
 Pulsed tune has not been keyed into a dummy load or an antenna.
 

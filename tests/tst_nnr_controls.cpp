@@ -100,6 +100,8 @@ private slots:
     void choosingAnotherModelAsksToTryAgainOnce();
     void remoteWindowsNameTheCoreComputer();
     void measuredWarningRetainsSelectionAndOffersExplicitActions();
+    void useStandardKeepsACwChoiceOnACwModel();
+    void theModelsLineWraps();
     void wrappedDiagnosticsRemainReadable();
 };
 
@@ -232,6 +234,53 @@ void TestNnrControls::measuredWarningRetainsSelectionAndOffersExplicitActions()
     SliceModel other(1);
     controls.bindSlice(&other);
     QVERIFY(!row->isVisibleTo(&controls));
+}
+
+void TestNnrControls::useStandardKeepsACwChoiceOnACwModel()
+{
+    SliceModel slice(0);
+    slice.setNnrModelSlot(3);
+    slice.setActiveNr(NrSlot::NNR);
+    NnrDiagnostics runtime;
+    runtime.available = true;
+    runtime.ready = true;
+    runtime.running = true;
+    runtime.modelAvailable = {true, true, true, true};
+    slice.updateNnrDiagnostics(runtime);
+    NnrControls controls(nullptr, &slice, NnrControls::Presentation::Compact);
+    const QString warning = QStringLiteral("Receiver A: receive processing is falling behind.");
+    QVERIFY(slice.applyStationNnrDiagnostic("nnrLoadWarning", warning));
+    auto* standard = control<QPushButton>(controls, "nnrUseStandardButton");
+    QVERIFY(standard->isEnabled());
+    standard->click();
+    QCOMPARE(slice.nnrModelSlot(), 2);
+    // CW Standard is already the standard model: nothing more to offer.
+    QVERIFY(!standard->isVisibleTo(&controls));
+
+    // With no CW Standard loaded, a CW choice has no standard to go to.
+    slice.setNnrModelSlot(3);
+    runtime.modelAvailable = {true, true, false, true};
+    slice.updateNnrDiagnostics(runtime);
+    QVERIFY(!standard->isVisibleTo(&controls));
+}
+
+// Four models and the one in use are one long line; it wraps instead of
+// widening the popup.
+void TestNnrControls::theModelsLineWraps()
+{
+    SliceModel slice(0);
+    NnrDiagnostics runtime;
+    runtime.modelAvailable = {true, true, true, true};
+    slice.updateNnrDiagnostics(runtime);
+    NnrControls controls(nullptr, &slice, NnrControls::Presentation::Compact);
+    controls.ensurePolished();
+    auto* models = control<QLabel>(controls, "nnrModelsReadback");
+    QVERIFY(models->text().contains(QStringLiteral("CW Premium")));
+    QVERIFY(models->wordWrap());
+    const int line = models->fontMetrics().horizontalAdvance(models->text());
+    QVERIFY2(models->minimumSizeHint().width() < line,
+             qPrintable(QStringLiteral("%1 of %2").arg(models->minimumSizeHint().width()).arg(line)));
+    QVERIFY(models->heightForWidth(line / 2) > models->fontMetrics().height());
 }
 
 // R-R3-40: while the Core holds the receiver below the saved choice, the

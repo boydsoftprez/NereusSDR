@@ -17,11 +17,24 @@ struct PulsedTuneAndAmpTests {
     @Test("the line says what one pulse takes and whether it fits; one that just fills its time fits")
     func fit() {
         let start = PulsedTune()
-        #expect(start.fits)
+        #expect(start.steadyReason == nil)
         #expect(start.figures == "One pulse takes 43.00 ms (25.00 ms on, 18 ms of ramps) of the 100.00 ms it has.")
-        #expect(PulsedTune(on: true, rate: 10, onPercent: 82, rampMs: 9).fits)
-        #expect(!PulsedTune(on: true, rate: 10, onPercent: 83, rampMs: 9).fits)
-        #expect(!PulsedTune(on: true, rate: 50, onPercent: 25, rampMs: 9).fits)
+        #expect(PulsedTune(on: true, rate: 10, onPercent: 82, rampMs: 9).steadyReason == nil)
+        #expect(PulsedTune(on: true, rate: 10, onPercent: 83, rampMs: 9).steadyReason == PulsedTune.doesNotFitText)
+        #expect(PulsedTune(on: true, rate: 50, onPercent: 25, rampMs: 9).steadyReason == PulsedTune.doesNotFitText)
+    }
+
+    @Test("an on time under what the radio needs to read its SWR says so, with the radio's own number")
+    func tooShort() {
+        let words = "The on time is too short. This radio needs 8 ms to read the SWR, so TUNE sends a steady carrier."
+        #expect(PulsedTune(on: true, rate: 10, onPercent: 7, minOnMs: 8).steadyReason == words)
+        #expect(PulsedTune(on: true, rate: 10, onPercent: 8, minOnMs: 8).steadyReason == nil)
+        #expect(PulsedTune(on: true, rate: 10, onPercent: 4, minOnMs: 4).steadyReason == nil)
+        // 1000 / 15 x 12 % is a hair under 8 ms as the Core counts it.
+        #expect(PulsedTune(on: true, rate: 15, onPercent: 12, minOnMs: 8).steadyReason == words)
+        // Not fitting comes first, as on the desktop; no radio asks for nothing.
+        #expect(PulsedTune(on: true, rate: 50, onPercent: 30, minOnMs: 8).steadyReason == PulsedTune.doesNotFitText)
+        #expect(PulsedTune(on: true, rate: 10, onPercent: 1).steadyReason == nil)
     }
 
     @Test("the option and its numbers follow the Core, are held to their ranges and are written one by one")
@@ -48,8 +61,17 @@ struct PulsedTuneAndAmpTests {
         #expect(await written(station, "pulsedTuneRampMs") == .i64(12))
         await station.deliver(.delta(.init(key: "transmit", properties: [
             .init(ordinal: 126, name: "tunePulsing", value: .bool(true)),
+            .init(ordinal: 127, name: "pulsedTuneMinOnMs", value: .i64(8)),
         ])))
-        #expect(await settle { transmit.tunePulsing })
+        #expect(await settle { transmit.tunePulsing && transmit.pulsedTune.minOnMs == 8 })
+        #expect(PulsedTune.tuneLabel(tuning: true, pulsing: transmit.tunePulsing) == "PULSING...")
+        #expect(PulsedTune.tuneLabel(tuning: false, pulsing: transmit.tunePulsing) == "TUNE")
+        // The Core turns this TUNE steady while it is on.
+        await station.deliver(.delta(.init(key: "transmit", properties: [
+            .init(ordinal: 126, name: "tunePulsing", value: .bool(false)),
+        ])))
+        #expect(await settle { !transmit.tunePulsing })
+        #expect(PulsedTune.tuneLabel(tuning: true, pulsing: transmit.tunePulsing) == "TUNE")
         await model.disconnect()
     }
 
@@ -102,7 +124,39 @@ struct PulsedTuneAndAmpTests {
         await model.disconnect()
     }
 
+    @Test("AMP says what it is for with the pins there, and only its reason without a radio or without pins")
+    func ampNotes() async throws {
+        let (model, station) = try await connected([TransmitModel.ampCapability: .int(1)])
+        let transmit = model.main.transmit
+        await radio(station, [("outputAmpInUse", true), ("outputAmpOn", true)])
+        #expect(await settle { transmit.ampPinsReason == nil && transmit.ampPinsOn })
+        #expect(notes(transmit, about: TransmitModel.ampPinsText, reason: nil))
+        await radio(station, [("transmitting", true)])
+        #expect(await settle { notes(transmit, about: TransmitModel.ampPinsText, reason: TransmitModel.onAirText) })
+        await radio(station, [("transmitting", false)])
+        // The radio drops while AMP is on.
+        await ModesTabBindingTests.deliverCapabilities(station, model: model, ["radioConnected": .bool(false)])
+        #expect(await settle { notes(transmit, about: nil, reason: TransmitModel.ampPinsNoRadioText) })
+        transmit.toggleAmpPins()
+        await TransmitScreenTests.barrier(model, station)
+        #expect(!station.messages.contains { TransmitScreenTests.invoke($0)?.verb == TransmitModel.ampVerb })
+        // Another radio, with no pins to tick.
+        await ModesTabBindingTests.deliverCapabilities(station, model: model, ["radioConnected": .bool(true)])
+        let json = try #require(ModesTabBindingTests.catalogueJSON(
+            ModesTabBindingTests.anan, board: ["outputPins": false], removing: [], removingFromBoard: []))
+        await station.deliver(.delta(.init(key: "catalog", properties: [
+            .init(ordinal: 0, name: "json", value: .utf8(json)), .init(ordinal: 1, name: "revision", value: .i64(2)),
+        ])))
+        await radio(station, [("outputAmpInUse", false), ("outputAmpOn", false)])
+        #expect(await settle { notes(transmit, about: nil, reason: TransmitModel.ampPinsAbsentText) })
+        await model.disconnect()
+    }
+
     // MARK: Inside
+
+    private func notes(_ transmit: TransmitModel, about: String?, reason: String?) -> Bool {
+        transmit.ampPinsNotes.about == about && transmit.ampPinsNotes.reason == reason
+    }
 
     private func connected(_ capabilities: [String: MirrorValue]) async throws -> (AppModel, FakeStation) {
         let station = try FakeStation(additions: [.remoteTx])

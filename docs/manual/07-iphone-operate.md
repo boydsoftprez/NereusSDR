@@ -186,7 +186,7 @@ The **Limit** row under the two sliders is for the band you transmit on. Its **R
 
 ### Switch your amplifier with AMP
 
-**AMP** sits beside **TUNE** on the TX panel. It lets the output pins ticked for an amplifier switch, or not, and turns amber while on. It keys nothing and is locked while the radio is on the air. You tick the pins in NereusSDR on a computer, under **Setup > Hardware Config > OC Outputs**; the phone has no page for them. Until a pin is ticked, or on an older Core, **AMP** is grayed out and says why. See [AMP on the desktop](17-hardware-antennas-calibration.md#switch-an-amplifier-with-amp).
+**AMP** sits beside **TUNE** on the TX panel. It lets the output pins ticked for an amplifier switch, or not, and turns amber while on. It keys nothing and is locked while the radio is on the air. You tick the pins in NereusSDR on a computer, under **Setup > Hardware Config > OC Outputs** (**Hermes Lite Control** on a Hermes Lite 2); the phone has no page for them. Until a pin is ticked, or on an older Core, **AMP** is grayed out and says why. See [AMP on the desktop](17-hardware-antennas-calibration.md#switch-an-amplifier-with-amp).
 
 ### Pulsed tune
 

@@ -1418,6 +1418,8 @@
 //   2026-12-05 - J.J. Boyd (KG4VCF), rotor other-programs plan Task 1: the window's
 //                PstRotatorListener, made at startup and handed to Setup > Rotor. AI-assisted
 //                implementation via Anthropic Claude Code (Opus 5.5).
+//   2026-12-25 - Stop waiting also ends a connection already under way.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - Auto-connect keeps trying a radio that is still booting
 //                 for 60 s (StartupRadioWait) and says that it is waiting.
 //                 Idea by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF), AI-assisted
@@ -1792,6 +1794,7 @@ warren@wpratt.com
 #include "core/accessories/UsbBcdOutput.h"
 #include "core/accessories/WaveNodeUsb.h"
 #include "gui/hotkeys/HotKeyStateFeed.h"
+#include "gui/hotkeys/HeldLoopWatch.h"
 #include "gui/hotkeys/HotKeyDispatcher.h"
 #include "gui/hotkeys/KeyboardRouter.h"
 #include "gui/hotkeys/MainWindowHotKeyTargets.h"
@@ -2629,9 +2632,9 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
         }
         showToast(message, ToastSeverity::Warning, 8000);
     });
-    // The operator chose Disconnect.
+    // The operator chose Disconnect, which ends the connection itself.
     connect(m_radioModel, &RadioModel::radioDisconnectRequested, this,
-            &MainWindow::stopStartupRadioWait);
+            &MainWindow::leaveStartupRadioWait);
 
     // autoConnectAmbiguous — multiple radios have AutoConnect = true.
     // The most-recently-connected MAC was chosen; post a 6-second advisory
@@ -5061,6 +5064,7 @@ void MainWindow::wireRemoteTransmitMeters()
     // txCfcCompression stream while it is shown; a Core that does not keep
     // it (txReadingsVersion 0) is named as the reason.
     if (m_txApplet) {
+        m_txApplet->followStationSwr(state);
         m_txApplet->setStationCfcBarChart([this](bool wanted) {
             if (m_stationClient) {
                 m_stationClient->setCfcCompressionWanted(wanted);
@@ -12148,6 +12152,16 @@ void MainWindow::buildUI()
     // can't drop a key made since.
     connect(m_radioModel, &RadioModel::transmitKeyWentOff,
             m_hotKeyDispatcher.get(), &HotKeyDispatcher::onTransmitWentOff);
+    connect(m_radioModel, &RadioModel::stopAllTxRequested,
+            m_hotKeyDispatcher.get(), &HotKeyDispatcher::dropOldHolds);
+    // Transmit presses made while this window was held up. Only in the
+    // application, as for real devices: a test holds its loop up all the time.
+    m_heldLoopWatch = std::make_unique<HeldLoopWatch>();
+    m_hotKeyDispatcher->setOldPressCheck(
+        [watch = m_heldLoopWatch.get()] { return watch->pressMayBeOld(); });
+    if (DeviceInput::realDevicesAllowed()) {
+        m_heldLoopWatch->start();
+    }
     // Before ArrangeHoldFilter below. Qt calls the last installed application
     // filter first, and that filter must see each key before the router eats it.
     m_keyboardRouter = std::make_unique<KeyboardRouter>(
@@ -18642,6 +18656,8 @@ StatusToast* MainWindow::showToast(const QString& message,
         });
         restackToasts();
     });
+    // Its button comes after it shows, and may make it taller.
+    connect(toast, &StatusToast::heightChanged, this, &MainWindow::restackToasts);
     m_toasts.append(toast);
     toast->show();
     restackToasts();
@@ -24914,6 +24930,17 @@ void MainWindow::endStartupRadioWait()
 void MainWindow::stopStartupRadioWait()
 {
     if (!m_startupWait) { return; }
+    leaveStartupRadioWait();
+    // The wait may have found the radio and be connecting to it already.
+    if (m_radioModel->connectionState() != ConnectionState::Connected) {
+        m_radioModel->disconnectFromRadio();
+    }
+}
+
+// Ends the wait and leaves the connection alone.
+void MainWindow::leaveStartupRadioWait()
+{
+    if (!m_startupWait) { return; }
     qCInfo(lcConnection) << "Startup: the operator ended the wait for" << m_startupWaitKey;
     m_radioModel->setAutoConnectInProgress(false);
     endStartupRadioWait();
@@ -24925,7 +24952,7 @@ void MainWindow::setStartupRadioWaitText(const QString& text)
     m_startupWaitText = text;
     if (m_startupWaitToast) { m_startupWaitToast->close(); }
     if (m_titleBar) {
-        m_titleBar->connectionSegment()->setRemoteStatusText(
+        m_titleBar->connectionSegment()->setStartupWaitText(
             text.isEmpty() ? QString() : tr("Waiting for the radio"));
     }
     if (!text.isEmpty()) {

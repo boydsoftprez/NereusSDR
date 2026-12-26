@@ -191,7 +191,7 @@ final class AppModel: ObservableObject {
     /// while one goes (Level Cal 2).
     lazy var levelCal = LevelCalModel(store: mirror, commands: commands, slices: main.slices)
     /// Setup > PA > Watt Meter's correction for each band.
-    lazy var wattMeter = WattMeterCorrectionModel(store: mirror, settings: settings)
+    lazy var wattMeter = WattMeterCorrectionModel(store: mirror, settings: settings, catalogFeed: main.catalogFeed)
     lazy var setupControls: SetupControlDispatcher = {
         let dispatcher = SetupControlDispatcher(
             store: mirror, feed: setupFeed, settings: settings, commands: commands,
@@ -213,6 +213,16 @@ final class AppModel: ObservableObject {
             default: range = nil
             }
             return range.map { SetupDescription.Range(minimum: $0.min, maximum: $0.max, step: $0.step) }
+        }
+        // NR1's and ANF's Gain and Leak, in the desktop's units.
+        dispatcher.catalogueScale = { [weak catalogFeed = main.catalogFeed] property in
+            let slots = catalogFeed?.catalog?.noiseReduction?.slots ?? [:]
+            for controls in slots.values {
+                for control in controls where control.property == property {
+                    if case .slider(let slider) = control.kind { return slider.scale }
+                }
+            }
+            return nil
         }
         // What Spectrum Defaults' Size and Hz/bin Target show while Sizing
         // has another control in charge (description 28).

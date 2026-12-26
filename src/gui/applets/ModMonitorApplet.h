@@ -31,6 +31,9 @@
 //   2026-12-25   A remote window says why it has no readings outside AM, SAM
 //                and DSB. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                Claude Code.
+//   2026-12-26   The trace costs no more than the panel is wide, and goes
+//                blank after a transmission. J.J. Boyd (KG4VCF), AI-assisted
+//                via Anthropic Claude Code.
 // =================================================================
 #pragma once
 
@@ -64,6 +67,10 @@ public:
     /// Words over the empty graticule, in either look; "" for none.
     void setMessage(const QString& message);
     QString message() const { return m_message; }
+    /// Test seams: how often it painted, and the points and bars the trace
+    /// took in the last paint.
+    int paintsForTest() const { return m_paints; }
+    int piecesDrawnForTest() const { return m_piecesDrawn; }
     QSize sizeHint() const override { return {240, 96}; }
     QSize minimumSizeHint() const override { return {120, 60}; }
 protected:
@@ -75,6 +82,8 @@ private:
     double m_posFlash{125.0};
     double m_negFlash{95.0};
     bool   m_vintage{false};
+    int    m_paints{0};
+    int    m_piecesDrawn{0};
 };
 
 class ModMonitorApplet : public AppletWidget {
@@ -101,6 +110,7 @@ public:
     bool negFlasherLitForTest() const noexcept { return m_negLit; }
     /// Test seam: one refresh, as the timer's.
     void tickForTest() { tick(); }
+    void stopTimerForTest() { m_timer.stop(); }
     /// Test seam: what the applet shows.
     struct DisplayForTest {
         double posBar{0.0};
@@ -150,6 +160,7 @@ private:
     void updateRemoteAvailability();
     // A remote window: the source this applet watches on the Core (-1 none).
     void watchOnCore(int source);
+    void darkenFlashers();
     void setLamp(QLabel* lamp, const QString& text, const char* bg, const char* fg, const char* border);
 
     Source  m_source{Source::TxIq};

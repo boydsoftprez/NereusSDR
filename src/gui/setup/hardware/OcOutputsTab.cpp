@@ -8,6 +8,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - The TX pin actions and Penny Ext Control wait on the air as
+//                the transmit pins do. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - "Switch by hand" or "Follow the band" for the Anvelina's DX
 //                outputs. Idea by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
@@ -289,10 +292,23 @@ void OcOutputsTab::setTransmitPinsPermitted(bool permitted, const QString& reaso
     }
 }
 
+void OcOutputsTab::setResetsPermitted(bool permitted, const QString& reason)
+{
+    if (m_hfTab) { m_hfTab->setResetPermitted(permitted, reason); }
+    if (m_swlTab) { m_swlTab->setResetPermitted(permitted, reason); }
+}
+
 void OcOutputsTab::setPinActionsPermitted(bool permitted, const QString& reason)
 {
     if (m_hfTab) {
         m_hfTab->setPinActionsPermitted(permitted, reason);
+    }
+}
+
+void OcOutputsTab::setPennyExtCtrlPermitted(bool permitted, const QString& reason)
+{
+    if (m_hfTab) {
+        m_hfTab->setPennyExtCtrlPermitted(permitted, reason);
     }
 }
 

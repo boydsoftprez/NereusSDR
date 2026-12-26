@@ -18,6 +18,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26: The startup wait and the rates keep clear of the profile
+//                 badge. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-12-12: Reserve room for the disconnected prompt and profile badge.
 //                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-04-20 — Ported/adapted in C++20/Qt6 for NereusSDR by J.J. Boyd
@@ -188,6 +191,16 @@ public:
 
     QSize sizeHint() const override;
     bool showsDisconnectedPrompt() const;
+    // This window's own wait for its radio at startup; empty ends it.
+    void setStartupWaitText(const QString& text);
+    // A line that has to be read whole: the title bar makes room for it.
+    bool needsWholeLine() const;
+    // The profile badge floats over the segment from this x on; -1: it does
+    // not. What is drawn is shortened to end before it.
+    void setCoveredFrom(int x);
+    int coveredFrom() const { return m_coveredFrom; }
+    // The last x drawn on, for tests; set by paintEvent.
+    int textRightForTest() const { return m_textRight; }
 
 public slots:
     // Throttled activity tick — nudges a repaint so the pulse looks "live".
@@ -249,6 +262,9 @@ private:
     mutable int m_lastRttX2{0};
     mutable int m_lastPipX1{0};
     mutable int m_lastPipX2{0};
+    int  m_textRight{0};
+    int  m_coveredFrom{-1};
+    bool m_startupWait{false};
 };
 
 // TitleBar — thin 32 px host strip at the top of the main window.
@@ -339,6 +355,8 @@ private:
     int segmentWidthSideBySide() const;
     // Chooses side by side or stacked from the room the header has.
     void updateVolumeForm();
+    // Tells the segment how much of it the profile badge covers.
+    void updateBadgeCover();
     void setVolumeStacked(bool stacked);
     QPushButton*        m_featureBtn{nullptr};
     QLabel*             m_utcLabel{nullptr};

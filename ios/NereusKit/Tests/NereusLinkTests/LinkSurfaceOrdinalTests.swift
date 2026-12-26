@@ -237,8 +237,15 @@ import Testing
         let classes = try #require(try Self.surface()["mirrorClasses"] as? [String: Any])
         let radio = try #require(classes["RadioModel"] as? [String: Any])
         let properties = try #require(radio["properties"] as? [[String: Any]])
-        #expect(properties.count == 50)
-        #expect(properties.compactMap { ($0["ordinal"] as? NSNumber)?.intValue }.sorted() == Array(0..<50))
+        #expect(properties.count == 53)
+        #expect(properties.compactMap { ($0["ordinal"] as? NSNumber)?.intValue }.sorted() == Array(0..<53))
+        // The AMP button's two, which the phone reads, after the DX output byte, which it does not.
+        for (ordinal, name) in [(51, "outputAmpInUse"), (52, "outputAmpOn")] {
+            let property = try #require(properties.first { $0["name"] as? String == name })
+            #expect((property["ordinal"] as? NSNumber)?.intValue == ordinal, "\(name)")
+            #expect(property["kind"] as? String == "bool", "\(name)")
+            #expect(property["direction"] as? String == "outbound", "\(name)")
+        }
         // The PA gain calibration's state, which the phone does not read.
         let calibration = try #require(properties.first { $0["name"] as? String == "paGainCalibration" })
         #expect(calibration["kind"] as? String == "utf8")

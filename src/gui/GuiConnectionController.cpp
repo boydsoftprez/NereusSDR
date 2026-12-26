@@ -28,6 +28,8 @@
 // 2026-12-25: A window started with --station for a Core that is not saved
 // connects with the command line's options. J.J. Boyd (KG4VCF), AI-assisted
 // via Anthropic Claude Code.
+// 2026-12-25: A radio forgotten or edited while Connect asks it what it is
+// stays forgotten. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 #include "gui/GuiConnectionController.h"
 #include "gui/ScopedChildWidget.h"
@@ -1054,6 +1056,7 @@ void GuiConnectionController::askThenConnectRadio(const RadioInfo& radio)
     m_selector->setNotice(tr("Asking the radio at %1 what it is.").arg(radio.address.toString()));
     const quint64 request = m_request;
     const quint64 generation = m_sessions.generation();
+    m_askingRadioMac = radio.macAddress;
     // Owned by the window's model: a window replaced meanwhile takes it along.
     auto* check = new RadioIdentityCheck(m_discovery, radio, m_sessions.window()->radioModel());
     // Another Connect, a Disconnect or another window ends this attempt.
@@ -1066,6 +1069,7 @@ void GuiConnectionController::askThenConnectRadio(const RadioInfo& radio)
         [this, check, request, current](const RadioInfo& info) {
             check->deleteLater();
             if (!current()) { return; }
+            m_askingRadioMac.clear();
             const QScopedValueRollback<quint64> executing(m_executingConnectRequest, request);
             m_selector->setNotice({});
             connectRadio(info);
@@ -1074,10 +1078,19 @@ void GuiConnectionController::askThenConnectRadio(const RadioInfo& radio)
     connect(check, &RadioIdentityCheck::failed, this, [this, check, current](const QString& reason) {
         check->deleteLater();
         if (!current()) { return; }
+        m_askingRadioMac.clear();
         m_selector->setNotice(reason);
         refresh();
     });
     check->start();
+}
+
+void GuiConnectionController::stopAskingRadio(const QString& mac)
+{
+    if (mac.isEmpty() || mac != m_askingRadioMac) { return; }
+    m_askingRadioMac.clear();
+    ++m_request;   // askThenConnectRadio() drops an answer to an older request
+    cancelSelectorDismissal();
 }
 
 void GuiConnectionController::disconnectCurrent()
@@ -1152,6 +1165,7 @@ void GuiConnectionController::editRadio(const QString& mac)
     }
     if (editor.exec() != QDialog::Accepted) { return; }
     const RadioInfo radio = editor.result();
+    stopAskingRadio(mac);
     AppSettings& settings = AppSettings::instance();
     if (!mac.isEmpty() && radio.macAddress != mac) { settings.forgetRadio(mac); m_radios.remove(mac); }
     settings.saveRadio(radio, editor.pinToMac(), editor.autoConnect());
@@ -1171,6 +1185,7 @@ void GuiConnectionController::forgetTarget(const QString& key)
     } else if (key.startsWith(QLatin1String("radio:"))) {
         const QString mac = key.mid(6);
         stopStartupRadioWait();
+        stopAskingRadio(mac);
         AppSettings::instance().forgetRadio(mac);
         if (!AppSettings::instance().save()) { m_selector->setNotice(tr("The updated radio list could not be saved.")); return; }
         m_radios.remove(mac);

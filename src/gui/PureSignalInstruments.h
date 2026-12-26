@@ -7,6 +7,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - The compact readings keep clear of their border.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-13 - Reflow the applet feedback row. J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-11-03 - Extract unchanged track/fill/marker painting operations for
 //                 the optional bar Instrument face. J.J. Boyd (KG4VCF),
@@ -159,7 +161,7 @@ public:
     {
         setObjectName(prefix + QStringLiteral("Instruments"));
         auto* root = new QVBoxLayout(this);
-        root->setContentsMargins(compact ? 0 : 16, compact ? 0 : 16, compact ? 0 : 16, compact ? 0 : 16);
+        root->setContentsMargins(compact ? kCompactMargins : QMargins(16, 16, 16, 16));
         root->setSpacing(compact ? 7 : 12);
         auto label = [this, &prefix](const QString& suffix, int px, bool strong = false) {
             auto* item = new QLabel(this);
@@ -219,6 +221,7 @@ public:
         // Give the scale enough width for all five tick labels beside the
         // live reading. Keep the full-size Bench on its own layout.
         layout()->setSpacing(compact ? 1 : 7);
+        layout()->setContentsMargins(compact ? kDockMargins : kCompactMargins);
         m_feedbackRow->setDirection(compact ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
         m_feedback->setWordWrap(!compact);
         m_meter->setMinimumWidth(compact ? 165 : 0);
@@ -272,6 +275,9 @@ public:
         if (m_legacyInfo13) { m_legacyInfo13->setText(QStringLiteral("Legacy info[13]  %1").arg(available ? QString::number(status.dogCount) : QStringLiteral("–"))); }
     }
 private:
+    // Between the readings and the border drawn around them.
+    static constexpr QMargins kCompactMargins{8, 6, 8, 6};
+    static constexpr QMargins kDockMargins{5, 3, 5, 3};
     bool m_compact{false};
     QLabel* m_correction;
     QLabel* m_classification;

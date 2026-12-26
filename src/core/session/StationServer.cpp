@@ -2349,6 +2349,13 @@ QString ocKeyItem(const QStringList& parts)
     return nested && parts.size() > 4 ? parts[4] : parts[3];
 }
 
+// hardware/<mac>/oc/amp/{rx,tx}/...: a tick under Amp pins.
+bool isAmpPinTickKey(const QString& rawKey)
+{
+    const QStringList parts = rawKey.toLower().split(QLatin1Char('/'));
+    return parts.size() > 5 && !ocKeyItem(parts).isEmpty() && parts[3] == QLatin1String("amp");
+}
+
 bool isTransmitHardwareKey(const QString& rawKey)
 {
     const QString key = rawKey.toLower();
@@ -7551,6 +7558,28 @@ void StationServer::onTransportText(SessionTransport* transport, const QByteArra
                 break;
             }
         }
+        // A band's power limit and the band's tune power can raise the power
+        // TUNE and MOX send, so they need transmit permission as the same
+        // settings do when written (takesTransmitSettingsOnAir): a
+        // receive-only Core takes them from a peer offered its transmit
+        // settings.
+        if ((message.commandVerb == "setPowerLimit"
+             || message.commandVerb == "setTunePowerForTxBand")
+            && !m_radioModel.isNull()) {
+            QString refusal;
+            if (m_radioModel->receiveOnlyStationPolicy()) {
+                if (!transmitSettingsOffered(peerKey(transport))) {
+                    refusal = QString::fromLatin1(kReceiveOnlyTransmitReason);
+                }
+            } else if (const TxDecision decision = txDecisionFor(transport); !decision.permitted) {
+                refusal = decision.refusal.text;
+            }
+            if (!refusal.isEmpty()) {
+                send(transport, SessionMessages::commandResult(
+                    message.commandVerb, message.commandId, false, refusal, {}));
+                break;
+            }
+        }
         // Level Cal (radioHardwareVersion 12): the calibration run retunes
         // a slice, switches the preamp and step attenuator and rewrites the
         // station's calibration, so it is for a paired device, and it
@@ -9962,9 +9991,10 @@ void StationServer::handleSettingsWrite(SessionTransport* transport,
             const QVariant restored = m_settings.value(key);
             qCInfo(lcStation) << "Refused remote settings write" << key << ":"
                               << decision.refusal.code;
-            send(transport, SessionMessages::settingsReject(key, restored.isValid(),
-                                                            restored.toString(),
-                                                            decision.refusal.text));
+            const QString held = ampPinTickRefusal(key);
+            send(transport, SessionMessages::settingsReject(
+                key, restored.isValid(), restored.toString(),
+                held.isEmpty() ? decision.refusal.text : held));
             return;
         }
     }
@@ -10339,9 +10369,10 @@ void StationServer::handleSettingsRemove(SessionTransport* transport, const Sess
             const QVariant restored = m_settings.value(key);
             qCInfo(lcStation) << "Refused remote settings remove" << key << ":"
                               << decision.refusal.code;
-            send(transport, SessionMessages::settingsReject(key, restored.isValid(),
-                                                            restored.toString(),
-                                                            decision.refusal.text));
+            const QString held = ampPinTickRefusal(key);
+            send(transport, SessionMessages::settingsReject(
+                key, restored.isValid(), restored.toString(),
+                held.isEmpty() ? decision.refusal.text : held));
             return;
         }
     }
@@ -14661,6 +14692,12 @@ bool StationServer::receiveOnlyRefusesKey(SessionTransport* transport,
     return !(isTransmitSettingKeyAcceptedOffAir(key) && transmitSettingsOffered(transport));
 }
 
+QString StationServer::ampPinTickRefusal(const QString& key) const
+{
+    return m_radioModel && isAmpPinTickKey(key) ? m_radioModel->ampPinTicksHeldReason()
+                                                : QString();
+}
+
 QString StationServer::transmitSettingOnAirRefusal(const QString& key) const
 {
     QString reason;
@@ -14681,6 +14718,11 @@ QString StationServer::transmitSettingOnAirRefusal(const QString& key) const
         && m_radioModel) {
         m_radioModel->stationOnAirRefusal(&reason);
         return reason;
+    }
+    // A calibration holds the amp pins off, at its prompts too: no tick,
+    // receive or transmit, is taken away until it lets go.
+    if (const QString held = ampPinTickRefusal(key); !held.isEmpty()) {
+        return held;
     }
     if (m_radioModel.isNull() || !isTransmitSettingKeyAcceptedOffAir(key)) {
         return reason;

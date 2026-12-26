@@ -1005,6 +1005,26 @@ private slots:
         QCOMPARE(t().keyHolds, (QList<bool>{true, false}));
     }
 
+    // Its press is a toggle: one made while the window was held up never keys,
+    // and may still let go.
+    void stayOnAnOldPressOnlyLetsGo()
+    {
+        bool old = true;
+        m_dispatcher->setOldPressCheck([&old] { return old; });
+        deviceBindings().setRc28TxStaysOn(true);
+        host().onDeviceEvent(DeviceId::Rc28, down("tx"));
+        host().onDeviceEvent(DeviceId::Rc28, up("tx"));
+        old = false;
+        m_dispatcher->onOldHoldTimer();
+        QCOMPARE(t().keyHolds.size(), 0);
+        host().onDeviceEvent(DeviceId::Rc28, down("tx"));
+        host().onDeviceEvent(DeviceId::Rc28, up("tx"));
+        QCOMPARE(t().keyHolds, QList<bool>{true});
+        old = true;
+        host().onDeviceEvent(DeviceId::Rc28, down("tx"));
+        QCOMPARE(t().keyHolds, (QList<bool>{true, false}));
+    }
+
     void stayOnIsOnlyTheRc28s()
     {
         deviceBindings().setRc28TxStaysOn(true);

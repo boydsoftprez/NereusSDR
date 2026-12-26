@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - RIT and XIT stop at 10000 Hz whoever sets them. J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - The automatic notch's tuning: saved, restored and copied
 //                with the slice (issue 785). J.J. Boyd (KG4VCF), AI-assisted
 //                via Anthropic Claude Code.
@@ -2146,6 +2148,7 @@ void SliceModel::setRitEnabled(bool v)
 
 void SliceModel::setRitHz(int hz)
 {
+    hz = std::clamp(hz, -kRitXitLimitHz, kRitXitLimitHz);
     if (holdsListenerWrite(ritHz(), hz)) { return; }
     if (m_ritHz != hz) {
         m_ritHz = hz;
@@ -2164,6 +2167,7 @@ void SliceModel::setXitEnabled(bool v)
 
 void SliceModel::setXitHz(int hz)
 {
+    hz = std::clamp(hz, -kRitXitLimitHz, kRitXitLimitHz);
     if (holdsListenerWrite(xitHz(), hz)) { return; }
     if (m_xitHz != hz) {
         m_xitHz = hz;

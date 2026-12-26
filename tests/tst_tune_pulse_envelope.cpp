@@ -15,6 +15,8 @@
 //   2026-12-25 - Written by J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - The 1 ms ramp, and going steady. J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - TUNE pressed again after going steady. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -31,7 +33,11 @@
 #include "core/TxAnalyzer.h"
 #include "core/TxChannel.h"
 #include "core/WdspEngine.h"
+#include "core/MoxController.h"
+#include "core/PaProfileManager.h"
 #include "core/wdsp_api.h"
+#include "models/RadioModel.h"
+#include "models/SliceModel.h"
 
 using namespace NereusSDR;
 
@@ -285,6 +291,106 @@ private slots:
             const std::vector<double> off = envelope(rig.send(300));
             QVERIFY(*std::max_element(off.begin(), off.end()) < 1e-4 * full);
         }
+    }
+
+    // Why TUNE pressed again needs its tone put on again: a held pulse that the
+    // unkey has stopped waits out the hold before it sends anything.
+    void aHeldPulseSendsNothingWhenKeyedAgain()
+    {
+        ChannelRig rig;
+        QVERIFY(up(rig));
+        const auto peak = [&rig](int ms) {
+            const std::vector<double> e = envelope(rig.send(ms));
+            return e.empty() ? 0.0 : *std::max_element(e.begin(), e.end());
+        };
+        rig.tx->setTunePulse(600.0, TxChannel::kMaxToneMag, 10, 0.25, 0.009);
+        QVERIFY(rig.settle());
+        rig.send(400);
+        rig.tx->holdTunePulse();
+        QVERIFY(rig.settle());
+        rig.send(400);
+        QVERIFY(peak(100) > 0.5);
+        rig.tx->setRunningAsync(false);
+        QTRY_VERIFY((rig.send(5), !rig.tx->isRfGateOpen()));
+        QVERIFY(rig.settle());
+        rig.tx->setRunningAsync(true);
+        QTRY_VERIFY(rig.tx->isRfGateOpen());
+        QVERIFY(rig.settle());
+        rig.send(400);
+        QVERIFY(peak(500) < 1e-3);
+        rig.tx->setTuneTone(true, 600.0);
+        QVERIFY(rig.settle());
+        rig.send(400);
+        QVERIFY(peak(100) > 0.5);
+    }
+
+    // TUNE went steady; then Pulsed tune is unticked and TUNE goes off and on
+    // again before it has wound down. The new TUNE is on the air.
+    void pressedAgainAfterGoingSteadyItIsOnTheAir()
+    {
+        ChannelRig rig;
+        QVERIFY(up(rig));
+        rig.tx->setRunningAsync(false);
+        QVERIFY(rig.settle());
+        RadioModel model;
+        const auto undo = qScopeGuard([&] {
+            model.injectTxChannelForTest(nullptr);
+            model.injectConnectionForTest(nullptr);
+        });
+        model.setHpsdrModelForTest(HPSDRModel::ANAN_G2);
+        model.injectConnectionForTest(&rig.conn);
+        model.setConnectionStateForTest(ConnectionState::Connected);
+        model.moxController()->setTimerIntervals(0, 0, 0, 0, 0, 0);
+        model.moxController()->setMoxCheck({});
+        // The wait after the unkey: long, so the second press is always in it.
+        model.setTuneOffSettleMsForTest(600000);
+        model.addSlice(QStringLiteral("pan-0"));
+        model.activeSlice()->setFrequency(14200000.0);
+        model.activeSlice()->setDspMode(DSPMode::USB);
+        model.paProfileManager()->setMacAddress(QStringLiteral("AA:BB:CC:DD:EE:01"));
+        model.paProfileManager()->load(HPSDRModel::ANAN_G2);
+        model.injectTxChannelForTest(rig.tx);
+        model.wireTxChannelKeyingForTest();
+        QVERIFY(model.applySwrProtectionSetting(QStringLiteral("SwrProtectionEnabled"),
+                                                QStringLiteral("True")));
+        TransmitModel& tx = model.transmitModel();
+        const auto peak = [&rig](int ms) {
+            const std::vector<double> e = envelope(rig.send(ms));
+            return e.empty() ? 0.0 : *std::max_element(e.begin(), e.end());
+        };
+
+        model.setPaTelemetryNowNsForTest(0);
+        tx.setPulsedTune(true);
+        model.setTune(true);
+        QTRY_VERIFY(rig.tx->isRfGateOpen());
+        QVERIFY(tx.tunePulsing());
+        for (int ms = 0; ms < 1000; ++ms) {
+            model.setPaTelemetryNowNsForTest(qint64(ms) * 1000 * 1000);
+            model.handlePaTelemetryForTest(0, 0, 0, 0, 0, 0);
+        }
+        QVERIFY(!tx.tunePulsing());
+        QVERIFY(rig.settle());
+        rig.send(400);
+        const double before = peak(200);
+        QVERIFY(before > 0.0);
+
+        tx.setPulsedTune(false);
+        model.setTune(false);
+        QTRY_VERIFY((rig.send(5), !rig.tx->isRfGateOpen()));
+        QTRY_VERIFY(model.moxController()->state() == MoxState::Rx);
+        QCoreApplication::processEvents();
+        model.setTune(true);
+        QTRY_VERIFY(rig.tx->isRfGateOpen());
+        QVERIFY(!tx.tunePulsing());
+        QVERIFY(rig.settle());
+        rig.send(400);
+        const double after = peak(200);
+        qInfo("peak %.4f, pressed again %.4f", before, after);
+        QVERIFY(std::abs(after / before - 1.0) < 0.01);
+        model.setTuneOffSettleMsForTest(0);
+        model.setTune(false);
+        QTRY_VERIFY(!model.isTune());
+        QVERIFY(rig.settle());
     }
 
     // The same calls TUNE made before pulsed TUNE, and TUNE's now.

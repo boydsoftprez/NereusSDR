@@ -51,6 +51,7 @@ struct PulsedTune: Equatable {
     static let capability = "pulsedTuneVersion"
     static let onProperty = "pulsedTune"
     static let pulsingProperty = "tunePulsing"
+    static let minOnProperty = "pulsedTuneMinOnMs"
 
     static let title = "Pulsed tune"
     static let detail = "TUNE sends short pulses instead of a steady carrier, at the same tune power. "
@@ -59,20 +60,31 @@ struct PulsedTune: Equatable {
     static let turnOnText = "Turn on Pulsed tune to use this."
     static let fitsText = "It fits."
     static let doesNotFitText = "It does not fit, so TUNE sends a steady carrier."
-    /// The TUNE button while it pulses, as on the desktop.
-    static let pulsingLabel = "PULSING..."
+    static func tooShortText(_ minOnMs: Int) -> String {
+        "The on time is too short. This radio needs \(minOnMs) ms to read the SWR, so TUNE sends a steady carrier."
+    }
+
+    /// The TUNE button: it says when it pulses, as on the desktop, and goes
+    /// back when the Core turns this TUNE steady.
+    static func tuneLabel(tuning: Bool, pulsing: Bool) -> String {
+        tuning && pulsing ? "PULSING..." : "TUNE"
+    }
 
     var on = false
     /// The link document's starting numbers, until the Core sends its own.
     var rate = 10
     var onPercent = 25
     var rampMs = 9
+    /// The full power each pulse needs for the Core's radio to read its SWR,
+    /// in milliseconds; 0 where the Core knows no radio or does not say.
+    var minOnMs = 0
 
-    init(on: Bool = false, rate: Int = 10, onPercent: Int = 25, rampMs: Int = 9) {
+    init(on: Bool = false, rate: Int = 10, onPercent: Int = 25, rampMs: Int = 9, minOnMs: Int = 0) {
         self.on = on
         self.rate = rate
         self.onPercent = onPercent
         self.rampMs = rampMs
+        self.minOnMs = minOnMs
     }
 
     @MainActor
@@ -83,6 +95,7 @@ struct PulsedTune: Equatable {
         rate = Self.whole(transmit?[Number.rate.property]) ?? rate
         onPercent = Self.whole(transmit?[Number.onPercent.property]) ?? onPercent
         rampMs = Self.whole(transmit?[Number.rampMs.property]) ?? rampMs
+        minOnMs = Self.whole(transmit?[Self.minOnProperty]) ?? minOnMs
     }
 
     private static func whole(_ value: MirrorValue?) -> Int? {
@@ -102,12 +115,20 @@ struct PulsedTune: Equatable {
 
     // MARK: Whether the pulse fits
 
+    // Single precision, in the Core's order: at a time that is just enough,
+    // the page must say what the Core does.
+
     /// The time one pulse has, in milliseconds.
-    var periodMs: Double { 1000 / Double(max(rate, 1)) }
-    var onMs: Double { periodMs * Double(onPercent) / 100 }
-    var rampsMs: Double { 2 * Double(rampMs) }
-    /// The Core's rule: a pulse longer than its time is not sent.
-    var fits: Bool { periodMs >= onMs + rampsMs }
+    var periodMs: Float { 1000 / Float(max(rate, 1)) }
+    var onMs: Float { periodMs * (Float(onPercent) / 100) }
+    var rampsMs: Float { 2 * Float(rampMs) }
+    /// Why the Core would send a steady carrier; nil when TUNE pulses.
+    var steadyReason: String? {
+        if periodMs < onMs + rampsMs {
+            return Self.doesNotFitText
+        }
+        return onMs < Float(minOnMs) ? Self.tooShortText(minOnMs) : nil
+    }
 
     /// The desktop's line below the numbers.
     var figures: String {

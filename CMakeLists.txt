@@ -2066,6 +2066,7 @@ set(GUI_SOURCES
     src/gui/SpectrumIntelPresent.cpp
     src/gui/WaterfallImpulseBlanker.cpp
     src/gui/WheelStepAccumulator.cpp
+    src/gui/hotkeys/HeldLoopWatch.cpp
     src/gui/hotkeys/HotKeyDispatcher.cpp
     src/gui/hotkeys/KeyboardRouter.cpp
     src/gui/hotkeys/MainWindowHotKeyTargets.cpp

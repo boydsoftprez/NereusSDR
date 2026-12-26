@@ -7,6 +7,17 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - The amp ticks and the resets wait for a PA gain calibration;
+//                Penny Ext Control is gray with the N2ADR filter board on.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-26 - The transmit pins open again when TUNE ends. J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-26 - The TX pin actions and Penny Ext Control wait on the air as
+//                the transmit pins do. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - The transmit pins, the amp ticks and the resets stay closed
+//                until the relays have settled after a key. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - Whether the Anvelina's DX outputs may follow the band, and
 //                 the amp pins. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code.
@@ -254,6 +265,16 @@ HardwarePage::HardwarePage(RadioModel* model, QWidget* parent)
     if (m_model) {
         connect(m_model, &RadioModel::coreOnAirChanged,
                 this, [this](bool) { applyTransmitHardwareGates(); });
+        // The gate's other half, which holds a little longer: until the
+        // relays have settled after MOX drops, and until TUNE's own ending.
+        connect(m_model, &RadioModel::stationOnAirLockChanged,
+                this, [this](bool) { applyTransmitHardwareGates(); });
+        // And a PA gain calibration that holds the amp pins off.
+        connect(m_model, &RadioModel::outputAmpChanged,
+                this, &HardwarePage::applyTransmitHardwareGates);
+        // The N2ADR filter board, which keeps Penny Ext Control on.
+        connect(m_model, &RadioModel::pennyExtCtrlLockChanged,
+                this, &HardwarePage::applyTransmitHardwareGates);
     }
     applyTransmitHardwareGates();
 
@@ -481,14 +502,25 @@ void HardwarePage::applyTransmitHardwareGates()
     const QString notOffered = IStationLink::transmitSettingsUnavailableReason();
     // Thetis greys the TX pin boxes while MOX is on unless OC hot switching
     // is allowed, which NereusSDR does not build (the box is hidden), so
-    // they close on the air in both windows. The pin actions, TX Display
-    // Cal and Volts/Amps Calibration have no such rule in Thetis.
+    // they close on the air in both windows. TX Display Cal and
+    // Volts/Amps Calibration have no such rule in Thetis. Nor do the pin
+    // actions and Penny Ext Control, which close here all the same: a pin
+    // action switches the keyed pins at once, and an amplifier with them.
     // From Thetis setup.cs:21944 [v2.10.3.15] UpdateForHotSwitch
     //   bool enable = !tx || (tx && chkAllowHotSwitching.Checked);
-    const bool onAir = m_model != nullptr && m_model->isCoreOnAir();
+    const bool onAir = m_model != nullptr
+        && (m_model->isCoreOnAir()
+            || (m_model->ownsLocalDsp() && m_model->stationOnAirRefusal(nullptr)));
     m_ocOutputsTab->setTransmitPinsPermitted(offered && !onAir,
                                              offered ? RadioModel::onAirReason() : notOffered);
-    m_ocOutputsTab->setPinActionsPermitted(offered, notOffered);
+    // The resets clear the amp ticks too, which a PA gain calibration holds.
+    const QString held = m_model != nullptr ? m_model->ampPinTicksHeldReason() : QString();
+    m_ocOutputsTab->setResetsPermitted(offered && !onAir && held.isEmpty(),
+                                       !offered          ? notOffered
+                                       : !held.isEmpty() ? held
+                                                         : RadioModel::onAirReason());
+    m_ocOutputsTab->setPinActionsPermitted(offered && !onAir,
+                                           offered ? RadioModel::onAirReason() : notOffered);
     // radioHardwareVersion 14: the Anvelina DX Outputs, which the Core
     // applies to its radio at once ("ocDx" reload). No on-air rule: the
     // gateware takes byte 1397 keyed or not.
@@ -498,10 +530,20 @@ void HardwarePage::applyTransmitHardwareGates()
     // outputPinsVersion 1: the choice that lets them follow the band, which
     // waits while the radio is on the air as the TX pins do.
     const bool bandOffered = !m_remote || (link != nullptr && link->outputPinsAvailable());
+    const QString board = m_model != nullptr ? m_model->pennyExtCtrlLockedReason() : QString();
+    m_ocOutputsTab->setPennyExtCtrlPermitted(
+        bandOffered && !onAir && board.isEmpty(),
+        !bandOffered       ? IStationLink::pennyExtCtrlUnavailableReason()
+        : !board.isEmpty() ? board
+                           : RadioModel::onAirReason());
     m_ocOutputsTab->setDxModePermitted(bandOffered && !onAir,
                                        bandOffered ? RadioModel::onAirReason()
                                                    : IStationLink::outputPinsUnavailableReason());
-    m_ocOutputsTab->setAmpPinsAvailable(bandOffered, IStationLink::outputAmpUnavailableReason());
+    // The amp ticks, receive and transmit, wait on the air as AMP itself does.
+    m_ocOutputsTab->setAmpPinsAvailable(bandOffered && !onAir && held.isEmpty(),
+                                        !bandOffered ? IStationLink::outputAmpUnavailableReason()
+                                        : !held.isEmpty() ? held
+                                                          : RadioModel::onAirReason());
     m_paCalTab->setTransmitCalibrationPermitted(offered, notOffered);
     // The N2ADR switch: a Core at version 8 applies its whole preset, so
     // its tooltip no longer says it moves the receive filters only.

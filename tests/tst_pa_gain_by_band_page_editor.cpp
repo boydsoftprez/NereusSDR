@@ -38,9 +38,12 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QDialog>
 #include <QLabel>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QSignalSpy>
+#include <QTimer>
 
 #include "core/AppSettings.h"
 #include "core/PaProfile.h"
@@ -106,6 +109,8 @@ private slots:
     void combo_populates_from_profile_manager();
     void selecting_profile_loads_gain_spinbox_values();
     void editing_gain_spinbox_saves_into_profile_manager();
+    void a_profile_saved_elsewhere_shows_and_leaves_a_typed_number();
+    void the_page_may_outlive_the_radio();
     void editing_adjust_spinbox_saves_into_profile_manager();
     void editing_max_power_spinbox_saves_into_profile_manager();
     void toggling_use_max_power_checkbox_saves_into_profile_manager();
@@ -122,6 +127,7 @@ private slots:
     void on_air_follows_the_transmitting_band_through_a_band_change();
     void copy_bands_merges_two_calibration_profiles();
     void copy_bands_cancel_and_self_change_nothing();
+    void copy_bands_copies_nothing_once_the_profile_changed();
 };
 
 // ---------------------------------------------------------------------------
@@ -225,6 +231,66 @@ void TstPaGainByBandPageEditor::editing_gain_spinbox_saves_into_profile_manager(
     QVERIFY2(active != nullptr, "Active profile must be set after load()");
     QCOMPARE(active->getGainForBand(Band::Band80m, /*driveValue=*/-1),
              49.0f);
+}
+
+// A finished calibration saves the active profile without going through the
+// page: the table shows what is in use. A number being typed stays until it
+// is entered, and saves over nothing else.
+void TstPaGainByBandPageEditor::a_profile_saved_elsewhere_shows_and_leaves_a_typed_number()
+{
+    RadioModel model;
+    primeModelWithProfiles(model);
+    PaGainByBandPage page(&model);
+    PaProfileManager* const bank = model.paProfileManager();
+    const QString name = bank->activeProfileName();
+    QDoubleSpinBox* const gain80 = page.gainSpinForTest(Band::Band80m);
+    QDoubleSpinBox* const gain20 = page.gainSpinForTest(Band::Band20m);
+    QDoubleSpinBox* const adjust20 = page.adjustSpinForTest(Band::Band20m, 4);
+
+    PaProfile calibrated = *bank->activeProfile();
+    calibrated.setGainForBand(Band::Band20m, 47.3f);
+    calibrated.setAdjust(Band::Band20m, 4, 1.2f);
+    QSignalSpy saved(bank, &PaProfileManager::profileSaved);
+    QVERIFY(bank->saveProfile(name, calibrated));
+    QCOMPARE(gain20->value(), 47.3);
+    QCOMPARE(adjust20->value(), 1.2);
+    QCOMPARE(saved.size(), 1);   // showing it saves nothing
+
+    page.show();
+    page.activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(&page));
+    gain80->setFocus();
+    gain80->selectAll();
+    QTest::keyClicks(gain80, QStringLiteral("45"));
+    calibrated.setGainForBand(Band::Band80m, 46.6f);
+    calibrated.setGainForBand(Band::Band20m, 48.4f);
+    QVERIFY(bank->saveProfile(name, calibrated));
+    QCOMPARE(gain20->value(), 48.4);
+    QCOMPARE(gain80->text(), QStringLiteral("45"));
+
+    QTest::keyClick(gain80, Qt::Key_Return);
+    QCOMPARE(gain80->value(), 45.0);
+    QCOMPARE(bank->activeProfile()->getGainForBand(Band::Band80m, -1), 45.0f);
+    QCOMPARE(bank->activeProfile()->getGainForBand(Band::Band20m, -1), 48.4f);
+    QCOMPARE(saved.size(), 3);
+
+    // Entered, though the box still has the focus: it follows again.
+    calibrated.setGainForBand(Band::Band80m, 46.6f);
+    QVERIFY(bank->saveProfile(name, calibrated));
+    QCOMPARE(gain80->value(), 46.6);
+}
+
+// Closing the program with this page open hides it after the radio is gone.
+void TstPaGainByBandPageEditor::the_page_may_outlive_the_radio()
+{
+    auto model = std::make_unique<RadioModel>();
+    primeModelWithProfiles(*model);
+    PaGainByBandPage page(model.get());
+    page.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&page));
+    model.reset();
+    page.hide();
+    QVERIFY(!page.isVisible());
 }
 
 // ---------------------------------------------------------------------------
@@ -829,6 +895,53 @@ void TstPaGainByBandPageEditor::copy_bands_cancel_and_self_change_nothing()
     page.copyBandsButtonForTest()->click();
 
     QVERIFY(PaGainByBandPage::differingBands(*mgr->activeProfile(), before).isEmpty());
+}
+
+// The manager loads its whole table again while the dialog is open (a
+// connect does), and another profile becomes active. The dialog still works,
+// and its Copy changes nothing and says why.
+void TstPaGainByBandPageEditor::copy_bands_copies_nothing_once_the_profile_changed()
+{
+    RadioModel model;
+    primeModelWithProfiles(model);
+    PaProfileManager* mgr = model.paProfileManager();
+    makeBaseActive(mgr);
+    saveCalibrationCopy(mgr, QStringLiteral("Cal17"), Band::Band17m, 47.1f, -0.4f);
+    saveCalibrationCopy(mgr, QStringLiteral("Cal40"), Band::Band40m, 46.2f, 0.6f);
+    PaGainByBandPage page(&model);
+    const PaProfile base = *mgr->profileByName(QStringLiteral("Base"));
+    const PaProfile cal40 = *mgr->profileByName(QStringLiteral("Cal40"));
+
+    bool copied = false;
+    QTimer::singleShot(0, &page, [&] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        QVERIFY(dialog);
+        mgr->load(HPSDRModel::ANAN8000D);
+        QVERIFY(mgr->setActiveProfile(QStringLiteral("Cal40")));
+        auto* source = dialog->findChild<QComboBox*>();
+        QVERIFY(source);
+        source->setCurrentText(QStringLiteral("Cal40"));
+        source->setCurrentText(QStringLiteral("Cal17"));
+        copied = true;
+        dialog->accept();
+    });
+    QString told;
+    QTimer answer;
+    connect(&answer, &QTimer::timeout, &page, [&] {
+        if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+            told = box->text();
+            box->accept();
+        }
+    });
+    answer.start(5);
+    page.copyBandsButtonForTest()->click();
+    QVERIFY(copied);
+    QCOMPARE(told, QStringLiteral("The active profile changed while Copy Bands was open. "
+                                  "Nothing was copied."));
+    QVERIFY(PaGainByBandPage::differingBands(*mgr->profileByName(QStringLiteral("Base")), base)
+                .isEmpty());
+    QVERIFY(PaGainByBandPage::differingBands(*mgr->profileByName(QStringLiteral("Cal40")), cal40)
+                .isEmpty());
 }
 
 QTEST_MAIN(TstPaGainByBandPageEditor)

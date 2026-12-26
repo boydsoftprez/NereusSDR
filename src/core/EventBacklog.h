@@ -6,6 +6,9 @@
 //                (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - LatestValue, LevelBacklog for a key's level, and
 //                FrameBacklog for display frames and rows. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-26 - kOldPressLimit and waitedTooLong, one rule for every way to
+//                key, and LevelBacklog says when a level is an old one.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 #include "core/NereusCoreExport.h"
 
@@ -274,13 +277,25 @@ private:
     EventBacklogWake m_wake;
 };
 
-/// The level of a key or PTT line (JJ's decision, 2026-12-25). Levels that
-/// waited no longer than `maxWait` are all handed over, in order, so a quick
-/// tap counts. Once one has waited longer, the reader was held: only the
-/// newest level is handed over, and the presses and releases before it are
-/// not replayed. The wait decides, not the number of levels, since a radio
-/// repeats its level as often as once per ms. One thread pushes, without a
-/// lock or a wait.
+/// How long a press may wait for a held reader and still count, whatever it
+/// was made on (JJ's decisions, 2026-12-25 and 2026-12-26): the radio's PTT, a
+/// serial line, VOX (LevelBacklog) or a hot key (HotKeyDispatcher). One that
+/// waited longer keys only if it is still held. A release always counts.
+inline constexpr std::chrono::milliseconds kOldPressLimit{250};
+
+constexpr bool waitedTooLong(std::chrono::steady_clock::duration waited,
+                             std::chrono::milliseconds limit = kOldPressLimit)
+{
+    return waited > limit;
+}
+
+/// The level of a key or PTT line. Levels that waited no longer than
+/// `maxWait` are all handed over, in order, so a quick tap counts. Once one
+/// has waited longer, the reader was held: only the newest level is handed
+/// over, and the presses and releases before it are not replayed. A handler
+/// that takes a second bool learns that from it. The wait decides, not the
+/// number of levels, since a radio repeats its level as often as once per ms.
+/// One thread pushes, without a lock or a wait.
 class LevelBacklog final {
 public:
     /// Tells the time; a test may pass one it sets itself.
@@ -288,7 +303,7 @@ public:
 
     LevelBacklog(std::size_t capacity, std::chrono::milliseconds maxWait,
                  Clock clock = &std::chrono::steady_clock::now)
-        : m_store(capacity), m_maxWaitMs(quint32(maxWait.count())), m_clock(clock) {}
+        : m_store(capacity), m_maxWait(maxWait), m_clock(clock) {}
 
     const EventBacklogWake& wakeSource() const { return m_store.wakeSource(); }
 
@@ -301,15 +316,15 @@ public:
         quint32 level = 0;
         for (std::size_t left = m_store.capacity(); left > 0; --left) {
             if (!m_store.tryTake(level)) { return; }
-            if (waitedMs(level) > m_maxWaitMs) {
+            if (waitedTooLong(std::chrono::milliseconds(waitedMs(level)), m_maxWait)) {
                 // Those after it are newer: on to the last of them. Twice the
                 // store, so levels still arriving cannot keep this going.
                 for (std::size_t more = 2 * m_store.capacity();
                      more > 0 && m_store.tryTake(level); --more) { }
-                handler((level & 1U) != 0);
+                handOver(handler, level, true);
                 break;
             }
-            handler((level & 1U) != 0);
+            handOver(handler, level, false);
             if (!context) { return; }
         }
         m_store.readAgain();
@@ -319,6 +334,16 @@ private:
     // 31 bits of milliseconds beside the level, so one level fits an atomic.
     // They wrap after 24 days; the difference does not mind.
     static constexpr quint32 kMsMask = 0x7FFFFFFFU;
+    template <typename Handler>
+    static void handOver(const Handler& handler, quint32 level, bool old)
+    {
+        const bool on = (level & 1U) != 0;
+        if constexpr (std::is_invocable_v<const Handler&, bool, bool>) {
+            handler(on, old);
+        } else {
+            handler(on);
+        }
+    }
     quint32 nowMs() const
     {
         return quint32(std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -327,7 +352,7 @@ private:
     quint32 waitedMs(quint32 level) const { return (nowMs() - (level >> 1)) & kMsMask; }
 
     EventBacklog<quint32> m_store;
-    const quint32 m_maxWaitMs;
+    const std::chrono::milliseconds m_maxWait;
     const Clock m_clock;
 };
 

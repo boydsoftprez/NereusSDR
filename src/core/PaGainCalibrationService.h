@@ -80,7 +80,8 @@ public:
     }
     bool isActive() const { return m_run->isActive(); }
     // True while the run holds the tune power and Tune limit of the bands it
-    // visited: until they are put back, which can be after the run ended.
+    // visited: until they are put back, which can be after the run ended. Not
+    // while it only waits to hear whether to keep the calibration profile.
     bool holdsTuneSettings() const;
     // Keys TUNE for a remote device: empty when keyed, else the reason.
     // StationServer installs it (RemoteKeying::tuneForCalibration).
@@ -110,12 +111,15 @@ public:
 
     const PaGainCalibrationRun& run() const { return *m_run; }
 
-    // Max Power for a band when the profile holds none (0.0 is the
-    // profile's default). Thetis console.cs:10283 [v2.10.3.15] uses
+    // Full power for a band, whatever Max W the profile holds.
+    // Thetis console.cs:10283 [v2.10.3.15] uses
     // max_pwr = { 100 x 8, 75, 75, 75 }; NereusSDR keeps the PA page's
     // values: 75 W on 6 m only, 200 W HF on the ANAN-8000D. The run caps
     // every band at 100 W, the tune slider's top, as Thetis's table does.
     static double defaultMaxPowerWatts(HPSDRModel model, Band band);
+    // The band's last step: the value above, held to 100 W and to the
+    // radio's rating. What the run aims at, and what the page says.
+    static double fullStepWatts(HPSDRModel model, Band band);
     // Where `band` is calibrated in USB: Thetis's frequency when the region
     // allows transmitting there, else the nearest one it allows that the
     // radio still counts as `band`. 0 when the region has none.

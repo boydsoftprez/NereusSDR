@@ -489,6 +489,25 @@ void TstRemotePaPages::remotePaGainPageShowsAndChangesTheCoresBank()
     coreEdit.setGainForBand(Band::Band20m, 49.0f);
     s.settings.setValue(paKey(QStringLiteral("Bench")), coreEdit.dataToString());
     QTRY_COMPARE(gain20->value(), 49.0);
+    // It leaves a number being typed alone.
+    QDoubleSpinBox* const gain80 = page.gainSpinForTest(Band::Band80m);
+    const float stored80 = coreEdit.getGainForBand(Band::Band80m, -1);
+    page.show();
+    page.activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(&page));
+    gain80->setFocus();
+    gain80->selectAll();
+    QTest::keyClicks(gain80, QStringLiteral("45"));
+    coreEdit.setGainForBand(Band::Band20m, 48.0f);
+    s.settings.setValue(paKey(QStringLiteral("Bench")), coreEdit.dataToString());
+    QTRY_COMPARE(gain20->value(), 48.0);
+    QCOMPARE(gain80->text(), QStringLiteral("45"));
+    gain80->clear();                 // nothing entered
+    gain80->clearFocus();
+    QCOMPARE(float(gain80->value()), stored80);
+    coreEdit.setGainForBand(Band::Band20m, 49.0f);
+    s.settings.setValue(paKey(QStringLiteral("Bench")), coreEdit.dataToString());
+    QTRY_COMPARE(gain20->value(), 49.0);
 
     // On the air the Core keyed itself, so the window holds no transmit:
     // its change is refused and the Core keeps its value (JJ's ruling).

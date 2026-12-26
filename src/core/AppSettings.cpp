@@ -71,6 +71,9 @@
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-11-25 - keySurvivesFile(); how keys are written and read is
 //                 unchanged. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-25 - keepSpeakerStartVolume(): an upgrade keeps full speaker
+//                 volume where none was saved. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-11-17 - forgetOldDefaultGridTextColor(): a stored grid text
 //                 colour equal to the old yellow default is removed once.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -720,6 +723,7 @@ void AppSettings::load()
     m_wasCorruptedOnLoad       = false;
     m_preservedCorruptFilePath.clear();
     m_recoveredFromBackup      = false;
+    m_hadSavedSettings         = false;
 
     const QString bakPath = m_filePath + QStringLiteral(".bak");
 
@@ -737,6 +741,7 @@ void AppSettings::load()
         // reference, not a series of individually-meaningful mutations
         // through setValue().
         if (parseSettingsXml(sanitized, m_settings, m_stationSettings, m_stationName)) {
+            m_hadSavedSettings = true;
             migrateLegacyNnrSettings();
             logLoadedSummary(m_settings, m_stationSettings.size());
             return;
@@ -817,6 +822,7 @@ void AppSettings::load()
             if (parseSettingsXml(sanitized, m_settings, m_stationSettings, m_stationName)) {
                 migrateLegacyNnrSettings();
                 m_recoveredFromBackup = true;
+                m_hadSavedSettings = true;
                 qWarning() << "Recovered settings from backup file" << bakPath;
                 logLoadedSummary(m_settings, m_stationSettings.size());
                 return;
@@ -2329,6 +2335,17 @@ void AppSettings::forgetOldDefaultGridTextColor(AppSettings& settings)
         qDebug() << "Removed" << removed
                  << "stored grid text colour(s) equal to the old yellow default";
     }
+}
+
+void AppSettings::keepSpeakerStartVolume(AppSettings& settings)
+{
+    const QString key = QStringLiteral("audio/Master/StartVolume");
+    if (settings.contains(key)) {
+        return;
+    }
+    settings.setValue(key, settings.hadSavedSettings() ? QStringLiteral("1.0")
+                                                       : QStringLiteral("0.5"));
+    settings.save();
 }
 
 // ---------------------------------------------------------------------------

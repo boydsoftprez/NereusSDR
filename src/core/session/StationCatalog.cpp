@@ -79,6 +79,9 @@
 //               Recordings, offered with the recordings service, which
 //               owns the voice keyer. J.J. Boyd (KG4VCF), AI-assisted via
 //               Anthropic Claude Code.
+//   2026-12-25: board.outputPins and board.wattMeterStartingValues, for an
+//               app's AMP button and watt meter correction. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "core/session/StationCatalog.h"
@@ -86,6 +89,7 @@
 #include "core/AudioEngine.h"
 #include "core/ControlRanges.h"
 #include "core/HardwareProfile.h"
+#include "core/PaBandCorrection.h"
 #include "core/SampleRateCatalog.h"
 #include "core/SkuUiProfile.h"
 #include "core/UnbuiltFeatureList.h"
@@ -780,6 +784,15 @@ QJsonObject boardObject(const StationCatalog::Inputs& inputs)
         sampleRates.append(rate);
     }
 
+    // The watt meter correction each band starts with on this radio, by the
+    // names of its settings keys (wattMeterCorrectionVersion 1).
+    QJsonObject wattMeterStartingValues;
+    for (int i = 0; i < PaBandCorrection::kBandCount; ++i) {
+        const auto band = static_cast<Band>(i);
+        wattMeterStartingValues.insert(bandKeyName(band),
+                                       PaBandCorrection::startingValue(inputs.model, band));
+    }
+
     return QJsonObject{
         {QStringLiteral("model"), static_cast<int>(inputs.model)},
         {QStringLiteral("productLabel"), QString::fromLatin1(displayName(inputs.model))},
@@ -812,6 +825,9 @@ QJsonObject boardObject(const StationCatalog::Inputs& inputs)
         {QStringLiteral("radioMic"), caps.radioMicSelectable()},
         {QStringLiteral("radioMicNote"), caps.radioMicNeedsAddOn
              ? QJsonValue(RadioModel::radioMicAddOnNote()) : QJsonValue(QJsonValue::Null)},
+        // The AMP button's rule (TxApplet::syncAmpButtons).
+        {QStringLiteral("outputPins"), caps.ocOutputCount > 0 || caps.hasIoBoardHl2},
+        {QStringLiteral("wattMeterStartingValues"), wattMeterStartingValues},
     };
 }
 

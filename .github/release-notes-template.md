@@ -139,7 +139,7 @@ A written 3-year source offer applies independently per
 
 Explore the project at [nereussdr.com](https://nereussdr.com/), read the
 [user guide](https://nereussdr.com/manual/),
-or join [NereusSDR on Discord](https://discord.gg/m35ERjwRe) for setup questions,
+or join [NereusSDR on Discord](https://discord.gg/xGGQedbFjB) for setup questions,
 operating discussion and feedback.
 
 For a problem you want tracked, open a

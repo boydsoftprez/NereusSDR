@@ -488,7 +488,7 @@ void Hl2IoBoardTab::buildStatusBar(QVBoxLayout* outer)
         "If you only have the N2ADR Filter and/or smallio companion boards,\n"
         "this will (correctly) say Not detected: those boards don't speak\n"
         "this I2C protocol.  The N2ADR is driven by OC pins (see Live OC pin\n"
-        "state below + Setup → Hardware → OC Outputs → HF for the matrix)."));
+        "state below + Setup → Hardware Config → Hermes Lite Control → HF for the matrix)."));
     QFont bold = m_statusLabel->font();
     bold.setBold(true);
     m_statusLabel->setFont(bold);
@@ -1257,6 +1257,8 @@ void Hl2IoBoardTab::applyN2adrMatrix(bool checked)
     }
     // Persist whichever state we just composed (cleared or populated).
     oc.save();
+    // An unticked Penny Ext Control counts only without the filter board.
+    m_model->syncOutputPinsOff();
 }
 
 void Hl2IoBoardTab::setTransmitPermitted(bool permitted, const QString& reason)

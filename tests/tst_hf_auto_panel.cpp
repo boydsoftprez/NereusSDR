@@ -59,6 +59,8 @@ private slots:
         auto* draft = preview->findChild<QLabel*>(QStringLiteral("hfAutoStatus"));
         QVERIFY(status && power && swr && mode && draft);
         QVERIFY(!preview->findChild<QPushButton*>());
+        // The large watts stand clear of the scale's numbers.
+        QVERIFY(power->height() >= power->sizeHint().height() + 6);
         QPushButton* demo = nullptr;
         QPushButton* stop = nullptr;
         for (auto* button : dialog->findChildren<QPushButton*>()) {

@@ -12,6 +12,12 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - A PA gain calibration holds the amp pins off until the
+//                 radio is unkeyed (syncAmpHold). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-26 - stationOnAirLockChanged, so a page closed on the air
+//                 opens again when TUNE ends. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-12-25 - paMeasuredForwardWatts, paMeasuredReflectedWatts; driveTxBand
 //                 is public. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code.
@@ -21,6 +27,8 @@
 //   2026-12-25 - The Anvelina's DX outputs sent (dxOutputsByte), and the AMP
 //                button (requestOutputAmp, outputAmpOn). J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - Pulsed TUNE goes steady only while SWR protection could act.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - Power limits for each band: requestPowerLimit and why not.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - The PA gain calibration ends with Stop All TX and with any
@@ -4575,6 +4583,9 @@ public:
     // ── AM Mod Monitor (NereusSDR-original) ───────────────────────────────
     /// source 0 = TX I/Q leaving WDSP, 1 = PureSignal feedback receiver.
     AmModulationAnalyzer* amModulationAnalyzer(int source) const;
+    /// The last transmission is over: what the analyzers still hold is its
+    /// tail, not a reading. False before the first transmission.
+    bool amModulationEnded() const;
     /// Receiver stream index the feedback analyzer listens to (HL2: 1).
     void setAmModFeedbackStream(int streamIndex);
     int  amModFeedbackStream() const { return m_amModFbStream.load(); }
@@ -5154,12 +5165,25 @@ public:
     // amp pin turns it off, as in Thetis. It never keys and changes no
     // drive. requestOutputAmp switches it, here or on the Core; it returns
     // why not, or empty. A refusal the Core sends later arrives as
-    // outputAmpRefused.
+    // outputAmpRefused. While a PA gain calibration holds the pins off,
+    // outputAmpOn is false and the choice waits (syncAmpHold).
     bool outputAmpInUse() const { return m_outputAmpInUse; }
     bool outputAmpOn() const { return m_outputAmpOn; }
     QString requestOutputAmp(bool on);
     // Why it cannot be switched now; empty when it can.
     QString outputAmpUnavailableReason() const;
+    // Why the Amp pins boxes in Setup, and the resets that clear them, are
+    // locked while a PA gain calibration holds the pins off; empty when they
+    // are not. outputAmpChanged says when. The Core refuses a remote
+    // window's change with the same words.
+    QString ampPinTicksHeldReason() const;
+
+    // Why "Penny Ext Control enabled" cannot be changed: on a Hermes Lite 2
+    // with the N2ADR filter on, the pins choose the transmit filters and stay
+    // on whatever the box says. Empty when it can.
+    QString pennyExtCtrlLockedReason() const;
+    // Hands the box to the output pins; after either setting changes.
+    void syncOutputPinsOff();
     // Power limits: the most the RF Power slider (`tune` false) or the Tune
     // slider (`tune` true) can send on each band, 0 to 100, 100 off. They
     // only lower power. Read them with TransmitModel::limitPowerForBand and
@@ -5536,6 +5560,7 @@ signals:
     void powerLimitRefused(const QString& reason);
     /// The AMP button, its amp pins or whether it can be switched changed.
     void outputAmpChanged();
+    void pennyExtCtrlLockChanged();
     /// Remote window: the Core did not switch it.
     void outputAmpRefused(const QString& reason);
     // Remote window: the Core refused a start this window sent.
@@ -5904,6 +5929,11 @@ public:
         std::chrono::steady_clock::time_point (*pttClock)() = &std::chrono::steady_clock::now)
     {
         wireRadioStatusForwards(pttClock);
+    }
+    void wireVoxKeyingForTest(std::chrono::steady_clock::time_point (*clock)(),
+                              std::function<bool()> hearsSound)
+    {
+        wireVoxKeying(clock, std::move(hearsSound));
     }
     void injectConnectionForTest(RadioConnection* conn) {
         m_connection = conn;
@@ -7201,6 +7231,9 @@ signals:
     void endOfOverTailChanged(bool active);
     // R-R3-49 (parity Task 1): isCoreOnAir() changed.
     void coreOnAirChanged(bool onAir);
+    // stationOnAirRefusal() changed. It counts more than isCoreOnAir() and
+    // holds longer: until the relays settle, and until TUNE's own ending.
+    void stationOnAirLockChanged(bool refused);
     void autoAgcAcquisitionChanged(quint64 epoch);
     // R-R3-49: the Core's transmit band (Thetis _tx_band, m_txBand) changed
     // or became known or unknown. It holds while keyed, so paOnAirBandIndex
@@ -7895,6 +7928,17 @@ private:
     // pttClock times the waiting PTT levels (LevelBacklog::Clock).
     void wireRadioStatusForwards(
         std::chrono::steady_clock::time_point (*pttClock)() = &std::chrono::steady_clock::now);
+    // TxChannel::voxActiveChanged to MoxController::onVoxActive. After the
+    // main thread was held, VOX keys only on sound that is there now
+    // (hearsSound; the TX channel's own, but for a test).
+    void wireVoxKeying(
+        std::chrono::steady_clock::time_point (*clock)() = &std::chrono::steady_clock::now,
+        std::function<bool()> hearsSound = {});
+    void onVoxLevel(bool active, bool old);
+    void checkVoxFreshSound();
+    std::function<bool()> m_voxHearsSound;
+    QTimer* m_voxFreshSoundTimer{nullptr};  // child of this
+    int m_voxFreshSoundChecks{0};
     /// Wire one slice's property changes to its OWN WDSP channel and to the
     /// radio. Call for every slice, not just the active one: this used to
     /// read m_activeSlice and run once, leaving 65 per-slice DSP handlers
@@ -8135,6 +8179,13 @@ private:
     // Reads the two properties again from the OC table (local role), and
     // turns the button off once no pin is ticked for an amplifier.
     void syncOutputAmp();
+    // The one place that holds the amp pins off and lets them go: held from
+    // a PA gain calibration's first prompt until it has put the radio back
+    // and the radio is certainly unkeyed.
+    void syncAmpHold();
+    // A calibration runs or is still putting the radio back, here or on the
+    // Core. Not while only its keep-or-revert question is open.
+    bool paGainCalibrationHoldsTune() const;
     void resetBandOutputs();
 
     // Issue #177 — deferred completion of the TUN-off path.
@@ -8155,9 +8206,9 @@ private:
     void completeTuneOff();
     // Pulsed TUNE. Whether a TUNE starting now pulses: the option is on, its
     // pulse fits and is long enough for this radio to read the SWR in it
-    // (else Setup's line says TUNE is steady), and no PA gain
-    // calibration holds the tune settings: that reads a steady carrier.
-    // The one place that decides it.
+    // (else Setup's line says TUNE is steady), a person pressed it, and no PA
+    // gain calibration holds the tune settings. A calibration and a tuner
+    // both measure on a steady carrier. The one place that decides it.
     bool tuneShouldPulse() const;
     // Puts the tone for this TUNE on, steady or pulsed.
     void startTuneTone(double signedFreqHz, double magnitude);
@@ -8165,6 +8216,12 @@ private:
     // The radio's readings do not show the pulses, so SWR protection would
     // not see a bad load: this TUNE goes on with a steady carrier.
     void goOnWithSteadyTune();
+    // A tuner starts to tune on the pulsing TUNE a person pressed.
+    void steadyTuneForTuner();
+    void holdTuneSteady();
+    // After each PA reading of a pulsing TUNE: whether that is needed.
+    void checkPulsedTuneReadings();
+    double commandedTuneWatts() const;
     // This radio's TransmitModel::pulsedTuneMinOnMs. Not in a remote window.
     void refreshPulsedTuneMinOnMs();
 
@@ -9061,6 +9118,9 @@ private:
     safety::SwrProtectionController m_swrProt{this};
     // Picks the PA readings a pulsed TUNE took with its pulse on.
     safety::PulsedTuneSampleGate m_pulsedTuneGate;
+    bool m_tuneTonePulses{false};       // the tone is the pulse generator's, held on or not
+    bool m_swrCouldTripTune{true};      // at the last reading of a pulsing TUNE
+    double m_tuneMostWatts{0.0};        // set so far in this TUNE
     quint32 m_lastPaTelemetryNumber{0};
     safety::TxInhibitMonitor        m_txInhibit{this};
     safety::BandPlanGuard           m_bandPlan;
@@ -9716,6 +9776,8 @@ private:
     // outputAmpInUse() and outputAmpOn(): the OC table's, or the Core's.
     bool m_outputAmpInUse{false};
     bool m_outputAmpOn{false};
+    bool m_outputAmpHeld{false};
+    quint64 m_ampHoldCheck{0};  // a newer syncAmpHold() ends an older check
     QSet<quint32> m_outputAmpCommandIds;
     // Level Cal: the Core's run (local role), created on first use.
     class LevelCalibrationService* levelCalibrationService();
@@ -10027,6 +10089,7 @@ private:
     std::atomic<int>  m_amModFbStream{1};
     std::atomic<bool> m_amModFbWanted{false};
     std::atomic<bool> m_amModMoxOn{false};
+    bool m_amModKeyedOnce{false};
     std::atomic<bool> m_amModTxTapEnabled{true};
     // R-IOS-13 / R-R3-49: a remote window's copy of the Core's readings.
     std::array<std::optional<AmModulationAnalyzer::Snapshot>, 2> m_stationModMonitor;
@@ -10479,6 +10542,8 @@ private:
     //   degraded-amp case (e.g. amp disconnected mid-cycle before ACK).
     bool m_pgxlSavedOperate{false};
     bool m_tgxlAutotuneInProgress{false};
+    // While a tune cycle, not a person's TUNE, is starting the carrier.
+    bool m_tunerStartsTune{false};
     bool m_pgxlStandbyPending{false};
     bool m_tgxlAutotuneFromHardware{false};
     // Task 77: the device a remote autotune keys for, and the connection
@@ -10814,6 +10879,9 @@ private:
     // R-R3-49 (parity Task 1): isCoreOnAir() as last announced.
     bool m_coreOnAir{false};
     void updateCoreOnAir();
+    // stationOnAirRefusal() as last announced. Each thing it counts calls this.
+    bool m_stationOnAirLocked{false};
+    void updateStationOnAirLock();
     // The Radio Status page's PTT source (RadioStatus::activePttSource):
     // in a local window from this model's key, in a remote window from the
     // Core's mirrored `txState`, both through pttSourceForKey.

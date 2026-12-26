@@ -87,10 +87,20 @@ final class ReleaseTourUITests: XCTestCase {
         setup(app, "DSP", "NR/ANF")
         show(app.staticTexts["Automatic Notch Filter"], app, "Setup's ANF rows", up: true)
         shoot("setup-dsp-anf")
+        show(item(app, "dsp.nrAnf.anfLeakage"), app, "Setup's ANF leak")
+        XCTAssertEqual(item(app, "dsp.nrAnf.anfGain").value as? String, "100")
+        XCTAssertEqual(item(app, "dsp.nrAnf.anfLeakage").value as? String, "100")
+        shoot("setup-dsp-anf-gain-and-leak")
         setup(app, "PA", "Watt Meter")
         let band = item(app, "wattMeterCorrection.20m")
         show(item(app, "wattMeterCorrection.160m"), app, "the 160m correction", up: true)
+        XCTAssertEqual(item(app, "wattMeterCorrection.160m").value as? String, "0.87")
         shoot("setup-watt-meter-defaults")
+        item(app, "wattMeterCorrection.160m").coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+            .withOffset(CGVector(dx: -145, dy: 0)).tap()
+        XCTAssertTrue(item(app, "valuePad").waitForExistence(timeout: 5), "a tap on the number opened no pad")
+        shoot("setup-watt-meter-typing-from-the-start-value")
+        app.buttons["valuePadCancel"].tap()
         show(band, app, "the 20m correction")
         XCTAssertEqual(band.value as? String, "0.96")
         band.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -30, dy: 0)).tap()
@@ -103,9 +113,14 @@ final class ReleaseTourUITests: XCTestCase {
         show(reset, app, "Reset to defaults")
         shoot("setup-watt-meter-own-number")
         reset.tap()
-        XCTAssertTrue(waitUntil { band.value as? String == "Default" }, "Reset left 20m at \(band.value ?? "nothing")")
+        XCTAssertTrue(waitUntil { band.value as? String == "0.90" }, "Reset left 20m at \(band.value ?? "nothing")")
         shoot("setup-watt-meter-after-reset")
         setup(app, "PA", "PA Gain")
+        if pad {
+            show(item(app, "pa.gain.table.useMax.reason"), app, "why Use Max is grayed out")
+            XCTAssertTrue(says(app, "Max W does not limit power."))
+            shoot("setup-pa-gain-table")
+        }
         paGainCalibration(app, "setup-pa-gain-calibration")
 
         // Setup's limits for every band.
@@ -144,16 +159,19 @@ final class ReleaseTourUITests: XCTestCase {
         onTime.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -145, dy: 0)).tap()
         XCTAssertTrue(item(app, "valuePad").waitForExistence(timeout: 5), "a tap on the number opened no pad")
         shoot("setup-pulsed-tune-typing")
-        app.buttons["valuePadCancel"].tap()
+        // A twentieth of 100 ms is less than this radio's 8 ms.
+        type("5", over: 2, app)
+        XCTAssertTrue(waitUntil { (onTime.value as? String)?.hasPrefix("5") == true && fit.label.contains("too short") },
+                      "the on time stayed at \(onTime.value ?? "nothing")")
+        show(fit, app, "why TUNE is steady")
+        XCTAssertTrue(fit.label.contains("This radio needs 8 ms to read the SWR, so TUNE sends a steady carrier."), fit.label)
+        shoot("setup-pulsed-tune-too-short")
         // Two 80 ms ramps are longer than the tenth of a second a pulse has.
         let ramp = item(app, "pulsedTune.pulsedTuneRampMs")
         show(ramp, app, "Ramp")
         ramp.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -145, dy: 0)).tap()
         XCTAssertTrue(item(app, "valuePad").waitForExistence(timeout: 5), "a tap on the number opened no pad")
-        for digit in ["8", "0"] {
-            item(app, "valuePad").buttons[digit].tap()
-        }
-        app.buttons["valuePadEnter"].tap()
+        type("80", over: 1, app)
         XCTAssertTrue(waitUntil { ramp.value as? String == "80 ms" }, "the ramp stayed at \(ramp.value ?? "nothing")")
         show(fit, app, "whether the pulse fits")
         XCTAssertTrue(fit.label.contains("It does not fit, so TUNE sends a steady carrier."), fit.label)
@@ -173,17 +191,54 @@ final class ReleaseTourUITests: XCTestCase {
         shoot("tx-panel-pulsing")
         tune.tap()
         XCTAssertTrue(waitUntil { tune.label == "TUNE" && amp.isEnabled }, "TUNE says \(tune.label)")
+        show(item(app, "txAmpPinsAbout"), app, "what AMP is for")
+        shoot("tx-panel-amp-note")
+    }
+
+    /// While a PA gain calibration runs, the Tune limits wait; this radio
+    /// has no output pins for AMP either.
+    @MainActor
+    func testTuneLimitDuringCalibration() throws {
+        let app = launch("calibrating")
+        txPanel(app)
+        show(app.buttons["txTunePowerLimit"], app, "the Tune limit")
+        XCTAssertFalse(app.buttons["txTunePowerLimit"].isEnabled)
+        XCTAssertTrue(app.buttons["txRfPowerLimit"].isEnabled)
+        XCTAssertTrue(says(app, "PA gain calibration is running."))
+        shoot("tx-panel-limits-calibrating")
+        show(item(app, "txAmpPinsReason"), app, "why AMP is grayed out")
+        XCTAssertFalse(app.buttons["txAmpPins"].isEnabled)
+        XCTAssertTrue(says(app, "This radio has no output pins for an amplifier."))
+        shoot("tx-panel-amp-no-pins")
+        setup(app, "Transmit", "Power")
+        show(item(app, "powerLimits.tuneReason"), app, "Power Limits", up: true)
+        XCTAssertFalse(app.buttons["powerLimits.tune.160m"].isEnabled)
+        XCTAssertTrue(app.buttons["powerLimits.rfPower.160m"].isEnabled)
+        shoot("setup-power-limits-calibrating")
+        // A limit the Core refuses: the old number, and why, under its band.
+        let refused = app.buttons["powerLimits.rfPower.160m"]
+        refused.tap()
+        app.buttons["50"].firstMatch.tap()
+        XCTAssertTrue(says(app, "Pair this device with the Core to transmit through it."))
+        XCTAssertEqual(refused.value as? String, "Off")
+        shoot("setup-power-limits-refused")
     }
 
     @MainActor
     func testWattMeterWithNoRadio() throws {
         let app = launch("noRadio")
         setup(app, "PA", "Watt Meter")
-        let first = item(app, "wattMeterCorrection.160m")
+        // The grayed row speaks as a disabled button.
+        let first = app.buttons["wattMeterCorrection.160m"]
         show(first, app, "the 160m correction", up: true)
         XCTAssertFalse(first.isEnabled)
         XCTAssertTrue(says(app, "Connect to a radio to change this."))
         shoot("setup-watt-meter-no-radio")
+        txPanel(app)
+        show(item(app, "txAmpPinsReason"), app, "why AMP is grayed out")
+        XCTAssertFalse(app.buttons["txAmpPins"].isEnabled)
+        XCTAssertTrue(says(app, "Connect to a radio to switch the amplifier pins."))
+        shoot("tx-panel-amp-no-radio")
     }
 
     @MainActor
@@ -231,7 +286,8 @@ final class ReleaseTourUITests: XCTestCase {
         show(app.staticTexts["Automatic Notch Filter"], app, "Setup's ANF rows", up: true)
         shoot("setup-dsp-anf-older-core")
         setup(app, "PA", "Watt Meter")
-        let first = item(app, "wattMeterCorrection.160m")
+        // The grayed row speaks as a disabled button.
+        let first = app.buttons["wattMeterCorrection.160m"]
         show(first, app, "the 160m correction", up: true)
         XCTAssertFalse(first.isEnabled)
         XCTAssertEqual(first.value as? String, "1.00")
@@ -353,6 +409,19 @@ final class ReleaseTourUITests: XCTestCase {
         shoot(picture)
     }
 
+    /// Types on the open pad in place of its `count` digits, and enters it.
+    @MainActor
+    private func type(_ digits: String, over count: Int, _ app: XCUIApplication) {
+        let keys = item(app, "valuePad")
+        for _ in 0..<count {
+            keys.buttons["Delete"].tap()
+        }
+        for digit in digits {
+            keys.buttons[String(digit)].tap()
+        }
+        app.buttons["valuePadEnter"].tap()
+    }
+
     // MARK: Looking
 
     /// Scrolls until `element` can be seen, by the page's margin, so no
@@ -360,8 +429,9 @@ final class ReleaseTourUITests: XCTestCase {
     @MainActor
     private func show(_ element: XCUIElement, _ app: XCUIApplication, _ name: String, up: Bool = false) {
         let window = app.windows.firstMatch.frame
-        // The iPad's Setup page and applet column scroll by themselves.
-        let area = ["setupSplitPage", "appletColumn"].map { item(app, $0) }
+        // The iPad's Setup page and applet column, and an iPhone's TX panel
+        // over the band, scroll by themselves.
+        let area = ["setupSplitPage", "appletColumn", "txPanelDrawer"].map { item(app, $0) }
             .first { $0.exists && $0.isHittable }?.frame ?? window
         let low = window.minY + window.height * 0.72
         let high = window.minY + window.height * 0.22

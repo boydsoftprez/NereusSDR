@@ -18,11 +18,14 @@
 #include <QPair>
 #include <QRegularExpression>
 #include <QSet>
+#include <QThread>
 
+#include <chrono>
 #include <memory>
 
 #include "core/hotkeys/HotKeyBindings.h"
 #include "core/hotkeys/TuneCoalescer.h"
+#include "gui/hotkeys/HeldLoopWatch.h"
 #include "gui/hotkeys/HotKeyDispatcher.h"
 #include "gui/hotkeys/HotKeyTargets.h"
 #include "models/SliceModel.h"
@@ -114,6 +117,8 @@ public:
         return down ? keyHoldAdmits : true;
     }
     void runTransmitAction(const QString& id) override { ++anyCall; transmitActions.append(id); }
+    QSet<QString> lit;      // transmit toggles that are on
+    bool transmitPressTurnsOff(const QString& id) const override { return lit.contains(id); }
     void runCwMessage(const QString& id) override { ++anyCall; cwMessages.append(id); }
     void runVoiceMessage(const QString& id) override { ++anyCall; voiceMessages.append(id); }
     void setCwKeyDown(const QString& id, bool down) override { ++anyCall; cwKeys.append({id, down}); }
@@ -159,6 +164,25 @@ private:
 
     FakeTargets& t() { return *m_targets; }
     HotKeyDispatcher& d() { return *m_dispatcher; }
+
+    using Clock = std::chrono::steady_clock;
+    static inline Clock::time_point g_now{};
+    static Clock::time_point testNow() { return g_now; }
+    static void pass(int ms) { g_now += std::chrono::milliseconds(ms); }
+
+    static void holdActions()
+    {
+        QTest::addColumn<QString>("id");
+        for (const char* id : {"tx.hold", "cw.dot", "cw.dash", "cw.straight"}) {
+            QTest::newRow(id) << QString::fromLatin1(id);
+        }
+    }
+    QList<bool> keyChanges()
+    {
+        QList<bool> changes = t().keyHolds;
+        for (const auto& key : std::as_const(t().cwKeys)) { changes.append(key.second); }
+        return changes;
+    }
 
 private slots:
     void init()
@@ -226,6 +250,216 @@ private slots:
         QCOMPARE(c.pending(), 0);
         QCOMPARE(c.add(1, 10), 0);
         QCOMPARE(c.takeDue(20), 1);
+    }
+
+    // ---- Presses that waited while the program was held up ----
+
+    void old_aTapThatIsOverKeysNothing_data() { holdActions(); }
+    void old_aTapThatIsOverKeysNothing()
+    {
+        QFETCH(QString, id);
+        bool old = true;
+        d().setOldPressCheck([&old] { return old; });
+        for (int tap = 0; tap < 3; ++tap) {
+            d().press(id, kSpace);
+            d().release(id, kSpace);
+        }
+        old = false;
+        d().onOldHoldTimer();
+        QCOMPARE(t().anythingRan(), 0);
+
+        // And the next one, made now, keys at once.
+        d().press(id, kSpace);
+        QCOMPARE(keyChanges(), QList<bool>{true});
+        d().release(id, kSpace);
+        QCOMPARE(keyChanges(), (QList<bool>{true, false}));
+    }
+
+    void old_oneStillHeldKeysAndItsReleaseUnkeys_data() { holdActions(); }
+    void old_oneStillHeldKeysAndItsReleaseUnkeys()
+    {
+        QFETCH(QString, id);
+        bool old = true;
+        d().setOldPressCheck([&old] { return old; });
+        d().press(id, kPedal);
+        d().release(id, kPedal);
+        d().press(id, kPedal);
+        d().press(id, kPedal);      // key repeat
+        d().onOldHoldTimer();       // the program is still catching up
+        QCOMPARE(t().anythingRan(), 0);
+        old = false;
+        QTRY_COMPARE(keyChanges(), QList<bool>{true});
+        d().release(id, kPedal);
+        QCOMPARE(keyChanges(), (QList<bool>{true, false}));
+    }
+
+    // Keyed before the hold-up: the release inside it unkeys at once.
+    void old_aReleaseIsNeverHeldBack_data() { holdActions(); }
+    void old_aReleaseIsNeverHeldBack()
+    {
+        QFETCH(QString, id);
+        bool old = false;
+        d().setOldPressCheck([&old] { return old; });
+        d().press(id, kSpace);
+        old = true;
+        d().release(id, kSpace);
+        QCOMPARE(keyChanges(), (QList<bool>{true, false}));
+        // A press after it in the same hold-up, over as well.
+        d().press(id, kSpace);
+        d().release(id, kSpace);
+        old = false;
+        d().onOldHoldTimer();
+        QCOMPARE(keyChanges(), (QList<bool>{true, false}));
+    }
+
+    void old_everyFailsafeDropsAWaitingHold_data()
+    {
+        QTest::addColumn<int>("failsafe");
+        const char* const names[] = {"its device goes", "all holds", "the off switch", "transmit went off",
+                                     "Stop All TX", "Escape"};
+        for (int i = 0; i < 6; ++i) { QTest::newRow(names[i]) << i; }
+    }
+    void old_everyFailsafeDropsAWaitingHold()
+    {
+        QFETCH(int, failsafe);
+        bool old = true;
+        d().setOldPressCheck([&old] { return old; });
+        d().press(QStringLiteral("tx.hold"), kPedal);
+        d().press(QStringLiteral("cw.straight"), kPedal);
+        switch (failsafe) {
+        case 0: d().releaseAll(kPedal); break;
+        case 1: d().releaseAllHolds(); break;
+        case 2: m_bindings->setEnabled(false); break;
+        case 3: d().onTransmitWentOff(); break;
+        case 4: d().dropOldHolds(); break;
+        case 5: d().press(QStringLiteral("cw.stop"), kSpace); break;
+        }
+        old = false;
+        d().onOldHoldTimer();
+        QCOMPARE(t().keyHolds.size() + t().cwKeys.size(), 0);
+        QVERIFY(!d().sleepWatchRunning());
+    }
+
+    // A toggle never turns transmit on late. One that turns it off runs.
+    void old_aToggleOnlyTurnsOff_data()
+    {
+        QTest::addColumn<QString>("id");
+        for (const char* id : {"tx.mox", "tx.tune", "tx.twotone", "vox.toggle"}) {
+            QTest::newRow(id) << QString::fromLatin1(id);
+        }
+    }
+    void old_aToggleOnlyTurnsOff()
+    {
+        QFETCH(QString, id);
+        bool old = true;
+        d().setOldPressCheck([&old] { return old; });
+        d().press(id, kSpace);
+        d().press(id, kSpace);
+        QCOMPARE(t().anythingRan(), 0);
+        t().lit.insert(id);
+        d().press(id, kSpace);
+        QCOMPARE(t().transmitActions, QStringList{id});
+        t().lit.remove(id);
+        d().press(id, kSpace);
+        QCOMPARE(t().transmitActions, QStringList{id});
+        old = false;
+        d().press(id, kSpace);
+        QCOMPARE(t().transmitActions, (QStringList{id, id}));
+    }
+
+    void old_messagesDoNotStartAndTheRestRuns()
+    {
+        d().setOldPressCheck([] { return true; });
+        for (const char* id : {"cw.msg1", "voice.msg1", "msg.1"}) {
+            d().press(QString::fromLatin1(id), kSpace);
+        }
+        QCOMPARE(t().anythingRan(), 0);
+        d().press(QStringLiteral("cw.stop"), kSpace);
+        d().press(QStringLiteral("voice.stop"), kSpace);
+        d().press(QStringLiteral("zoom.in"), kSpace);
+        d().press(QStringLiteral("filter.next"), kSpace);
+        QCOMPARE(t().cwMessages, QStringList{QStringLiteral("cw.stop")});
+        QCOMPARE(t().voiceMessages, QStringList{QStringLiteral("voice.stop")});
+        QCOMPARE(t().windowActions.size(), 1);
+        QCOMPARE(t().sliceActions.size(), 1);
+    }
+
+    // ---- The watch that says so ----
+
+    void watch_saysOldAfterAHoldUntilABeatOnTime()
+    {
+        g_now = Clock::time_point{std::chrono::hours(1)};
+        HeldLoopWatch watch(nullptr, &testNow);
+        pass(5000);                     // starting up: nothing to measure from
+        QVERIFY(!watch.pressMayBeOld());
+        watch.onBeat();
+        for (int i = 0; i < 5; ++i) { pass(50); watch.onBeat(); }
+        QVERIFY(!watch.pressMayBeOld());
+        // A shorter hold-up: a quick tap in it still keys.
+        pass(200);
+        QVERIFY(!watch.pressMayBeOld());
+        watch.onBeat();
+        QVERIFY(!watch.pressMayBeOld());
+
+        pass(500);
+        QVERIFY(watch.pressMayBeOld());     // handled ahead of the beat
+        watch.onBeat();
+        QVERIFY(watch.pressMayBeOld());     // and behind it
+        pass(10);
+        watch.onBeat();                     // the timer catching up
+        QVERIFY(watch.pressMayBeOld());
+        pass(200);
+        watch.onBeat();                     // still working through what waited
+        QVERIFY(watch.pressMayBeOld());
+        pass(50);
+        watch.onBeat();
+        QVERIFY(!watch.pressMayBeOld());
+    }
+
+    // A program that never catches up takes presses again.
+    void watch_givesUpAfterASecond()
+    {
+        g_now = Clock::time_point{std::chrono::hours(1)};
+        HeldLoopWatch watch(nullptr, &testNow);
+        watch.onBeat();
+        pass(500);
+        watch.onBeat();
+        for (int i = 0; i < 6; ++i) { pass(200); watch.onBeat(); }
+        QVERIFY(!watch.pressMayBeOld());
+    }
+
+    // The system may run a hidden program's timers late. It was not held up.
+    void watch_timeAsleepIsNotAHold()
+    {
+        g_now = Clock::time_point{std::chrono::hours(1)};
+        HeldLoopWatch watch(nullptr, &testNow);
+        watch.onBeat();
+        for (int i = 0; i < 3; ++i) {
+            watch.onLoopSleeps();
+            pass(900);
+            watch.onLoopWakes();
+            QVERIFY(!watch.pressMayBeOld());
+        }
+        watch.onBeat();
+        QVERIFY(!watch.pressMayBeOld());
+        watch.onLoopSleeps();
+        pass(900);
+        watch.onLoopWakes();
+        pass(400);
+        QVERIFY(watch.pressMayBeOld());
+    }
+
+    // On this thread's real event loop.
+    void watch_seesARealHold()
+    {
+        HeldLoopWatch watch;
+        watch.start();
+        QVERIFY(!watch.pressMayBeOld());
+        QTRY_VERIFY(!watch.pressMayBeOld());
+        QTest::qWait(150);
+        QThread::msleep(400);
+        QVERIFY(watch.pressMayBeOld());
+        QTRY_VERIFY(!watch.pressMayBeOld());
     }
 
     // ---- Off switch ----

@@ -24,6 +24,8 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 
+#include "NumberBoxTesting.h"
+
 #include <memory>
 
 #include "OperatorWording.h"
@@ -390,6 +392,27 @@ private slots:
                      .wattMeterCorrection(Band::Band20m), 1.00);
     }
 
+    void theWheelAndARefreshLeaveTheNumbersAlone()
+    {
+        auto radio = makeRadio(HPSDRModel::ANVELINAPRO3);
+        PaWattMeterPage page(radio.get());
+        QDoubleSpinBox* spin = box(page, "160m");
+        QVERIFY(NumberBoxTesting::activate(page));
+        page.setFocus();
+        QCOMPARE(spin->focusPolicy(), Qt::StrongFocus);
+        NumberBoxTesting::wheelOver(spin);
+        QCOMPARE(spin->value(), 0.91);
+
+        NumberBoxTesting::enter(spin);
+        QTest::keyClicks(spin, QStringLiteral("0.8"));
+        radio->calibrationControllerMutable().setWattMeterCorrection(Band::Band20m, 1.05);
+        QCOMPARE(box(page, "20m")->value(), 1.05);
+        QCOMPARE(spin->text(), QStringLiteral("0.8"));
+        QTest::keyClicks(spin, QStringLiteral("7"));
+        QTest::keyClick(spin, Qt::Key_Return);
+        QCOMPARE(radio->calibrationController().wattMeterCorrection(Band::Band160m), 0.87);
+    }
+
     void withNoRadioThePageSaysSo()
     {
         RadioModel radio;
@@ -455,6 +478,10 @@ private slots:
             QVERIFY(!w->isEnabled());
             QCOMPARE(w->toolTip(), reason);
         }
+        // And in the page, not only on hover.
+        auto* note = page.findChild<QLabel*>(QStringLiteral("wattMeterCorrectionUnavailableNote"));
+        QVERIFY(note && !note->isHidden());
+        QCOMPARE(note->text(), reason);
         int bandLabels = 0;
         for (QLabel* label : page.findChildren<QLabel*>()) {
             if (label->buddy() && controls(page).contains(label->buddy())) {
@@ -469,6 +496,7 @@ private slots:
         caps.wattMeterCorrectionVersion = 1;
         s.window.applyStationCapabilities(caps);
         for (QWidget* w : controls(page)) { QVERIFY(w->isEnabled()); }
+        QVERIFY(note->isHidden());
         QCOMPARE(box(page, "160m")->value(), 0.91);
     }
 

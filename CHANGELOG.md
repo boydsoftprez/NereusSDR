@@ -8,10 +8,16 @@ before your first transmission. The phone app updates separately through
 [TestFlight](https://testflight.apple.com/join/61K3p3xn).
 
 **Check your SWL tab.** Output pins ticked on the **SWL** tab of **Setup >
-Hardware Config > OC Outputs** now switch on the shortwave bands. If an
-amplifier or a filter is wired to them, check those ticks before you use it. A
-Hermes Lite 2 with the **N2ADR** filter on now switches pin 7 on shortwave
-receive.
+Hardware Config > OC Outputs** (**Hermes Lite Control** on a Hermes Lite 2)
+now switch on the shortwave bands. If an amplifier or a filter is wired to
+them, check those ticks before you use it. A Hermes Lite 2 with the **N2ADR**
+filter on now switches pin 7 on shortwave receive.
+
+**Check "Penny Ext Control enabled".** This box, on the same **OC Outputs**
+page, did nothing before. If you unticked it at some time, all your output pins
+go off after this update, on receive and transmit, and so does anything wired
+to them, such as an amplifier, a filter or an antenna switch. Tick it again to
+have the pins back at once.
 
 **Not yet tried on real hardware.** These passed their software tests, but at
 the time of writing nobody had tried them on the equipment they are meant for:
@@ -36,7 +42,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
   spectrum** has not been tried on a radio.
 - **The frozen window fix** has not been tried on a radio or with a real TCI
   program, and we could not reproduce the freeze itself. **The rule for old
-  PTT presses** has not been tried on a radio.
+  presses** (PTT, foot switch, controllers, hot keys and VOX) has not been
+  tried on a radio.
 - **The HF-Auto buttons** have not been tried on a real tuner. Watch the
   tuner's own front panel.
 - **WaveNode over USB** has not been tried on a real meter, and its watts have
@@ -147,13 +154,13 @@ the time of writing nobody had tried them on the equipment they are meant for:
   smooth to show it the pulses, TUNE goes steady by itself so that a bad antenna
   is still seen, and the button reads **TUNING...** as usual. With protection
   off, or at a power too low for it to act on, TUNE keeps pulsing. Pulsed tune
-  starts off. PA Gain Calibration always uses a steady carrier. A remote window sets it once its
-  Core is updated. **SWR protection is off until you turn it on** with
+  starts off. Only a person's press of TUNE pulses. PA Gain Calibration, a tune
+  cycle a Tuner Genius XL starts, and a tuner or amplifier that asks NereusSDR
+  to tune as it asks a FlexRadio always get a steady carrier. If a Tuner Genius
+  XL starts to tune while your TUNE is pulsing, that TUNE stays steady until it
+  ends. A remote window sets it once its Core is updated. **SWR protection is off until you turn it on** with
   **Enable Protection SWR >** on the same page, which lights the warning; the
   power drops only with **Reduce Pwr if protected** ticked too.
-  <!-- LAST PASS: tuner cycles -->
-  A tuner that starts TUNE itself, such as a Tuner Genius XL, gets pulses
-  too.
 - The **TX** gain slider on the VAX panel now sets the level of the audio you
   transmit from VAX. It did nothing before. If yours was saved below 100%,
   you will see less drive after this update. Raise the slider to get it
@@ -174,8 +181,11 @@ the time of writing nobody had tried them on the equipment they are meant for:
   radio's rated power. It never goes above 100 W, so a radio rated for 200 W is
   calibrated up to 100 W only. Each step has its own power limit, and the run unkeys and stops on
   high SWR, too much power, no power, or power that disappears. The results go
-  into a new profile, never the one you started from. **It has not yet been run
-  on a real radio.** Thanks to Simo (IU3QEZ).
+  into a new profile, never the one you started from. While it runs, the output
+  pins you ticked under **Amp pins** stay off, and **AMP** goes back to how you
+  had it afterward. The **Amp pins** boxes and the reset buttons in **OC
+  Outputs** are grayed out until then. **It has not yet been run on a real
+  radio.** Thanks to Simo (IU3QEZ).
 - Run **PA Gain Calibration** from a remote window that may transmit. The Core
   does the work and stops, unkeys and puts everything back if that window goes
   away, loses permission, or another device takes transmit. It needs an
@@ -183,20 +193,27 @@ the time of writing nobody had tried them on the equipment they are meant for:
   transmitting. Before it starts, it names the antenna port that needs the
   dummy load. Esc in any NereusSDR window on the computer that started the run stops it, and
   so does leaving the PA Gain page. Before you start, take an automatic tuner
-  out of line or turn off HF-Auto's **Follow my transmit frequency**. While it runs, the
-  **Tune Pwr** number is the power in use.
+  out of line or turn off HF-Auto's **Follow my transmit frequency**. While it runs,
+  **Tune Pwr** shows the highest power the run goes to on that band, not the
+  power of each step.
 - **Copy Bands** on the same page copies the bands you choose from another PA
   profile into the active one. Thanks to Simo (IU3QEZ).
 - The old **Auto-Calibrate** box on that page is gone. While ticked, it saved
   any forward power reading into the gain table, so it could leave the table
   wrong. If you ever ticked it, check your table. **Reset Defaults** brings
   back the factory values. Thanks to Joe Torrey (WD5Y).
+- **Fixed:** the **POWER** reading on the transmit panel could stop short of
+  the real power, for example a few watts high with no power out. It now
+  settles on the radio's own number.
 - In a wide window, the **Use Max** heading on that page sits over its boxes.
   The line that said PureSignal can re-tune the gain table is gone, because it
   never does.
 - **Max W** and **Use Max** on the same page are grayed out. They never
   limited power. The new RF Power and Tune limits do. Your saved values are
   kept.
+- **Stop All TX** pressed just after **2-Tone**, while it was still turning
+  **TUNE** or **MOX** off, left the 2-Tone button lit with nothing on the air.
+  The button now goes off.
 
 ### Radio control
 
@@ -241,20 +258,33 @@ the time of writing nobody had tried them on the equipment they are meant for:
   Core. Thanks to Joe Torrey (WD5Y) and Yuri (EU2AV).
 - **AMP**, a new button beside **TUNE** on the transmit panel, decides whether
   the output pins you use to key an amplifier may switch. Tick those pins
-  under **Amp pins** in **Setup > Hardware Config > OC Outputs**, for receive
-  and transmit. Until you tick one, the button is grayed out and nothing changes.
-  It also shows grayed before you connect and on a radio with no output pins. It
-  starts off, and only you turn it on: TUNE never changes it. It waits while you
-  transmit. It works on amplifiers keyed from an open-collector pin, not from
+  under **Amp pins** in **Setup > Hardware Config > OC Outputs** (**Hermes Lite
+  Control** on a Hermes Lite 2), for receive and transmit. Until you tick one,
+  the button is grayed out and nothing changes. It also shows grayed before you
+  connect and on a radio with no output pins. It starts off, and only you turn
+  it on: TUNE never changes it. It waits while you transmit and while a PA gain
+  calibration runs. It works on amplifiers keyed from an open-collector pin, not from
   the PTT output jack or the network. A remote window needs an updated Core.
-  While you transmit, the transmit pins, the amp pin boxes, the DX output choice
-  and the reset buttons in Setup are grayed out. Thanks to Joe Torrey (WD5Y).
+  While you transmit, the transmit pins, the **TX Pin Action mapping** boxes,
+  **Penny Ext Control enabled**, the amp pin boxes, the DX output choice and the
+  reset buttons in Setup are grayed out. Thanks to Joe Torrey (WD5Y).
+- **Fixed:** **Penny Ext Control enabled** in **Setup > Hardware Config > OC
+  Outputs** (**Hermes Lite Control** on a Hermes Lite 2) now works. It did
+  nothing before. Untick it and output pins 1 to 7 stay off, on receive and
+  transmit, and so do DX OUT 7 to 10 while they follow the band. DX outputs you
+  switch by hand are left alone. Tick it and the pins come back at once. If you
+  unticked it before this update, your pins go off now. On a Hermes Lite 2 with
+  the **N2ADR** filter on it is grayed out and has no effect, because those pins
+  choose the transmit filters. A remote window needs an updated Core.
 - **Fixed:** output pins ticked on the **SWL** tab of **Setup > Hardware
   Config > OC Outputs** now switch on the shortwave bands, 120 m to 11 m. They
   did nothing before. If an amplifier or a filter is wired to these pins,
   check the ticks on the SWL tab before you use it. On a Hermes Lite 2 with
   the N2ADR filter board, the board's broadcast filter (pin 7) now comes on
-  for shortwave reception.
+  for shortwave reception. The receive pins follow the radio's first receiver
+  (on a Hermes Lite 2, the highest one in use), so a remote window that tunes
+  another receiver does not switch them. On transmit they follow the band you
+  transmit on.
 - If your radio is still starting up when NereusSDR opens, auto-connect
   keeps trying for 60 seconds and says it is waiting. It used to give up
   after one try. **Stop waiting**, **Disconnect** or connecting to something
@@ -265,12 +295,21 @@ the time of writing nobody had tried them on the equipment they are meant for:
   settings. Thanks to Joe Torrey (WD5Y).
 - **Fixed:** the window no longer freezes for good after the computer was slow
   while the TCI server was on.
-- If the window freezes for more than a quarter of a second, a press of the
-  radio's own PTT that is already over no longer keys. After a long pause, the
+- If the window freezes for more than a quarter of a second, a press that is
+  already over no longer keys the radio. This goes for the radio's own PTT, a
+  foot switch on a serial port, MIDI and USB controller buttons and pedals,
+  deck keys, a front panel, the space bar and the transmit hot keys. If you are
+  still holding it, it keys, and letting go always unkeys at once. A **MOX**,
+  **TUNE**, **2-TONE** or **VOX** key pressed during the freeze can turn
+  transmit off but never on. **VOX** does not key on sound from during the
+  freeze. CAT and TCI programs work as before. After a long pause, the
   waterfall jumps over the missed time instead of replaying it.
 
 ### Panadapter and containers
 
+- The **Display** panel shows the whole name and value of every row at its
+  usual width. The numbers beside Ref Level and Dyn Range and the name Color
+  Scheme were cut off.
 - A **Filter Display** in its own container updates by itself. It used to
   wait for the mouse to move over it. It also fills the height of its
   container and follows a resize.
@@ -303,6 +342,10 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - A **slider you cannot use** has a gray handle, like other grayed out
   controls. It looked the same as a live one.
 - A **drop-down you cannot use** is gray too, everywhere in the app.
+- **Fixed:** text that was cut off or ran under something else: the peak
+  percentages in the **AM Mod Monitor**, the name of a panel in a top or
+  bottom strip, and the link speeds beside the profile badge at the top of a
+  narrow window.
 - **Fixed:** a panel docked in the workspace could resize its neighbors and
   scramble their meters. Thanks to Joe Torrey (WD5Y).
 - **Fixed:** a signal just above S9 could read **S9+0**. It now reads **S9**.
@@ -315,6 +358,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - The **TX** mark at the bottom right of a remote window lights while the Core
   transmits, and reads **Held** while the Core holds the power off. It stayed
   gray. It also lights when another device on that Core transmits.
+- **Fixed:** the **SWR Prot** light in a remote window now follows the Core's
+  SWR protection. It never lit.
 - **AM Mod Monitor** in a remote window says why it has no readings while you
   transmit in a mode other than AM, SAM or DSB. It said NO CARRIER.
 - **Starting with `--station`** connects to a Core you have not saved. The
@@ -343,6 +388,9 @@ the time of writing nobody had tried them on the equipment they are meant for:
   **The buttons have not been tried on a real tuner.** Check the tuner's own
   display.
 - The HF-Auto panel shows the tuner's frequency and antenna in bypass too.
+- **Fixed:** with **AM Mod Monitor** open, the window stayed slow after a
+  transmission. The panel now goes back to how it looked before, and no longer
+  shows **CARRIER LOW** or a red peak light for a transmission that has ended.
 
 ### iPhone and iPad app
 
@@ -355,17 +403,22 @@ an updated Core. With an older one they stay in place, grayed out, and say why.
 - **The CW peak filter's type, bandwidth and gain** are on the **Modes** tab
   below **APF tune**.
 - **Watt Meter Correction by Band** is in **Setup > PA > Watt Meter**, as on
-  the desktop. A band you have not set reads **Default**, the number the radio
-  starts with.
+  the desktop. A band you have not set shows the number the radio starts with.
 - **Power limits for each band.** The TX panel has a **Limit** row under **RF
   Power** and **Tune Pwr** for the band you transmit on, and a red mark on the
   slider shows where the limit is. **Setup > Transmit > Power** lists both
   limits for every band.
 - **Pulsed tune** is in **Setup > Transmit > Power**, in the Tune group, with
-  its pulses per second, on time and ramp. The app's **TUNE** button reads
-  **PULSING...** while it sends pulses.
+  its pulses per second, on time and ramp, and whether TUNE will pulse with
+  them on your radio. The app's **TUNE** button reads **PULSING...** while it
+  sends pulses, and **TUNE** again if the Core turns that TUNE steady.
 - **AMP** beside **TUNE** on the TX panel lets the output pins you ticked for
   an amplifier switch, or not. You tick the pins in NereusSDR on a computer.
+  It works on amplifiers keyed from an open-collector pin.
+- **Gain** and **Leak** of NR1 and ANF in **Setup > DSP > NR/ANF** count from 1
+  to 1000, as on the desktop and the **Modes** tab.
+- On an iPad, **Setup > PA > PA Gain** says why **Max W** and **Use Max** are
+  grayed out.
 - **RX1 preamp** on the **Modes** tab is grayed out and says why on a radio
   that cannot switch it.
 - **FreeDV Reporter spots** can be turned on or off on the band from
@@ -515,7 +568,7 @@ the Intel Mac package. At 1200 px on Linux the disconnected message can
 still be clipped. Use **Click to connect** in the bottom bar to open
 Connections.
 
-[Upgrade checklist](https://github.com/boydsoftprez/NereusSDR/blob/v2026.12.1/docs/guides/upgrading-to-2026.12.1.md) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/m35ERjwRe)
+[Upgrade checklist](https://github.com/boydsoftprez/NereusSDR/blob/v2026.12.1/docs/guides/upgrading-to-2026.12.1.md) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/xGGQedbFjB)
 
 ### Workspaces and instruments
 
@@ -846,7 +899,7 @@ Changes since desktop/Core 2026.11.1. Update the Core and desktop together.
 The iPhone and iPad app is delivered separately. Changes in that app are listed
 under **iPhone and iPad app** and reach phones and iPads with its next build.
 
-[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/m35ERjwRe)
+[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/xGGQedbFjB)
 
 ### Recordings
 
@@ -1121,7 +1174,7 @@ Changes since desktop/Core 2026.11.0. Update the Core and desktop together.
 The iPhone and iPad app is delivered separately. Changes in that app are listed
 under **iPhone and iPad app** and reach phones and iPads with its next build.
 
-[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/m35ERjwRe)
+[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/xGGQedbFjB)
 
 ### Meters and containers
 
@@ -1428,7 +1481,7 @@ These reach phones and iPads with the app's next build, not with this download.
 
 This is the combined desktop and Core release for 2026.11.0. See the [bench checklist](https://github.com/boydsoftprez/NereusSDR/blob/v2026.11.0/docs/guides/bench-2026.11.0.md) for operating checks and recorded acceptance.
 
-[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/m35ERjwRe)
+[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/xGGQedbFjB)
 
 Upgrading from 2026.10.1? Start with the [upgrade note](https://nereussdr.com/guides/upgrading-to-2026.11.0.html).
 
@@ -2037,7 +2090,7 @@ supported behavior.
 
 This is the combined release candidate for 2026.10.2. The latest stable release remains 2026.10.1. See the [bench checklist](https://github.com/boydsoftprez/NereusSDR/blob/v2026.10.2-rc1/docs/guides/bench-2026.10.2.md) for candidate acceptance.
 
-[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/m35ERjwRe)
+[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/xGGQedbFjB)
 
 Upgrading from 2026.10.1? Start with the [upgrade note](https://nereussdr.com/guides/upgrading-to-2026.10.2.html).
 
@@ -2577,7 +2630,7 @@ to each other as before.
 
 ## [2026.10.1] - 2026-10-17
 
-[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/m35ERjwRe)
+[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/xGGQedbFjB)
 
 Upgrading from 2026.10.0? Start with the [upgrade note](https://nereussdr.com/guides/upgrading-to-2026.10.1.html).
 
@@ -3286,7 +3339,7 @@ Advanced, and each control appears on one page only.
 
 **Your station. Wherever you operate.**
 
-[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/m35ERjwRe)
+[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/xGGQedbFjB)
 
 Upgrading from 0.5.2? Start with the [upgrade checklist](https://nereussdr.com/guides/upgrading-to-2026.10.0.html).
 For a new station computer, follow the [Raspberry Pi OS Lite / Armbian Core install guide](https://nereussdr.com/guides/install-core-sbc.html).
@@ -3568,7 +3621,7 @@ import and WAV/IQ recording remain future work.
 | Solve a connection or audio problem | [Troubleshooting](https://nereussdr.com/manual/11-troubleshooting.html) |
 
 Visit [nereussdr.com](https://nereussdr.com/) for the project overview and
-join [Discord](https://discord.gg/m35ERjwRe) for questions, station discussion
+join [Discord](https://discord.gg/xGGQedbFjB) for questions, station discussion
 and feedback. Please use [GitHub Issues](https://github.com/boydsoftprez/NereusSDR/issues)
 for tracked bug reports, including your OS, radio model, protocol and log.
 

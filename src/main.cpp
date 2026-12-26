@@ -421,6 +421,12 @@ int main(int argc, char* argv[])
     NereusSDR::AppSettings::forgetOldDefaultGridTextColor(
         NereusSDR::AppSettings::instance());
 
+    // The speaker volume to start at while none is saved: half on a first
+    // run, full for someone upgrading who never moved it. Here, before the
+    // header's volume slider reads it.
+    NereusSDR::AppSettings::keepSpeakerStartVolume(
+        NereusSDR::AppSettings::instance());
+
     qDebug() << "Starting NereusSDR" << app.applicationVersion();
     if (!activeProfile.isEmpty()) {
         const QString logDir = NereusSDR::AppSettings::resolveConfigDir(activeProfile);

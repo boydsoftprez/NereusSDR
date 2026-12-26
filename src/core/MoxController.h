@@ -641,6 +641,9 @@ public:
     void setKeyIntercept(KeyInterceptFn intercept) { m_keyIntercept = std::move(intercept); }
     /// Asks it, and reports the refusal when the press was used up.
     bool interceptKey();
+    /// The same refusal, for a press that ended a calibration another way
+    /// (taking transmit from the device that ran it).
+    void reportStoppedCalibration();
     static QString stoppedCalibrationText();
 
     // The keyer of the key now on (station() while unkeyed).

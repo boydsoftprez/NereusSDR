@@ -2,6 +2,9 @@
 // Modification history (NereusSDR):
 //   2026-12-23 - A fader's travel crosses the CW speed and APF ranges once.
 //                Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
+//   2026-12-26 - An RC-28 stay-on press that waited while the window was held
+//                up may only let go. J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-11-06 - J.J. Boyd (KG4VCF), hot keys plan Task 10.
 //                AI-assisted implementation via Anthropic Claude Code.
 //   2026-11-06 - J.J. Boyd (KG4VCF), hot keys plan Task 12: the USB worker, gestures
@@ -623,6 +626,11 @@ bool ControllerHost::toggleTxLatch(DeviceId id, const QString& control)
     if (!m_deviceBindings->rc28TxStaysOn()
         || m_deviceBindings->binding(id, control, ControlGesture::Press).actionId != idTxHold()) {
         return false;
+    }
+    // A toggle: an old press never keys (HotKeyDispatcher::setOldPressCheck).
+    if (m_dispatcher->pressMayBeOld()) {
+        qCInfo(lcHotKeys) << "RC-28 press not run: the window was held up when it was made";
+        return true;
     }
     const HotKeySource source = deviceSource(id);
     m_dispatcher->press(idTxHold(), source, m_deviceBindings->binding(id, control, ControlGesture::Press).pin);

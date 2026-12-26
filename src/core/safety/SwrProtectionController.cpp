@@ -151,6 +151,15 @@ void SwrProtectionController::setHpsdrModel(HPSDRModel model) noexcept
     m_model = model;
 }
 
+// The four conditions of ingest()'s trip test other than the SWR itself.
+bool SwrProtectionController::couldTripTune(double forwardW) const noexcept
+{
+    const bool ignored = m_disableOnTune && m_tunePowerSliderValue <= 70
+        && forwardW <= static_cast<double>(m_tunePowerSwrIgnore);
+    return m_enabled && !m_hfPaDisabled && !ignored
+        && forwardW > static_cast<double>(m_alexFwdLimit);
+}
+
 void SwrProtectionController::ingest(float fwdW, float revW, bool tuneActive) noexcept
 {
     // From Thetis console.cs:25933-26120 [v2.10.3.13] (PollPAPWR loop)

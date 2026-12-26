@@ -20,10 +20,12 @@
 
 #include <QCheckBox>
 #include <QDir>
+#include <QGroupBox>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QPainter>
 #include <QPushButton>
 #include <QRadioButton>
@@ -31,6 +33,7 @@
 #include <QStackedWidget>
 #include <QTabWidget>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QToolTip>
 
 #include <memory>
@@ -41,8 +44,10 @@
 #include "core/HardwareProfile.h"
 #include "core/MoxController.h"
 #include "core/OcMatrix.h"
+#include "core/PaProfileManager.h"
 #include "core/TxChannel.h"
 #include "core/accessories/AlexAntennaFacade.h"
+#include "core/accessories/PennyLaneController.h"
 #include "core/security/ClientDeviceIdentity.h"
 #include "core/security/DeviceStore.h"
 #include "core/session/IStationLink.h"
@@ -56,6 +61,7 @@
 #include "gui/applets/TxKeyingSection.h"
 #include "gui/containers/ContainerWidget.h"
 #include "gui/setup/HardwarePage.h"
+#include "gui/setup/hardware/Hl2IoBoardTab.h"
 #include "gui/setup/hardware/OcAmpPins.h"
 #include "gui/setup/hardware/OcOutputsHfTab.h"
 #include "gui/setup/hardware/OcOutputsSwlTab.h"
@@ -64,6 +70,7 @@
 #include "gui/styles/WorkspacePreview.h"
 #include "models/Band.h"
 #include "models/RadioModel.h"
+#include "models/SliceModel.h"
 
 using namespace NereusSDR;
 using NereusSDR::Test::LoopbackTransport;
@@ -71,6 +78,10 @@ using NereusSDR::Test::LoopbackTransport;
 namespace {
 
 const QString kMac = QStringLiteral("AA:BB:CC:DD:EE:21");
+const QString kCalibrating = QStringLiteral(
+    "PA gain calibration keeps the amplifier pins off. AMP comes back when it ends.");
+const QString kTicksHeld = QStringLiteral(
+    "PA gain calibration keeps the amplifier pins off. You can change this when it ends.");
 constexpr int kOut7 = OcMatrix::kPinCount;
 constexpr int kOut10 = kOut7 + 3;
 
@@ -109,6 +120,14 @@ struct Bench {
     }
     ~Bench() { model.injectTxChannelForTest(nullptr); }
     void key(bool on) { model.moxController()->setMox(on); }
+    void loadPaProfiles()
+    {
+        model.paProfileManager()->setMacAddress(kMac);
+        model.paProfileManager()->load(model.hardwareProfile().model);
+        model.activeSlice()->setFrequency(14'200'000.0);
+        model.activeSlice()->setDspMode(DSPMode::USB);
+        model.setLastBandForTest(Band::Band20m);
+    }
 };
 
 // What a client from before the feature declares, and so what an older Core
@@ -205,6 +224,26 @@ QCheckBox* tick(QWidget* root, const QString& tip)
 {
     for (QCheckBox* box : root->findChildren<QCheckBox*>()) {
         if (box->toolTip() == tip) { return box; }
+    }
+    return nullptr;
+}
+
+QCheckBox* pennyBox(const QWidget& root)
+{
+    for (QCheckBox* box : root.findChildren<QCheckBox*>()) {
+        if (box->text() == QStringLiteral("Penny Ext Control enabled")) { return box; }
+    }
+    return nullptr;
+}
+
+const QString kBoardUsesThePins = QStringLiteral(
+    "The N2ADR filter board uses these pins to choose the transmit filters, so they stay on. "
+    "To use this, turn off Enable N2ADR Filter board on the HL2 I/O tab.");
+
+QPushButton* resetButton(const QWidget& root, const QString& text)
+{
+    for (QPushButton* button : root.findChildren<QPushButton*>()) {
+        if (button->text() == text) { return button; }
     }
     return nullptr;
 }
@@ -376,6 +415,107 @@ private slots:
         QTRY_VERIFY(tab->dxFollowBandForTest()->isEnabled());
     }
 
+    // Everything on the pin tabs that reaches a transmit pin waits, with the
+    // reason, until the relays have settled after the key.
+    void theTransmitPinsAndResetsWaitWhileOnTheAir()
+    {
+        Bench b;
+        HardwarePage page(&b.model);
+        page.onCurrentRadioChanged(anvelina());
+        auto* tab = page.findChild<OcOutputsTab*>();
+        const auto closing = [&] {
+            QList<QWidget*> all;
+            for (OcAmpPins* pins : {tab->hfTabForTest()->ampPins(), tab->swlTabForTest()->ampPins()}) {
+                all << pins->boxForTest(1, false) << pins->boxForTest(1, true);
+            }
+            all << resetButton(page, QStringLiteral("Reset OC defaults"))
+                << resetButton(page, QStringLiteral("Reset SWL OC pins"))
+                << tab->dxFollowBandForTest() << tab->dxByHandForTest();
+            // The box that says which key-down switches a pin, and the
+            // outputs' master switch.
+            for (QGroupBox* box : tab->hfTabForTest()->findChildren<QGroupBox*>()) {
+                if (box->title() == QStringLiteral("TX Pin Action mapping")) { all << box; }
+            }
+            for (QCheckBox* box : tab->hfTabForTest()->findChildren<QCheckBox*>()) {
+                if (box->text() == QStringLiteral("Penny Ext Control enabled")) { all << box; }
+            }
+            return all;
+        }();
+        QCOMPARE(closing.size(), 10);
+        for (QWidget* w : closing) { QVERIFY(w && w->isEnabled()); }
+        QCheckBox* const tx = tick(&page, QStringLiteral("TX OC pin 1, band 20m"));
+        QCheckBox* const rx = tick(&page, QStringLiteral("RX OC pin 1, band 20m"));
+        QCheckBox* const action = tick(&page, QStringLiteral("Pin 1: Tune"));
+        QVERIFY(tx && rx && action && tx->isEnabled() && action->isEnabled());
+        const auto actionBefore = b.model.ocMatrix().pinAction(0);
+        QVERIFY(actionBefore != OcMatrix::TXPinAction::Tune);
+        b.key(true);
+        for (QWidget* w : closing) {
+            QTRY_VERIFY(!w->isEnabled());
+            QCOMPARE(w->toolTip(), RadioModel::onAirReason());
+        }
+        QVERIFY(!tx->isEnabled());
+        QVERIFY(rx->isEnabled());   // a receive pin does not move on transmit
+        action->click();
+        QCOMPARE(b.model.ocMatrix().pinAction(0), actionBefore);
+        b.key(false);
+        // Never open while the station itself would still refuse.
+        if (b.model.stationOnAirRefusal(nullptr)) { QVERIFY(!tx->isEnabled()); }
+        QTRY_VERIFY(!b.model.stationOnAirRefusal(nullptr));
+        for (QWidget* w : closing) { QTRY_VERIFY(w->isEnabled()); }
+        QVERIFY(tx->isEnabled());
+        action->click();
+        QCOMPARE(b.model.ocMatrix().pinAction(0), OcMatrix::TXPinAction::Tune);
+    }
+
+    void theResetsClearTheAmpPinsAndSaySo()
+    {
+        Bench b;
+        HardwarePage page(&b.model);
+        page.onCurrentRadioChanged(anvelina());
+        OcMatrix& oc = b.model.ocMatrixMutable();
+        oc.setAmpPin(OcMatrix::PinGroup::Hf, 1, true, true);
+        oc.setAmpPin(OcMatrix::PinGroup::Swl, 2, true, true);
+        oc.setAmpPin(OcMatrix::PinGroup::Swl, 2, false, true);
+        QPushButton* const hf = resetButton(page, QStringLiteral("Reset OC defaults"));
+        QPushButton* const swl = resetButton(page, QStringLiteral("Reset SWL OC pins"));
+        for (QPushButton* button : {hf, swl}) {
+            QVERIFY2(button->toolTip().contains(QStringLiteral("amp pins")),
+                     qPrintable(button->toolTip()));
+        }
+        swl->click();
+        QVERIFY(!oc.ampPin(OcMatrix::PinGroup::Swl, 2, true));
+        QVERIFY(!oc.ampPin(OcMatrix::PinGroup::Swl, 2, false));
+        QVERIFY(oc.ampPin(OcMatrix::PinGroup::Hf, 1, true));
+
+        // The question answered after the radio went on the air: nothing.
+        QStringList asked;
+        bool keyIt = true;
+        QTimer answer;
+        connect(&answer, &QTimer::timeout, &page, [&] {
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            if (box == nullptr) { return; }
+            asked << box->text();
+            if (QAbstractButton* yes = box->button(QMessageBox::Yes)) {
+                if (keyIt) { b.key(true); }
+                yes->click();
+            } else {
+                box->accept();
+            }
+        });
+        answer.start(5);
+        hf->click();
+        QCOMPARE(asked.size(), 2);
+        QVERIFY(asked.first().contains(QStringLiteral("amp pins")));
+        QVERIFY(asked.last().contains(RadioModel::onAirReason()));
+        QVERIFY(oc.ampPin(OcMatrix::PinGroup::Hf, 1, true));
+        b.key(false);
+        QTRY_VERIFY(hf->isEnabled());
+        keyIt = false;
+        hf->click();
+        QVERIFY(!oc.ampPin(OcMatrix::PinGroup::Hf, 1, true));
+    }
+
     void aRemoteWindowsTicksReachTheCore()
     {
         Session s(m_securityDir.path(), this, /*coreUsesProcessSettings=*/true);
@@ -441,6 +581,10 @@ private slots:
         HardwarePage page(&s.window);
         page.setTransmitSettingsPermittedAt(8, true, QString());
         auto* tab = page.findChild<OcOutputsTab*>();
+        QCheckBox* const penny = pennyBox(page);   // saved there, and not used
+        QVERIFY(!penny->isEnabled());
+        QVERIFY(OperatorWording::isPlain(penny->toolTip()));
+        QVERIFY(penny->toolTip().contains(QStringLiteral("Update the Core")));
         const QString reason = IStationLink::outputPinsUnavailableReason();
         QVERIFY(OperatorWording::isPlain(reason));
         for (QRadioButton* choice : {tab->dxByHandForTest(), tab->dxFollowBandForTest()}) {
@@ -490,6 +634,66 @@ private slots:
         b.model.ocMatrixMutable().setDxFollowsBand(true);
         QVERIFY(amp->isEnabled());
         QVERIFY(!pins->boxForTest(kOut7, true)->isHidden());
+    }
+
+    // Shown, grayed with the reason, before a radio connects and on a radio
+    // with no output pins.
+    void ampIsShownWithTheReasonWhereItCannotWork()
+    {
+        RadioModel stopped;
+        TxApplet before(&stopped);
+        QVERIFY(!before.ampButton()->isHidden() && !before.ampButton()->isEnabled());
+        QCOMPARE(before.ampButton()->toolTip(),
+                 QStringLiteral("Connect to a radio to switch the amplifier pins."));
+
+        RadioModel window(RadioModel::Role::Remote);
+        TxApplet remote(&window);
+        remote.setTransmitPermitted(true, QString());
+        QVERIFY(!remote.ampButton()->isHidden() && !remote.ampButton()->isEnabled());
+        QCOMPARE(remote.ampButton()->toolTip(),
+                 QStringLiteral("Connect to a Core to switch the amplifier pins."));
+
+        Bench b;
+        b.model.setBoardForTest(HPSDRHW::Atlas);
+        QCOMPARE(b.model.boardCapabilities().ocOutputCount, 0);
+        TxApplet applet(&b.model);
+        QVERIFY(!applet.ampButton()->isHidden() && !applet.ampButton()->isEnabled());
+        QCOMPARE(applet.ampButton()->toolTip(),
+                 QStringLiteral("This radio has no output pins for an amplifier."));
+        QVERIFY(OperatorWording::isPlain(applet.ampButton()->toolTip()));
+    }
+
+    // AMP's reason names the tab this radio's Setup page has, in the window
+    // at the radio and in a remote one.
+    void ampNamesTheTabThisRadioHas_data()
+    {
+        QTest::addColumn<int>("board");
+        QTest::addColumn<QString>("tab");
+        QTest::newRow("Anvelina") << int(HPSDRHW::OrionMKII) << QStringLiteral("OC Outputs");
+        QTest::newRow("Hermes Lite 2") << int(HPSDRHW::HermesLite) << QStringLiteral("Hermes Lite Control");
+        QTest::newRow("Hermes Lite 2 RX only")
+            << int(HPSDRHW::HermesLiteRxOnly) << QStringLiteral("Hermes Lite Control");
+    }
+
+    void ampNamesTheTabThisRadioHas()
+    {
+        QFETCH(int, board);
+        QFETCH(QString, tab);
+        const auto kind = static_cast<HPSDRHW>(board);
+        Session s(m_securityDir.path(), this, /*coreUsesProcessSettings=*/false);
+        s.core.model.setBoardForTest(kind);
+        QVERIFY(s.connect());
+        s.window.setBoardForTest(kind);
+        const QString want = QStringLiteral("No output pin is ticked for an amplifier. "
+                                            "Tick one in Setup, Hardware Config, %1.").arg(tab);
+        for (RadioModel* model : {&s.core.model, &s.window}) {
+            QTRY_COMPARE(model->outputAmpUnavailableReason(), want);
+            HardwarePage page(model);
+            RadioInfo info = anvelina();
+            info.boardType = kind;
+            page.onCurrentRadioChanged(info);
+            QCOMPARE(page.tabTextForTest(HardwarePage::Tab::OcOutputs), tab);
+        }
     }
 
     // Every word on the row, "PULSING..." the longest, at the narrowest docked
@@ -670,6 +874,233 @@ private slots:
         QCOMPARE(pins->boxForTest(0, false)->toolTip(), reason);
     }
 
+    // A PA gain calibration holds the pins off: AMP goes gray and unlit with
+    // the reason from the first prompt, and comes back as it was.
+    void ampIsHeldOffDuringACalibration()
+    {
+        for (const bool on : {false, true}) {
+            Bench b;
+            b.loadPaProfiles();
+            b.model.ocMatrixMutable().setAmpPin(OcMatrix::PinGroup::Hf, 1, true, true);
+            TxApplet applet(&b.model);
+            QPushButton* const amp = applet.ampButton();
+            if (on) { amp->click(); }
+            QCOMPARE(amp->isChecked(), on);
+            QCOMPARE(b.model.requestStartPaGainCalibration({Band::Band40m}), QString());
+            QVERIFY(!amp->isEnabled() && !amp->isChecked());
+            QCOMPARE(amp->toolTip(), kCalibrating);
+            QVERIFY(OperatorWording::isPlain(amp->toolTip()));
+            b.model.requestPaGainCalibrationGo();
+            QTRY_VERIFY(b.model.isTune());
+            QCOMPARE(amp->toolTip(), kCalibrating);
+            QVERIFY(!amp->isEnabled() && !amp->isChecked());
+            QCOMPARE(b.model.ocMatrix().ampOn(), on);
+            b.model.requestPaGainCalibrationStop();
+            QTRY_VERIFY(amp->isEnabled());
+            QCOMPARE(amp->isChecked(), on);
+        }
+        // With no amp pin ticked nothing about the button changes.
+        AppSettings::instance().clear();
+        Bench plain;
+        plain.loadPaProfiles();
+        TxApplet applet(&plain.model);
+        const QString before = applet.ampButton()->toolTip();
+        QCOMPARE(plain.model.requestStartPaGainCalibration({Band::Band40m}), QString());
+        QCOMPARE(applet.ampButton()->toolTip(), before);
+        QVERIFY(!applet.ampButton()->isEnabled() && !applet.ampButton()->isChecked());
+        plain.model.requestPaGainCalibrationStop();
+    }
+
+    void aRemoteWindowsAmpIsHeldOffDuringACalibration()
+    {
+        Session s(m_securityDir.path(), this, /*coreUsesProcessSettings=*/true);
+        s.core.loadPaProfiles();
+        s.core.model.ocMatrixMutable().setAmpPin(OcMatrix::PinGroup::Hf, 1, true, true);
+        QCOMPARE(s.core.model.requestOutputAmp(true), QString());
+        QVERIFY(s.connectWithTransmit());
+        TxApplet applet(&s.window);
+        applet.setTransmitPermitted(true, QString());
+        QPushButton* const amp = applet.ampButton();
+        QTRY_VERIFY(amp->isEnabled() && amp->isChecked());
+        QTRY_COMPARE(s.window.paGainCalibrationUnavailableReason(), QString());
+        QCOMPARE(s.window.requestStartPaGainCalibration({Band::Band40m}), QString());
+        QTRY_VERIFY(!amp->isEnabled() && !amp->isChecked());
+        QCOMPARE(amp->toolTip(), kCalibrating);
+        // A press that reaches the Core all the same: refused, with why.
+        QSignalSpy told(s.client.get(), &StationClient::commandResult);
+        const auto asked = s.window.stationLink()->requestOutputAmp(false);
+        QVERIFY(asked.sent);
+        const auto answer = [&]() -> QVariantList {
+            for (const QVariantList& one : told) {
+                if (one.at(0).toUInt() == asked.commandId) { return one; }
+            }
+            return {};
+        };
+        QTRY_VERIFY(!answer().isEmpty());
+        QVERIFY(!answer().at(1).toBool());
+        QCOMPARE(answer().at(2).toString(), kCalibrating);
+        QVERIFY(s.core.model.ocMatrix().ampOn());
+        s.window.requestPaGainCalibrationStop();
+        QTRY_VERIFY(amp->isEnabled() && amp->isChecked());
+    }
+
+    // The Amp pins boxes and the resets close with the reason from the first
+    // prompt, and open again when the pins are let go.
+    void theAmpPinBoxesWaitForACalibration()
+    {
+        Bench b;
+        b.loadPaProfiles();
+        HardwarePage page(&b.model);
+        page.onCurrentRadioChanged(anvelina());
+        auto* tab = page.findChild<OcOutputsTab*>();
+        tab->dxFollowBandForTest()->click();
+        QList<QWidget*> closing;
+        for (OcAmpPins* pins : {tab->hfTabForTest()->ampPins(), tab->swlTabForTest()->ampPins()}) {
+            for (const bool tx : {false, true}) {
+                for (int pin = 0; pin < OcMatrix::kAllPinCount; ++pin) {
+                    closing << pins->boxForTest(pin, tx);
+                }
+            }
+        }
+        closing << resetButton(page, QStringLiteral("Reset OC defaults"))
+                << resetButton(page, QStringLiteral("Reset SWL OC pins"));
+        QCheckBox* const box = tab->hfTabForTest()->ampPins()->boxForTest(1, true);
+        box->click();
+        for (QWidget* w : closing) { QVERIFY(w->isEnabled()); }
+        QCOMPARE(b.model.requestStartPaGainCalibration({Band::Band40m}), QString());
+        QVERIFY(!b.model.isTune());
+        for (QWidget* w : closing) {
+            QVERIFY(!w->isEnabled());
+            QCOMPARE(w->toolTip(), kTicksHeld);
+        }
+        QVERIFY(OperatorWording::isPlain(kTicksHeld));
+        QCheckBox* const tx = tick(&page, QStringLiteral("TX OC pin 1, band 20m"));
+        QVERIFY(tx->isEnabled());   // no amp pin of its own
+        b.model.requestPaGainCalibrationStop();
+        for (QWidget* w : closing) { QTRY_VERIFY(w->isEnabled()); }
+        box->click();
+        QVERIFY(!b.model.ocMatrix().ampPin(OcMatrix::PinGroup::Hf, 1, true));
+    }
+
+    // The machine with the radio refuses it, also from a window that does
+    // not gray the boxes.
+    void aRemoteWindowsTicksWaitForACalibration()
+    {
+        Session s(m_securityDir.path(), this, /*coreUsesProcessSettings=*/true);
+        s.core.loadPaProfiles();
+        s.core.model.ocMatrixMutable().setAmpPin(OcMatrix::PinGroup::Hf, 1, true, true);
+        s.core.model.ocMatrixMutable().setAmpPin(OcMatrix::PinGroup::Swl, 1, false, true);
+        QVERIFY(s.connectWithTransmit());
+        s.window.alexAntennaFacade()->setWindowAvailability(true, {});
+        HardwarePage page(&s.window);
+        auto* tab = page.findChild<OcOutputsTab*>();
+        QCheckBox* const box = tab->hfTabForTest()->ampPins()->boxForTest(1, false);
+        QTRY_VERIFY(box->isEnabled());
+        QCOMPARE(s.core.model.requestStartPaGainCalibration({Band::Band40m}), QString());
+        QTRY_VERIFY(!box->isEnabled());
+        QCOMPARE(box->toolTip(), kTicksHeld);
+        QPushButton* const reset = resetButton(page, QStringLiteral("Reset OC defaults"));
+        QVERIFY(!reset->isEnabled());
+
+        QSignalSpy refused(&s.window, &RadioModel::sliceAddRejected);
+        s.proxy.setValue(hw(QStringLiteral("oc/amp/tx/hf/pin2")), QStringLiteral("False"));
+        QTRY_COMPARE(refused.count(), 1);
+        s.proxy.setValue(hw(QStringLiteral("oc/amp/rx/swl/pin2")), QStringLiteral("False"));
+        QTRY_COMPARE(refused.count(), 2);
+        s.proxy.remove(hw(QStringLiteral("oc/amp/tx/hf/pin2")));
+        QTRY_COMPARE(refused.count(), 3);
+        for (const QVariantList& one : refused) {
+            QCOMPARE(one.value(0).toString(), kTicksHeld);
+        }
+        const OcMatrix& oc = s.core.model.ocMatrix();
+        QVERIFY(oc.ampPin(OcMatrix::PinGroup::Hf, 1, true));
+        QVERIFY(oc.ampPin(OcMatrix::PinGroup::Swl, 1, false));
+
+        s.core.model.requestPaGainCalibrationStop();
+        QTRY_VERIFY(box->isEnabled());
+        QTRY_VERIFY(!oc.ampHeldOff());
+        s.proxy.setValue(hw(QStringLiteral("oc/amp/tx/hf/pin2")), QStringLiteral("False"));
+        QTRY_VERIFY(!oc.ampPin(OcMatrix::PinGroup::Hf, 1, true));
+    }
+
+    // "Penny Ext Control enabled" on a Hermes Lite 2 with the N2ADR filter
+    // board: grayed out, and an old unticked value switches nothing off.
+    void theN2adrBoardKeepsItsPins()
+    {
+        AppSettings::instance().setValue(hw(QStringLiteral("penny/extCtrlEnabled")),
+                                         QStringLiteral("False"));
+        AppSettings::instance().setValue(hw(QStringLiteral("hl2IoBoard/n2adrFilter")),
+                                         QStringLiteral("True"));
+        Bench b(HPSDRModel::HERMESLITE);
+        b.model.setBoardForTest(HPSDRHW::HermesLite);
+        b.model.ocMatrixMutable().setPin(Band::Band20m, 3, true, true);
+        HardwarePage page(&b.model);
+        page.onCurrentRadioChanged(anvelina());
+        QCheckBox* const penny = pennyBox(page);
+        auto* board = page.findChild<Hl2IoBoardTab*>();
+        QCheckBox* n2adr = nullptr;
+        for (QCheckBox* box : board->findChildren<QCheckBox*>()) {
+            if (box->text() == QStringLiteral("Enable N2ADR Filter board")) { n2adr = box; }
+        }
+        QVERIFY(n2adr && n2adr->isChecked());
+        QVERIFY(!penny->isEnabled());
+        QCOMPARE(penny->toolTip(), kBoardUsesThePins);
+        QVERIFY(OperatorWording::isPlain(kBoardUsesThePins));
+        const OcMatrix& oc = b.model.ocMatrix();
+        QCOMPARE(int(oc.maskFor(Band::Band20m, true)), 0x08);
+        n2adr->click();
+        QVERIFY(penny->isEnabled());
+        b.model.ocMatrixMutable().setPin(Band::Band20m, 3, true, true);
+        QCOMPARE(int(oc.maskFor(Band::Band20m, true)), 0);
+        penny->click();
+        QCOMPARE(int(oc.maskFor(Band::Band20m, true)), 0x08);
+        penny->click();
+        n2adr->click();
+        QVERIFY(!penny->isEnabled());
+        QCOMPARE(int(oc.maskFor(Band::Band20m, true)), 0x08);
+    }
+
+    // The Core reads a window's change at once, and on the air once it is
+    // back on receive.
+    void aRemoteWindowSwitchesTheCoresPinsOff()
+    {
+        Session s(m_securityDir.path(), this, /*coreUsesProcessSettings=*/true);
+        OcMatrix& oc = s.core.model.ocMatrixMutable();
+        oc.setPin(Band::Band20m, 3, false, true);
+        QVERIFY(s.connectWithTransmit());
+        const auto set = [&s](bool on) {
+            s.proxy.setValue(hw(QStringLiteral("penny/extCtrlEnabled")),
+                             on ? QStringLiteral("True") : QStringLiteral("False"));
+        };
+        set(false);
+        QTRY_COMPARE(int(oc.maskFor(Band::Band20m, false)), 0);
+        set(true);
+        QTRY_COMPARE(int(oc.maskFor(Band::Band20m, false)), 0x08);
+        s.core.key(true);
+        QTRY_VERIFY(s.core.model.isCoreOnAir());
+        set(false);
+        QTest::qWait(200);
+        QCOMPARE(int(oc.maskFor(Band::Band20m, false)), 0x08);
+        s.core.key(false);
+        QTRY_COMPARE(int(oc.maskFor(Band::Band20m, false)), 0);
+    }
+
+    // The window's box follows the Core's, and waits for one that reads it.
+    void theWindowsBoxFollowsTheCore()
+    {
+        Session s(m_securityDir.path(), this, /*coreUsesProcessSettings=*/false);
+        QVERIFY(s.connectWithPages());
+        HardwarePage page(&s.window);
+        page.onCurrentRadioChanged(anvelina());
+        QCheckBox* const penny = pennyBox(page);
+        QTRY_VERIFY(penny->isEnabled() && penny->isChecked());
+        penny->click();
+        QTRY_COMPARE(s.settings.value(hw(QStringLiteral("penny/extCtrlEnabled"))).toString(),
+                     QStringLiteral("False"));
+        s.settings.setValue(hw(QStringLiteral("penny/extCtrlEnabled")), QStringLiteral("True"));
+        QTRY_VERIFY(penny->isChecked());
+    }
+
     // Pictures for a design review, in the black workspace look.
     void captures()
     {
@@ -772,6 +1203,29 @@ private slots:
             QVERIFY(shot.save(QDir(dir).filePath(name + QStringLiteral("-reason.png"))));
             QToolTip::hideText();
         };
+        {
+            RadioModel stopped;
+            panel(stopped, QStringLiteral("amp-no-radio"));
+            Bench bare;
+            bare.model.setBoardForTest(HPSDRHW::Atlas);
+            panel(bare.model, QStringLiteral("amp-radio-without-pins"));
+        }
+        {
+            // The resets' words, as their tooltips show them.
+            HardwarePage hardware(&b.model);
+            hardware.onCurrentRadioChanged(anvelina());
+            for (const auto& [button, name] :
+                 {std::pair{QStringLiteral("Reset OC defaults"), QStringLiteral("reset-hf-tip")},
+                  std::pair{QStringLiteral("Reset SWL OC pins"), QStringLiteral("reset-swl-tip")}}) {
+                QToolTip::showText(QPoint(10, 10), resetButton(hardware, button)->toolTip());
+                QTest::qWait(400);
+                for (QWidget* w : QApplication::topLevelWidgets()) {
+                    if (w->inherits("QTipLabel") && w->isVisible()) { QVERIFY(save(*w, name)); }
+                }
+                QToolTip::hideText();
+                QTest::qWait(400);
+            }
+        }
         panel(b.model, QStringLiteral("amp-no-pin"));
         oc.setAmpPin(OcMatrix::PinGroup::Hf, 1, true, true);
         oc.setAmpPin(OcMatrix::PinGroup::Hf, kOut7, true, true);
@@ -779,6 +1233,16 @@ private slots:
         QCOMPARE(b.model.requestOutputAmp(true), QString());
         panel(b.model, QStringLiteral("amp-on"));
         shoot(b.model, QStringLiteral("amp-pins-ticked"), true);
+        // A calibration with AMP on before it: at its prompt, keyed, after.
+        b.loadPaProfiles();
+        QCOMPARE(b.model.requestStartPaGainCalibration({Band::Band40m}), QString());
+        panel(b.model, QStringLiteral("amp-calibration-prompt"));
+        b.model.requestPaGainCalibrationGo();
+        QTest::qWait(100);
+        panel(b.model, QStringLiteral("amp-calibration-keyed"));
+        b.model.requestPaGainCalibrationStop();
+        QTRY_VERIFY(b.model.outputAmpOn());
+        panel(b.model, QStringLiteral("amp-calibration-over"));
         b.key(true);
         QTest::qWait(100);
         panel(b.model, QStringLiteral("amp-on-air"));

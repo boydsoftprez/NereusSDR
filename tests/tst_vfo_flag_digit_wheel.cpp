@@ -200,14 +200,16 @@ private slots:
             QCOMPARE(p.flag->digitBoxForTest(0), before);
         }
         {
+            // A step past the highest or lowest frequency does nothing: it
+            // used to land on the limit, far from the digit being turned.
             Pan p(54000000.0);
             wheel(p.flag, p.digit(7), 1);
-            QCOMPARE(p.flag->frequency(), 61440000.0);
+            QCOMPARE(p.flag->frequency(), 54000000.0);
         }
         {
             Pan p(700000.0);
             wheel(p.flag, p.digit(6), -1);
-            QCOMPARE(p.flag->frequency(), 100000.0);
+            QCOMPARE(p.flag->frequency(), 700000.0);
         }
     }
 

@@ -11,6 +11,9 @@
 //   2026-12-25 - Going steady, Protocol 1's powers as they come, lost
 //                readings. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                Claude Code.
+//   2026-12-25 - The latest verdict, mostPulseWatts, no power by a count of
+//                readings, breaks in them. J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 // =================================================================
 
 #include "core/safety/PulsedTuneSampleGate.h"
@@ -74,9 +77,17 @@ constexpr double kGapLostToAverage = 2.0 / 3.0;
 constexpr double kReadingsLostPerGap = 2.0;
 constexpr double kLeastOfTheGap = 1.0 / 3.0;
 constexpr double kRampTolerance = 0.05;
-// The first power may take this long to come, the first gap included.
-constexpr qint64 kNoPowerNs = 500 * kMs;
-constexpr int kNoPowerPulses = 2;
+// No power is this many readings without any, each this long and this many
+// pulses after the one counted before it. The gap between two pulses, at less
+// than a pulse long, holds two of them at the most. So a break in the readings
+// that hides one pulse, or two, does not add up to no power.
+constexpr int kNoPowerReadings = 6;
+constexpr qint64 kNoPowerEveryNs = 90 * kMs;
+constexpr double kNoPowerEveryPulses = 0.5;
+// A window that fails with a break in its readings is given up, not judged. A
+// break could hide the top of a pulse and is this many times as long as the
+// others between two readings are; a slow radio's are all as long.
+constexpr double kBreakTimes = 3.0;
 // Windows given up to missing readings before that counts as a no.
 constexpr int kMostWindowsLost = 3;
 // The next pulse stays on. This long after it for that to be on the air and in
@@ -96,6 +107,8 @@ void PulsedTuneSampleGate::start(const Pulse& pulse, bool paired, qint64 nowNs)
     m_rampPart = pulse.rampMs * double(kMs) / period;
     m_fullPowerNs = qint64(pulse.onFraction * period);
     m_offNs = qint64((1.0 - pulse.onFraction - 2.0 * kOnRampPart * m_rampPart) * period);
+    // A raised cosine ramp is half on, on average.
+    m_averageLevel = std::clamp(pulse.onFraction + m_rampPart, 0.01, 1.0);
     m_gapPart = 1.0 - pulse.onFraction - 2.0 * (1.0 - kNoPowerRampPart) * m_rampPart;
     m_windowPulses = std::max(kJudgedPulses, int((kJudgedMinNs + m_periodNs - 1) / m_periodNs));
 }
@@ -105,28 +118,53 @@ void PulsedTuneSampleGate::stop()
     *this = PulsedTuneSampleGate();
 }
 
-void PulsedTuneSampleGate::readingsLost()
+// What the missing readings were is not known, so none of the time without
+// them counts. The reference stays.
+void PulsedTuneSampleGate::restartClocks()
 {
-    if (!m_active) {
-        return;
-    }
-    // What the missing ones were is not known: the clocks start again, and the
-    // reference stays.
     m_lastTakenNs = -1;
     m_sinceTaken = 0;
     m_peakSinceTaken = 0.0;
     m_steadySinceNs = -1;
     m_reflectedLowSinceNs = -1;
-    m_noPowerSinceNs = -1;
+}
+
+void PulsedTuneSampleGate::windowLost()
+{
     m_windowStartNs = -1;
-    if (m_steadyCarrierNs < 0 && ++m_windowsLost >= kMostWindowsLost) {
+    if (++m_windowsLost >= kMostWindowsLost) {
         m_goSteady = true;
+        m_tooFewReadings = true;
     }
+}
+
+void PulsedTuneSampleGate::readingsLost()
+{
+    if (!m_active) {
+        return;
+    }
+    restartClocks();
+    m_noPowerReadings = 0;
+    if (m_steadyCarrierNs < 0) {
+        windowLost();
+    }
+}
+
+bool PulsedTuneSampleGate::shouldGoSteady() const
+{
+    return m_goSteady || m_noPowerReadings >= kNoPowerReadings;
+}
+
+double PulsedTuneSampleGate::mostPulseWatts() const
+{
+    return m_goSteady && m_tooFewReadings ? m_mostForward
+                                          : m_mostForward / (m_averageLevel * m_averageLevel);
 }
 
 void PulsedTuneSampleGate::carrierGoesSteady(qint64 nowNs)
 {
     m_goSteady = false;
+    m_noPowerReadings = 0;
     m_steadyCarrierNs = nowNs + m_periodNs + kSteadyOnAirNs;
 }
 
@@ -229,16 +267,25 @@ void PulsedTuneSampleGate::startWindow(qint64 nowNs)
     m_windowReadings = 0;
     m_windowTaken = 0;
     m_windowLow = 0;
+    m_longestBreakNs = 0;
 }
 
-void PulsedTuneSampleGate::judge(double forwardW, bool taken, qint64 nowNs)
+void PulsedTuneSampleGate::judge(double forwardW, bool taken, qint64 breakNs, qint64 nowNs)
 {
     const bool power = forwardW > kPowerWatts;
-    if (power || m_noPowerSinceNs < 0) {
-        m_noPowerSinceNs = nowNs;
+    if (power) {
+        m_noPowerReadings = 0;
+    } else if (m_noPowerReadings == 0
+               || nowNs - m_noPowerCountedNs
+                   >= std::max(kNoPowerEveryNs, qint64(kNoPowerEveryPulses * double(m_periodNs)))) {
+        ++m_noPowerReadings;
+        m_noPowerCountedNs = nowNs;
     }
-    if (nowNs - m_noPowerSinceNs >= std::max(kNoPowerNs, kNoPowerPulses * m_periodNs)) {
-        m_goSteady = true;
+    if (m_noPowerReadings >= kNoPowerReadings) {
+        // Says nothing about the readings; the next power starts a window.
+        m_noPowerReadings = kNoPowerReadings;
+        m_goSteady = false;
+        m_windowStartNs = -1;
         return;
     }
     if (m_windowStartNs < 0) {
@@ -246,6 +293,8 @@ void PulsedTuneSampleGate::judge(double forwardW, bool taken, qint64 nowNs)
             return;
         }
         startWindow(nowNs);
+    } else {
+        m_longestBreakNs = std::max(m_longestBreakNs, breakNs);
     }
     ++m_windowReadings;
     m_windowTaken += taken && power ? 1 : 0;
@@ -258,11 +307,18 @@ void PulsedTuneSampleGate::judge(double forwardW, bool taken, qint64 nowNs)
                                  kReadingsLostPerGap * double(m_windowPulses) / readings);
     const double leastLow = std::max(m_gapPart - lost, kLeastOfTheGap * m_gapPart)
         - kRampTolerance * m_rampPart;
-    if (m_windowTaken < (m_paired ? kLeastTakenPaired : kLeastTakenUnpaired)
-        || m_windowReadings * m_fullPowerNs < m_windowPulses * m_periodNs
-        || double(m_windowLow) < leastLow * readings) {
-        m_goSteady = true;
+    const bool tooFew = m_windowReadings * m_fullPowerNs < m_windowPulses * m_periodNs;
+    const bool failed = tooFew || double(m_windowLow) < leastLow * readings
+        || m_windowTaken < (m_paired ? kLeastTakenPaired : kLeastTakenUnpaired);
+    const double others = double(nowNs - m_windowStartNs - m_longestBreakNs)
+        / std::max(1, m_windowReadings - 2);
+    if (failed && m_longestBreakNs > m_fullPowerNs
+        && double(m_longestBreakNs) > kBreakTimes * others) {
+        windowLost();
+        return;
     }
+    m_goSteady = failed;
+    m_tooFewReadings = tooFew;
     m_windowsLost = 0;
     startWindow(nowNs);
 }
@@ -283,12 +339,19 @@ bool PulsedTuneSampleGate::accept(double forwardW, double reflectedW, bool newPa
         // The last pair again, or one power newer than the other.
         return m_pairTaken && forwardW == m_pairForward && reflectedW == m_pairReflected;
     }
+    m_mostForward = std::max(m_mostForward, forwardW);
+    const qint64 breakNs = m_lastReadingNs < 0 ? 0 : takenNs - m_lastReadingNs;
+    m_lastReadingNs = takenNs;
+    if (breakNs > m_periodNs) {
+        // It may hide a whole pulse.
+        restartClocks();
+    }
     const bool taken = pick(forwardW, reflectedW, takenNs);
     m_pairForward = forwardW;
     m_pairReflected = reflectedW;
     m_pairTaken = taken;
     if (m_steadyCarrierNs < 0) {
-        judge(forwardW, taken, takenNs);
+        judge(forwardW, taken, breakNs, takenNs);
     }
     return taken;
 }

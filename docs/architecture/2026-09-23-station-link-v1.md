@@ -4827,8 +4827,10 @@ Notes on the keys:
   TUNE goes on, so a change waits for the next TUNE. A PA gain calibration is
   always steady. A value outside its range is refused, as other transmit
   settings are. `tunePulsing` is true while the TUNE on now is pulsing. It goes
-  false during a TUNE when the radio's power readings do not show the pulses:
-  the carrier is then steady, so that SWR protection reads it. Sent
+  false during a TUNE when the radio's power readings do not show the pulses
+  and SWR protection could act on this TUNE (it is on, does not ignore this
+  tune power, and the power is above the least it trips at): the carrier is
+  then steady, so that SWR protection reads it. Sent
   only to a peer that declared `pulsedTune` 1; a write from another is
   answered "Update this app to change pulsed TUNE on this Core.".
 - **Whose each slice is** (iPhone app plan Task 73; the several-devices
@@ -6201,7 +6203,8 @@ The object has exactly these seventeen keys (a Core from before
 `radeV2Enabled` sends sixteen, one from before `noiseReduction` fifteen, and
 one from before `display` fourteen; an
 app detects each by its presence, as it does `board`'s `transmit`,
-`rx1Preamp`, `rx1PreampReason` and `relays`):
+`rx1Preamp`, `rx1PreampReason`, `relays`, `outputPins` and
+`wattMeterStartingValues`):
 
 | Key | Holds |
 | --- | --- |
@@ -6256,6 +6259,8 @@ app detects each by its presence, as it does `board`'s `transmit`,
 | `rx2AttenuatorReason` | Why RX2 has no input control of its own, in operator words, when `rx2Attenuator` is `null` and `rx2PreampItems` is empty (RX2 shares RX1's input, or the radio's second input is not known); `null` otherwise |
 | `radioMic` | Whether the operator can choose the radio's own mic input (Radio Mic) on this radio. True on every board with a mic jack, and on the Hermes Lite 2, which takes mic audio through its audio add-on board; false on the receive-only kits |
 | `radioMicNote` | What the radio's mic input needs, in operator words, when it depends on hardware the radio cannot report: on the Hermes Lite 2, "Needs the Hermes Lite 2 audio add-on board. A stock Hermes Lite 2 sends no mic audio."; `null` otherwise |
+| `outputPins` | Whether it has output pins that can key an amplifier, the desktop's rule for showing AMP. Without the key an app cannot tell |
+| `wattMeterStartingValues` | `{<band>: number}`, `160m` to `6m`: the watt meter correction each band starts with on this radio, in use while the band has no number of its own and `StartingValues` is not `False` (section 8). Without the key an app names no number |
 
 `board.transmit`: each key is `{min, max, step}` in the property's own
 units, as the desktop's control ranges it (the TX applet's RF Power and Tune
@@ -7804,8 +7809,12 @@ These command groups need a sentence beyond the table:
   `powerByBandJson`; `watts` i64, 0 to 100, 100 for no limit) sets one band's
   limit on the Core, which saves it and holds its drive to it at once when
   that is the transmit band. It follows the rules of `setTunePowerForTxBand`:
-  while another device holds transmit it is refused, and on the air it is
-  taken from a peer that may change transmit settings. It keys nothing.
+  both need transmit permission, since a higher limit or tune power lets the
+  radio send more, and without it they are refused with the reason a key
+  press would get. A receive-only Core, which cannot transmit, takes them
+  from a peer it offers its transmit settings. While another device holds
+  transmit both are refused, and on the air they are taken from a peer that
+  may change transmit settings. Neither keys anything.
   "Choose a power limit from 0 to 100." answers another value. A `tune` limit
   is refused while the PA gain calibration runs ("PA gain calibration is
   running. Set the Tune limit when it has finished."), because the

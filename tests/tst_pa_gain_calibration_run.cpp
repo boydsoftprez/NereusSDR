@@ -694,7 +694,8 @@ private slots:
         run.start({Band::Band6m});
         run.go();
         QVERIFY(waitState(run, State::Done));
-        QVERIFY(run.message().contains(QStringLiteral("1.1 x Max Power")));
+        QCOMPARE(run.message(),
+                 QStringLiteral("Stopped: forward power 83.0 W is above the 82.5 W limit."));
     }
 
     void stopLogsItsReasonAndSamples()

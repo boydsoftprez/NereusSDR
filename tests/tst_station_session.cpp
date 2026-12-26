@@ -3459,6 +3459,37 @@ void TstStationSession::schemaSkewIsCaughtByNameComparison()
     QVERIFY(client.schemaNamesOnlyLocal().contains(
         QByteArrayLiteral("RadioModel.") + local.properties().first().name));
 
+    // What a Core from before these features leaves out is not skew: each is
+    // disabled in the window with its reason.
+    QVERIFY(client.capabilities().powerLimitsVersion == 0
+            && client.capabilities().pulsedTuneVersion == 0
+            && client.capabilities().outputPinsVersion == 0
+            && client.capabilities().paGainCalibrationVersion == 0);
+    const auto withoutNew = [&](const QByteArray& className, const QMetaObject* mo,
+                                const QSet<QByteArray>& newer) {
+        QList<SessionSchemaField> older;
+        quint16 at = 0;
+        for (const MirrorProperty& prop : MirrorSchema::forMetaObject(mo).properties()) {
+            if (!newer.contains(prop.name)) {
+                older.append(SessionSchemaField{at, prop.name, prop.kind});
+            }
+            ++at;
+        }
+        QVERIFY(at - older.size() == newer.size());
+        fakeStationEnd->sendText(SessionMessages::encode(SessionMessages::schema(className, older)));
+        fakeStationEnd->sendText(SessionMessages::encode(SessionMessages::schema(className, older)));
+        NereusSDR::Test::settleSession();
+        for (const QByteArray& name : newer) {
+            QVERIFY2(!client.schemaNamesOnlyLocal().contains(className + '.' + name),
+                     name.constData());
+        }
+    };
+    withoutNew(QByteArrayLiteral("RadioModel"), &RadioModel::staticMetaObject,
+               {"paGainCalibration", "dxOutputsByte", "outputAmpInUse", "outputAmpOn"});
+    withoutNew(QByteArrayLiteral("TransmitModel"), &TransmitModel::staticMetaObject,
+               {"limitPowerByBandJson", "limitTunePowerByBandJson", "pulsedTune", "pulsedTuneRate",
+                "pulsedTuneOnPercent", "pulsedTuneRampMs", "tunePulsing"});
+
     // Skew of the AppSettings schema version is caught at handshake too,
     // by the same kind of name-keyed comparison (both ends read the value
     // stored under the literal key "SettingsSchemaVersion" in their own

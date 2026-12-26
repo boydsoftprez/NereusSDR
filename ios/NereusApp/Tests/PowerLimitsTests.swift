@@ -74,6 +74,32 @@ struct PowerLimitsTests {
         await model.disconnect()
     }
 
+    @Test("a PA gain calibration greys the Tune limit with the reason, on every band, and leaves RF Power's")
+    func duringCalibration() async throws {
+        let (model, station) = try await connected()
+        let transmit = model.main.transmit
+        #expect(await settle { transmit.powerLimitsReason(.tune) == nil && transmit.limitInForce(.rfPower) == 40 })
+        await station.deliver(.delta(.init(key: "transmit", properties: [
+            .init(ordinal: 121, name: "limitTunePowerByBandJson", value: .utf8(#"{"20m":55}"#)),
+        ])))
+        #expect(await settle { transmit.limitInForce(.tune) == 55 })
+        await calibration(station, "awaitSteps")
+        #expect(await settle { transmit.powerLimitsReason(.tune) == PowerLimits.calibratingText })
+        #expect(transmit.powerLimitsReason(.rfPower) == nil && transmit.limitInForce(.tune) == 55)
+        transmit.setPowerLimit(.tune, band: "20m", 30)
+        transmit.setPowerLimit(.rfPower, band: "6m", 50)
+        #expect(await asked(station, band: "6m") == ["rfPower", "6m", "50"])
+        let sliders = station.messages.compactMap(TransmitScreenTests.invoke).filter { $0.verb == PowerLimits.verb }
+            .compactMap(\.args.first?.value)
+        #expect(sliders == [.utf8("rfPower")])
+        // While it keys, it sets the tune power itself: no mark.
+        await calibration(station, "stepsKeying")
+        #expect(await settle { transmit.limitInForce(.tune) == nil })
+        await calibration(station, "done")
+        #expect(await settle { transmit.powerLimitsReason(.tune) == nil && transmit.limitInForce(.tune) == 55 })
+        await model.disconnect()
+    }
+
     @Test("a refused limit goes back to the Core's and shows its words")
     func refused() async throws {
         let (model, station) = try await connected()
@@ -88,6 +114,26 @@ struct PowerLimitsTests {
         await station.deliver(.commandResult(.init(verb: PowerLimits.verb, id: id, accepted: false, reason: words,
                                                    affected: [])))
         #expect(await settle { transmit.powerLimitProblem == words && transmit.limitInForce(.tune) == nil })
+        #expect(transmit.powerLimitProblemBand == "20m")
+        await model.disconnect()
+    }
+
+    @Test("without transmit permission the Core refuses a limit and the tune power: the old numbers and its reason")
+    func withoutPermission() async throws {
+        let (model, station) = try await connected()
+        let transmit = model.main.transmit
+        #expect(await settle { transmit.limitInForce(.rfPower) == 40 && transmit.tunePower == 10 })
+        let words = "Pair this device with the Core to transmit through it."
+        transmit.setPowerLimit(.rfPower, band: "20m", 90)
+        #expect(transmit.limitInForce(.rfPower) == 90)
+        #expect(await refuse(station, PowerLimits.verb, words))
+        // The TX panel shows `note`, Setup the band's own line.
+        #expect(await settle { transmit.limitInForce(.rfPower) == 40 && transmit.note == words })
+        #expect(transmit.powerLimitProblem == words && transmit.powerLimitProblemBand == "20m")
+        let others = "Take transmit on this device first."
+        transmit.setTunePower(80)
+        #expect(await refuse(station, "setTunePowerForTxBand", others))
+        #expect(await settle { transmit.tunePower == 10 && transmit.note == others })
         await model.disconnect()
     }
 
@@ -113,6 +159,21 @@ struct PowerLimitsTests {
     }
 
     // MARK: Inside
+
+    private func refuse(_ station: FakeStation, _ verb: String, _ words: String) async -> Bool {
+        let message = await station.waitForMessage(within: .seconds(30)) { TransmitScreenTests.invoke($0)?.verb == verb }
+        guard let id = message.flatMap(TransmitScreenTests.invoke)?.id else {
+            return false
+        }
+        await station.deliver(.commandResult(.init(verb: verb, id: id, accepted: false, reason: words, affected: [])))
+        return true
+    }
+
+    private func calibration(_ station: FakeStation, _ state: String) async {
+        await station.deliver(.delta(.init(key: "radio", properties: [
+            .init(name: "paGainCalibration", value: .utf8(#"{"state":"\#(state)"}"#)),
+        ])))
+    }
 
     /// A Core on 20 m with RF Power held to 40 there.
     private func connected(version: Int64? = 1) async throws -> (AppModel, FakeStation) {
