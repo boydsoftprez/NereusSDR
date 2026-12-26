@@ -4,6 +4,8 @@
 // no-port-check: NereusSDR-original file.  See header.
 //
 // Modification history (NereusSDR):
+//   2026-12-26 - The peak lamp threshold boxes hold their longest number.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-12 - Workspace font B floor for scope scale labels, J.J. Boyd
 //                (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-09-27   R-IOS-13 / R-R3-49: the Core's readings in a remote
@@ -431,18 +433,23 @@ void ModMonitorApplet::buildUI()
         l->setAlignment(Qt::AlignCenter);
         l->setMinimumHeight(18);
     }
+    // Room for the longest number, whatever the look's font.
+    const auto keepWhole = [](QSpinBox* box) {
+        box->setMinimumWidth(54);
+        box->setSizePolicy(QSizePolicy::Fixed, box->sizePolicy().verticalPolicy());
+    };
     m_posFlashSpin = new QSpinBox(body);
     m_posFlashSpin->setRange(50, 160);
     m_posFlashSpin->setSuffix(QStringLiteral("%"));
     m_posFlashSpin->setToolTip(QStringLiteral("Positive peak flasher threshold."));
     m_posFlashSpin->setStyleSheet(QString::fromLatin1(Style::kSpinBoxStyle));
-    m_posFlashSpin->setFixedWidth(54);
+    keepWhole(m_posFlashSpin);
     m_negFlashSpin = new QSpinBox(body);
     m_negFlashSpin->setRange(50, 100);
     m_negFlashSpin->setSuffix(QStringLiteral("%"));
     m_negFlashSpin->setToolTip(QStringLiteral("Negative peak flasher threshold."));
     m_negFlashSpin->setStyleSheet(QString::fromLatin1(Style::kSpinBoxStyle));
-    m_negFlashSpin->setFixedWidth(54);
+    keepWhole(m_negFlashSpin);
     lampRow->addWidget(m_posFlasher, 1);
     lampRow->addWidget(m_posFlashSpin);
     lampRow->addWidget(m_negFlasher, 1);

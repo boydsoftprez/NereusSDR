@@ -15,6 +15,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26: The startup wait and the rates keep clear of the profile
+//                 badge. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-12-12: Reserve room for the disconnected prompt and profile badge.
 //                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-11-27 - setRates repaints only when the shown one-decimal Mbps text
@@ -283,7 +286,7 @@ void ConnectionSegment::setState(ConnectionState s)
     if (m_state == s) {
         return;
     }
-    const bool wasShowingDisconnectedPrompt = showsDisconnectedPrompt();
+    const bool neededWholeLine = needsWholeLine();
     m_state = s;
     if (s != ConnectionState::Connected) {
         m_controlPath.reset();
@@ -302,7 +305,7 @@ void ConnectionSegment::setState(ConnectionState s)
         m_pulseTimer.stop();
         m_pulseOn = false;
     }
-    if (wasShowingDisconnectedPrompt != showsDisconnectedPrompt()) {
+    if (neededWholeLine != needsWholeLine()) {
         updateGeometry();
     }
     update();
@@ -475,6 +478,24 @@ QSize ConnectionSegment::sizeHint() const
 bool ConnectionSegment::showsDisconnectedPrompt() const
 {
     return m_state == ConnectionState::Disconnected && remotePresentationText().isEmpty();
+}
+
+void ConnectionSegment::setStartupWaitText(const QString& text)
+{
+    m_startupWait = !text.isEmpty();
+    setRemoteStatusText(text);
+}
+
+bool ConnectionSegment::needsWholeLine() const
+{
+    return showsDisconnectedPrompt() || (m_startupWait && m_state != ConnectionState::Connected);
+}
+
+void ConnectionSegment::setCoveredFrom(int x)
+{
+    if (m_coveredFrom == x) { return; }
+    m_coveredFrom = x;
+    update();
 }
 
 QString ConnectionSegment::disconnectedPrompt() const
@@ -701,11 +722,19 @@ void ConnectionSegment::paintEvent(QPaintEvent*)
     int x = kConnectionTextLeft;
     const int textY = height() / 2 + 4;
 
-    const QString remoteText = remoteTextForWidth(width() - x - kConnectionTextRightPad);
+    // The badge floats over the segment's end when the bar is narrow.
+    const bool covered = m_coveredFrom >= 0 && m_coveredFrom < width();
+    const int right = covered ? m_coveredFrom : width();
+    const QFontMetrics metrics = p.fontMetrics();
+    m_textRight = x;
+
+    const int room = right - x - kConnectionTextRightPad;
+    const QString remoteText = remoteTextForWidth(room);
     if (!remoteText.isEmpty()) {
         p.setPen(WorkspacePreview::roleColour(QColor("#c8d8e8"), "text"));
-        p.drawText(x, textY, p.fontMetrics().elidedText(
-            remoteText, Qt::ElideRight, width() - x - kConnectionTextRightPad));
+        const QString shown = metrics.elidedText(remoteText, Qt::ElideRight, room);
+        p.drawText(x, textY, shown);
+        m_textRight = x + metrics.horizontalAdvance(shown);
         m_lastRttX1 = x;
         m_lastRttX2 = width();
         m_lastPipX1 = m_lastPipX2 = 0;
@@ -760,7 +789,16 @@ void ConnectionSegment::paintEvent(QPaintEvent*)
     //
     // QChar(0x25BC) for the same reason as the up-triangle above.
     p.setPen(WorkspacePreview::statusColour(QColor("#a0d8a0"), "ok"));
-    const QString rx = QChar(0x25BC) + QString::asprintf(" %.1f Mbps", m_rxMbps);
+    const QString pip(QChar(0x25CF));   // ● BLACK CIRCLE — color = audio state
+    QString rx = QChar(0x25BC) + QString::asprintf(" %.1f Mbps", m_rxMbps);
+    if (covered) {
+        // The unit goes first, then the number; the audio pip stays.
+        const int rxRoom = right - x - 10 - metrics.horizontalAdvance(pip);
+        if (metrics.horizontalAdvance(rx) > rxRoom) {
+            rx = QChar(0x25BC) + QString::asprintf(" %.1f", m_rxMbps);
+            if (metrics.horizontalAdvance(rx) > rxRoom) { rx.clear(); }
+        }
+    }
     p.drawText(x, textY, rx);
     x += p.fontMetrics().horizontalAdvance(rx) + 10;
 
@@ -774,10 +812,10 @@ void ConnectionSegment::paintEvent(QPaintEvent*)
     // \xe2\x97\x8f gets misinterpreted as 3 Latin-1 codepoints (â + 2 control
     // chars) on some compile-paths, rendering as garbage. QChar(0x25CF) is
     // unambiguous: a single UTF-16 code unit pointing to ● (U+25CF).
-    const QString pip(QChar(0x25CF));   // ● BLACK CIRCLE — color = audio state
     p.drawText(x, textY, pip);
     m_lastPipX1 = x;
     m_lastPipX2 = x + p.fontMetrics().horizontalAdvance(pip);
+    m_textRight = m_lastPipX2;
 }
 
 void ConnectionSegment::mousePressEvent(QMouseEvent* event)
@@ -1031,6 +1069,9 @@ bool TitleBar::eventFilter(QObject* watched, QEvent* event)
         && (event->type() == QEvent::Show || event->type() == QEvent::Hide
             || event->type() == QEvent::Resize)) {
         m_hbox->invalidate();
+        updateBadgeCover();
+    } else if (watched == m_profileRailDock.data() && event->type() == QEvent::Move) {
+        updateBadgeCover();
     }
     return QWidget::eventFilter(watched, event);
 }
@@ -1043,8 +1084,18 @@ bool TitleBar::event(QEvent* event)
     const bool handled = QWidget::event(event);
     if (event->type() == QEvent::LayoutRequest || event->type() == QEvent::Resize) {
         updateVolumeForm();
+        updateBadgeCover();
     }
     return handled;
+}
+
+void TitleBar::updateBadgeCover()
+{
+    constexpr int kBadgeGap = 4;
+    const bool shown = m_profileRailDock && m_profileRailDock->isVisible();
+    const int from = shown ? m_profileRailDock->x() - kBadgeGap - m_connectionSegment->x() : -1;
+    m_connectionSegment->setCoveredFrom(
+        shown && from < m_connectionSegment->width() ? qMax(0, from) : -1);
 }
 
 int TitleBar::segmentWidthSideBySide() const
@@ -1069,7 +1120,7 @@ void TitleBar::updateVolumeForm()
     }
     // The collapsed badge is anchored to the title and floats over the
     // left stretch. Keep that space clear of the local connection prompt.
-    const int badgeSpace = m_connectionSegment->showsDisconnectedPrompt()
+    const int badgeSpace = m_connectionSegment->needsWholeLine()
                               && m_profileRailDock && m_profileRailDock->isVisible()
         ? m_profileRailDock->sizeHint().width() + ProfileRailDock::kTitleGap
         : 0;

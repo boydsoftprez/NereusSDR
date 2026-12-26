@@ -207,6 +207,27 @@ private slots:
     void init() { WorkspacePreview::setEnabledForTest(true); }
     void cleanupTestCase() { WorkspacePreview::setEnabledForTest(false); }
 
+    // A title as wide as it asks to be was still shortened to "METE...".
+    void aTitleAtItsOwnWidthShowsWhole()
+    {
+        WorkspaceGroupHeader header;
+        header.resize(900, 24);
+        header.show();
+        for (const QString& title : {QStringLiteral("METERS"), QStringLiteral("METER"), QStringLiteral("TRANSMIT"),
+                                     QStringLiteral("VOICE KEYER"), QStringLiteral("AM MOD MONITOR"),
+                                     QStringLiteral("PURESIGNAL"), QStringLiteral("TUNER GENIUS XL")}) {
+            header.setTitle(title);
+            QCoreApplication::processEvents();
+            QLabel* label = nullptr;
+            for (QLabel* each : header.findChildren<QLabel*>()) {
+                if (each->text() == title) { label = each; }
+            }
+            QVERIFY2(label, qPrintable(title));
+            label->resize(label->sizeHint());
+            QCOMPARE(label->text(), title);
+        }
+    }
+
     void hiddenHeaderTakesNoRoomAndHoverShowsNothing()
     {
         QWidget parent;

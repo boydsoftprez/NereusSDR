@@ -24938,7 +24938,7 @@ void MainWindow::setStartupRadioWaitText(const QString& text)
     m_startupWaitText = text;
     if (m_startupWaitToast) { m_startupWaitToast->close(); }
     if (m_titleBar) {
-        m_titleBar->connectionSegment()->setRemoteStatusText(
+        m_titleBar->connectionSegment()->setStartupWaitText(
             text.isEmpty() ? QString() : tr("Waiting for the radio"));
     }
     if (!text.isEmpty()) {

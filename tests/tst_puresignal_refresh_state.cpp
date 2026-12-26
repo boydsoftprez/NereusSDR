@@ -47,6 +47,22 @@ private slots:
         QVERIFY(applet.findChild<QLabel*>("PsAppletActivity"));
         QVERIFY(!applet.findChild<QWidget*>("PsAppletCorrectionGauge"));
     }
+    // "Calibration attempts" touched the border drawn around the readings.
+    void compactReadingsKeepClearOfTheBorder()
+    {
+        PureSignalInstruments readings(QStringLiteral("Clear"), true);
+        for (const bool dock : {false, true}) {
+            readings.setCompactDock(dock);
+            readings.resize(dock ? 420 : 260, readings.sizeHint().height());
+            readings.show();
+            QCoreApplication::processEvents();
+            const int clear = dock ? 3 : 6;
+            for (QWidget* w : readings.findChildren<QWidget*>()) {
+                QVERIFY2(readings.rect().adjusted(clear, clear, -clear, -clear).contains(w->geometry()),
+                         qPrintable(w->objectName()));
+            }
+        }
+    }
     void feedbackThresholdsAndAppliedStateAreIndependent()
     {
         QCOMPARE(psFeedbackClass(90), 0);

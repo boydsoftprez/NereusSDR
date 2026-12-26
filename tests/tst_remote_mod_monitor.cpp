@@ -41,7 +41,9 @@
 #include <QtTest>
 
 #include <QLabel>
+#include <QLineEdit>
 #include <QSignalSpy>
+#include <QSpinBox>
 #include <QTemporaryDir>
 
 #include "OperatorWording.h"
@@ -61,6 +63,7 @@
 #include "gui/applets/AppletFloatingWindow.h"
 #include "gui/applets/AppletPanelWidget.h"
 #include "gui/applets/ModMonitorApplet.h"
+#include "gui/styles/WorkspacePreview.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
 
@@ -192,6 +195,33 @@ private slots:
     void init() { QVERIFY(RemoteWindowHarness::clearIsolatedProfile()); }
 
     void cleanupTestCase() { QVERIFY(RemoteWindowHarness::removeIsolatedProfile()); }
+
+    // "125%" beside +PEAK was cut off in the workspace look's font.
+    void thePeakLampBoxesHoldTheirLongestNumber()
+    {
+        for (const bool look : {false, true}) {
+            WorkspacePreview::setEnabledForTest(look);
+            RadioModel model;
+            ModMonitorApplet applet(&model);
+            applet.resize(260, 400);
+            applet.show();
+            QCoreApplication::processEvents();
+            int boxes = 0;
+            for (QSpinBox* box : applet.findChildren<QSpinBox*>()) {
+                if (box->suffix() != QStringLiteral("%")) { continue; }
+                ++boxes;
+                box->setValue(box->maximum());
+                auto* edit = box->findChild<QLineEdit*>();
+                const int text = edit->fontMetrics().horizontalAdvance(edit->text());
+                QVERIFY2(edit->width() >= text, qPrintable(
+                    QStringLiteral("look %1: %2 needs %3 px, has %4")
+                        .arg(look).arg(edit->text()).arg(text).arg(edit->width())));
+                QVERIFY(applet.rect().contains(QRect(box->mapTo(&applet, QPoint()), box->size())));
+            }
+            QCOMPARE(boxes, 2);
+        }
+        WorkspacePreview::setEnabledForTest(false);
+    }
 
     void theRecordRoundTrips()
     {
