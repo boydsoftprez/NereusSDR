@@ -48,6 +48,8 @@
 // still driving the old (now inactive) panadapter's model.
 //
 // Modification history (NereusSDR)
+//   2026-12-25: fitColumns. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//     Claude Code.
 //   Created 2026-09-20 by J.J. Boyd / KG4VCF, 3D Stacked-Trace Spectrum
 //     Plan Task 22. AI tooling: Claude Code.
 
@@ -55,10 +57,13 @@
 
 #include "AppletWidget.h"
 
+#include <QList>
+
 class QComboBox;
 class QSlider;
 class QCheckBox;
 class QPushButton;
+class QVBoxLayout;
 
 namespace NereusSDR {
 
@@ -99,8 +104,22 @@ public:
     QCheckBox*   sliceShadowCheckForTest()  const { return m_sliceShadowCheck; }
     QPushButton* reset3dButtonForTest()     const { return m_reset3dButton; }
 
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
 private:
+    // A row's value and the longest text it can show.
+    struct ValueColumn {
+        QLabel* label{nullptr};
+        QString longest;
+    };
+
     void buildUI();
+    void addSliderRow(QVBoxLayout* rows, const QString& name, QSlider* slider, QLabel* value,
+                      const QString& longest);
+    // Widens the name and value columns to the longest text in the font the
+    // labels have now.
+    void fitColumns();
     void bindTo(DisplaySettingsModel* m);
 
     DisplaySettingsModel* m_bound{nullptr};
@@ -108,6 +127,10 @@ private:
     // connection (reflect AND push) made against the previously bound
     // model in one shot. See the class-header comment.
     QObject* m_bindContext{nullptr};
+
+    QList<QLabel*> m_rowLabels;
+    QList<ValueColumn> m_values;
+    bool m_fitQueued{false};
 
     // ---- Waterfall ----
     QComboBox* m_colorSchemeCombo{nullptr};

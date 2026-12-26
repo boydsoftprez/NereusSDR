@@ -7,6 +7,9 @@
 // NereusSDR - DisplayApplet implementation.
 //
 // Modification history (NereusSDR)
+//   2026-12-25: Every row shows its whole name and its longest value
+//     (fitColumns). J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
+//     Code.
 //   2026-10-12: Match the rebuilt Display trim labels and native ranges.
 //     J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-10: Display pill plan Task 3: Black Level is 0 to 100 with a
@@ -32,14 +35,25 @@
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QEvent>
+#include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSlider>
+#include <QTimer>
 #include <QVBoxLayout>
 
+#include <utility>
+
 namespace NereusSDR {
+
+namespace {
+// The least each column takes; a longer name or value widens its column.
+constexpr int kLabelWidthPx = 62;
+constexpr int kValueWidthPx = 36;
+} // namespace
 
 DisplayApplet::DisplayApplet(RadioModel* model, QWidget* parent)
     : AppletWidget(model, parent)
@@ -113,7 +127,8 @@ void DisplayApplet::buildUI()
         auto* lbl = new QLabel(QStringLiteral("Color Scheme"), this);
         lbl->setStyleSheet(QStringLiteral(
             "QLabel { color: %1; font-size: 10px; }").arg(Style::kTextSecondary));
-        lbl->setFixedWidth(62);
+        lbl->setFixedWidth(kLabelWidthPx);
+        m_rowLabels.append(lbl);
         m_colorSchemeCombo = new GuardedComboBox(this);
         // The eight schemes under the names Setup shows, in WfColorScheme
         // order; the names live in core/spectrum/WaterfallPalettes.cpp.
@@ -132,8 +147,8 @@ void DisplayApplet::buildUI()
     m_colorGainSlider->setToolTip(QStringLiteral(
         "Waterfall Color Gain trim. 60 is centered; a higher value brings color in sooner."));
     m_colorGainValue = insetValue(QStringLiteral("0"));
-    vbox->addLayout(sliderRow(QStringLiteral("Color Gain"),
-                               m_colorGainSlider, m_colorGainValue));
+    addSliderRow(vbox, QStringLiteral("Color Gain"), m_colorGainSlider, m_colorGainValue,
+                 QStringLiteral("100"));
 
     m_blackLevelSlider = new GuardedSlider(Qt::Horizontal, this);
     m_blackLevelSlider->setRange(ClarityLevels::kBlackLevelMin,
@@ -141,8 +156,8 @@ void DisplayApplet::buildUI()
     m_blackLevelSlider->setToolTip(QStringLiteral(
         "Waterfall Black Level trim. 57 is centered. Up is blacker: more of the row goes black."));
     m_blackLevelValue = insetValue(QStringLiteral("0"));
-    vbox->addLayout(sliderRow(QStringLiteral("Black Level"),
-                               m_blackLevelSlider, m_blackLevelValue));
+    addSliderRow(vbox, QStringLiteral("Black Level"), m_blackLevelSlider, m_blackLevelValue,
+                 QStringLiteral("100"));
 
     vbox->addWidget(divider());
 
@@ -159,24 +174,24 @@ void DisplayApplet::buildUI()
     m_refLevelSlider->setToolTip(QStringLiteral(
         "Maximum signal level shown at top of display (dBm)"));
     m_refLevelValue = insetValue(QStringLiteral("0 dBm"));
-    vbox->addLayout(sliderRow(QStringLiteral("Ref Level"),
-                               m_refLevelSlider, m_refLevelValue));
+    addSliderRow(vbox, QStringLiteral("Ref Level"), m_refLevelSlider, m_refLevelValue,
+                 QStringLiteral("-160 dBm"));
 
     m_dynRangeSlider = new GuardedSlider(Qt::Horizontal, this);
     m_dynRangeSlider->setRange(20, 160);
     m_dynRangeSlider->setToolTip(QStringLiteral(
         "Visible dB range from ref level to bottom of display"));
     m_dynRangeValue = insetValue(QStringLiteral("0 dB"));
-    vbox->addLayout(sliderRow(QStringLiteral("Dyn Range"),
-                               m_dynRangeSlider, m_dynRangeValue));
+    addSliderRow(vbox, QStringLiteral("Dyn Range"), m_dynRangeSlider, m_dynRangeValue,
+                 QStringLiteral("160 dB"));
 
     m_fillAlphaSlider = new GuardedSlider(Qt::Horizontal, this);
     m_fillAlphaSlider->setRange(0, 100);
     m_fillAlphaSlider->setToolTip(QStringLiteral(
         "Transparency of the spectrum fill area"));
     m_fillAlphaValue = insetValue(QStringLiteral("0%"));
-    vbox->addLayout(sliderRow(QStringLiteral("Fill Alpha"),
-                               m_fillAlphaSlider, m_fillAlphaValue));
+    addSliderRow(vbox, QStringLiteral("Fill Alpha"), m_fillAlphaSlider, m_fillAlphaValue,
+                 QStringLiteral("100%"));
 
     m_fillTraceCheck = new QCheckBox(QStringLiteral("Fill spectrum trace"), this);
     m_fillTraceCheck->setToolTip(QStringLiteral(
@@ -189,8 +204,8 @@ void DisplayApplet::buildUI()
         "How much of the panadapter's height the spectrum trace fills "
         "before the waterfall starts"));
     m_splitValue = insetValue(QStringLiteral("0%"));
-    vbox->addLayout(sliderRow(QStringLiteral("Split"),
-                               m_splitSlider, m_splitValue));
+    addSliderRow(vbox, QStringLiteral("Split"), m_splitSlider, m_splitValue,
+                 QStringLiteral("90%"));
 
     vbox->addWidget(divider());
 
@@ -210,7 +225,8 @@ void DisplayApplet::buildUI()
         auto* lbl = new QLabel(QStringLiteral("Spectrum:"), this);
         lbl->setStyleSheet(QStringLiteral(
             "QLabel { color: %1; font-size: 10px; }").arg(Style::kTextSecondary));
-        lbl->setFixedWidth(62);
+        lbl->setFixedWidth(kLabelWidthPx);
+        m_rowLabels.append(lbl);
         m_spectrumModeCombo = new GuardedComboBox(this);
         m_spectrumModeCombo->addItem(QStringLiteral("2D Waterfall"));
         m_spectrumModeCombo->addItem(QStringLiteral("3D Stacked Trace"));
@@ -229,8 +245,8 @@ void DisplayApplet::buildUI()
     m_floorSlider = new GuardedSlider(Qt::Horizontal, this);
     m_floorSlider->setRange(0, 24);
     m_floorValue = insetValue(QStringLiteral("0"));
-    vbox->addLayout(sliderRow(QStringLiteral("3D Floor:"),
-                               m_floorSlider, m_floorValue));
+    addSliderRow(vbox, QStringLiteral("3D Floor:"), m_floorSlider, m_floorValue,
+                 QStringLiteral("24"));
 
     m_gainSlider = new GuardedSlider(Qt::Horizontal, this);
     m_gainSlider->setRange(0, 100);
@@ -239,8 +255,8 @@ void DisplayApplet::buildUI()
         "reaches.\nHigher = colour down toward the noise floor; lower = "
         "colour only on the strongest signals."));
     m_gainValue = insetValue(QStringLiteral("0"));
-    vbox->addLayout(sliderRow(QStringLiteral("3D Gain:"),
-                               m_gainSlider, m_gainValue));
+    addSliderRow(vbox, QStringLiteral("3D Gain:"), m_gainSlider, m_gainValue,
+                 QStringLiteral("100"));
 
     m_spanSlider = new GuardedSlider(Qt::Horizontal, this);
     m_spanSlider->setRange(0, 100);
@@ -251,8 +267,8 @@ void DisplayApplet::buildUI()
         "from the front;\n0 = the classic narrowing trapezoid. Limited "
         "by how much\noffscreen spectrum the source actually provides."));
     m_spanValue = insetValue(QStringLiteral("0"));
-    vbox->addLayout(sliderRow(QStringLiteral("3D Span:"),
-                               m_spanSlider, m_spanValue));
+    addSliderRow(vbox, QStringLiteral("3D Span:"), m_spanSlider, m_spanValue,
+                 QStringLiteral("100"));
 
     m_angleSlider = new GuardedSlider(Qt::Horizontal, this);
     m_angleSlider->setRange(0, 100);
@@ -261,8 +277,8 @@ void DisplayApplet::buildUI()
         "edge-on, high looks down on them.\n"
         "50 is the classic fixed angle."));
     m_angleValue = insetValue(QStringLiteral("0"));
-    vbox->addLayout(sliderRow(QStringLiteral("3D Angle:"),
-                               m_angleSlider, m_angleValue));
+    addSliderRow(vbox, QStringLiteral("3D Angle:"), m_angleSlider, m_angleValue,
+                 QStringLiteral("100"));
 
     m_speedSlider = new GuardedSlider(Qt::Horizontal, this);
     m_speedSlider->setRange(0, 10);
@@ -272,8 +288,8 @@ void DisplayApplet::buildUI()
         "every row, the fastest look. Higher values fold more rows into "
         "each 3D row, keeping peaks, so the surface recedes more slowly."));
     m_speedValueLabel = insetValue(QStringLiteral("Match"));
-    vbox->addLayout(sliderRow(QStringLiteral("3D Speed:"),
-                               m_speedSlider, m_speedValueLabel));
+    addSliderRow(vbox, QStringLiteral("3D Speed:"), m_speedSlider, m_speedValueLabel,
+                 QStringLiteral("Match"));
 
     m_sliceShadowCheck = new QCheckBox(QStringLiteral("3D Slice Shadow"), this);
     m_sliceShadowCheck->setToolTip(QStringLiteral(
@@ -306,6 +322,66 @@ void DisplayApplet::buildUI()
 
     vbox->addStretch();
     root->addWidget(body);
+
+    // The labels take their font from style sheets, which the workspace look
+    // and a container's zoom change later: fit again when they do.
+    for (QLabel* label : std::as_const(m_rowLabels)) {
+        label->installEventFilter(this);
+    }
+    for (const ValueColumn& value : std::as_const(m_values)) {
+        value.label->installEventFilter(this);
+    }
+    fitColumns();
+}
+
+void DisplayApplet::addSliderRow(QVBoxLayout* rows, const QString& name, QSlider* slider,
+                                 QLabel* value, const QString& longest)
+{
+    QHBoxLayout* row = sliderRow(name, slider, value, kLabelWidthPx);
+    m_rowLabels.append(qobject_cast<QLabel*>(row->itemAt(0)->widget()));
+    m_values.append({value, longest});
+    rows->addLayout(row);
+}
+
+void DisplayApplet::fitColumns()
+{
+    // The room a label needs around its text: its sheet's border and padding.
+    const auto widthFor = [](QLabel* label, const QString& text) {
+        label->ensurePolished();
+        const QFontMetrics metrics = label->fontMetrics();
+        const int around = label->sizeHint().width() - metrics.horizontalAdvance(label->text());
+        return metrics.horizontalAdvance(text) + qMax(0, around);
+    };
+    int names = kLabelWidthPx;
+    for (QLabel* label : std::as_const(m_rowLabels)) {
+        names = qMax(names, widthFor(label, label->text()));
+    }
+    int values = kValueWidthPx;
+    for (const ValueColumn& value : std::as_const(m_values)) {
+        values = qMax(values, widthFor(value.label, value.longest));
+    }
+    // One width for each column, so the sliders stay in line.
+    for (QLabel* label : std::as_const(m_rowLabels)) {
+        label->setFixedWidth(names);
+    }
+    for (const ValueColumn& value : std::as_const(m_values)) {
+        value.label->setFixedWidth(values);
+    }
+}
+
+bool DisplayApplet::eventFilter(QObject* watched, QEvent* event)
+{
+    // Queued: a zoom (WidgetZoom) sets the sheet and then the sizes, and has
+    // to be done with both. One fit covers all the labels.
+    if ((event->type() == QEvent::StyleChange || event->type() == QEvent::FontChange)
+        && !m_fitQueued) {
+        m_fitQueued = true;
+        QTimer::singleShot(0, this, [this] {
+            m_fitQueued = false;
+            fitColumns();
+        });
+    }
+    return AppletWidget::eventFilter(watched, event);
 }
 
 void DisplayApplet::bindTo(DisplaySettingsModel* m)

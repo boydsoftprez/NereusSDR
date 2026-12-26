@@ -40,6 +40,7 @@
 #include <QFrame>
 #include <QLabel>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QSlider>
 
@@ -47,6 +48,7 @@
 #include "core/spectrum/WaterfallPalettes.h"
 #include "gui/applets/DisplayApplet.h"
 #include "gui/SpectrumWidget.h"
+#include "gui/styles/WorkspacePreview.h"
 #include "models/DisplaySettingsModel.h"
 #include "models/RadioModel.h"
 
@@ -80,6 +82,9 @@ private slots:
     void resetButton_writesSevenDefaultsOntoModel();
 
     void panReset_showsTheReloadedValues();
+
+    void everyRowShowsItsWholeNameAndValue_data();
+    void everyRowShowsItsWholeNameAndValue();
 };
 
 // ---------------------------------------------------------------------
@@ -539,6 +544,61 @@ void TestDisplayApplet::panReset_showsTheReloadedValues()
     QCOMPARE(applet.colorGainSliderForTest()->value(), shipGain + 7);
     w2.resetPanDisplayOverrides();
     QCOMPARE(applet.colorGainSliderForTest()->value(), shipGain);
+}
+
+// ---------------------------------------------------------------------
+// At the Main Panel's narrowest width every row's name and value is whole
+// at both ends of its range. "-160 dBm", "100 dB" and "Color Scheme" were
+// cut off. The names share one width and the values another, so the
+// sliders stay in line.
+// ---------------------------------------------------------------------
+void TestDisplayApplet::everyRowShowsItsWholeNameAndValue_data()
+{
+    QTest::addColumn<bool>("workspaceLook");
+    QTest::newRow("workspace look") << true;
+    QTest::newRow("old look") << false;
+}
+
+void TestDisplayApplet::everyRowShowsItsWholeNameAndValue()
+{
+    QFETCH(bool, workspaceLook);
+    WorkspacePreview::setEnabledForTest(workspaceLook);
+    const auto restore = qScopeGuard([] { WorkspacePreview::setEnabledForTest(false); });
+
+    RadioModel m;
+    SpectrumWidget w;
+    m.setSpectrumWidget(&w);
+    DisplayApplet applet(&m);
+    // The text size the running look gives these labels: 11 px at least.
+    if (workspaceLook) {
+        for (QLabel* label : applet.findChildren<QLabel*>()) {
+            label->setStyleSheet(label->styleSheet().replace(QStringLiteral("10px"),
+                                                             QStringLiteral("11px")));
+        }
+    }
+    applet.resize(260, applet.sizeHint().height());
+    applet.show();
+    QCoreApplication::processEvents();
+
+    const QList<QSlider*> sliders = applet.findChildren<QSlider*>();
+    QCOMPARE(sliders.size(), 11);
+    for (bool atMaximum : {false, true}) {
+        for (QSlider* slider : sliders) {
+            slider->setValue(atMaximum ? slider->maximum() : slider->minimum());
+        }
+        QCoreApplication::processEvents();
+        for (const QLabel* label : applet.findChildren<QLabel*>()) {
+            QVERIFY2(label->sizeHint().width() <= label->width(),
+                     qPrintable(QStringLiteral("\"%1\" needs %2 px and has %3")
+                                    .arg(label->text()).arg(label->sizeHint().width())
+                                    .arg(label->width())));
+        }
+        for (const QSlider* slider : sliders) {
+            QCOMPARE(slider->x(), sliders.first()->x());
+            QCOMPARE(slider->width(), sliders.first()->width());
+            QVERIFY2(slider->width() >= 70, qPrintable(QString::number(slider->width())));
+        }
+    }
 }
 
 QTEST_MAIN(TestDisplayApplet)
