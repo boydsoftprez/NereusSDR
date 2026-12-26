@@ -19,8 +19,8 @@ the HF-Auto buttons, **AMP** and DX outputs that follow the band.
 
 ## Check the SWL tab if equipment is wired to the output pins
 
-Ticks on the **SWL** tab of **Setup > Hardware Config > OC Outputs** now
-switch on the shortwave bands, 120 m to 11 m. They did nothing before. **If an
+Ticks on the **SWL** tab of **Setup > Hardware Config > OC Outputs** (**Hermes
+Lite Control** on a Hermes Lite 2) now switch on the shortwave bands, 120 m to 11 m. They did nothing before. **If an
 amplifier or a filter is wired to these pins, check the ticks on the SWL tab
 before you use it.** On a Hermes Lite 2 with the **N2ADR** filter on, the
 board's broadcast filter (pin 7) now comes on for shortwave reception. See
@@ -84,9 +84,10 @@ The page can now
 [calibrate PA gain into a dummy load](../manual/17-hardware-antennas-calibration.md#calibrate-pa-gain-into-a-dummy-load).
 It transmits by itself, so read that section before you press **Start**. It
 never goes above 100 W, so a radio rated for 200 W is calibrated up to 100 W
-only. Take
-an automatic tuner out of line first, or turn off HF-Auto's **Follow my
-transmit frequency**.
+only. It keeps the output pins you ticked for an amplifier off while it runs.
+An amplifier keyed from the PTT output jack or the network it cannot switch
+off, so put that one in standby yourself. Take an automatic tuner out of line
+first, or turn off HF-Auto's **Follow my transmit frequency**.
 
 ## Check a foot switch on a serial port
 
@@ -229,7 +230,10 @@ test.
 - **Watt meter correction** has not been tried on a radio by us. The values
   are Yuri's (EU2AV).
 - **Power limits** have not been tried on a radio.
-- **Pulsed tune** has not been keyed into a dummy load or an antenna.
+- **Pulsed tune** has not been keyed into a dummy load or an antenna. One rare
+  gap is known: with the tune power set to 5 W or less, on a radio that really
+  sends more and reads its power very seldom, TUNE can keep pulsing where a
+  steady carrier would have tripped SWR protection.
 - **AMP, the DX outputs that follow the band and the shortwave output pins**
   have not been tried on a radio or with an amplifier.
 - **TX Audio Check** has not been tried on a real radio or by ear. **The CFC
