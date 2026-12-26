@@ -55,8 +55,11 @@
 // =================================================================
 
 // --- From console.cs ---
+//=================================================================
+// console.cs
+//=================================================================
 // Thetis is a C# implementation of a Software Defined Radio.
-// Copyright (C) 2004-2009  FlexRadio Systems
+// Copyright (C) 2004-2009  FlexRadio Systems 
 // Copyright (C) 2010-2020  Doug Wigley
 // Credit is given to Sizenko Alexander of Style-7 (http://www.styleseven.com/) for the Digital-7 font.
 //
@@ -75,7 +78,7 @@
 // Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 //
 // You may contact us via email at: sales@flex-radio.com.
-// Paper mail may be sent to:
+// Paper mail may be sent to: 
 //    FlexRadio Systems
 //    8900 Marybank Dr.
 //    Austin, TX 78750
@@ -83,9 +86,9 @@
 //
 //=================================================================
 // Modifications to support the Behringer Midi controllers
-// by Chris Codella, W2PA, May 2017.  Indicated by //-W2PA comment lines.
+// by Chris Codella, W2PA, May 2017.  Indicated by //-W2PA comment lines. 
 // Modifications for using the new database import function.  W2PA, 29 May 2017
-// Support QSK, possible with Protocol-2 firmware v1.7 (Orion-MkI and Orion-MkII), and later.  W2PA, 5 April 2019
+// Support QSK, possible with Protocol-2 firmware v1.7 (Orion-MkI and Orion-MkII), and later.  W2PA, 5 April 2019 
 // Modfied heavily - Copyright (C) 2019-2026 Richard Samphire (MW0LGE)
 // ApacheLabs G2E support added throughout Thetis in various files, all changes marked  //N1GP G2E added
 //
