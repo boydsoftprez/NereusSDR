@@ -701,6 +701,7 @@ private:
 
     PaCalibrationGroup* m_paCalGroup{nullptr};
     QGroupBox*          m_correctionGroup{nullptr};
+    QLabel*             m_correctionReason{nullptr};
     std::array<QDoubleSpinBox*, PaBandCorrection::kBandCount> m_correctionSpins{};
     std::array<QLabel*, PaBandCorrection::kBandCount> m_correctionLabels{};
     QPushButton*        m_correctionResetButton{nullptr};

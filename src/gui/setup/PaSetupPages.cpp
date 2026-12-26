@@ -15,6 +15,9 @@
 //                 as by a finished calibration, and leaves a number being
 //                 typed alone. J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
+//   2026-12-26 - Watt Meter: Watt Meter Correction by Band says in the page
+//                 why it cannot be changed. J.J. Boyd (KG4VCF), AI-assisted
+//                 via Anthropic Claude Code.
 //   2026-12-26 - Watt Meter: no empty calibration box before the radio's
 //                 table arrives. J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
@@ -2513,6 +2516,12 @@ void PaWattMeterPage::buildBandCorrection(RadioModel* radio)
     note->setWordWrap(true);
     layout->addWidget(note);
 
+    m_correctionReason = new QLabel(m_correctionGroup);
+    m_correctionReason->setObjectName(QStringLiteral("wattMeterCorrectionUnavailableNote"));
+    m_correctionReason->setWordWrap(true);
+    m_correctionReason->hide();
+    layout->addWidget(m_correctionReason);
+
     // Three bands to a row, so the smallest Setup window shows them all
     // without scrolling sideways.
     constexpr int kBandsPerRow = 3;
@@ -2580,6 +2589,10 @@ void PaWattMeterPage::refreshBandCorrection()
     } else if (coreHasIt && !ctrl.hasRadio()) {
         reason = tr("Connect to a radio to change this.");
     }
+    // The window's own reason is said once for the whole page (SetupDialog).
+    const QString shown = m_paTablePermitted ? reason : QString();
+    m_correctionReason->setText(shown);
+    m_correctionReason->setVisible(!shown.isEmpty());
     for (int i = 0; i < PaBandCorrection::kBandCount; ++i) {
         QDoubleSpinBox* spin = m_correctionSpins[static_cast<std::size_t>(i)];
         const Band band = static_cast<Band>(i);

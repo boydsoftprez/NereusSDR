@@ -478,6 +478,10 @@ private slots:
             QVERIFY(!w->isEnabled());
             QCOMPARE(w->toolTip(), reason);
         }
+        // And in the page, not only on hover.
+        auto* note = page.findChild<QLabel*>(QStringLiteral("wattMeterCorrectionUnavailableNote"));
+        QVERIFY(note && !note->isHidden());
+        QCOMPARE(note->text(), reason);
         int bandLabels = 0;
         for (QLabel* label : page.findChildren<QLabel*>()) {
             if (label->buddy() && controls(page).contains(label->buddy())) {
@@ -492,6 +496,7 @@ private slots:
         caps.wattMeterCorrectionVersion = 1;
         s.window.applyStationCapabilities(caps);
         for (QWidget* w : controls(page)) { QVERIFY(w->isEnabled()); }
+        QVERIFY(note->isHidden());
         QCOMPARE(box(page, "160m")->value(), 0.91);
     }
 
