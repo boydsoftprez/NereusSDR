@@ -9,7 +9,8 @@ before your first transmission. The phone app updates separately through
 
 **Not yet tried on real hardware.** PA Gain Calibration has run only against a
 simulated radio. The HF-Auto buttons have not been tried on a real tuner, or
-the serial port foot switch on a real port.
+the serial port foot switch on a real port. Pulsed tune has not been keyed
+into a dummy load or an antenna.
 
 ### WDSP 2.2.0
 
@@ -82,6 +83,14 @@ the serial port foot switch on a real port.
   Power** lists both limits for every band. A limit only lowers power, and
   every band starts with none. A remote window sets the Core's limits; an
   older Core needs an update first.
+- **Pulsed tune.** Turn it on in Setup > Transmit > Power and **TUNE** sends
+  short pulses instead of a steady carrier, which keeps the average power, and
+  the heat, down while you adjust an amplifier or a tuner. The power in each
+  pulse is your tune power, under the same limit for the band. Choose the
+  pulses per second, the on time and the ramp; Setup says whether they fit, and
+  TUNE stays steady when they do not. The button reads **PULSING...** while it
+  runs. It starts off. PA Gain Calibration always uses a steady carrier. A
+  remote window sets it once its Core is updated.
 - The **TX** gain slider on the VAX panel now sets the level of the audio you
   transmit from VAX. It did nothing before. If yours was saved below 100%,
   you will see less drive after this update. Raise the slider to get it
@@ -108,7 +117,8 @@ the serial port foot switch on a real port.
   away, loses permission, or another device takes transmit. It needs an
   updated Core. Pressing MOX, TUNE, PTT or a key also ends the run without
   transmitting. Before it starts, it names the antenna port that needs the
-  dummy load. Esc stops it from any NereusSDR window.
+  dummy load. Esc stops it from any NereusSDR window. While it runs, the
+  **Tune Pwr** number is the power in use.
 - **Copy Bands** on the same page copies the bands you choose from another PA
   profile into the active one. Thanks to Simo (IU3QEZ).
 - The old **Auto-Calibrate** box on that page is gone. While ticked, it saved
@@ -157,6 +167,26 @@ the serial port foot switch on a real port.
   what it is before it connects, from the Connect button or by itself at
   startup. Radios saved this way before are put right the same way. If the
   radio does not answer, a message says so. Thanks to Joe Torrey (WD5Y).
+- **DX OUT 7 to 10 can follow the band** on an Anvelina PRO III. In **Setup >
+  Hardware Config > OC Outputs** choose **Follow the band**, then tick the
+  bands each output is on for, separately for receive and transmit, beside
+  pins 1 to 7. They start as **Switch by hand**, as before, and changing the
+  choice keeps your switches and your ticks. A remote window needs an updated
+  Core. Thanks to Joe Torrey (WD5Y) and Yurij (EU2AV).
+- **AMP**, a new button beside **TUNE** on the transmit panel, decides whether
+  the output pins you use to key an amplifier may switch. Tick those pins
+  under **Amp pins** in **Setup > Hardware Config > OC Outputs**, for receive
+  and transmit. Until you tick one, the button is grayed out and nothing
+  changes. It starts off, and only you turn it on: TUNE never changes it. It
+  waits while you transmit. It works on amplifiers keyed from an
+  open-collector pin, not from the PTT output jack or the network. A remote
+  window needs an updated Core. Thanks to Joe Torrey (WD5Y).
+- **Fixed:** output pins ticked on the **SWL** tab of **Setup > Hardware
+  Config > OC Outputs** now switch on the shortwave bands, 120 m to 11 m. They
+  did nothing before. If an amplifier or a filter is wired to these pins,
+  check the ticks on the SWL tab before you use it. On a Hermes Lite 2 with
+  the N2ADR filter board, the board's broadcast filter (pin 7) now comes on
+  for shortwave reception.
 - If your radio is still starting up when NereusSDR opens, auto-connect
   keeps trying for 60 seconds and says it is waiting. It used to give up
   after one try. **Stop waiting**, **Disconnect** or connecting to something

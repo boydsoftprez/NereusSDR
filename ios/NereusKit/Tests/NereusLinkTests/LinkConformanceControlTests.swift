@@ -141,8 +141,8 @@ import Testing
         // PA gain calibration adds startPaGainCalibration and paGainCalibration,
         // and power limits add setPowerLimit.
         // The WaveNode meter adds waveNode.meter, and the HF-Auto buttons
-        // hfAuto.control.
-        #expect(commands.count == 251)
+        // hfAuto.control. The AMP button adds setOutputAmp.
+        #expect(commands.count == 252)
         #expect(Set(commands.compactMap { $0["verb"] as? String }).count == commands.count)
         let expected: [(verb: String, capability: String, version: Int, names: [String], kinds: [String])] = [
             ("diversity.setAutoNull", "diversityControlVersion", 2,
@@ -152,6 +152,7 @@ import Testing
              ["enabled", "stateRevision", "sourceSliceId", "sourceIncarnation", "sourceControlRevision",
               "targetSliceId", "targetIncarnation", "targetControlRevision"],
              ["bool", "i64", "i64", "i64", "i64", "i64", "i64", "i64"]),
+            ("setOutputAmp", "outputPinsVersion", 1, ["on"], ["bool"]),
             ("tx.setMicSource", "radioMicVersion", 2, ["source"], ["utf8"]),
             ("txSsbModMonitor.reset", "txSsbModMonitorVersion", 1, ["source"], ["i64"]),
             ("setStationCatChannel", "stationCatVersion", 1, ["channel", "config"], ["i64", "utf8"]),

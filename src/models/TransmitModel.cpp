@@ -6,6 +6,7 @@
 //
 // Ported from Thetis source:
 //   Project Files/Source/Console/console.cs, original licence from Thetis source is included below
+//   Project Files/Source/Console/setup.cs, original licence from Thetis source is included below
 //
 // Ported from mi0bot-Thetis source:
 //   Project Files/Source/Console/console.cs:47660-47673, 47666, 47775-47778
@@ -15,6 +16,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - Pulsed TUNE: the option, its rate, on time and ramp, and
+//                 whether TUNE is pulsing now (Thetis setup.cs
+//                 updateTunePulseInfo, console.cs _tune_pulse_*).
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - Power limits: each band's two limits announced and carried
 //                 to a window (limitPowerByBandJson, limitTunePowerByBandJson).
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -208,6 +213,53 @@
 //============================================================================================//
 
 // Migrated to VS2026 - 18/12/25 MW0LGE v2.10.3.12
+
+// --- From setup.cs (Thetis v2.10.3.15) ---
+
+//=================================================================
+// setup.cs
+//=================================================================
+// Thetis is a C# implementation of a Software Defined Radio.
+// Copyright (C) 2004-2009  FlexRadio Systems
+// Copyright (C) 2010-2020  Doug Wigley
+//
+// This program is free software; you can redistribute it and/or
+// modify it under the terms of the GNU General Public License
+// as published by the Free Software Foundation; either version 2
+// of the License, or (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program; if not, write to the Free Software
+// Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+//
+// You may contact us via email at: sales@flex-radio.com.
+// Paper mail may be sent to: 
+//    FlexRadio Systems
+//    8900 Marybank Dr.
+//    Austin, TX 78750
+//    USA
+//
+//=================================================================
+// Continual modifications Copyright (C) 2019-2026 Richard Samphire (MW0LGE)
+//=================================================================
+//
+//============================================================================================//
+// Dual-Licensing Statement (Applies Only to Author's Contributions, Richard Samphire MW0LGE) //
+// ------------------------------------------------------------------------------------------ //
+// For any code originally written by Richard Samphire MW0LGE, or for any modifications       //
+// made by him, the copyright holder for those portions (Richard Samphire) reserves the       //
+// right to use, license, and distribute such code under different terms, including           //
+// closed-source and proprietary licences, in addition to the GNU General Public License      //
+// granted above. Nothing in this statement restricts any rights granted to recipients under  //
+// the GNU GPL. Code contributed by others (not Richard Samphire) remains licensed under      //
+// its original terms and is not affected by this dual-licensing statement in any way.        //
+// Richard Samphire can be reached by email at :  mw0lge@grange-lane.co.uk                    //
+//============================================================================================//
 
 // --- From mi0bot-Thetis console.cs [v2.10.3.13-beta2] ---
 
@@ -1163,6 +1215,24 @@ QString TransmitModel::settingRangeRefusal(const QByteArray& propertyName,
         return m_hpsdrModel == HPSDRModel::HERMESLITE
             ? QStringLiteral("Choose a tune power from 0 to %1.").arg(hi)
             : QStringLiteral("Choose a tune power from 0 to %1 W.").arg(hi);
+    }
+    if (propertyName == "pulsedTuneRate") {
+        return outside(kPulsedTuneRateMin, kPulsedTuneRateMax)
+            ? QStringLiteral("Choose from %1 to %2 pulses per second.")
+                  .arg(kPulsedTuneRateMin).arg(kPulsedTuneRateMax)
+            : QString();
+    }
+    if (propertyName == "pulsedTuneOnPercent") {
+        return outside(kPulsedTuneOnPercentMin, kPulsedTuneOnPercentMax)
+            ? QStringLiteral("Choose a pulse on time from %1 to %2 percent.")
+                  .arg(kPulsedTuneOnPercentMin).arg(kPulsedTuneOnPercentMax)
+            : QString();
+    }
+    if (propertyName == "pulsedTuneRampMs") {
+        return outside(kPulsedTuneRampMsMin, kPulsedTuneRampMsMax)
+            ? QStringLiteral("Choose a pulse ramp from %1 to %2 ms.")
+                  .arg(kPulsedTuneRampMsMin).arg(kPulsedTuneRampMsMax)
+            : QString();
     }
     if (propertyName == "voxThresholdDb") {
         return outside(kVoxThresholdDbMin, kVoxThresholdDbMax)
@@ -2752,6 +2822,14 @@ void TransmitModel::loadFromSettings(const QString& mac)
     const bool twoTonePulsed = s.value(pfx + QLatin1String("TwoTonePulsed"),
                                         QStringLiteral("False")).toString() == QLatin1String("True");
     setTwoTonePulsed(twoTonePulsed);
+    setPulsedTune(s.value(pfx + QLatin1String("PulsedTuneEnabled"),
+                          QStringLiteral("False")).toString() == QLatin1String("True"));
+    setPulsedTuneRate(s.value(pfx + QLatin1String("PulsedTuneRate"),
+                              QString::number(kPulsedTuneRateDefault)).toInt());
+    setPulsedTuneOnPercent(s.value(pfx + QLatin1String("PulsedTuneOnPercent"),
+                                   QString::number(kPulsedTuneOnPercentDefault)).toInt());
+    setPulsedTuneRampMs(s.value(pfx + QLatin1String("PulsedTuneRampMs"),
+                                QString::number(kPulsedTuneRampMsDefault)).toInt());
 
     // ── Two-tone drive-power source (3M-1c B.3) ──────────────────────────
     // Default DriveSlider per Thetis console.cs:46553 [v2.10.3.13].
@@ -3158,6 +3236,10 @@ void TransmitModel::persistToSettings(const QString& mac) const
     s.setValue(pfx + QLatin1String("TwoToneFreq2Delay"),  QString::number(m_twoToneFreq2Delay));
     s.setValue(pfx + QLatin1String("TwoToneInvert"),      m_twoToneInvert ? QStringLiteral("True") : QStringLiteral("False"));
     s.setValue(pfx + QLatin1String("TwoTonePulsed"),      m_twoTonePulsed ? QStringLiteral("True") : QStringLiteral("False"));
+    s.setValue(pfx + QLatin1String("PulsedTuneEnabled"),  m_pulsedTune ? QStringLiteral("True") : QStringLiteral("False"));
+    s.setValue(pfx + QLatin1String("PulsedTuneRate"),     QString::number(m_pulsedTuneRate));
+    s.setValue(pfx + QLatin1String("PulsedTuneOnPercent"), QString::number(m_pulsedTuneOnPercent));
+    s.setValue(pfx + QLatin1String("PulsedTuneRampMs"),   QString::number(m_pulsedTuneRampMs));
 
     // ── Two-tone drive-power source (3M-1c B.3) ─────────────────────────
     s.setValue(pfx + QLatin1String("TwoToneDrivePowerOrigin"),
@@ -3838,6 +3920,71 @@ void TransmitModel::setTwoTonePulsed(bool on)
     m_twoTonePulsed = on;
     persistOne(QStringLiteral("TwoTonePulsed"), on ? QStringLiteral("True") : QStringLiteral("False"));
     emit twoTonePulsedChanged(on);
+}
+
+// ── Pulsed TUNE ─────────────────────────────────────────────────────────────
+//
+// Porting from Thetis setup.cs:34403-34440 [v2.10.3.15] (chkPulsedTune and
+// its three spin boxes) and console.cs:30001-30028 (_tune_pulse_*). Thetis
+// applies a new rate, on time or ramp to a TUNE that is already pulsing and
+// the option itself to the next one ("done last so pulse will only apply if
+// tune is toggled"); here all four wait for the next TUNE, which reads them.
+
+void TransmitModel::setPulsedTune(bool on)
+{
+    if (on == m_pulsedTune) { return; }
+    m_pulsedTune = on;
+    persistOne(QStringLiteral("PulsedTuneEnabled"), on ? QStringLiteral("True") : QStringLiteral("False"));
+    emit pulsedTuneChanged(on);
+}
+
+void TransmitModel::setPulsedTuneRate(int pulsesPerSecond)
+{
+    const int v = std::clamp(pulsesPerSecond, kPulsedTuneRateMin, kPulsedTuneRateMax);
+    if (v == m_pulsedTuneRate) { return; }
+    m_pulsedTuneRate = v;
+    persistOne(QStringLiteral("PulsedTuneRate"), QString::number(v));
+    emit pulsedTuneRateChanged(v);
+}
+
+void TransmitModel::setPulsedTuneOnPercent(int percent)
+{
+    const int v = std::clamp(percent, kPulsedTuneOnPercentMin, kPulsedTuneOnPercentMax);
+    if (v == m_pulsedTuneOnPercent) { return; }
+    m_pulsedTuneOnPercent = v;
+    persistOne(QStringLiteral("PulsedTuneOnPercent"), QString::number(v));
+    emit pulsedTuneOnPercentChanged(v);
+}
+
+void TransmitModel::setPulsedTuneRampMs(int ms)
+{
+    const int v = std::clamp(ms, kPulsedTuneRampMsMin, kPulsedTuneRampMsMax);
+    if (v == m_pulsedTuneRampMs) { return; }
+    m_pulsedTuneRampMs = v;
+    persistOne(QStringLiteral("PulsedTuneRampMs"), QString::number(v));
+    emit pulsedTuneRampMsChanged(v);
+}
+
+void TransmitModel::setTunePulsing(bool pulsing)
+{
+    if (pulsing == m_tunePulsing) { return; }
+    m_tunePulsing = pulsing;
+    emit tunePulsingChanged(pulsing);
+}
+
+// From Thetis setup.cs:34442-34465 [v2.10.3.15] updateTunePulseInfo:
+//   float window = 1000f / (float)nudPulsedTune_window.Value;
+//   float duty = window * ((float)nudPulsedTune_percent.Value / 100f);
+//   int totalRamp = (int)nudPulsedTune_ramp.Value * 2;
+//   float total = duty + totalRamp;
+TransmitModel::PulsedTuneTiming TransmitModel::pulsedTuneTiming() const
+{
+    PulsedTuneTiming t;
+    t.window = 1000.0f / static_cast<float>(m_pulsedTuneRate);
+    t.duty = t.window * (static_cast<float>(m_pulsedTuneOnPercent) / 100.0f);
+    t.totalRamp = static_cast<float>(m_pulsedTuneRampMs) * 2.0f;
+    t.total = t.duty + t.totalRamp;
+    return t;
 }
 
 // ── Two-tone drive-power source (3M-1c B.3) ────────────────────────────────

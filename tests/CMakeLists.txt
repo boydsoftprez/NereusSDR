@@ -678,6 +678,9 @@ if(TARGET wdsp_static)
     # clears it, and the TX time-out does not see it. REALTIME, as
     # tst_stop_transmit_now: a real TX channel runs.
     nereus_add_test(tst_tx_rf_hold EXTRA_LABELS core REALTIME)
+    # Pulsed TUNE on a real TX channel: the pulse's rate, on time and ramp,
+    # nothing after it stops, and an unchanged steady TUNE. No wall clock.
+    nereus_add_test(tst_tune_pulse_envelope EXTRA_LABELS core)
     if(NOT WIN32)
         # R-R3-41: linux_port.c's thread-start hook fires once per channel
         # worker and flush thread, on that thread, with its kind and channel.
@@ -2841,6 +2844,16 @@ target_compile_definitions(tst_usb_bcd_output PRIVATE NEREUS_BUILD_TESTS)
 nereus_add_test(tst_anvelina_dx_outputs)
 target_compile_definitions(tst_anvelina_dx_outputs PRIVATE NEREUS_BUILD_TESTS)
 
+# ── The output pins on the wire: unchanged bytes for every radio while the
+# Anvelina band outputs and the AMP button are off, and their masks when on.
+nereus_add_test(tst_output_pin_wire)
+target_compile_definitions(tst_output_pin_wire PRIVATE NEREUS_BUILD_TESTS)
+# And their Setup page, a remote window and an older Core.
+nereus_add_test(tst_output_pins
+    fakes/LoopbackTransport.cpp
+    EXTRA_LABELS core session gui)
+target_compile_definitions(tst_output_pins PRIVATE NEREUS_BUILD_TESTS)
+
 # ── Phase 3P-D Task 2: OC Outputs HF sub-sub-tab UI + matrix wiring ──────────
 # Smoke-tests construction, RX/TX pin sync (matrix→UI via changed()), reset
 # flow, GEN band row disabled state, and default TXPinAction (MoxTuneTwoTone).
@@ -4222,6 +4235,13 @@ nereus_add_test(tst_pa_gain_calibration_station
 # menu, Setup's rows, a remote window, an older Core, and the PA gain
 # calibration that puts them back. A mock radio and loopback only, no RF.
 nereus_add_test(tst_power_limits
+    fakes/LoopbackTransport.cpp
+    EXTRA_LABELS core session gui)
+
+# Pulsed TUNE: SWR protection on simulated readings, the option, the PA gain
+# calibration's steady carrier, Setup's rows, the TUNE button, a remote window
+# and an older Core. A mock radio and loopback only, no RF.
+nereus_add_test(tst_pulsed_tune
     fakes/LoopbackTransport.cpp
     EXTRA_LABELS core session gui)
 

@@ -1176,6 +1176,22 @@ declares it with `hfAuto`, on a Core with that port open, is sent
 (section 9). The station does not declare it; the desktop's remote window
 does.
 
+**`pulsedTune` 1** (pulsed TUNE): the client shows and sets the Core's
+pulsed TUNE option, and shows when TUNE is pulsing. A peer at agreed minor 11
+that declares it is sent `pulsedTuneVersion` (section 6.3) and `transmit`'s
+`pulsedTune`, `pulsedTuneRate`, `pulsedTuneOnPercent`, `pulsedTuneRampMs` and
+`tunePulsing` (section 7.1). A peer that does not sees exactly the wire it
+was built for; its TUNE still pulses when the Core's option is on. The
+station does not declare it; the desktop's remote window does.
+
+**`outputPins` 1** (the open-collector output pins): the client sets the
+Core's Anvelina PRO III outputs DX OUT 7 to 10 by band and shows which are
+on, and works its AMP button. A peer at agreed minor 11 that declares it is
+sent `outputPinsVersion` (section 6.3) and `radio`'s `dxOutputsByte`,
+`outputAmpInUse` and `outputAmpOn` (section 7.1), and may send
+`setOutputAmp` (section 9). The station does not declare it; the desktop's
+remote window does.
+
 **`roundtable` 1** (Roundtable plan Task 11): the client shows the Core's
 Roundtable. A peer at agreed minor 11 that declares it, on a Core that runs
 Roundtable, is sent `stationRoundtableVersion` (section 6.3), the
@@ -1402,6 +1418,8 @@ table.
 | `powerLimitsVersion` | 1 |
 | `waveNodeUsbVersion` | 1 |
 | `hfAutoControlVersion` | 1 |
+| `pulsedTuneVersion` | 1 |
+| `outputPinsVersion` | 1 |
 
 <!-- /surface -->
 
@@ -2701,6 +2719,31 @@ after the last entry before it when that is absent) and before
 client. With no entry a window shows the buttons disabled with "Update the
 Core to control its tuner.".
 
+**Pulsed TUNE.** A client at agreed minor 11 that declared `pulsedTune` 1 is
+sent `pulsedTuneVersion`, an `i64`, 1, after `hfAutoControlVersion` (or after
+the last entry before it when that is absent) and before `coreBuildInfo`. At
+1 the Core pulses TUNE when `transmit`'s `pulsedTune` is on and takes that
+client's writes of the four settings. With no entry a window shows them
+disabled with "This Core cannot pulse TUNE for this app. Update the Core to
+use it.".
+
+**The output pins.** A client at agreed minor 11 that declared `outputPins` 1
+is sent `outputPinsVersion`, an `i64`, 1, after `pulsedTuneVersion` (or
+after the last entry before it when that is absent) and before
+`coreBuildInfo`. At 1 the Core's OC table takes the Anvelina PRO III's DX OUT
+7 to 10: `hardware/<mac>/oc/dx/followBand`, their ticks
+`hardware/<mac>/oc/dx/{rx,tx}/<band>/out<n>` and their transmit actions
+`hardware/<mac>/oc/dx/actions/out<n>/action`. The transmit ticks and
+`followBand` wait while the radio is on the air, as `oc/tx` does. It also
+takes the amp ticks, `hardware/<mac>/oc/amp/{rx,tx}/<group>/pin<n>` (`out<n>`
+for DX OUT 7 to 10; the group is `hf`, `vhf` or `swl`), the transmit ones
+off the air only, and `setOutputAmp` (section 9). `hardware/<mac>/oc/amp/on`
+is the Core's own: a write from a peer is refused with "Switch the amplifier
+pins with the AMP button.". With no entry a window shows the choice disabled
+with "This Core cannot switch these outputs by band for this app. Update the
+Core to use it." and the amp ticks and AMP with "This Core cannot switch
+amplifier pins for this app. Update the Core to use it.".
+
 **The display codec.** A client at agreed minor 11 that declared
 `displayCodec` 2 is sent `displayCodecVersion`, an `i64`, 2, while media is
 available and the Core's `RemoteDisplayCodecV2` setting is on, after
@@ -2782,6 +2825,8 @@ available on a Core that is not itself a remote client;
 Core that can read USB meters;
 `hfAutoControlVersion` only beside `hfAutoVersion`, for a paired peer that
 declared `hfAutoControl`;
+`pulsedTuneVersion` only for a peer that declared `pulsedTune`;
+`outputPinsVersion` only for a peer that declared `outputPins`;
 `displayCodecVersion` only for a peer that declared `displayCodec` 2 while
 media is available and the Core's `RemoteDisplayCodecV2` setting is on;
 `stationRoundtableVersion` only for a peer that declared `roundtable` on a
@@ -3008,7 +3053,9 @@ older window sees only the values it was built for.
 | 132 | `powerLimitsVersion` | `i64` |
 | 133 | `waveNodeUsbVersion` | `i64` |
 | 134 | `hfAutoControlVersion` | `i64` |
-| 135 | `coreBuildInfo` | `utf8` |
+| 135 | `pulsedTuneVersion` | `i64` |
+| 136 | `outputPinsVersion` | `i64` |
+| 137 | `coreBuildInfo` | `utf8` |
 
 <!-- /surface -->
 
@@ -3264,7 +3311,7 @@ resume below 250 ms remains independent of warning presentation.
 | 8 | `hardwarePeakOverride` | `f64` | bidirectional |  |
 | 9 | `lastLoadError` | `utf8` | outbound |  |
 
-**RadioModel** (49 properties)
+**RadioModel** (53 properties)
 
 | Ordinal | Property | Wire kind | Direction | Enum values |
 | --- | --- | --- | --- | --- |
@@ -3318,6 +3365,9 @@ resume below 250 ms remains independent of warning presentation.
 | 47 | `coreSpeakerState` | `utf8` | outbound |  |
 | 48 | `coreSpeakerDetails` | `utf8` | bidirectional |  |
 | 49 | `paGainCalibration` | `utf8` | outbound |  |
+| 50 | `dxOutputsByte` | `i64` | outbound |  |
+| 51 | `outputAmpInUse` | `bool` | outbound |  |
+| 52 | `outputAmpOn` | `bool` | outbound |  |
 
 **RecordingsFacade** (2 properties)
 
@@ -3764,7 +3814,7 @@ resume below 250 ms remains independent of warning presentation.
 | 23 | `rx2AutoAttUndoDelayMs` | `i64` | bidirectional |  |
 | 24 | `rx2PreampMode` | `i64` | bidirectional |  |
 
-**TransmitModel** (122 properties)
+**TransmitModel** (127 properties)
 
 | Ordinal | Property | Wire kind | Direction | Enum values |
 | --- | --- | --- | --- | --- |
@@ -3890,6 +3940,11 @@ resume below 250 ms remains independent of warning presentation.
 | 119 | `cwQskUnavailableReason` | `utf8` | outbound |  |
 | 120 | `limitPowerByBandJson` | `utf8` | outbound |  |
 | 121 | `limitTunePowerByBandJson` | `utf8` | outbound |  |
+| 122 | `pulsedTune` | `bool` | bidirectional |  |
+| 123 | `pulsedTuneRate` | `i64` | bidirectional |  |
+| 124 | `pulsedTuneOnPercent` | `i64` | bidirectional |  |
+| 125 | `pulsedTuneRampMs` | `i64` | bidirectional |  |
+| 126 | `tunePulsing` | `bool` | outbound |  |
 
 **TransmitState** (57 properties)
 
@@ -4754,6 +4809,21 @@ Notes on the keys:
   whose sliders stop at 90 and 99, a limit at or above the slider's top is no
   limit. Sent only to a peer that declared `powerLimits` 1; it sets them with
   `setPowerLimit` (section 9).
+- **Pulsed TUNE** (`pulsedTune` `bool`, `pulsedTuneRate`,
+  `pulsedTuneOnPercent` and `pulsedTuneRampMs` `i64`, bidirectional;
+  `tunePulsing` `bool`, outbound; after `limitTunePowerByBandJson`). With
+  `pulsedTune` on, TUNE sends pulses instead of a steady carrier, at the same
+  tune power and by the same key and stop: `pulsedTuneRate` pulses per second
+  (1 to 50, default 10), each `pulsedTuneOnPercent` percent of its period at
+  full power (1 to 99, default 25), with a ramp of `pulsedTuneRampMs` before
+  and after it (1 to 100 ms, default 9). When 1000 / rate is less than
+  1000 / rate x percent / 100 + 2 x ramp the pulse does not fit and TUNE sends
+  a steady carrier; an app shows which it is. The Core reads the four when
+  TUNE goes on, so a change waits for the next TUNE. A PA gain calibration is
+  always steady. A value outside its range is refused, as other transmit
+  settings are. `tunePulsing` is true while the TUNE on now is pulsing. Sent
+  only to a peer that declared `pulsedTune` 1; a write from another is
+  answered "Update this app to change pulsed TUNE on this Core.".
 - **Whose each slice is** (iPhone app plan Task 73; the several-devices
   design, rulings 5.1 to 5.6). With several devices on one Core every
   slice has an owner: the device that made it, the device that adopted it
@@ -4839,6 +4909,15 @@ Notes on the keys:
   capability value gates them: an older client ignores the unknown
   properties (section 7.1's schema carries them), and a newer client
   reads the absence itself.
+- **The Anvelina's DX outputs (`radio`).** `dxOutputsByte` (int, outbound
+  only) is the byte the Core's connection last sent to an Anvelina PRO III's
+  DX outputs: bit 1 is DX OUT 7 to bit 4 DX OUT 10. -1 with no such radio
+  running. Only for a peer that declared `outputPins` 1.
+- **The AMP button (`radio`).** `outputAmpOn` (bool, outbound only) says
+  whether the output pins ticked for an amplifier may switch, and
+  `outputAmpInUse` (bool, outbound only) whether any pin is ticked, without
+  which the button is disabled. `setOutputAmp` (section 9) changes the first.
+  Only for a peer that declared `outputPins` 1.
 - **The Alex-1 low-pass in use (`radio`).** `alexLpfBits` (int, outbound
   only, read-only) is the Alex-1 low-pass the Core's radio connection
   last selected, as Thetis's SetAlexLPFBits names them: 0x01 20m (30/20m
@@ -7053,6 +7132,7 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
 | `startPaGainCalibration` | `bands` utf8 | `paGainCalibrationVersion` | 1 | 11 |
 | `paGainCalibration` | `action` utf8 | `paGainCalibrationVersion` | 1 | 11 |
 | `setPowerLimit` | `slider` utf8, `band` utf8, `watts` i64 | `powerLimitsVersion` | 1 | 11 |
+| `setOutputAmp` | `on` bool | `outputPinsVersion` | 1 | 11 |
 | `zeroBeat` | `sliceId` i64 | `zeroBeatVersion` | 1 | 11 |
 | `dsp.filterResponse` | `sliceId` i64, `highResolution` bool | `dspInfoVersion` | 1 | 11 |
 | `records.subscribe` | `stream` utf8, `backlog` i64 | `recordStreamVersion` | 1 | 11 |
@@ -7724,6 +7804,13 @@ These command groups need a sentence beyond the table:
   running. Set the Tune limit when it has finished."), because the
   calibration puts the limits it lifted back when it ends. "The Core could
   not read this request." answers arguments the verb does not take.
+- **The AMP button** (`outputPinsVersion` 1). `setOutputAmp` (`on` bool)
+  lets the output pins ticked for an amplifier switch, or not; the Core saves
+  it for its radio. It needs transmit permission, as keying does, and is
+  refused while another device holds transmit, on the air ("The radio is on
+  the air. Try again when it stops.") and with no pin ticked. It keys nothing
+  and changes no drive, and nothing but this and the Core's own button turns
+  it on.
 - **WaveNode meter** (`waveNodeUsbVersion` 1). `waveNode.meter` (`request`
   utf8, compact JSON) picks or looks at the WaveNode on the Core's USB port:
   `{"action":"read"}`, `{"action":"scan"}` (look again for meters) or

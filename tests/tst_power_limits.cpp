@@ -445,6 +445,47 @@ private slots:
         QCOMPARE(b.tx().tunePowerLimit(), 60);  // back on 20 m
     }
 
+    // The Tune slider's number is the power the run keys at, past the limit.
+    void theTuneNumberShowsTheCalibrationsPower()
+    {
+        Session s(m_securityDir.path(), this);
+        QVERIFY(s.connect());
+        Bench& b = s.core;
+        b.model.setReceiveOnlyStationPolicy(false);
+        b.tx().setTunePowerForBand(Band::Band20m, 30);
+        QCOMPARE(b.model.requestPowerLimit(true, Band::Band20m, 5), QString());
+        TxApplet local(&b.model);
+        TxApplet remote(&s.window);
+        const auto number = [](TxApplet& applet) {
+            return applet.findChild<TxPowerSection*>()->tunePowerLabel()->text();
+        };
+        QTRY_COMPARE(number(local), QStringLiteral("5"));
+        QTRY_COMPARE(number(remote), QStringLiteral("5"));
+
+        PaGainCalibrationService* run = b.model.paGainCalibrationService();
+        PaGainCalibrationRun::Timings timings;
+        timings.pollMs = 5;
+        timings.capMs = 600000;
+        timings.pauseMs = 0;
+        run->setTimingsForTest(timings);
+        QCOMPARE(run->start({Band::Band20m}), QString());
+        run->go();
+        pump();
+        QVERIFY(b.model.isTune());
+        const int used = b.tx().tunePowerForBand(Band::Band20m);
+        QVERIFY(used > 5);
+        QTRY_COMPARE(number(local), QString::number(used));
+        QTRY_COMPARE(number(remote), QString::number(used));
+        auto* slider = local.findChild<TxPowerSection*>()->tunePowerSlider();
+        QVERIFY(slider->toolTip().contains(QStringLiteral("calibration is running")));
+
+        run->stop();
+        QTRY_VERIFY(!b.model.isTune());
+        run->answerKeep(false);
+        QTRY_COMPARE(number(local), QStringLiteral("5"));
+        QTRY_COMPARE(number(remote), QStringLiteral("5"));
+    }
+
     // Pictures for a design review, in the black workspace look.
     void captures()
     {

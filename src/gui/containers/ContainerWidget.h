@@ -826,7 +826,8 @@ private:
     // See beginStyleBatch().
     int m_styleBatchDepth{0};
     bool m_styleBatchPending{false};
-    QWidget* m_content{nullptr};
+    // Guarded: content can be deleted while this container lives.
+    QPointer<QWidget> m_content;
     QWidget* m_resizeGrip{nullptr};
     QLabel* m_titleLabel{nullptr};
     QPushButton* m_btnFloat{nullptr};

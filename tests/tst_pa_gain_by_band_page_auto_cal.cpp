@@ -26,6 +26,7 @@
 
 #include "FakePaGainCalibrationHost.h"
 #include "fakes/FakeStationLink.h"
+#include "core/AppSettings.h"
 #include "core/HpsdrModel.h"
 #include "core/PaGainCalibrationRun.h"
 #include "core/PaGainCalibrationService.h"
@@ -35,9 +36,11 @@
 #include "core/PaProfileManager.h"
 #include "core/RadioStatus.h"
 #include "gui/SetupDialog.h"
+#include "gui/containers/WorkspaceProfiles.h"
 #include "gui/setup/PaSetupPages.h"
 #include "gui/styles/AppTheme.h"
 #include "gui/styles/WorkspacePreview.h"
+#include "gui/widgets/ProfileRailDock.h"
 #include "models/Band.h"
 #include "models/RadioModel.h"
 
@@ -191,6 +194,8 @@ private slots:
     void results_table_lists_each_band();
     void escape_is_the_stop_shortcut();
     void escape_stops_the_run_from_any_window();
+    void one_escape_stops_the_run_with_the_profile_rail_open_data();
+    void one_escape_stops_the_run_with_the_profile_rail_open();
     void hiding_the_page_stops_a_run();
     void hiding_the_page_leaves_the_keep_question_open();
     void panel_open_on_anvelina_disabled_on_hl2();
@@ -443,6 +448,52 @@ void TstPaGainByBandPageAutoCal::escape_stops_the_run_from_any_window()
     QTest::keyClick(&other, Qt::Key_Escape);
     QCOMPARE(b.run().state(), State::Done);
     QCOMPARE(other.escapes, 2);
+}
+
+// The open rail closes on Esc through an application filter of its own.
+void TstPaGainByBandPageAutoCal::one_escape_stops_the_run_with_the_profile_rail_open_data()
+{
+    QTest::addColumn<bool>("openWhileKeyed");
+    QTest::newRow("opened at the prompt") << false;
+    QTest::newRow("opened while keyed") << true;
+}
+
+void TstPaGainByBandPageAutoCal::one_escape_stops_the_run_with_the_profile_rail_open()
+{
+    QFETCH(bool, openWhileKeyed);
+    PaGainCalibrationRun::Timings slow = fastTimings();
+    slow.capMs = 600000;
+    slow.agreement = -1.0;       // no reading ever settles
+    slow.agreementWatts = -1.0;
+    Bench b(slow);
+    b.page->show();
+    WorkspaceProfiles profiles(AppSettings::instance(), nullptr);
+    QWidget main;
+    main.resize(1000, 300);
+    auto* bar = new QWidget(&main);
+    bar->setGeometry(0, 0, 1000, 32);
+    auto* title = new QLabel(QStringLiteral("NereusSDR"), bar);
+    title->setGeometry(400, 0, 200, 32);
+    ProfileRailDock rail(&profiles, title, &main, bar);
+    main.show();
+    main.activateWindow();
+    QVERIFY(QTest::qWaitForWindowExposed(&main));
+
+    b.startOn({Band::Band20m});
+    QCOMPARE(b.run().state(), State::AwaitSteps);
+    if (!openWhileKeyed) { rail.open(); }
+    b.page->calGoButtonForTest()->click();
+    QCOMPARE(b.run().state(), State::StepsKeying);
+    if (openWhileKeyed) { rail.open(); }
+    QVERIFY(rail.isOpen());
+    QTest::keyClick(&main, Qt::Key_Escape);
+    QCOMPARE(b.run().state(), State::Done);
+    QVERIFY(!b.host.keyed);
+
+    // With the run over, Esc is the rail's again.
+    QVERIFY(rail.isOpen());
+    QTest::keyClick(&main, Qt::Key_Escape);
+    QVERIFY(!rail.isOpen());
 }
 
 void TstPaGainByBandPageAutoCal::hiding_the_page_stops_a_run()

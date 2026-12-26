@@ -8,6 +8,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - "Switch by hand" or "Follow the band" for the Anvelina's DX
+//                outputs. Idea by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-04-17 — Initial placeholder stub. J.J. Boyd (KG4VCF).
 //   2026-04-20 — Refactored into parent QTabWidget hosting two sub-sub-tabs:
 //                HF (OcOutputsHfTab — full RX/TX matrix + actions + USB BCD
@@ -91,6 +94,7 @@
 
 #include "OcOutputsTab.h"
 #include "HardwareTransmitGate.h"
+#include "OcAmpPins.h"
 #include "OcOutputsHfTab.h"
 #include "OcOutputsSwlTab.h"
 #include "gui/UnbuiltFeatures.h"
@@ -105,12 +109,14 @@
 #include "models/RadioModel.h"
 #include "models/TransmitModel.h"
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QRadioButton>
 #include <QSignalBlocker>
 #include <QTabWidget>
 #include <QVBoxLayout>
@@ -192,6 +198,7 @@ OcOutputsTab::OcOutputsTab(RadioModel* model, QWidget* parent)
     m_subTabs->addTab(SetupFit::scrollingTab(m_swlTab), tr("SWL"));
 
     layout->addWidget(m_subTabs, 1);
+    applyDxMode();
 }
 
 // ── populate ─────────────────────────────────────────────────────────────────
@@ -406,9 +413,28 @@ void OcOutputsTab::buildDxGroup()
     section->setSpacing(0);
 
     m_dxGroup = new QGroupBox(tr("Anvelina DX Outputs"), m_dxSection);
-    auto* row = new QHBoxLayout(m_dxGroup);
-    row->setContentsMargins(8, 4, 8, 4);
+    auto* column0 = new QVBoxLayout(m_dxGroup);
+    column0->setContentsMargins(8, 4, 8, 4);
+    column0->setSpacing(6);
+
+    auto* modeRow = new QHBoxLayout;
+    modeRow->setSpacing(12);
+    m_dxByHand = new QRadioButton(tr("Switch by hand"), m_dxGroup);
+    m_dxFollowBand = new QRadioButton(tr("Follow the band"), m_dxGroup);
+    modeRow->addWidget(m_dxByHand);
+    modeRow->addWidget(m_dxFollowBand);
+    modeRow->addStretch();
+    column0->addLayout(modeRow);
+    if (m_ocMatrix != nullptr) {
+        connect(m_dxFollowBand, &QRadioButton::toggled, this, [this](bool on) {
+            m_ocMatrix->setDxFollowsBand(on);
+        });
+        connect(m_ocMatrix, &OcMatrix::changed, this, &OcOutputsTab::applyDxMode);
+    }
+
+    auto* row = new QHBoxLayout;
     row->setSpacing(12);
+    column0->addLayout(row);
 
     // One column per output: the box, then its name under it. A name field
     // is 124 px where the row has room and narrows (not the page widens)
@@ -425,9 +451,16 @@ void OcOutputsTab::buildDxGroup()
 
         auto* name = new QLineEdit(m_dxGroup);
         name->setPlaceholderText(tr("Name"));
-        name->setToolTip(tr("Your name for this output, shown here only"));
         name->setAccessibleName(tr("Name for DX OUT %1").arg(out));
         name->setMaximumWidth(kNameFieldWidth);
+        // A name longer than the field shows its start, not its end, once
+        // the operator leaves it.
+        connect(qApp, &QApplication::focusChanged, name, [name](QWidget* old, QWidget*) {
+            if (old == name && !name->hasFocus() && name->isActiveWindow()
+                && QApplication::activePopupWidget() == nullptr) {
+                name->setCursorPosition(0);
+            }
+        });
         m_dxNames[static_cast<std::size_t>(column)] = name;
         col->addWidget(name);
 
@@ -471,9 +504,7 @@ void OcOutputsTab::buildDxGroup()
     // The gateware drives the outputs only while the radio runs
     // (Gateware n1gp-Anvelina_PROIII Orion.v:920-923 [@8e86a61]); stopped,
     // the choices stay saved and the line says why the boxes are grey.
-    m_dxReason = new QLabel(tr("The radio holds these outputs off while it is stopped. "
-                               "Your choices are kept and come back when it runs."),
-                            m_dxSection);
+    m_dxReason = new QLabel(m_dxSection);
     m_dxReason->setWordWrap(true);
     m_dxReason->setContentsMargins(2, 4, 0, 0);
     m_dxReason->setStyleSheet(QStringLiteral("font-style: italic;"));
@@ -512,7 +543,9 @@ void OcOutputsTab::syncDxFromModel()
             if (name->text() != label && !name->isModified()) {
                 const QSignalBlocker block(name);
                 name->setText(label);
+                if (!name->hasFocus()) { name->setCursorPosition(0); }
             }
+            applyDxNameToolTip(column);
         }
     }
 }
@@ -526,12 +559,15 @@ void OcOutputsTab::setDxOutputsAvailable(bool available, const QString& reason)
 
 void OcOutputsTab::applyDxRunning()
 {
+    const bool followsBand = m_ocMatrix != nullptr && m_ocMatrix->dxFollowsBand();
     const bool running = m_model != nullptr && m_model->isConnected();
     const QString stopped = tr("The radio holds the DX outputs off while it is stopped.");
     // A remote window on a Core that cannot apply the outputs: everything
     // is a Core write, so all of it closes, and that reason wins.
-    const bool switchable = m_dxAvailable && running;
-    const QString closed = m_dxAvailable ? stopped : m_dxUnavailableReason;
+    const bool switchable = m_dxAvailable && running && !followsBand;
+    const QString closed = !m_dxAvailable ? m_dxUnavailableReason
+        : followsBand ? tr("The outputs follow the band now. Choose Switch by hand to use this.")
+                      : stopped;
     for (int column = 0; column < kDxOutputs; ++column) {
         if (QCheckBox* cb = m_dxChecks[static_cast<std::size_t>(column)]) {
             cb->setEnabled(switchable);
@@ -542,8 +578,7 @@ void OcOutputsTab::applyDxRunning()
         }
         if (QLineEdit* name = m_dxNames[static_cast<std::size_t>(column)]) {
             name->setEnabled(m_dxAvailable);
-            name->setToolTip(m_dxAvailable ? tr("Your name for this output, shown here only")
-                                           : m_dxUnavailableReason);
+            applyDxNameToolTip(column);
         }
     }
     for (QPushButton* button : {m_dxAllOn, m_dxAllOff}) {
@@ -553,8 +588,61 @@ void OcOutputsTab::applyDxRunning()
         }
     }
     if (m_dxReason != nullptr) {
-        m_dxReason->setVisible(m_dxAvailable && !running);
+        m_dxReason->setText(!running
+            ? tr("The radio holds these outputs off while it is stopped. "
+                 "Your choices are kept and come back when it runs.")
+            : tr("Tick the bands for each output below, beside pins P1 to P7."));
+        m_dxReason->setVisible(m_dxAvailable && (!running || followsBand));
     }
+}
+
+// The whole name first, as the field shows only the start of a long one.
+void OcOutputsTab::applyDxNameToolTip(int column)
+{
+    QLineEdit* const name = m_dxNames[static_cast<std::size_t>(column)];
+    if (name == nullptr) {
+        return;
+    }
+    const QString label = m_model != nullptr
+        ? m_model->anvelinaDxOutputs().label(dxOutputAt(column)) : QString();
+    const QString note = m_dxAvailable ? tr("Your name for this output, shown here only")
+                                       : m_dxUnavailableReason;
+    name->setToolTip(label.isEmpty() ? note : label + QLatin1Char('\n') + note);
+}
+
+void OcOutputsTab::setDxModePermitted(bool permitted, const QString& reason)
+{
+    m_dxModePermitted = permitted;
+    m_dxModeReason = reason;
+    applyDxMode();
+}
+
+void OcOutputsTab::setAmpPinsAvailable(bool available, const QString& reason)
+{
+    if (m_hfTab != nullptr) { m_hfTab->ampPins()->setAvailable(available, reason); }
+    if (m_swlTab != nullptr) { m_swlTab->ampPins()->setAvailable(available, reason); }
+}
+
+void OcOutputsTab::applyDxMode()
+{
+    const bool followsBand = m_ocMatrix != nullptr && m_ocMatrix->dxFollowsBand();
+    if (m_dxByHand != nullptr) {
+        const QSignalBlocker blockHand(m_dxByHand);
+        const QSignalBlocker blockBand(m_dxFollowBand);
+        (followsBand ? m_dxFollowBand : m_dxByHand)->setChecked(true);
+        for (QRadioButton* choice : {m_dxByHand, m_dxFollowBand}) {
+            choice->setEnabled(m_dxModePermitted);
+        }
+        m_dxByHand->setToolTip(m_dxModePermitted
+            ? tr("Each output stays on or off until you change it here.") : m_dxModeReason);
+        m_dxFollowBand->setToolTip(m_dxModePermitted
+            ? tr("Each output switches with the band and with transmit, by the boxes you tick "
+                 "for it below.") : m_dxModeReason);
+    }
+    const bool shown = followsBand && m_dxSection != nullptr && !m_dxSection->isHidden();
+    if (m_hfTab != nullptr) { m_hfTab->setDxPinsShown(shown); }
+    if (m_swlTab != nullptr) { m_swlTab->setDxPinsShown(shown); }
+    applyDxRunning();
 }
 
 void OcOutputsTab::applyDxVisibility()
@@ -566,6 +654,7 @@ void OcOutputsTab::applyDxVisibility()
     if (m_dxSection != nullptr) {
         m_dxSection->setVisible(anvelina);
     }
+    applyDxMode();
 }
 
 // ── Test seams (P1 full-parity §4.3) ─────────────────────────────────────────
