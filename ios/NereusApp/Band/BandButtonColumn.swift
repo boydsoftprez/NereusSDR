@@ -675,13 +675,7 @@ struct BandButtonColumn: View {
             }
         }
         .padding(BandColumnLayout.padding)
-        // Hiding the group alone leaves its buttons in reach, so under a panel it has none.
-        .accessibilityElement(children: underPanel ? .ignore : .contain)
-        .accessibilityLabel(pan.title)
-        .accessibilityIdentifier("bandColumn")
-        // Here and not around the whole view: there the group took in the reasons
-        // beside the buttons and read 292 points wide on a sideways phone.
-        .hiddenUnderPanel(underPanel)
+        .modifier(ColumnGroupVariant(title: pan.title, underPanel: underPanel))
     }
 
     private var foldButton: some View {
@@ -765,18 +759,9 @@ struct BandButtonColumn: View {
         button()
             .overlay(alignment: .leading) {
                 if let reason {
-                    Text(reason)
-                        .font(.system(size: 11))
-                        .foregroundStyle(ChromeColours.textDim)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.8)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .workspacePanel(radius: WorkspacePalette.chipRadius)
-                        .frame(width: Self.reasonWidth, alignment: .leading)
+                    ReasonVariant(reason: reason)
                         .offset(x: BandColumnLayout.columnWidth(columns: columns) - 2 * BandColumnLayout.padding + 6)
                         .allowsHitTesting(false)
-                        .accessibilityHidden(true)
                 }
             }
     }
@@ -979,6 +964,78 @@ private extension View {
                 Color.clear.preference(key: BandColumnFrameKey.self,
                                        value: [proxy.frame(in: .named(BandColumnLayout.space))])
             }
+        }
+    }
+}
+
+/// Diagnostic branch only.
+enum ColumnVariant {
+    static let name = ProcessInfo.processInfo.environment["NEREUS_COLUMN_VARIANT"] ?? "A"
+}
+
+private struct ColumnGroupVariant: ViewModifier {
+    let title: String
+    let underPanel: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        switch ColumnVariant.name {
+        case "C":
+            content.accessibilityElement(children: .contain).accessibilityLabel(title)
+                .accessibilityIdentifier("bandColumn").hiddenUnderPanel(underPanel)
+        case "E":
+            content.accessibilityElement(children: .contain).accessibilityLabel(title)
+                .accessibilityIdentifier("bandColumn")
+        case "K":
+            content.hiddenUnderPanel(underPanel).accessibilityElement(children: .contain).accessibilityLabel(title)
+                .accessibilityIdentifier("bandColumn")
+        default:
+            content.accessibilityElement(children: underPanel ? .ignore : .contain).accessibilityLabel(title)
+                .accessibilityIdentifier("bandColumn").hiddenUnderPanel(underPanel)
+        }
+    }
+}
+
+private struct ReasonVariant: View {
+    let reason: String
+
+    private var words: some View {
+        Text(reason)
+            .font(.system(size: 11))
+            .foregroundStyle(ChromeColours.textDim)
+            .lineLimit(2)
+            .minimumScaleFactor(0.8)
+    }
+
+    private func panel(_ inside: some View) -> some View {
+        inside
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .workspacePanel(radius: WorkspacePalette.chipRadius)
+            .frame(width: 220, alignment: .leading)
+    }
+
+    var body: some View {
+        switch ColumnVariant.name {
+        case "B":
+            panel(words.accessibilityHidden(true))
+        case "C":
+            panel(words).accessibilityHidden(true).accessibilityIdentifier("bandColumnReason")
+        case "G":
+            EmptyView()
+        case "H":
+            Rectangle().fill(Color.gray).frame(width: 120, height: 20).frame(width: 220, alignment: .leading)
+        case "I":
+            panel(words).accessibilityElement(children: .ignore).accessibilityHidden(true)
+        case "J":
+            Canvas { context, size in
+                context.draw(Text(reason).font(.system(size: 11)).foregroundColor(ChromeColours.textDim),
+                             in: CGRect(origin: .zero, size: size))
+            }
+            .frame(width: 120, height: 20)
+            .frame(width: 220, alignment: .leading)
+        default:
+            panel(words).accessibilityHidden(true)
         }
     }
 }
