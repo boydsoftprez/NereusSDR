@@ -8726,6 +8726,10 @@ QString RadioModel::outputAmpUnavailableReason() const
     } else if (!isConnected()) {
         return QStringLiteral("Connect to a radio to switch the amplifier pins.");
     }
+    if (const BoardCapabilities& caps = boardCapabilities();
+        caps.ocOutputCount <= 0 && !caps.hasIoBoardHl2) {
+        return QStringLiteral("This radio has no output pins for an amplifier.");
+    }
     if (!m_outputAmpInUse) {
         return QStringLiteral("No output pin is ticked for an amplifier. "
                               "Tick one in Setup, Hardware Config, OC Outputs.");

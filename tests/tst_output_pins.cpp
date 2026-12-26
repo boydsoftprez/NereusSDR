@@ -24,6 +24,7 @@
 #include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QPainter>
 #include <QPushButton>
 #include <QRadioButton>
@@ -31,6 +32,7 @@
 #include <QStackedWidget>
 #include <QTabWidget>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QToolTip>
 
 #include <memory>
@@ -209,6 +211,14 @@ QCheckBox* tick(QWidget* root, const QString& tip)
     return nullptr;
 }
 
+QPushButton* resetButton(const QWidget& root, const QString& text)
+{
+    for (QPushButton* button : root.findChildren<QPushButton*>()) {
+        if (button->text() == text) { return button; }
+    }
+    return nullptr;
+}
+
 // Keeps every window of a capture off the screen, popups included.
 class KeepOffScreen final : public QObject {
 public:
@@ -376,6 +386,91 @@ private slots:
         QTRY_VERIFY(tab->dxFollowBandForTest()->isEnabled());
     }
 
+    // Everything on the pin tabs that reaches a transmit pin waits, with the
+    // reason, until the relays have settled after the key.
+    void theTransmitPinsAndResetsWaitWhileOnTheAir()
+    {
+        Bench b;
+        HardwarePage page(&b.model);
+        page.onCurrentRadioChanged(anvelina());
+        auto* tab = page.findChild<OcOutputsTab*>();
+        const auto closing = [&] {
+            QList<QWidget*> all;
+            for (OcAmpPins* pins : {tab->hfTabForTest()->ampPins(), tab->swlTabForTest()->ampPins()}) {
+                all << pins->boxForTest(1, false) << pins->boxForTest(1, true);
+            }
+            all << resetButton(page, QStringLiteral("Reset OC defaults"))
+                << resetButton(page, QStringLiteral("Reset SWL OC pins"))
+                << tab->dxFollowBandForTest() << tab->dxByHandForTest();
+            return all;
+        }();
+        for (QWidget* w : closing) { QVERIFY(w && w->isEnabled()); }
+        QCheckBox* const tx = tick(&page, QStringLiteral("TX OC pin 1, band 20m"));
+        QCheckBox* const rx = tick(&page, QStringLiteral("RX OC pin 1, band 20m"));
+        QVERIFY(tx && rx && tx->isEnabled());
+        b.key(true);
+        for (QWidget* w : closing) {
+            QTRY_VERIFY(!w->isEnabled());
+            QCOMPARE(w->toolTip(), RadioModel::onAirReason());
+        }
+        QVERIFY(!tx->isEnabled());
+        QVERIFY(rx->isEnabled());   // a receive pin does not move on transmit
+        b.key(false);
+        // Never open while the station itself would still refuse.
+        if (b.model.stationOnAirRefusal(nullptr)) { QVERIFY(!tx->isEnabled()); }
+        QTRY_VERIFY(!b.model.stationOnAirRefusal(nullptr));
+        for (QWidget* w : closing) { QTRY_VERIFY(w->isEnabled()); }
+        QVERIFY(tx->isEnabled());
+    }
+
+    void theResetsClearTheAmpPinsAndSaySo()
+    {
+        Bench b;
+        HardwarePage page(&b.model);
+        page.onCurrentRadioChanged(anvelina());
+        OcMatrix& oc = b.model.ocMatrixMutable();
+        oc.setAmpPin(OcMatrix::PinGroup::Hf, 1, true, true);
+        oc.setAmpPin(OcMatrix::PinGroup::Swl, 2, true, true);
+        oc.setAmpPin(OcMatrix::PinGroup::Swl, 2, false, true);
+        QPushButton* const hf = resetButton(page, QStringLiteral("Reset OC defaults"));
+        QPushButton* const swl = resetButton(page, QStringLiteral("Reset SWL OC pins"));
+        for (QPushButton* button : {hf, swl}) {
+            QVERIFY2(button->toolTip().contains(QStringLiteral("amp pins")),
+                     qPrintable(button->toolTip()));
+        }
+        swl->click();
+        QVERIFY(!oc.ampPin(OcMatrix::PinGroup::Swl, 2, true));
+        QVERIFY(!oc.ampPin(OcMatrix::PinGroup::Swl, 2, false));
+        QVERIFY(oc.ampPin(OcMatrix::PinGroup::Hf, 1, true));
+
+        // The question answered after the radio went on the air: nothing.
+        QStringList asked;
+        bool keyIt = true;
+        QTimer answer;
+        connect(&answer, &QTimer::timeout, &page, [&] {
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            if (box == nullptr) { return; }
+            asked << box->text();
+            if (QAbstractButton* yes = box->button(QMessageBox::Yes)) {
+                if (keyIt) { b.key(true); }
+                yes->click();
+            } else {
+                box->accept();
+            }
+        });
+        answer.start(5);
+        hf->click();
+        QCOMPARE(asked.size(), 2);
+        QVERIFY(asked.first().contains(QStringLiteral("amp pins")));
+        QVERIFY(asked.last().contains(RadioModel::onAirReason()));
+        QVERIFY(oc.ampPin(OcMatrix::PinGroup::Hf, 1, true));
+        b.key(false);
+        QTRY_VERIFY(hf->isEnabled());
+        keyIt = false;
+        hf->click();
+        QVERIFY(!oc.ampPin(OcMatrix::PinGroup::Hf, 1, true));
+    }
+
     void aRemoteWindowsTicksReachTheCore()
     {
         Session s(m_securityDir.path(), this, /*coreUsesProcessSettings=*/true);
@@ -490,6 +585,33 @@ private slots:
         b.model.ocMatrixMutable().setDxFollowsBand(true);
         QVERIFY(amp->isEnabled());
         QVERIFY(!pins->boxForTest(kOut7, true)->isHidden());
+    }
+
+    // Shown, grayed with the reason, before a radio connects and on a radio
+    // with no output pins.
+    void ampIsShownWithTheReasonWhereItCannotWork()
+    {
+        RadioModel stopped;
+        TxApplet before(&stopped);
+        QVERIFY(!before.ampButton()->isHidden() && !before.ampButton()->isEnabled());
+        QCOMPARE(before.ampButton()->toolTip(),
+                 QStringLiteral("Connect to a radio to switch the amplifier pins."));
+
+        RadioModel window(RadioModel::Role::Remote);
+        TxApplet remote(&window);
+        remote.setTransmitPermitted(true, QString());
+        QVERIFY(!remote.ampButton()->isHidden() && !remote.ampButton()->isEnabled());
+        QCOMPARE(remote.ampButton()->toolTip(),
+                 QStringLiteral("Connect to a Core to switch the amplifier pins."));
+
+        Bench b;
+        b.model.setBoardForTest(HPSDRHW::Atlas);
+        QCOMPARE(b.model.boardCapabilities().ocOutputCount, 0);
+        TxApplet applet(&b.model);
+        QVERIFY(!applet.ampButton()->isHidden() && !applet.ampButton()->isEnabled());
+        QCOMPARE(applet.ampButton()->toolTip(),
+                 QStringLiteral("This radio has no output pins for an amplifier."));
+        QVERIFY(OperatorWording::isPlain(applet.ampButton()->toolTip()));
     }
 
     // Every word on the row, "PULSING..." the longest, at the narrowest docked
@@ -772,6 +894,29 @@ private slots:
             QVERIFY(shot.save(QDir(dir).filePath(name + QStringLiteral("-reason.png"))));
             QToolTip::hideText();
         };
+        {
+            RadioModel stopped;
+            panel(stopped, QStringLiteral("amp-no-radio"));
+            Bench bare;
+            bare.model.setBoardForTest(HPSDRHW::Atlas);
+            panel(bare.model, QStringLiteral("amp-radio-without-pins"));
+        }
+        {
+            // The resets' words, as their tooltips show them.
+            HardwarePage hardware(&b.model);
+            hardware.onCurrentRadioChanged(anvelina());
+            for (const auto& [button, name] :
+                 {std::pair{QStringLiteral("Reset OC defaults"), QStringLiteral("reset-hf-tip")},
+                  std::pair{QStringLiteral("Reset SWL OC pins"), QStringLiteral("reset-swl-tip")}}) {
+                QToolTip::showText(QPoint(10, 10), resetButton(hardware, button)->toolTip());
+                QTest::qWait(400);
+                for (QWidget* w : QApplication::topLevelWidgets()) {
+                    if (w->inherits("QTipLabel") && w->isVisible()) { QVERIFY(save(*w, name)); }
+                }
+                QToolTip::hideText();
+                QTest::qWait(400);
+            }
+        }
         panel(b.model, QStringLiteral("amp-no-pin"));
         oc.setAmpPin(OcMatrix::PinGroup::Hf, 1, true, true);
         oc.setAmpPin(OcMatrix::PinGroup::Hf, kOut7, true, true);

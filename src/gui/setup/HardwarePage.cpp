@@ -7,6 +7,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - The transmit pins, the amp ticks and the resets stay closed
+//                until the relays have settled after a key. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - Whether the Anvelina's DX outputs may follow the band, and
 //                 the amp pins. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code.
@@ -130,6 +133,7 @@
 #include "core/accessories/AlexAntennaFacade.h"
 #include "core/BoardCapabilities.h"
 #include "core/HardwareProfile.h"
+#include "core/MoxController.h"
 #include "core/RadioDiscovery.h"
 #include "core/session/IStationLink.h"
 #include "models/RadioModel.h"
@@ -253,6 +257,14 @@ HardwarePage::HardwarePage(RadioModel* model, QWidget* parent)
     // the radio is on the air, in a local window and a remote one alike.
     if (m_model) {
         connect(m_model, &RadioModel::coreOnAirChanged,
+                this, [this](bool) { applyTransmitHardwareGates(); });
+        // The same rule as RadioModel::stationOnAirRefusal, which holds a
+        // little longer: until the relays have settled after MOX drops.
+        if (MoxController* mox = m_model->moxController()) {
+            connect(mox, &MoxController::stateChanged,
+                    this, [this](MoxState) { applyTransmitHardwareGates(); });
+        }
+        connect(&m_model->transmitModel(), &TransmitModel::twoToneActiveChanged,
                 this, [this](bool) { applyTransmitHardwareGates(); });
     }
     applyTransmitHardwareGates();
@@ -485,7 +497,9 @@ void HardwarePage::applyTransmitHardwareGates()
     // Cal and Volts/Amps Calibration have no such rule in Thetis.
     // From Thetis setup.cs:21944 [v2.10.3.15] UpdateForHotSwitch
     //   bool enable = !tx || (tx && chkAllowHotSwitching.Checked);
-    const bool onAir = m_model != nullptr && m_model->isCoreOnAir();
+    const bool onAir = m_model != nullptr
+        && (m_model->isCoreOnAir()
+            || (m_model->ownsLocalDsp() && m_model->stationOnAirRefusal(nullptr)));
     m_ocOutputsTab->setTransmitPinsPermitted(offered && !onAir,
                                              offered ? RadioModel::onAirReason() : notOffered);
     m_ocOutputsTab->setPinActionsPermitted(offered, notOffered);
@@ -501,7 +515,10 @@ void HardwarePage::applyTransmitHardwareGates()
     m_ocOutputsTab->setDxModePermitted(bandOffered && !onAir,
                                        bandOffered ? RadioModel::onAirReason()
                                                    : IStationLink::outputPinsUnavailableReason());
-    m_ocOutputsTab->setAmpPinsAvailable(bandOffered, IStationLink::outputAmpUnavailableReason());
+    // The amp ticks, receive and transmit, wait on the air as AMP itself does.
+    m_ocOutputsTab->setAmpPinsAvailable(bandOffered && !onAir,
+                                        bandOffered ? RadioModel::onAirReason()
+                                                    : IStationLink::outputAmpUnavailableReason());
     m_paCalTab->setTransmitCalibrationPermitted(offered, notOffered);
     // The N2ADR switch: a Core at version 8 applies its whole preset, so
     // its tooltip no longer says it moves the receive filters only.

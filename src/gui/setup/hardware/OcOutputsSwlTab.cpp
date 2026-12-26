@@ -12,6 +12,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - The reset clears this tab's amp pins too. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - "Amp pins" for the SWL bands. J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - DX OUT 7 to 10 beside pins 1 to 7 while an Anvelina PRO III
@@ -138,8 +140,8 @@ OcOutputsSwlTab::OcOutputsSwlTab(RadioModel* model, OcMatrix* ocMatrix,
     btnRow->addStretch();
     m_resetButton = new QPushButton(tr("Reset SWL OC pins"), this);
     m_resetButton->setToolTip(tr(
-        "Clear every pin of all 13 SWL bands (RX + TX).  "
-        "Does not affect HF amateur band entries on the HF sub-tab."));
+        "Clear every pin of all 13 SWL bands, receive and transmit, and the amp "
+        "pins on this tab. The HF tab keeps its pins."));
     connect(m_resetButton, &QPushButton::clicked,
             this, &OcOutputsSwlTab::onResetClicked);
     btnRow->addWidget(m_resetButton);
@@ -283,6 +285,13 @@ void OcOutputsSwlTab::onResetClicked()
             }
             if (m_ocMatrix->pinEnabled(band, pin, /*tx=*/true)) {
                 m_ocMatrix->setPin(band, pin, /*tx=*/true, false);
+            }
+        }
+    }
+    for (int pin = 0; pin < pins; ++pin) {
+        for (const bool tx : {false, true}) {
+            if (m_ocMatrix->ampPin(OcMatrix::PinGroup::Swl, pin, tx)) {
+                m_ocMatrix->setAmpPin(OcMatrix::PinGroup::Swl, pin, tx, false);
             }
         }
     }

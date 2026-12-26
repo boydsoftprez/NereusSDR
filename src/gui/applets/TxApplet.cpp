@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - AMP shows, disabled with the reason, before a radio connects
+//                and on one without output pins. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - The Tune slider's number during a PA gain calibration is the
 //                 power the run uses; the TUNE button says when TUNE pulses.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -2065,8 +2068,6 @@ void TxApplet::syncAmpButtons()
     // Transmit permission first, as TUNE and MOX beside it.
     const QString reason = m_transmitPermitted ? m_model->outputAmpUnavailableReason()
                                                : m_transmitPermissionReason;
-    const BoardCapabilities& caps = m_model->boardCapabilities();
-    const bool hasPins = caps.ocOutputCount > 0 || caps.hasIoBoardHl2;
     for (TxKeyingSection* s : allKeyingSections()) {
         QPushButton* const amp = s->ampButton();
         // The state that holds, not the press: a window waits for its Core.
@@ -2079,7 +2080,6 @@ void TxApplet::syncAmpButtons()
                  "Right-click to choose the pins.");
         amp->setToolTip(words);
         amp->setAccessibleDescription(words);
-        s->parts().setDynamicVisible(QStringLiteral("amp"), hasPins);
     }
 }
 

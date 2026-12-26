@@ -9,6 +9,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - The reset says it clears the amp pins, and does nothing if
+//                the radio went on the air while it asked. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - "Amp pins" in place of the unused External PA control.
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - DX OUT 7 to 10 beside pins 1 to 7 while an Anvelina PRO III
@@ -218,7 +221,8 @@ OcOutputsHfTab::OcOutputsHfTab(RadioModel* model, OcMatrix* ocMatrix,
         row->addStretch();
 
         auto* resetBtn = new QPushButton(tr("Reset OC defaults"), this);
-        resetBtn->setToolTip(tr("Reset all OC matrix pin assignments and pin actions to Thetis defaults"));
+        resetBtn->setToolTip(tr("Clear every pin on this tab and the SWL tab, the amp pins too, "
+                                "and set the pin actions to Thetis defaults"));
         row->addWidget(resetBtn);
         connect(resetBtn, &QPushButton::clicked, this, &OcOutputsHfTab::onResetClicked);
         // R-R3-46 / R-R3-49 (parity Task 13): the reset clears the TX pins
@@ -818,10 +822,16 @@ void OcOutputsHfTab::onResetClicked()
     auto reply = QMessageBox::question(
         this, tr("Reset OC defaults"),
         tr("Reset all OC pin assignments and TX pin actions to Thetis defaults?\n\n"
-           "All custom band/pin mappings will be cleared."),
+           "Every pin on this tab and the SWL tab will be cleared, the amp pins too."),
         QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
 
     if (reply == QMessageBox::Yes) {
+        // The radio may have gone on the air while the question was open.
+        if (!m_resetButton->isEnabled()) {
+            QMessageBox::information(this, tr("Reset OC defaults"),
+                                     tr("%1 Nothing was reset.").arg(m_resetButton->toolTip()));
+            return;
+        }
         m_ocMatrix->resetDefaults();  // fires changed() → syncFromMatrix()
     }
 }
