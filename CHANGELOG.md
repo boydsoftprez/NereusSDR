@@ -295,6 +295,8 @@ simulated reports.
   ([#889](https://github.com/boydsoftprez/NereusSDR/issues/889)).
 - The window no longer freezes for good after the computer was slow while the
   TCI server was on.
+- After the computer was slow, a press of the radio's PTT that is already over
+  no longer keys. The waterfall shows a gap instead of replaying a long pause.
 - **Andromeda / G2-V2** honors saved button assignments. Band Shift can
   select a different band with band-plan tuning limits enabled. Thanks to
   Sigi, DH1KLM ([#906](https://github.com/boydsoftprez/NereusSDR/pull/906)).

@@ -8804,6 +8804,8 @@ nereus_add_test(tst_legacy_iq_tap_is_stream_zero)
 nereus_add_test(tst_event_backlog)
 nereus_add_test(tst_radio_status_backlog)
 target_compile_definitions(tst_radio_status_backlog PRIVATE NEREUS_BUILD_TESTS)
+nereus_add_test(tst_radio_ptt_stall)
+target_compile_definitions(tst_radio_ptt_stall PRIVATE NEREUS_BUILD_TESTS)
 
 # Bench report 2026-07-30: TUNE with PureSignal active blanked the whole bottom
 # bar for six seconds. QStatusBar::showMessage hides every non-permanent widget

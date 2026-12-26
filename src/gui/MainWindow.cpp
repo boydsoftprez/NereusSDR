@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - Spectrum frames waiting for a held window stop at about 2 s
+//                 of them (FFTEngine::connectAutoAgcFrames, connectDbmFrames).
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - The transmit panel's audio stage lights: off with the reason
 //                on an older Core, and a click opens Audio Chain. J.J. Boyd
 //                (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -8189,7 +8192,7 @@ FFTEngine* MainWindow::ensureStreamWired(int streamIndex)
     auto* nf = new NoiseFloorTracker;
     m_streamNoiseFloors.insert(streamIndex, nf);
     if (m_radioModel) { m_radioModel->setStreamNoiseFloorTracker(streamIndex, nf); }
-    connect(engine, &FFTEngine::autoAgcFrameReady, this,
+    engine->connectAutoAgcFrames(this,
             [this, nf, streamIndex](int, const QVector<float>& binsDbm, quint64 epoch) {
         static constexpr float kFrameIntervalMs = 33.0f;
         nf->feedForEpoch(binsDbm, kFrameIntervalMs, epoch);
@@ -13714,8 +13717,8 @@ void MainWindow::buildUI()
     auto* nfTracker = new NoiseFloorTracker;
     m_radioModel->setNoiseFloorTracker(nfTracker);
 
-    connect(primaryFftEngine(), &FFTEngine::autoAgcFrameReady,
-            this, [nfTracker](int /*rxId*/, const QVector<float>& binsDbm, quint64 epoch) {
+    primaryFftEngine()->connectAutoAgcFrames(this,
+            [nfTracker](int /*rxId*/, const QVector<float>& binsDbm, quint64 epoch) {
         static constexpr float kFrameIntervalMs = 33.0f;
         nfTracker->feedForEpoch(binsDbm, kFrameIntervalMs, epoch);
     });
@@ -13731,8 +13734,10 @@ void MainWindow::buildUI()
     // Primary engine only: setupMaxBinDetector is called with disp=0 (single
     // display channel), so the detector reads stream 0's bins.
     if (auto* eng = (m_radioModel ? m_radioModel->wdspEngine() : nullptr)) {
-        connect(primaryFftEngine(), &FFTEngine::fftReady,
-                eng,               &WdspEngine::onSpectrumBinsForMaxBin);
+        primaryFftEngine()->connectDbmFrames(eng,
+                [eng](int rxId, const QVector<float>& binsDbm) {
+            eng->onSpectrumBinsForMaxBin(rxId, binsDbm);
+        });
     }
 
     // 2026-05-22 bench fix: MaxBin meter accuracy. The raw FFT bin path

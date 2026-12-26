@@ -5831,6 +5831,9 @@ void TciServer::refreshIqDemand()
                 || slice->streamIndex() >= std::numeric_limits<quint32>::digits) {
                 continue;
             }
+            // As onRawIqDataReceived, which sends no other rates.
+            const int sampleRate = m_model->streamSampleRateHz(slice->streamIndex());
+            if (sampleRate < 48000 || sampleRate > 384000) { continue; }
             // The receiver onRawIqDataReceived sends this stream as.
             const int receiver = m_desktopHostMode
                 ? desktopReceiverForSlice(slice->sliceIndex()) : slice->sliceIndex();

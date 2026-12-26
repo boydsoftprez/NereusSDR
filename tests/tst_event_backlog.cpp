@@ -2,6 +2,7 @@
 // time, the oldest dropped and counted, order kept.
 #include <QtTest/QtTest>
 
+#include <atomic>
 #include <memory>
 #include <thread>
 #include <vector>
@@ -80,6 +81,102 @@ private slots:
         writer.join();
         QVERIFY(ordered);
         QCOMPARE(quint64(read) + backlog->dropped(), quint64(kItems));
+    }
+
+    // A full store all the time, and a reader often inside the cell the next
+    // item needs: the last item still arrives, last and once.
+    void theNewestIsNeverLost()
+    {
+        for (int round = 0; round < 20; ++round) {
+            QObject context;
+            constexpr int kItems = 20000;
+            int read = 0;
+            int last = 0;
+            bool ordered = true;
+            const auto backlog = makeEventBacklog<int>(&context, 2, [&](int v) {
+                ordered = ordered && v > last;
+                last = v;
+                ++read;
+            });
+            std::atomic<bool> done{false};
+            std::thread writer([&] {
+                for (int i = 1; i <= kItems; ++i) { backlog->push(i); }
+                done = true;
+            });
+            while (!done) { QCoreApplication::processEvents(); }
+            writer.join();
+            QCoreApplication::processEvents();
+            QCoreApplication::processEvents();
+            QVERIFY(ordered);
+            QCOMPARE(last, kItems);
+            QCOMPARE(quint64(read) + backlog->dropped(), quint64(kItems));
+        }
+    }
+
+    void onlyTheNewestValueWaits()
+    {
+        QObject context;
+        MetaCallCounter counter;
+        context.installEventFilter(&counter);
+        std::vector<float> seen;
+        const auto value = makeLatestValue<float>(&context, [&](float v) { seen.push_back(v); });
+        value->push(1.0f);
+        QCOMPARE(seen, (std::vector<float>{1.0f}));
+        std::thread([&] { for (int i = 2; i <= 50; ++i) { value->push(float(i)); } }).join();
+        QCoreApplication::processEvents();
+        QCOMPARE(counter.count, 1);
+        QCOMPARE(seen, (std::vector<float>{1.0f, 50.0f}));
+    }
+
+    // Frames and rows of one pan: under the limit each keeps its place.
+    void framesKeepTheirPlacesBetweenEachOther()
+    {
+        QObject context;
+        QStringList seen;
+        const auto frames = makeFrameBacklog<int>(&context, 8, [&](int v) {
+            seen << QStringLiteral("f%1").arg(v);
+        });
+        const auto rows = makeFrameBacklog<int>(&context, 8, [&](int v) {
+            seen << QStringLiteral("r%1").arg(v);
+        });
+        QStringList sent;
+        std::thread([&] {
+            for (int i = 0; i < 8; ++i) {
+                frames->push(i, 8);
+                rows->push(i, 8);
+                sent << QStringLiteral("f%1").arg(i) << QStringLiteral("r%1").arg(i);
+            }
+        }).join();
+        QCoreApplication::processEvents();
+        QCOMPARE(seen, sent);
+        QCOMPARE(frames->dropped(), quint64(0));
+        QCOMPARE(rows->dropped(), quint64(0));
+    }
+
+    void framesStopAtTheLimitAndTheNewestStay()
+    {
+        QObject context;
+        MetaCallCounter counter;
+        context.installEventFilter(&counter);
+        std::vector<int> seen;
+        const auto frames = makeFrameBacklog<int>(&context, 120, [&](int v) { seen.push_back(v); });
+        const auto send = [&](int first, int last, std::size_t limit) {
+            std::thread([&, first, last, limit] {
+                for (int i = first; i <= last; ++i) { frames->push(i, limit); }
+            }).join();
+            QCoreApplication::processEvents();
+        };
+        send(1, 5000, 60);
+        QCOMPARE(counter.count, 60);
+        QCOMPARE(int(seen.size()), 60);
+        QCOMPARE(seen.front(), 4941);
+        QCOMPARE(seen.back(), 5000);
+        QCOMPARE(frames->dropped(), quint64(4940));
+        // Then as before, at another frame rate too.
+        send(5001, 5100, 120);
+        QCOMPARE(int(seen.size()), 160);
+        QCOMPARE(seen.back(), 5100);
+        QCOMPARE(frames->dropped(), quint64(4940));
     }
 
     void aReaderThatGoesInsideItsHandlerIsLeftAlone()

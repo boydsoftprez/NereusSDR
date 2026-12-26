@@ -654,7 +654,7 @@ private slots:
     int publishedIqRate() const;
     // Which streams the connection thread hands over: those an app wants now.
     // Called when an app or a slice's stream changes, and on each drain tick
-    // for the rest (TciAlwaysStreamIq, the desktop receiver map).
+    // for the rest (TciAlwaysStreamIq, the desktop receiver map, the rate).
     void refreshIqDemand();
     // Says in the log that I/Q was dropped, at most every 10 s.
     void reportIqDrops();

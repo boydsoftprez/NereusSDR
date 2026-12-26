@@ -584,6 +584,16 @@ void TestTciIqRoundtrip::no_iq_client_posts_nothing()
     QTest::qWait(50);
     QCOMPARE(counter.count, 0);
     QCOMPARE(binary.size(), 0);
+
+    // Nor for a wanted stream faster than TCI carries.
+    station.radio.setStreamSampleRate(station.streams[1], 768000);
+    QCOMPARE(station.radio.streamSampleRateHz(station.streams[1]), 768000);
+    QTest::qWait(50);
+    counter.count = 0;
+    station.sendHeld(station.streams[1], 1, 20000);
+    QTest::qWait(50);
+    QCOMPARE(counter.count, 0);
+    QCOMPARE(binary.size(), 0);
     client.close();
     station.server->stop();
 }
