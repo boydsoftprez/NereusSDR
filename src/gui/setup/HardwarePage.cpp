@@ -7,6 +7,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - The TX pin actions and Penny Ext Control wait on the air as
+//                the transmit pins do. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - The transmit pins, the amp ticks and the resets stay closed
 //                until the relays have settled after a key. J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
@@ -493,8 +496,10 @@ void HardwarePage::applyTransmitHardwareGates()
     const QString notOffered = IStationLink::transmitSettingsUnavailableReason();
     // Thetis greys the TX pin boxes while MOX is on unless OC hot switching
     // is allowed, which NereusSDR does not build (the box is hidden), so
-    // they close on the air in both windows. The pin actions, TX Display
-    // Cal and Volts/Amps Calibration have no such rule in Thetis.
+    // they close on the air in both windows. TX Display Cal and
+    // Volts/Amps Calibration have no such rule in Thetis. Nor do the pin
+    // actions and Penny Ext Control, which close here all the same: a pin
+    // action switches the keyed pins at once, and an amplifier with them.
     // From Thetis setup.cs:21944 [v2.10.3.15] UpdateForHotSwitch
     //   bool enable = !tx || (tx && chkAllowHotSwitching.Checked);
     const bool onAir = m_model != nullptr
@@ -502,7 +507,9 @@ void HardwarePage::applyTransmitHardwareGates()
             || (m_model->ownsLocalDsp() && m_model->stationOnAirRefusal(nullptr)));
     m_ocOutputsTab->setTransmitPinsPermitted(offered && !onAir,
                                              offered ? RadioModel::onAirReason() : notOffered);
-    m_ocOutputsTab->setPinActionsPermitted(offered, notOffered);
+    m_ocOutputsTab->setPinActionsPermitted(offered && !onAir,
+                                           offered ? RadioModel::onAirReason() : notOffered);
+    m_ocOutputsTab->setPennyExtCtrlPermitted(!onAir, RadioModel::onAirReason());
     // radioHardwareVersion 14: the Anvelina DX Outputs, which the Core
     // applies to its radio at once ("ocDx" reload). No on-air rule: the
     // gateware takes byte 1397 keyed or not.

@@ -9,6 +9,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - The TX pin actions and Penny Ext Control wait on the air as
+//                the transmit pins do. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - The reset says it clears the amp pins, and does nothing if
 //                the radio went on the air while it asked. J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
@@ -871,6 +874,11 @@ void OcOutputsHfTab::setTransmitPinsPermitted(bool permitted, const QString& rea
 void OcOutputsHfTab::setPinActionsPermitted(bool permitted, const QString& reason)
 {
     HardwareTransmitGate::apply(m_actionGroup, permitted, reason);
+}
+
+void OcOutputsHfTab::setPennyExtCtrlPermitted(bool permitted, const QString& reason)
+{
+    HardwareTransmitGate::apply(m_pennyExtCtrl, permitted, reason);
 }
 
 } // namespace NereusSDR

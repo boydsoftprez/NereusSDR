@@ -7,9 +7,11 @@
 // The on-air rule follows Thetis for each control (v2.10.3.15): the TX OC
 // pin boxes are greyed while MOX is on unless OC hot switching is allowed
 // (setup.cs UpdateForHotSwitch; NereusSDR does not build hot switching), so
-// the Core refuses them on the air and both windows close them; the pin
+// the Core refuses them on the air and both windows close them. The pin
 // actions, TX Display Cal and Volts/Amps Calibration change while
-// transmitting in Thetis, so the Core takes them on the air too.
+// transmitting in Thetis, so the Core takes them on the air too; a pin
+// action waits there for receive, and both windows close the boxes, since
+// it can switch an amplifier.
 //
 // Loopback link, no RF and no hardware: nothing here keys a radio. "On the
 // air" keys the Core's own MoxController against a test TxChannel with the
@@ -203,6 +205,14 @@ QGroupBox* groupTitled(QWidget* root, const QString& part)
 {
     for (QGroupBox* box : root->findChildren<QGroupBox*>()) {
         if (box->title().contains(part)) { return box; }
+    }
+    return nullptr;
+}
+
+QCheckBox* pennyExtControl(QWidget* root)
+{
+    for (QCheckBox* box : root->findChildren<QCheckBox*>()) {
+        if (box->text() == QStringLiteral("Penny Ext Control enabled")) { return box; }
     }
     return nullptr;
 }
@@ -445,7 +455,8 @@ void TstRemoteOcCal::n2adrAppliesItsWholePresetOffTheAir()
 
 // B4.2 / B4.3 in a remote window: the page shows the Core's values, its
 // edits reach the Core, and on the air the TX pins and the resets close
-// with the reason while the pin actions and calibration stay live.
+// with the reason, the pin actions and Penny Ext Control too, while
+// calibration stays live.
 void TstRemoteOcCal::remoteHardwarePageFollowsTheGates()
 {
     Session s(m_securityDir.path(), this, /*coreUsesProcessSettings=*/false);
@@ -468,9 +479,11 @@ void TstRemoteOcCal::remoteHardwarePageFollowsTheGates()
     QGroupBox* voltsAmps = groupTitled(&page, QStringLiteral("Volts/Amps Calibration"));
     QPushButton* reset = buttonText(&page, QStringLiteral("Reset OC defaults"));
     QPushButton* swlReset = buttonText(&page, QStringLiteral("Reset SWL OC pins"));
-    QVERIFY(txPins && actions && swlTx && userDigOut && txDisplay && voltsAmps && reset && swlReset);
-    const QList<QWidget*> onAirClosed{txPins, swlTx, reset, swlReset};
-    const QList<QWidget*> alwaysLive{actions, txDisplay, voltsAmps};
+    QCheckBox* penny = pennyExtControl(&page);
+    QVERIFY(txPins && actions && swlTx && userDigOut && txDisplay && voltsAmps && reset && swlReset
+            && penny);
+    const QList<QWidget*> onAirClosed{txPins, swlTx, reset, swlReset, actions, penny};
+    const QList<QWidget*> alwaysLive{txDisplay, voltsAmps};
 
     // Off the air, with the Core at version 8 and remote transmit refused,
     // every one is live.
@@ -494,8 +507,8 @@ void TstRemoteOcCal::remoteHardwarePageFollowsTheGates()
     QTRY_COMPARE(s.settings.value(hw(QStringLiteral("oc/tx/20m/pin3"))).toString(),
                  QStringLiteral("True"));
 
-    // On the air: the TX pins and resets close with the reason; the pin
-    // actions and calibration stay live, as in Thetis.
+    // On the air: the TX pins and resets close with the reason, the pin
+    // actions and Penny Ext Control too; calibration stays live, as in Thetis.
     s.keyCore();
     QTRY_VERIFY(s.window.isCoreOnAir());
     QTRY_VERIFY(!txPins->isEnabled());
@@ -557,7 +570,8 @@ void TstRemoteOcCal::olderCoreKeepsTheControlsClosedWithItsReason()
 }
 
 // Parity both ways: a local window closes the TX pins on the air too (the
-// Thetis rule) and keeps the pin actions and calibration live.
+// Thetis rule), the pin actions and Penny Ext Control with them, and keeps
+// calibration live.
 void TstRemoteOcCal::localHardwarePageClosesTxPinsOnTheAirOnly()
 {
     RadioModel local;
@@ -569,8 +583,10 @@ void TstRemoteOcCal::localHardwarePageClosesTxPinsOnTheAirOnly()
     QGroupBox* actions = groupTitled(&page, QStringLiteral("TX Pin Action mapping"));
     QGroupBox* txDisplay = groupTitled(&page, QStringLiteral("TX Display Cal"));
     QPushButton* reset = buttonText(&page, QStringLiteral("Reset OC defaults"));
-    QVERIFY(txPins && actions && txDisplay && reset);
-    QVERIFY(txPins->isEnabled() && reset->isEnabled() && actions->isEnabled());
+    QCheckBox* penny = pennyExtControl(&page);
+    QVERIFY(txPins && actions && txDisplay && reset && penny);
+    QVERIFY(txPins->isEnabled() && reset->isEnabled() && actions->isEnabled()
+            && penny->isEnabled());
 
     MoxController* mox = local.moxController();
     mox->setMoxCheck({});
@@ -579,12 +595,16 @@ void TstRemoteOcCal::localHardwarePageClosesTxPinsOnTheAirOnly()
     QTRY_VERIFY(!txPins->isEnabled());
     QCOMPARE(txPins->toolTip(), kOnAir);
     QVERIFY(!reset->isEnabled());
-    QVERIFY(actions->isEnabled());
+    for (QWidget* w : {static_cast<QWidget*>(actions), static_cast<QWidget*>(penny)}) {
+        QVERIFY(!w->isEnabled());
+        QCOMPARE(w->toolTip(), kOnAir);
+    }
     QVERIFY(txDisplay->isEnabled());
     mox->setMox(false);
     QTRY_VERIFY(!local.isCoreOnAir());
     QTRY_VERIFY(txPins->isEnabled());
     QVERIFY(reset->isEnabled());
+    QVERIFY(actions->isEnabled() && penny->isEnabled());
     local.injectTxChannelForTest(nullptr);
 }
 

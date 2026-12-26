@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - The TX pin actions and Penny Ext Control wait on the air as
+//                the transmit pins do. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - "Amp pins" in place of the unused External PA control.
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - DX OUT 7 to 10 beside pins 1 to 7 while an Anvelina PRO III
@@ -174,10 +177,13 @@ public:
     // the air in either window, and in a remote window while its Core does
     // not take them (HardwarePage decides).
     void setTransmitPinsPermitted(bool permitted, const QString& reason);
-    // R-R3-46 / R-R3-49 (parity Task 13): the TX pin actions, which Thetis
-    // changes while transmitting; closed only in a remote window whose Core
-    // does not take them.
+    // R-R3-46 / R-R3-49 (parity Task 13): the TX pin actions, closed while
+    // the radio is on the air (Thetis leaves them open, but one switches the
+    // keyed pins at once) and in a remote window whose Core does not take
+    // them.
     void setPinActionsPermitted(bool permitted, const QString& reason);
+    // Penny Ext Control, closed while the radio is on the air.
+    void setPennyExtCtrlPermitted(bool permitted, const QString& reason);
     // The "N2ADR Filter (HL2)" pointer to the HL2 I/O Board tab: shown on
     // an HL2 only (HardwarePage passes caps.hasIoBoardHl2). Hidden until
     // a board is known.

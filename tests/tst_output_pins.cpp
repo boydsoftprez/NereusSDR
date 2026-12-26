@@ -20,6 +20,7 @@
 
 #include <QCheckBox>
 #include <QDir>
+#include <QGroupBox>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
@@ -402,12 +403,24 @@ private slots:
             all << resetButton(page, QStringLiteral("Reset OC defaults"))
                 << resetButton(page, QStringLiteral("Reset SWL OC pins"))
                 << tab->dxFollowBandForTest() << tab->dxByHandForTest();
+            // The box that says which key-down switches a pin, and the
+            // outputs' master switch.
+            for (QGroupBox* box : tab->hfTabForTest()->findChildren<QGroupBox*>()) {
+                if (box->title() == QStringLiteral("TX Pin Action mapping")) { all << box; }
+            }
+            for (QCheckBox* box : tab->hfTabForTest()->findChildren<QCheckBox*>()) {
+                if (box->text() == QStringLiteral("Penny Ext Control enabled")) { all << box; }
+            }
             return all;
         }();
+        QCOMPARE(closing.size(), 10);
         for (QWidget* w : closing) { QVERIFY(w && w->isEnabled()); }
         QCheckBox* const tx = tick(&page, QStringLiteral("TX OC pin 1, band 20m"));
         QCheckBox* const rx = tick(&page, QStringLiteral("RX OC pin 1, band 20m"));
-        QVERIFY(tx && rx && tx->isEnabled());
+        QCheckBox* const action = tick(&page, QStringLiteral("Pin 1: Tune"));
+        QVERIFY(tx && rx && action && tx->isEnabled() && action->isEnabled());
+        const auto actionBefore = b.model.ocMatrix().pinAction(0);
+        QVERIFY(actionBefore != OcMatrix::TXPinAction::Tune);
         b.key(true);
         for (QWidget* w : closing) {
             QTRY_VERIFY(!w->isEnabled());
@@ -415,12 +428,16 @@ private slots:
         }
         QVERIFY(!tx->isEnabled());
         QVERIFY(rx->isEnabled());   // a receive pin does not move on transmit
+        action->click();
+        QCOMPARE(b.model.ocMatrix().pinAction(0), actionBefore);
         b.key(false);
         // Never open while the station itself would still refuse.
         if (b.model.stationOnAirRefusal(nullptr)) { QVERIFY(!tx->isEnabled()); }
         QTRY_VERIFY(!b.model.stationOnAirRefusal(nullptr));
         for (QWidget* w : closing) { QTRY_VERIFY(w->isEnabled()); }
         QVERIFY(tx->isEnabled());
+        action->click();
+        QCOMPARE(b.model.ocMatrix().pinAction(0), OcMatrix::TXPinAction::Tune);
     }
 
     void theResetsClearTheAmpPinsAndSaySo()
