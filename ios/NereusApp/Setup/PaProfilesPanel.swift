@@ -402,6 +402,7 @@ private struct PaBandTable: View {
         columnWidth * (column.id == "gain" ? 1.35 : column.id == "maxPower" ? 1.2 : 1)
     }
 
+    @ViewBuilder
     private func fullGrid(_ grid: SetupDescription.PaProfileGrid, _ panel: SetupPaPanel) -> some View {
         ScrollView(.horizontal) {
             Grid(alignment: .leading, horizontalSpacing: 6, verticalSpacing: 8) {
@@ -427,6 +428,14 @@ private struct PaBandTable: View {
                     }
                 }
             }.accessibilityElement(children: .contain).accessibilityIdentifier("\(control.id).grid")
+        }
+        // Why a whole column is greyed; a phone's row says it by the control.
+        ForEach(grid.columns.filter { $0.availability?.enabled == false }, id: \.id) { column in
+            if let reason = column.availability?.reason {
+                Text(reason).font(.footnote).foregroundStyle(WorkspacePalette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("\(control.id).\(column.id).reason")
+            }
         }
     }
 
