@@ -16,14 +16,21 @@ enum UITestReleaseTour: String, Sendable {
     case current
     /// The same Core with no radio.
     case noRadio
-    /// A PA gain calibration under way, on a radio without output pins.
+    /// A PA gain calibration under way on the computer at the Core. As on a
+    /// real Core, that computer holds transmit from the calibration's start
+    /// to its end, so this device may not key.
     case calibrating
+    /// A radio without output pins.
+    case noPins
     /// A Core from before them: each control stays, greyed, with its reason.
     case older
 
     static let environment = "NEREUS_UITEST_TOUR"
     /// The folder holding the Core's Setup descriptions (`resources/setup`).
     static let setupEnvironment = "NEREUS_UITEST_TOUR_SETUP"
+    private static let holder = "Shack PC"
+    /// The Core's words to a device that asks for what the holder has.
+    private static let heldText = holder + " has the transmitter."
     private static let mac = "AA:BB:CC:DD:EE:01"
     private static let correction = "hardware/\(mac)/paCalibration/bandCorrection/"
 
@@ -38,18 +45,29 @@ enum UITestReleaseTour: String, Sendable {
 
     @MainActor
     var capabilities: [LinkMessage.PropertyEntry] {
-        var versions: [(String, Int64)] = [(BandSlicesModel.remoteTxCapability, 1), ("propertyResultVersion", 1),
+        var versions: [(String, Int64)] = [(BandSlicesModel.remoteTxCapability, self == .calibrating ? 2 : 1),
+                                           ("propertyResultVersion", 1),
                                            ("stationCatalogVersion", 1), ("setupDescriptionVersion", 31),
                                            ("transmitSettingsVersion", 9),
                                            ("radioHardwareVersion", 12), ("paProfileVersion", 1),
                                            ("recordStreamVersion", 2)]
+        if self == .calibrating {
+            // It names who holds transmit, and lets this device take it.
+            versions += [(TransmitTakeModel.holderCapability, TransmitTakeModel.holderVersion),
+                         ("sessionHolderVersion", 1)]
+        }
         if self != .older {
             versions += [("anfTuningVersion", 1), ("apfShapeVersion", 1), ("wattMeterCorrectionVersion", 1),
                          ("powerLimitsVersion", 1), ("pulsedTuneVersion", 1), ("outputPinsVersion", 1),
                          ("stationFreedvVersion", 2)]
         }
         var entries: [LinkMessage.PropertyEntry] = versions.map { .init(name: $0.0, value: .i64($0.1)) }
-        entries.append(.init(name: "txPermitted", value: .bool(true)))
+        entries.append(.init(name: "txPermitted", value: .bool(self != .calibrating)))
+        if self == .calibrating {
+            entries += [.init(name: "txRefusalCode", value: .utf8("otherDeviceHolds")),
+                        .init(name: "txRefusalReason", value: .utf8(Self.heldText)),
+                        .init(name: "txRefusalFix", value: .utf8(TxRefusalInfo.takeTransmit))]
+        }
         entries.append(.init(name: "radioConnected", value: .bool(self != .noRadio)))
         entries.append(.init(name: "macAddress", value: .utf8(self == .noRadio ? "" : Self.mac)))
         return entries
@@ -71,7 +89,7 @@ enum UITestReleaseTour: String, Sendable {
             root["noiseReduction"] = reducers
         } else {
             board["rx1PreampReason"] = "This radio has no switchable RX1 preamp. Use the step attenuator instead."
-            board["outputPins"] = self != .calibrating
+            board["outputPins"] = self != .noPins
             var starting = Dictionary(uniqueKeysWithValues: PowerLimits.bands.map { ($0, 0.9) })
             starting["160m"] = 0.87
             board["wattMeterStartingValues"] = starting
@@ -156,10 +174,7 @@ enum UITestReleaseTour: String, Sendable {
                 .init(ordinal: 0, name: "json", value: .utf8(Self.paProfiles)),
                 .init(ordinal: 1, name: "revision", value: .i64(1)),
             ])),
-            .objectCreate(.init(key: "txState", className: "TransmitState", properties: [
-                .init(name: "keyed", value: .bool(false)), .init(name: "tuning", value: .bool(false)),
-                .init(name: "twoTone", value: .bool(false)), .init(name: "txEnding", value: .bool(false)),
-            ])),
+            .objectCreate(.init(key: "txState", className: "TransmitState", properties: transmitState)),
         ]
         guard let folder else {
             return messages
@@ -179,6 +194,23 @@ enum UITestReleaseTour: String, Sendable {
         messages.append(.schema(.init(className: "SetupDescription", fields: fields)))
         messages.append(.objectCreate(.init(key: "setup", className: "SetupDescription", properties: pages)))
         return messages
+    }
+
+    /// The transmitter at rest, and who holds it.
+    private var transmitState: [LinkMessage.PropertyEntry] {
+        var entries: [LinkMessage.PropertyEntry] = [
+            .init(name: "keyed", value: .bool(false)), .init(name: "tuning", value: .bool(false)),
+            .init(name: "twoTone", value: .bool(false)), .init(name: "txEnding", value: .bool(false)),
+        ]
+        if self == .calibrating {
+            entries += [.init(name: "holderDeviceId", value: .utf8("station")),
+                        .init(name: "holderName", value: .utf8(Self.holder)),
+                        .init(name: "holderShortName", value: .utf8(Self.holder)),
+                        .init(name: "holderKind", value: .utf8("station")),
+                        .init(name: "holderSource", value: .utf8("device")),
+                        .init(name: "holderEpoch", value: .i64(1))]
+        }
+        return entries
     }
 
     /// The transmit settings: RF Power at 80, past the 20 m limit of 40, and
@@ -220,7 +252,7 @@ enum UITestReleaseTour: String, Sendable {
         let settings = app.settings
         let commands = app.commands
         let mirror = app.mirror
-        // In a calibration's pictures the Core refuses a limit, for its line.
+        // The transmitter's settings are its holder's: the Core refuses a limit.
         let refused = self == .calibrating ? PowerLimits.verb : ""
         app.useBandFixtureCommandSender { [weak settings] message in
             switch message {
@@ -248,7 +280,7 @@ enum UITestReleaseTour: String, Sendable {
                     let accepted = invoke.verb != refused
                     await commands.handle(.message(.commandResult(.init(
                         verb: invoke.verb, id: invoke.id, accepted: accepted,
-                        reason: accepted ? "" : "Pair this device with the Core to transmit through it.", affected: [],
+                        reason: accepted ? "" : Self.heldText, affected: [],
                         values: tune && on ? [.init(name: "epoch", value: .i64(1))] : nil))))
                 }
             default:

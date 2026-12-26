@@ -199,8 +199,9 @@ final class ReleaseTourUITests: XCTestCase {
         shoot("tx-panel-amp-note")
     }
 
-    /// While a PA gain calibration runs, the Tune limits wait; this radio
-    /// has no output pins for AMP either.
+    /// While a PA gain calibration runs on the computer at the Core, that
+    /// computer holds transmit: the keys wait, the Tune limits wait, and a
+    /// limit set here is refused in the Core's words.
     @MainActor
     func testTuneLimitDuringCalibration() throws {
         let app = launch("calibrating")
@@ -209,12 +210,14 @@ final class ReleaseTourUITests: XCTestCase {
         XCTAssertFalse(app.buttons["txTunePowerLimit"].isEnabled)
         XCTAssertTrue(app.buttons["txRfPowerLimit"].isEnabled)
         XCTAssertTrue(says(app, "PA gain calibration is running."))
-        ampReasonIsBesideTheLimits(app)
+        for key in ["txTune", "txAmpPins", "txMox", "txTwoTone"] {
+            XCTAssertFalse(app.buttons[key].isEnabled, "\(key) looks usable while another device holds transmit")
+        }
         shoot("tx-panel-limits-calibrating")
-        show(item(app, "txAmpPinsReason"), app, "why AMP is grayed out")
-        XCTAssertFalse(app.buttons["txAmpPins"].isEnabled)
-        XCTAssertTrue(says(app, "This radio has no output pins for an amplifier."))
-        shoot("tx-panel-amp-no-pins")
+        show(app.buttons["txTakeTransmit"], app, "Take transmit")
+        XCTAssertTrue(app.buttons["txTakeTransmit"].isEnabled)
+        XCTAssertTrue(says(app, "TUNE, AMP, MOX, 2-Tone and VOX: Shack PC has the transmitter."))
+        shoot("tx-panel-calibrating-who-holds-transmit")
         setup(app, "Transmit", "Power")
         show(item(app, "powerLimits.tuneReason"), app, "Power Limits", up: true)
         XCTAssertFalse(app.buttons["powerLimits.tune.160m"].isEnabled)
@@ -224,9 +227,21 @@ final class ReleaseTourUITests: XCTestCase {
         let refused = app.buttons["powerLimits.rfPower.160m"]
         refused.tap()
         app.buttons["50"].firstMatch.tap()
-        XCTAssertTrue(says(app, "Pair this device with the Core to transmit through it."))
+        XCTAssertTrue(says(app, "Shack PC has the transmitter."))
         XCTAssertEqual(refused.value as? String, "Off")
         shoot("setup-power-limits-refused")
+    }
+
+    @MainActor
+    func testAmpOnARadioWithoutOutputPins() throws {
+        let app = launch("noPins")
+        txPanel(app)
+        show(app.buttons["txRfPowerLimit"], app, "the RF Power limit")
+        ampReasonIsBesideTheLimits(app)
+        XCTAssertFalse(app.buttons["txAmpPins"].isEnabled)
+        XCTAssertTrue(app.buttons["txTune"].isEnabled)
+        XCTAssertTrue(says(app, "This radio has no output pins for an amplifier."))
+        shoot("tx-panel-amp-no-pins")
     }
 
     /// At a large text size the keys take two rows, three to a row, and the
