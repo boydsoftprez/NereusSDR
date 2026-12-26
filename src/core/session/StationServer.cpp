@@ -4,7 +4,8 @@
 //   2026-12-25: PA gain calibration for a device, and every way it ends.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25: Power limits for each band (powerLimitsVersion 1).
-//   2026-12-25: The Anvelina's outputs by band (outputPinsVersion 1).
+//   2026-12-25: The Anvelina's outputs by band and the AMP button
+//               (outputPinsVersion 1).
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - The watt meter correction for each band
 //                (wattMeterCorrectionVersion 1), and its value check. J.J.
@@ -1940,6 +1941,8 @@ constexpr PeerOnlyProperty kPeerOnlyProperties[] = {
     {"RadioModel", "radio", false, "paGainCalibration", "paGainCalibration"},
     // The Anvelina's DX outputs as sent (outputPinsVersion 1).
     {"RadioModel", "radio", false, "dxOutputsByte", "outputPins"},
+    {"RadioModel", "radio", false, "outputAmpInUse", "outputPins"},
+    {"RadioModel", "radio", false, "outputAmpOn", "outputPins"},
     // Each band's RF Power and Tune limit (powerLimitsVersion 1).
     {"TransmitModel", "transmit", false, "limitPowerByBandJson", "powerLimits"},
     {"TransmitModel", "transmit", false, "limitTunePowerByBandJson", "powerLimits"},
@@ -2298,6 +2301,9 @@ bool isTransmitDspOptionsKey(const QString& key)
 //   hardware/<mac>/oc/actions/...       OC pin transmit actions (OcMatrix)
 //   hardware/<mac>/oc/dx/{tx,actions,followBand}/...  the same for the
 //                                       Anvelina's DX OUT 7 to 10
+//   hardware/<mac>/oc/amp/tx/...        amp ticks for transmit (OcMatrix);
+//                                       oc/amp/on is setOutputAmp's alone
+//                                       (isCoreOwnedAmpSettingsKey)
 //   hardware/<mac>/cal/{txDisplayOffset,paSens,paOffset}  (CalibrationController)
 //   hardware/<mac>/paCalibration/...    PA forward-power table (CalibrationController)
 //                                       and the Calibration tab's own copies of
@@ -2315,16 +2321,18 @@ bool isTransmitDspOptionsKey(const QString& key)
 //                                       (AntennaAlexAlex1Tab, its own keys and
 //                                       the Hardware page's copies)
 // The part of an OC key that names what it sets: "tx", "actions" and so on,
-// for pins 1 to 7 (hardware/<mac>/oc/tx/...) and for the Anvelina's DX OUT 7
-// to 10 (hardware/<mac>/oc/dx/tx/...) alike. `parts` are lower-case; empty
-// for any other key.
+// for pins 1 to 7 (hardware/<mac>/oc/tx/...), for the Anvelina's DX OUT 7 to
+// 10 (hardware/<mac>/oc/dx/tx/...) and for the amp ticks
+// (hardware/<mac>/oc/amp/tx/...) alike. `parts` are lower-case; empty for
+// any other key.
 QString ocKeyItem(const QStringList& parts)
 {
     if (parts.size() < 4 || parts[0] != QLatin1String("hardware")
         || parts[2] != QLatin1String("oc")) {
         return {};
     }
-    return parts[3] == QLatin1String("dx") && parts.size() > 4 ? parts[4] : parts[3];
+    const bool nested = parts[3] == QLatin1String("dx") || parts[3] == QLatin1String("amp");
+    return nested && parts.size() > 4 ? parts[4] : parts[3];
 }
 
 bool isTransmitHardwareKey(const QString& rawKey)
@@ -7519,6 +7527,16 @@ void StationServer::onTransportText(SessionTransport* transport, const QByteArra
                 break;
             }
         }
+        // The AMP button (outputPinsVersion 1): it lets an amplifier's pins
+        // switch, so it needs transmit permission as keying does.
+        if (message.commandVerb == "setOutputAmp") {
+            const TxDecision decision = txDecisionFor(transport);
+            if (!decision.permitted) {
+                send(transport, SessionMessages::commandResult(
+                    message.commandVerb, message.commandId, false, decision.refusal.text, {}));
+                break;
+            }
+        }
         // Level Cal (radioHardwareVersion 12): the calibration run retunes
         // a slice, switches the preamp and step attenuator and rewrites the
         // station's calibration, so it is for a paired device, and it
@@ -10272,7 +10290,8 @@ void StationServer::handleSettingsRemove(SessionTransport* transport, const Sess
         const bool plainReason = nr3Path || isModelOwnedNotchSettingsKey(key)
             || isModelOwnedStepAttenuatorSettingsKey(key)
             || isModelOwnedAlexAntennaSettingsKey(key)
-            || isCoreOwnedIdentitySettingsKey(key) || isCoreOwnedRoundtableSettingsKey(key);
+            || isCoreOwnedIdentitySettingsKey(key) || isCoreOwnedRoundtableSettingsKey(key)
+            || isCoreOwnedAmpSettingsKey(key);
         // iPhone app Task 71: to the session that asked (the only one
         // before).
         send(transport, SessionMessages::settingsReject(key, value.isValid(), value.toString(),

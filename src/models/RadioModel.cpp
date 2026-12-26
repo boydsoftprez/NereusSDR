@@ -20,9 +20,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
-//   2026-12-25 - The Anvelina's DX outputs sent (dxOutputsByte), and a remote
-//                window's band ticks for them. J.J. Boyd (KG4VCF),
-//                AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - The Anvelina's DX outputs sent (dxOutputsByte), a remote
+//                window's band ticks for them, and the AMP button
+//                (requestOutputAmp). J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-12-25 - Power limits for each band: requestPowerLimit,
 //                 powerLimitUnavailableReason, setPowerLimitForStation.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -3076,6 +3077,8 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     // remote window's through the "oc" reload) can change which slices are
     // held behind another's filter. Recompute at once rather than at the
     // next slice or band change.
+    connect(&m_ocMatrix, &OcMatrix::changed, this, &RadioModel::syncOutputAmp);
+    connect(this, &RadioModel::infoChanged, this, &RadioModel::syncOutputAmp);
     connect(&m_ocMatrix, &OcMatrix::changed, this, [this]() {
         if (m_hardwareProfile.model == HPSDRModel::HERMESLITE) {
             republishAlexAdcSlices();
@@ -8666,6 +8669,97 @@ void RadioModel::setStationPowerLimitsVersion(int version)
     emit powerLimitAvailabilityChanged();
 }
 
+// ── The AMP button (outputPinsVersion 1) ─────────────────────────────────
+
+QString RadioModel::outputAmpUnavailableReason() const
+{
+    if (m_role == Role::Remote) {
+        if (m_station == nullptr || !isConnected()) {
+            return QStringLiteral("Connect to a Core to switch the amplifier pins.");
+        }
+        if (!m_station->outputPinsAvailable()) {
+            return IStationLink::outputAmpUnavailableReason();
+        }
+    } else if (!isConnected()) {
+        return QStringLiteral("Connect to a radio to switch the amplifier pins.");
+    }
+    if (!m_outputAmpInUse) {
+        return QStringLiteral("No output pin is ticked for an amplifier. "
+                              "Tick one in Setup, Hardware Config, OC Outputs.");
+    }
+    // Thetis locks the button while transmitting unless "Allow hot
+    // switching" is on, which NereusSDR does not offer.
+    // From Thetis console.cs:45875-45879 [v2.10.3.15]
+    //   //MW0LGE_21k disable xPA if not permitted to hot switch
+    //   if (newMox)
+    //       chkExternalPA.Enabled = m_bHotSwitchOCTXPins;
+    //   else
+    //       chkExternalPA.Enabled = true;
+    if (isCoreOnAir()) {
+        return onAirReason();
+    }
+    return {};
+}
+
+QString RadioModel::requestOutputAmp(bool on)
+{
+    if (const QString reason = outputAmpUnavailableReason(); !reason.isEmpty()) {
+        return reason;
+    }
+    if (m_role == Role::Remote) {
+        const IStationLink::CommandOutcome outcome = m_station->requestOutputAmp(on);
+        if (!outcome.sent) {
+            return outcome.reason;
+        }
+        if (outcome.commandId != 0) {
+            m_outputAmpCommandIds.insert(outcome.commandId);
+        }
+        return {};
+    }
+    // Also through the moment the relays take to settle after MOX drops.
+    if (QString reason; stationOnAirRefusal(&reason)) {
+        return reason;
+    }
+    // From Thetis console.cs:45941-45962 [v2.10.3.15] chkExternalPA_CheckedChanged
+    //   //MW0LGE_21j
+    //   //if (!chkPower.Checked) return;//[2.10.3.12]MW0LGE commented this out, so that we actualy call the delegates if this is on at start up
+    //   //who cares if it makes no sense that we have not radi etc ocnnection. This code is duplicated everywhere,
+    //   //incuding VOFAfrequency change and HWMOX state change
+    //   if (penny_ext_ctrl_enabled) //MW0LGE_21k
+    //       int bits = Penny.getPenny().UpdateExtCtrl(lo_band, lo_bandb, _mox, _tuning, SetupForm.TestIMD, chkExternalPA.Checked);
+    // Here the table's changed() reaches the connection, which sends the
+    // band's pins again at once.
+    m_ocMatrix.setAmpOn(on);
+    requestSettingsSave();
+    return {};
+}
+
+void RadioModel::syncOutputAmp()
+{
+    if (m_role == Role::Remote) {
+        return;   // the Core's, mirrored (applyStationBandOutputsValue)
+    }
+    const bool inUse = m_ocMatrix.ampInUse(m_hardwareProfile.model == HPSDRModel::ANVELINAPRO3);
+    // From Thetis console.cs:45930-45931 [v2.10.3.15] RepositionExternalPAButton
+    //   //disable it
+    //   chkExternalPA.Checked = false;
+    // once no box is ticked, so a tick made later never finds it on. The DX
+    // ticks count here whatever the model: a connect loads the table before
+    // the model is known, and must not lose the operator's choice.
+    if (m_ocMatrix.ampOn() && !m_ocMatrix.ampInUse(true)) {
+        m_ocMatrix.setAmpOn(false);   // comes back here through changed()
+        requestSettingsSave();
+        return;
+    }
+    const bool on = m_ocMatrix.ampOn();
+    if (inUse == m_outputAmpInUse && on == m_outputAmpOn) {
+        return;
+    }
+    m_outputAmpInUse = inUse;
+    m_outputAmpOn = on;
+    emit outputAmpChanged();
+}
+
 // ── R-R3-49 (parity Task 3): TX profiles and the RADE vocoder for a window ─
 //
 // NereusSDR-original. The Core runs a window's request through its own
@@ -12820,6 +12914,13 @@ void RadioModel::reportStationCommandFinished(quint32 commandId, bool accepted,
         }
         if (!accepted) {
             emit powerLimitRefused(reason);
+        }
+    }
+    if (commandId != 0 && m_outputAmpCommandIds.remove(commandId)) {
+        // Every AMP button shows the Core's state again; a refusal is told.
+        emit outputAmpChanged();
+        if (!accepted) {
+            emit outputAmpRefused(reason);
         }
     }
     // Level Cal: the Core refused the start this window sent.
@@ -22434,6 +22535,12 @@ void RadioModel::onBandOutputsComposed(quint8 ocByte, int band, bool keyed)
 void RadioModel::resetBandOutputs()
 {
     setDxOutputsByte(-1);
+    if (m_role == Role::Remote && (m_outputAmpInUse || m_outputAmpOn || !m_outputAmpCommandIds.isEmpty())) {
+        m_outputAmpInUse = false;
+        m_outputAmpOn = false;
+        m_outputAmpCommandIds.clear();
+        emit outputAmpChanged();
+    }
     if (m_bandOutputsFields == 0U && m_bandOutputsByte == 0
         && m_bandOutputsBand == -1 && !m_bandOutputsKeyed) {
         return;
@@ -22473,6 +22580,16 @@ bool RadioModel::applyStationBandOutputsValue(const QByteArray& name, const QVar
             return false;
         }
         setDxOutputsByte(bits);
+        return true;
+    } else if (name == "outputAmpInUse" || name == "outputAmpOn") {
+        if (value.typeId() != QMetaType::Bool) {
+            return false;
+        }
+        bool& field = name == "outputAmpOn" ? m_outputAmpOn : m_outputAmpInUse;
+        if (field != value.toBool()) {
+            field = value.toBool();
+            emit outputAmpChanged();
+        }
         return true;
     } else if (name == "bandOutputsBand") {
         bool ok = false;

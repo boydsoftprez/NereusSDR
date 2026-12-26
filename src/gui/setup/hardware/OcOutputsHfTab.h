@@ -11,6 +11,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - "Amp pins" in place of the unused External PA control.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - DX OUT 7 to 10 beside pins 1 to 7 while an Anvelina PRO III
 //                sets them to follow the band. J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
@@ -114,13 +116,13 @@ class QGroupBox;
 class QLabel;
 class QPushButton;
 class QScrollArea;
-class QSpinBox;
 
 #include "OcDxColumns.h"
 #include "core/OcMatrix.h"
 
 namespace NereusSDR {
 
+class OcAmpPins;
 class RadioModel;
 
 // OcOutputsHfTab — HF sub-sub-tab under Hardware → OC Outputs.
@@ -133,7 +135,7 @@ class RadioModel;
 //           Allow hot switching, [spacer], Reset OC defaults button
 //   Row 2: RX OC matrix (blue) side-by-side with TX OC matrix (red)
 //           14 bands × 7 pins each — backed by OcMatrix::pinEnabled/setPin
-//   Row 3: TX Pin Action map | USB BCD | Ext PA | Live OC pin state
+//   Row 3: TX Pin Action map | USB BCD | Amp pins | Live OC pin state
 //
 // NereusSDR spin vs Thetis:
 //   - 14 bands (adds GEN/WWV/XVTR) — GEN and WWV rows greyed (no OC sense)
@@ -183,6 +185,8 @@ public:
     // An Anvelina PRO III whose DX outputs follow the band: their columns,
     // transmit actions and lamps (OcOutputsTab decides).
     void setDxPinsShown(bool shown);
+    // The amp pin boxes (OcAmpPins).
+    OcAmpPins* ampPins() const { return m_ampPins; }
 
 private slots:
     void onMatrixChanged();
@@ -232,9 +236,8 @@ private:
 
     // USB BCD
 
-    // External PA
-    QComboBox* m_extPaModel{nullptr};
-    QSpinBox*  m_biasDelayMs{nullptr};
+    // Amp pins
+    OcAmpPins* m_ampPins{nullptr};
 
     // Live OC pin state LEDs: [pinIdx 0-6]
     std::array<QFrame*, kAllPins> m_leds{};

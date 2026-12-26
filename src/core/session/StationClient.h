@@ -1650,6 +1650,7 @@ public:
     /// The output pins (outputPinsVersion 1, sent only to a client that
     /// declared outputPins).
     bool outputPinsAvailable() const override;
+    CommandOutcome requestOutputAmp(bool on) override;
     /// Power limits: the Core takes setPowerLimit (powerLimitsVersion 1,
     /// sent only to a client that declared powerLimits).
     bool powerLimitsAvailable() const override;

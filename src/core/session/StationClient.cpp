@@ -1165,7 +1165,7 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
     // set the Core's limit for each band (powerLimitsVersion 1).
     m_declaredFeatures.insert(QByteArrayLiteral("powerLimits"), 1);
     // Setup > OC Outputs sets the Core's Anvelina outputs by band and shows
-    // their lamps (outputPinsVersion 1).
+    // their lamps, and AMP switches its amp pins (outputPinsVersion 1).
     m_declaredFeatures.insert(QByteArrayLiteral("outputPins"), 1);
     m_declaredFeatures.insert(QByteArrayLiteral("hfAuto"), 1);
     if (auto* input = radioModel ? radioModel->findChild<HfAutoMonitor*>() : nullptr) {
@@ -7090,6 +7090,15 @@ bool StationClient::outputPinsAvailable() const
 {
     return stationLinkReady() && m_agreedMinor >= kRadioIdentitySessionProtocolMinor
         && m_capabilities.outputPinsVersion >= 1;
+}
+
+StationClient::CommandOutcome StationClient::requestOutputAmp(bool on)
+{
+    if (!outputPinsAvailable()) {
+        return IStationLink::requestOutputAmp(on);
+    }
+    return sendCommand("setOutputAmp", -1, { boolArgument("on", on) },
+                       QStringLiteral("the amplifier pins"));
 }
 
 bool StationClient::powerLimitsAvailable() const

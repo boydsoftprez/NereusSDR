@@ -12,6 +12,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - "Amp pins" for the SWL bands. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - DX OUT 7 to 10 beside pins 1 to 7 while an Anvelina PRO III
 //                sets them to follow the band. J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
@@ -74,6 +76,7 @@
 //============================================================================================//
 
 #include "OcOutputsSwlTab.h"
+#include "OcAmpPins.h"
 #include "IndicatorColumn.h"
 #include "HardwareTransmitGate.h"
 #include "gui/setup/SetupFit.h"
@@ -130,6 +133,8 @@ OcOutputsSwlTab::OcOutputsSwlTab(RadioModel* model, OcMatrix* ocMatrix,
     // Bottom row: SWL-only reset button.
     // From mi0bot setup.designer.cs:btnCtrlSWLReset [v2.10.3.13-beta2]
     auto* btnRow = new QHBoxLayout();
+    m_ampPins = new OcAmpPins(m_model, m_ocMatrix, OcMatrix::PinGroup::Swl, this);
+    btnRow->addWidget(m_ampPins);
     btnRow->addStretch();
     m_resetButton = new QPushButton(tr("Reset SWL OC pins"), this);
     m_resetButton->setToolTip(tr(
@@ -287,6 +292,7 @@ void OcOutputsSwlTab::onResetClicked()
 void OcOutputsSwlTab::setDxPinsShown(bool shown)
 {
     m_dxColumns.setShown(shown);
+    m_ampPins->setDxPinsShown(shown);
     showDxNames();
 }
 
@@ -323,6 +329,7 @@ bool OcOutputsSwlTab::txPinCheckedForTest(int swlBandRow, int pin) const
 void OcOutputsSwlTab::setTransmitPinsPermitted(bool permitted, const QString& reason)
 {
     HardwareTransmitGate::apply(m_txGroup, permitted, reason);
+    m_ampPins->setTransmitPermitted(permitted, reason);
     HardwareTransmitGate::apply(m_resetButton, permitted, reason);
 }
 

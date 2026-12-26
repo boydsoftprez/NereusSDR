@@ -844,6 +844,12 @@ bool isCoreOwnedRoundtableSettingsKey(QStringView rawKey)
     return false;
 }
 
+bool isCoreOwnedAmpSettingsKey(QStringView rawKey)
+{
+    return rawKey.startsWith(QLatin1String("hardware/"), Qt::CaseInsensitive)
+        && rawKey.endsWith(QLatin1String("/oc/amp/on"), Qt::CaseInsensitive);
+}
+
 bool isModelOwnedDspSettingsKey(QStringView rawKey)
 {
     const QString key = rawKey.toString().toLower();
@@ -859,6 +865,9 @@ bool isModelOwnedDspSettingsKey(QStringView rawKey)
     // first-run answer stays once-only and Hide my station is the
     // operator's.
     if (isCoreOwnedRoundtableSettingsKey(rawKey)) {
+        return true;
+    }
+    if (isCoreOwnedAmpSettingsKey(rawKey)) {
         return true;
     }
     // R-R3-21 / R-R3-09: the Core owns the notch list. An older app's
@@ -928,6 +937,9 @@ QString modelOwnedSettingsRefusal(QStringView rawKey)
     }
     if (isCoreOwnedRoundtableSettingsKey(rawKey)) {
         return QStringLiteral("This Core changes its Roundtable choices only through Roundtable.");
+    }
+    if (isCoreOwnedAmpSettingsKey(rawKey)) {
+        return QStringLiteral("Switch the amplifier pins with the AMP button.");
     }
     return QStringLiteral("The Core changes these settings only through their own controls.");
 }

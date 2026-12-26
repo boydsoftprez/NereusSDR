@@ -12,8 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
-//   2026-12-25 - The Anvelina's DX outputs sent (dxOutputsByte). J.J. Boyd
-//                (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - The Anvelina's DX outputs sent (dxOutputsByte), and the AMP
+//                button (requestOutputAmp, outputAmpOn). J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - Power limits for each band: requestPowerLimit and why not.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - The PA gain calibration ends with Stop All TX and with any
@@ -1468,6 +1469,12 @@ class NEREUS_CORE_EXPORT RadioModel : public QObject, public RotorCommandSink {
     // Core to window only, and only to a peer that declared outputPins.
     // Declared last so every earlier property keeps its wire ordinal.
     Q_PROPERTY(int dxOutputsByte READ dxOutputsByte NOTIFY bandOutputsChanged)
+    // The AMP button (OcMatrix::ampOn) and whether any output pin is ticked
+    // for an amplifier (outputPinsVersion 1). Core to window only, and only
+    // to a peer that declared outputPins. Declared last so every earlier
+    // property keeps its wire ordinal.
+    Q_PROPERTY(bool outputAmpInUse READ outputAmpInUse NOTIFY outputAmpChanged)
+    Q_PROPERTY(bool outputAmpOn READ outputAmpOn NOTIFY outputAmpChanged)
 
 
 public:
@@ -5133,6 +5140,18 @@ public:
     /// are taken while the radio is on the air, as the local controls are;
     /// otherwise they wait for it to stop, as before.
     bool setTunePowerForTxBandForStation(int watts, QString* reason, bool takenOnAir = false);
+    // The AMP button: lets the output pins ticked for an amplifier in Setup >
+    // OC Outputs switch (OcMatrix::ampOn). The operator's own choice, saved
+    // for the radio: nothing else turns it on, and only unticking the last
+    // amp pin turns it off, as in Thetis. It never keys and changes no
+    // drive. requestOutputAmp switches it, here or on the Core; it returns
+    // why not, or empty. A refusal the Core sends later arrives as
+    // outputAmpRefused.
+    bool outputAmpInUse() const { return m_outputAmpInUse; }
+    bool outputAmpOn() const { return m_outputAmpOn; }
+    QString requestOutputAmp(bool on);
+    // Why it cannot be switched now; empty when it can.
+    QString outputAmpUnavailableReason() const;
     // Power limits: the most the RF Power slider (`tune` false) or the Tune
     // slider (`tune` true) can send on each band, 0 to 100, 100 off. They
     // only lower power. Read them with TransmitModel::limitPowerForBand and
@@ -5493,6 +5512,10 @@ signals:
     // sent; and it refused one, with its reason.
     void powerLimitRequestsAnswered();
     void powerLimitRefused(const QString& reason);
+    /// The AMP button, its amp pins or whether it can be switched changed.
+    void outputAmpChanged();
+    /// Remote window: the Core did not switch it.
+    void outputAmpRefused(const QString& reason);
     // Remote window: the Core refused a start this window sent.
     void levelCalibrationRefused(const QString& reason);
     // Remote window: the Core refused a zero beat this window sent.
@@ -8078,6 +8101,9 @@ private:
     void onBandOutputsComposed(quint8 ocByte, int band, bool keyed);
     void onAlexLpfBitsComposed(quint8 bits);
     void setDxOutputsByte(int bits);
+    // Reads the two properties again from the OC table (local role), and
+    // turns the button off once no pin is ticked for an amplifier.
+    void syncOutputAmp();
     void resetBandOutputs();
 
     // Issue #177 — deferred completion of the TUN-off path.
@@ -9637,6 +9663,10 @@ private:
     int m_alexLpfBits{-1};
     // dxOutputsByte(): -1 until the connection (or the Core) reports one.
     int m_dxOutputsByte{-1};
+    // outputAmpInUse() and outputAmpOn(): the OC table's, or the Core's.
+    bool m_outputAmpInUse{false};
+    bool m_outputAmpOn{false};
+    QSet<quint32> m_outputAmpCommandIds;
     // Level Cal: the Core's run (local role), created on first use.
     class LevelCalibrationService* levelCalibrationService();
     class LevelCalibrationService* m_levelCalService{nullptr};

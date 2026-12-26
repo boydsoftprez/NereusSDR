@@ -94,6 +94,7 @@
 
 #include "OcOutputsTab.h"
 #include "HardwareTransmitGate.h"
+#include "OcAmpPins.h"
 #include "OcOutputsHfTab.h"
 #include "OcOutputsSwlTab.h"
 #include "gui/UnbuiltFeatures.h"
@@ -591,6 +592,12 @@ void OcOutputsTab::setDxModePermitted(bool permitted, const QString& reason)
     m_dxModePermitted = permitted;
     m_dxModeReason = reason;
     applyDxMode();
+}
+
+void OcOutputsTab::setAmpPinsAvailable(bool available, const QString& reason)
+{
+    if (m_hfTab != nullptr) { m_hfTab->ampPins()->setAvailable(available, reason); }
+    if (m_swlTab != nullptr) { m_swlTab->ampPins()->setAvailable(available, reason); }
 }
 
 void OcOutputsTab::applyDxMode()

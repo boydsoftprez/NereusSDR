@@ -874,7 +874,8 @@ std::optional<QList<QByteArray>> liveSessionWire(
                                   // hfAutoControlVersion.
                                   {"hfAutoControl", 1},
                                   // The output pins: outputPinsVersion and
-                                  // radio's dxOutputsByte.
+                                  // radio's dxOutputsByte, outputAmpInUse and
+                                  // outputAmpOn.
                                   {"outputPins", 1},
                                   {"nnrLoadWarning", 1},
                                   // NSDC v2: displayCodecVersion and the

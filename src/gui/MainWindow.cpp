@@ -15309,6 +15309,15 @@ void MainWindow::populateDefaultMeter()
         connect(m_txApplet, &TxApplet::voiceRefused, this, [this](const QString& words) {
             showToast(words, ToastSeverity::Warning, 4000);
         });
+        // AMP: a press refused here, and one the Core refused later.
+        connect(m_txApplet, &TxApplet::ampRefused, this, [this](const QString& words) {
+            showToast(words, ToastSeverity::Warning, 4000);
+        });
+        connect(m_radioModel, &RadioModel::outputAmpRefused, this, [this](const QString& words) {
+            showToast(words, ToastSeverity::Warning, 4000);
+        });
+        connect(m_txApplet, &TxApplet::outputPinsSetupRequested,
+                this, &MainWindow::openOcOutputsSetup);
     }
 
     // This operator's QRZ login. Hidden until a lookup or the panels list
@@ -20365,6 +20374,20 @@ void MainWindow::openAntennaSetup()
     dialog->selectPage(QStringLiteral("Hardware Config"));
     if (auto* hw = dialog->findChild<HardwarePage*>()) {
         hw->showAntennaTab();
+    }
+    dialog->show();
+    dialog->raise();
+}
+
+void MainWindow::openOcOutputsSetup()
+{
+    auto* dialog = createSetupDialog();
+    if (dialog == nullptr) {
+        return;
+    }
+    dialog->selectPage(QStringLiteral("Hardware Config"));
+    if (auto* hw = dialog->findChild<HardwarePage*>()) {
+        hw->showOcOutputsTab();
     }
     dialog->show();
     dialog->raise();

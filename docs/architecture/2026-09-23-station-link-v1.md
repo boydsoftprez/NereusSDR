@@ -1178,9 +1178,11 @@ does.
 
 **`outputPins` 1** (the open-collector output pins): the client sets the
 Core's Anvelina PRO III outputs DX OUT 7 to 10 by band and shows which are
-on. A peer at agreed minor 11 that declares it is sent `outputPinsVersion`
-(section 6.3) and `radio`'s `dxOutputsByte` (section 7.1). The station does
-not declare it; the desktop's remote window does.
+on, and works its AMP button. A peer at agreed minor 11 that declares it is
+sent `outputPinsVersion` (section 6.3) and `radio`'s `dxOutputsByte`,
+`outputAmpInUse` and `outputAmpOn` (section 7.1), and may send
+`setOutputAmp` (section 9). The station does not declare it; the desktop's
+remote window does.
 
 **`roundtable` 1** (Roundtable plan Task 11): the client shows the Core's
 Roundtable. A peer at agreed minor 11 that declares it, on a Core that runs
@@ -2715,9 +2717,15 @@ after the last entry before it when that is absent) and before
 7 to 10: `hardware/<mac>/oc/dx/followBand`, their ticks
 `hardware/<mac>/oc/dx/{rx,tx}/<band>/out<n>` and their transmit actions
 `hardware/<mac>/oc/dx/actions/out<n>/action`. The transmit ticks and
-`followBand` wait while the radio is on the air, as `oc/tx` does. With no
-entry a window shows the choice disabled with "This Core cannot switch these
-outputs by band for this app. Update the Core to use it.".
+`followBand` wait while the radio is on the air, as `oc/tx` does. It also
+takes the amp ticks, `hardware/<mac>/oc/amp/{rx,tx}/<group>/pin<n>` (`out<n>`
+for DX OUT 7 to 10; the group is `hf`, `vhf` or `swl`), the transmit ones
+off the air only, and `setOutputAmp` (section 9). `hardware/<mac>/oc/amp/on`
+is the Core's own: a write from a peer is refused with "Switch the amplifier
+pins with the AMP button.". With no entry a window shows the choice disabled
+with "This Core cannot switch these outputs by band for this app. Update the
+Core to use it." and the amp ticks and AMP with "This Core cannot switch
+amplifier pins for this app. Update the Core to use it.".
 
 **The display codec.** A client at agreed minor 11 that declared
 `displayCodec` 2 is sent `displayCodecVersion`, an `i64`, 2, while media is
@@ -3284,7 +3292,7 @@ resume below 250 ms remains independent of warning presentation.
 | 8 | `hardwarePeakOverride` | `f64` | bidirectional |  |
 | 9 | `lastLoadError` | `utf8` | outbound |  |
 
-**RadioModel** (49 properties)
+**RadioModel** (53 properties)
 
 | Ordinal | Property | Wire kind | Direction | Enum values |
 | --- | --- | --- | --- | --- |
@@ -3339,6 +3347,8 @@ resume below 250 ms remains independent of warning presentation.
 | 48 | `coreSpeakerDetails` | `utf8` | bidirectional |  |
 | 49 | `paGainCalibration` | `utf8` | outbound |  |
 | 50 | `dxOutputsByte` | `i64` | outbound |  |
+| 51 | `outputAmpInUse` | `bool` | outbound |  |
+| 52 | `outputAmpOn` | `bool` | outbound |  |
 
 **RecordingsFacade** (2 properties)
 
@@ -4864,6 +4874,11 @@ Notes on the keys:
   only) is the byte the Core's connection last sent to an Anvelina PRO III's
   DX outputs: bit 1 is DX OUT 7 to bit 4 DX OUT 10. -1 with no such radio
   running. Only for a peer that declared `outputPins` 1.
+- **The AMP button (`radio`).** `outputAmpOn` (bool, outbound only) says
+  whether the output pins ticked for an amplifier may switch, and
+  `outputAmpInUse` (bool, outbound only) whether any pin is ticked, without
+  which the button is disabled. `setOutputAmp` (section 9) changes the first.
+  Only for a peer that declared `outputPins` 1.
 - **The Alex-1 low-pass in use (`radio`).** `alexLpfBits` (int, outbound
   only, read-only) is the Alex-1 low-pass the Core's radio connection
   last selected, as Thetis's SetAlexLPFBits names them: 0x01 20m (30/20m
@@ -7078,6 +7093,7 @@ letter, controllerDeviceId}`) in its `values` (section 7.5).
 | `startPaGainCalibration` | `bands` utf8 | `paGainCalibrationVersion` | 1 | 11 |
 | `paGainCalibration` | `action` utf8 | `paGainCalibrationVersion` | 1 | 11 |
 | `setPowerLimit` | `slider` utf8, `band` utf8, `watts` i64 | `powerLimitsVersion` | 1 | 11 |
+| `setOutputAmp` | `on` bool | `outputPinsVersion` | 1 | 11 |
 | `zeroBeat` | `sliceId` i64 | `zeroBeatVersion` | 1 | 11 |
 | `dsp.filterResponse` | `sliceId` i64, `highResolution` bool | `dspInfoVersion` | 1 | 11 |
 | `records.subscribe` | `stream` utf8, `backlog` i64 | `recordStreamVersion` | 1 | 11 |
@@ -7749,6 +7765,13 @@ These command groups need a sentence beyond the table:
   running. Set the Tune limit when it has finished."), because the
   calibration puts the limits it lifted back when it ends. "The Core could
   not read this request." answers arguments the verb does not take.
+- **The AMP button** (`outputPinsVersion` 1). `setOutputAmp` (`on` bool)
+  lets the output pins ticked for an amplifier switch, or not; the Core saves
+  it for its radio. It needs transmit permission, as keying does, and is
+  refused while another device holds transmit, on the air ("The radio is on
+  the air. Try again when it stops.") and with no pin ticked. It keys nothing
+  and changes no drive, and nothing but this and the Core's own button turns
+  it on.
 - **WaveNode meter** (`waveNodeUsbVersion` 1). `waveNode.meter` (`request`
   utf8, compact JSON) picks or looks at the WaveNode on the Core's USB port:
   `{"action":"read"}`, `{"action":"scan"}` (look again for meters) or

@@ -423,11 +423,13 @@ struct StationCapabilities {
     int hfAutoControlVersion = 0;
 
     /// The output pins: 1 on a Core whose `radio` object carries
-    /// dxOutputsByte and whose OC table takes the Anvelina's DX OUT 7 to
-    /// 10 (oc/dx/followBand and their ticks and transmit actions). Sent
+    /// dxOutputsByte, outputAmpInUse and outputAmpOn, whose OC table takes
+    /// the Anvelina's DX OUT 7 to 10 (oc/dx/followBand and their ticks and
+    /// transmit actions) and the amp ticks (oc/amp), and which takes
+    /// setOutputAmp (the AMP button). Sent
     /// after hfAutoControlVersion and before coreBuildInfo, only to a peer
     /// at agreed minor 11 whose hello declared `outputPins` 1. 0 (absent):
-    /// a window shows the choice disabled.
+    /// a window shows them disabled.
     int outputPinsVersion = 0;
     /// ProtocolVersion as an integer: 1 or 2. 0: not reported.
     int radioProtocol = 0;

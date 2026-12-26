@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - "Amp pins" in place of the unused External PA control.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - DX OUT 7 to 10 beside pins 1 to 7 while an Anvelina PRO III
 //                sets them to follow the band. J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
@@ -90,6 +92,7 @@
 //============================================================================================//
 
 #include "OcOutputsHfTab.h"
+#include "OcAmpPins.h"
 #include "core/accessories/UsbBcdOutput.h"
 #include "IndicatorColumn.h"
 #include "HardwareTransmitGate.h"
@@ -117,7 +120,6 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSignalBlocker>
-#include <QSpinBox>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -252,7 +254,7 @@ OcOutputsHfTab::OcOutputsHfTab(RadioModel* model, OcMatrix* ocMatrix,
         outerLayout->addLayout(matrixRow);
     }
 
-    // ── Row 3: Pin actions + USB BCD + Ext PA + Live OC state ───────────────
+    // ── Row 3: Pin actions + USB BCD + Amp pins + Live OC state ──────────────
     {
         // D25: the groups stack in reading order when they do not fit.
         auto* bottomRow = new SetupFit::FitRow();
@@ -460,54 +462,11 @@ OcOutputsHfTab::OcOutputsHfTab(RadioModel* model, OcMatrix* ocMatrix,
             bottomRow->addWidget(bcdGroup, 1);
         }
 
-        // ── External PA control ──────────────────────────────────────────────
-        // Source: Thetis setup.designer.cs grpExtPAControlHF [@501e3f5]
-        {
-            auto* paGroup = new QGroupBox(tr("External PA control"), this);
-            paGroup->setObjectName(QStringLiteral("ocExternalPaGroup"));
-            // R-R3-49: saved but not applied; hidden until it is.
-            UnbuiltFeatures::hideUnlessBuilt(paGroup, UnbuiltFeature::OcExtras);
-            auto* paLayout = new QVBoxLayout(paGroup);
-
-            auto* modelRow = new QHBoxLayout();
-            modelRow->addWidget(new QLabel(tr("PA model:"), paGroup));
-            m_extPaModel = new QComboBox(paGroup);
-            applyComboStyle(m_extPaModel);
-            m_extPaModel->setMinimumWidth(120);
-            m_extPaModel->setMaximumWidth(160);
-            m_extPaModel->addItem(tr("None"));
-            // Future entries (Phase H) will populate from a PA registry
-            modelRow->addWidget(m_extPaModel);
-            paLayout->addLayout(modelRow);
-
-            auto* delayRow = new QHBoxLayout();
-            delayRow->addWidget(new QLabel(tr("Bias delay (ms):"), paGroup));
-            m_biasDelayMs = new QSpinBox(paGroup);
-            m_biasDelayMs->setRange(0, 100);
-            m_biasDelayMs->setValue(5);
-            m_biasDelayMs->setSuffix(tr(" ms"));
-            delayRow->addWidget(m_biasDelayMs);
-            paLayout->addLayout(delayRow);
-
-            paLayout->addStretch();
-
-            // Wire PA controls → AppSettings
-            connect(m_extPaModel, QOverload<int>::of(&QComboBox::currentIndexChanged),
-                    this, [this](int idx) {
-                        if (m_syncing) { return; }
-                        AppSettings::instance().setValue(
-                            QStringLiteral("hardware/oc/extPa/model"), idx);
-                    });
-            connect(m_biasDelayMs, QOverload<int>::of(&QSpinBox::valueChanged),
-                    this, [this](int v) {
-                        if (m_syncing) { return; }
-                        AppSettings::instance().setValue(
-                            QStringLiteral("hardware/oc/extPa/biasDelayMs"), v);
-                    });
-
-            bottomRow->addWidget(paGroup, 1);
-            m_transmitWidgets.append(paGroup);
-        }
+        // ── Amp pins ─────────────────────────────────────────────────────────
+        // Thetis's grpExtPAControlHF: which pins its xPA button switches.
+        // From Thetis setup.designer.cs:13758 [v2.10.3.15] grpExtPAControlHF
+        m_ampPins = new OcAmpPins(m_model, m_ocMatrix, OcMatrix::PinGroup::Hf, this);
+        bottomRow->addWidget(m_ampPins, 1);
 
         // ── Live OC pin state ────────────────────────────────────────────────
         // Phase H wires these to the actual ep6 OC byte from the radio.
@@ -804,6 +763,7 @@ void OcOutputsHfTab::setDxPinsShown(bool shown)
     m_dxColumns.setShown(shown);
     for (QWidget* row : std::as_const(m_dxActionRows)) { row->setVisible(shown); }
     if (m_dxLamps) { m_dxLamps->setVisible(shown); }
+    m_ampPins->setDxPinsShown(shown);
     showDxNames();
 }
 
@@ -894,6 +854,7 @@ void OcOutputsHfTab::setTransmitPermitted(bool permitted, const QString& reason)
 void OcOutputsHfTab::setTransmitPinsPermitted(bool permitted, const QString& reason)
 {
     HardwareTransmitGate::apply(m_txGroup, permitted, reason);
+    m_ampPins->setTransmitPermitted(permitted, reason);
     HardwareTransmitGate::apply(m_resetButton, permitted, reason);
 }
 

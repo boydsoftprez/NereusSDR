@@ -32,6 +32,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - "Amp pins" for the SWL bands. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - DX OUT 7 to 10 beside pins 1 to 7 while an Anvelina PRO III
 //                sets them to follow the band. J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
@@ -103,6 +105,7 @@ class QPushButton;
 
 namespace NereusSDR {
 
+class OcAmpPins;
 class RadioModel;
 
 // Number of SWL bands handled by this tab (13 — Band::SwlFirst..SwlLast).
@@ -131,6 +134,8 @@ public:
     void setTransmitPinsPermitted(bool permitted, const QString& reason);
     // As OcOutputsHfTab::setDxPinsShown.
     void setDxPinsShown(bool shown);
+    // The amp pin boxes (OcAmpPins).
+    OcAmpPins* ampPins() const { return m_ampPins; }
 
 private slots:
     void onMatrixChanged();
@@ -156,6 +161,7 @@ private:
                kSwlMatrixBandCount> m_txPins{};
 
     OcDxColumns  m_dxColumns;
+    OcAmpPins*   m_ampPins{nullptr};
     QPushButton* m_resetButton{nullptr};
     QWidget*     m_txGroup{nullptr};
 

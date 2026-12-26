@@ -139,6 +139,14 @@
   pins 1 to 7. They start as **Switch by hand**, as before, and changing the
   choice keeps your switches and your ticks. A remote window needs an updated
   Core. Thanks to Joe Torrey (WD5Y) and Yurij (EU2AV).
+- **AMP**, a new button beside **TUNE** on the transmit panel, decides whether
+  the output pins you use to key an amplifier may switch. Tick those pins
+  under **Amp pins** in **Setup > Hardware Config > OC Outputs**, for receive
+  and transmit. Until you tick one, the button is grayed out and nothing
+  changes. It starts off, and only you turn it on: TUNE never changes it. It
+  waits while you transmit. It works on amplifiers keyed from an
+  open-collector pin, not from the PTT output jack or the network. A remote
+  window needs an updated Core. Thanks to Joe Torrey (WD5Y).
 - If your radio is still starting up when NereusSDR opens, auto-connect
   keeps trying for 60 seconds and says it is waiting. It used to give up
   after one try. **Stop waiting**, **Disconnect** or connecting to something

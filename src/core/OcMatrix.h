@@ -13,6 +13,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - Amp pins and the AMP button (ampPin, ampOn): Penny.cs
+//                RXPinPA and TXPinPA and their use in adjustForRX and
+//                adjustForTXAction. Idea by Joe Torrey (WD5Y). J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-04-20 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                (KG4VCF), with AI-assisted transformation via Anthropic
 //                Claude Code. Per-MAC persistence via AppSettings;
@@ -223,8 +227,8 @@ public:
     //         bits = adjustForRX(band, bandb, bits, tx, tune, twoTone, pa);
     // Thetis's callers pass tx = _mox, tune = _tuning and twoTone =
     // SetupForm.TestIMD (console.cs:29106 [v2.10.3.15]; Thetis-Enhanced
-    // (EU2AV) console.cs:29162 [@567a7ec]). NereusSDR has no
-    // "consider PA" arrays, so pa is not a parameter (see adjustForRx).
+    // (EU2AV) console.cs:29162 [@567a7ec]). pa, its xPA
+    // button, is ampOn() below.
     quint8 maskFor(Band band, bool tx, bool tune, bool twoTone) const;
 
     // ── Anvelina PRO III, DX OUT 7 to 10 ────────────────────────────────────
@@ -237,6 +241,25 @@ public:
     // OUT 7 to bit 4 DX OUT 10, as AnvelinaDxOutputs::wireByte (Spec:
     // Open_Collector_Anvelina_DX for Thetis (EU2AV, 2026-05-21), page 2).
     quint8 dxMaskFor(Band band, bool tx, bool tune, bool twoTone) const;
+
+    // ── Amp pins and the AMP button ─────────────────────────────────────────
+    // Thetis's "Ext PA" ticks and its xPA button. A ticked pin switches only
+    // while ampOn(); a pin without the tick never looks at it. The ticks are
+    // kept per band group and separately for receive and transmit.
+    // From Thetis HPSDR/Penny.cs:75-92 [v2.10.3.15] setRXPinPA, setTXPinPA
+    //   //group 0-2, 0=B160-B2M, 1=VHF0-VHF11, 2=B120-B11
+    enum class PinGroup : int { Hf = 0, Vhf = 1, Swl = 2, Count = 3 };
+    static PinGroup pinGroup(Band band);
+    bool ampPin(PinGroup group, int pin, bool tx) const;
+    void setAmpPin(PinGroup group, int pin, bool tx, bool amp);
+    // True with a tick on any pin the radio has: DX OUT 7 to 10 count only
+    // with `dxOutputs` (an Anvelina PRO III) and while dxFollowsBand().
+    bool ampInUse(bool dxOutputs) const;
+    // The operator's AMP button. Off on a new radio. save() leaves it out, so
+    // a remote window's copy of this table never writes it back; only
+    // setAmpOn, on the machine that runs the radio, saves it.
+    bool ampOn() const;
+    void setAmpOn(bool on);
 
     // Shared-input filters, ruling (c) 2026-09-30: a band's index as
     // mi0bot's UpdateExtCtrl computes it, the order its HL2 receive arm
@@ -297,9 +320,15 @@ private:
 
     bool m_dxFollowsBand{false};
 
+    // [group][pin][tx?], Thetis RXPinPA / TXPinPA, all false.
+    // From Thetis HPSDR/Penny.cs:72-73 [v2.10.3.15]
+    //   // group=0-2, 7 output pins = 0-6
+    std::array<std::array<std::array<bool, 2>, kAllPinCount>, int(PinGroup::Count)> m_ampPins{};
+    bool m_ampOn{false};
+
     QString m_mac;
 
-    // Guards m_pins / m_pinActions / m_dxFollowsBand. Connection thread reads (maskFor,
+    // Guards every member above but m_mac. Connection thread reads (maskFor,
     // pinEnabled, pinAction) take a read lock; GUI-thread writes (setPin,
     // setPinAction, load, resetDefaults) take a write lock. Writers release
     // the lock before emitting changed() so slot handlers cannot re-enter
@@ -310,14 +339,15 @@ private:
     QString persistenceKey() const;  // "hardware/<mac>/oc"
     QString pinKey(Band band, int pin, bool tx) const;
     QString actionKey(int pin) const;
+    QString ampPinKey(PinGroup group, int pin, bool tx) const;
 
     // The band's bits for all eleven pins, adjusted (Penny.cs UpdateExtCtrl).
     int bitsFor(Band band, bool tx, bool tune, bool twoTone) const;
 
     // Penny.cs adjustForTXAction / adjustForRX over the stored actions.
     // Callers hold m_lock for reading.
-    int adjustForTxAction(int bits, bool tx, bool tune, bool twoTone) const;
-    static int adjustForRx(int bits);
+    int adjustForTxAction(Band band, int bits, bool tx, bool tune, bool twoTone, bool pa) const;
+    int adjustForRx(Band band, int bits, bool pa) const;
 
     // Persistence slug for a TXPinAction value
     static QString actionSlug(TXPinAction action);

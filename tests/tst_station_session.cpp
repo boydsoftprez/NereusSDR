@@ -1539,8 +1539,8 @@ void TstStationSession::remoteWindowSeesNoSchemaSkewFromTheCurrentCore()
     // time each RX meter reading was measured, diversityControl: the
     // remote Diversity dialog, anfTuning: Setup's ANF rows, apfShape: the CW
     // peak filter's type, bandwidth and gain; paGainCalibration: its run;
-    // powerLimits: each band's limits; outputPins: the Anvelina's
-    // outputs) arrive.
+    // powerLimits: each band's limits; outputPins: the Anvelina's outputs
+    // and AMP) arrive.
     const QSet<QByteArray> declaredGatedFeatures{QByteArrayLiteral("radeStatus"),
                                                  QByteArrayLiteral("txInhibitReason"),
                                                  QByteArrayLiteral("alexLpf"),

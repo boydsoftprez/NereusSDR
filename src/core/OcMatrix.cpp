@@ -10,6 +10,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - Amp pins and the AMP button: setRXPinPA, setTXPinPA,
+//                getGroup and the PA tests in adjustForRX and
+//                adjustForTXAction. J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-04-20 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                (KG4VCF), with AI-assisted transformation via Anthropic
 //                Claude Code. Per-MAC persistence via AppSettings;
@@ -114,6 +118,12 @@ mw0lge@grange-lane.co.uk
 
 namespace NereusSDR {
 
+namespace {
+// Under hardware/<mac>/oc/.
+constexpr char kDxFollowsBandKey[] = "dx/followBand";
+constexpr char kAmpOnKey[] = "amp/on";
+}
+
 // Thetis Penny.cs:53-63 init: all pin actions default to MOX_TUNE_TWOTONE
 // From Thetis HPSDR/Penny.cs:59 [@501e3f5]
 OcMatrix::OcMatrix(QObject* parent) : QObject(parent)
@@ -202,45 +212,102 @@ int OcMatrix::bitsFor(Band band, bool tx, bool tune, bool twoTone) const
 
     // adjust for pin action and/or PA
     if (tx) {
-        bits = adjustForTxAction(bits, tx, tune, twoTone);
+        bits = adjustForTxAction(band, bits, tx, tune, twoTone, m_ampOn);
     } else {
-        bits = adjustForRx(bits);
+        bits = adjustForRx(band, bits, m_ampOn);
     }
     //
     return bits;
 }
 
+// From Thetis HPSDR/Penny.cs:202-261 [v2.10.3.15] getGroup
+// NereusSDR's one XVTR band is Thetis's VHF0 to VHF13. Every band is in a
+// group, so Thetis's -1 ("some issue finding band, skip") cannot happen.
+OcMatrix::PinGroup OcMatrix::pinGroup(Band band)
+{
+    if (band == Band::XVTR) { return PinGroup::Vhf; }
+    return band >= Band::SwlFirst && band <= Band::SwlLast ? PinGroup::Swl : PinGroup::Hf;
+}
+
+bool OcMatrix::ampPin(PinGroup group, int pin, bool tx) const
+{
+    if (group < PinGroup::Hf || group >= PinGroup::Count || pin < 0 || pin >= kAllPinCount) {
+        return false;
+    }
+    QReadLocker locker(&m_lock);
+    return m_ampPins[int(group)][pin][tx ? 1 : 0];
+}
+
+// From Thetis HPSDR/Penny.cs:75-92 [v2.10.3.15] setRXPinPA, setTXPinPA
+//   //group 0-2, 0=B160-B2M, 1=VHF0-VHF11, 2=B120-B11
+//   //pins 1-7
+//   //the pa state we want if this pin is to change to a high state
+void OcMatrix::setAmpPin(PinGroup group, int pin, bool tx, bool amp)
+{
+    if (group < PinGroup::Hf || group >= PinGroup::Count || pin < 0 || pin >= kAllPinCount) {
+        return;
+    }
+    {
+        QWriteLocker locker(&m_lock);
+        bool& slot = m_ampPins[int(group)][pin][tx ? 1 : 0];
+        if (slot == amp) { return; }
+        slot = amp;
+    }
+    save();
+    emit changed();
+}
+
+// From Thetis setup.cs:21876-21918 [v2.10.3.15] CheckForAnyExternalPACheckBoxes
+bool OcMatrix::ampInUse(bool dxOutputs) const
+{
+    QReadLocker locker(&m_lock);
+    const int pins = dxOutputs && m_dxFollowsBand ? kAllPinCount : kPinCount;
+    for (const auto& group : m_ampPins) {
+        for (int pin = 0; pin < pins; ++pin) {
+            if (group[pin][0] || group[pin][1]) { return true; }
+        }
+    }
+    return false;
+}
+
+bool OcMatrix::ampOn() const
+{
+    QReadLocker locker(&m_lock);
+    return m_ampOn;
+}
+
+void OcMatrix::setAmpOn(bool on)
+{
+    {
+        QWriteLocker locker(&m_lock);
+        if (m_ampOn == on) { return; }
+        m_ampOn = on;
+    }
+    if (!m_mac.isEmpty()) {
+        AppSettings::instance().setValue(
+            QStringLiteral("%1/%2").arg(persistenceKey(), QLatin1String(kAmpOnKey)),
+            on ? QStringLiteral("True") : QStringLiteral("False"));
+    }
+    emit changed();
+}
+
 // From Thetis HPSDR/Penny.cs:262-296 [v2.10.3.15] adjustForRX
 // From Thetis-Enhanced (EU2AV) HPSDR/Penny.cs:262-296 [@567a7ec]
 //
-// NereusSDR keeps no RXPinPA array. Every Thetis RXPinPA[group, pin] starts
-// false and NereusSDR has no control that sets one:
-//   From Thetis HPSDR/Penny.cs:59-61 [v2.10.3.15]
-//   From Thetis-Enhanced (EU2AV) HPSDR/Penny.cs:59-61 [@567a7ec]
-//     TXPinAction[group, pin] = TXPinActions.MOX_TUNE_TWOTONE;
-//     TXPinPA[group, pin] = false;
-//     RXPinPA[group, pin] = false;
-// so bConisderPA is always false here and every pin keeps its bit: the
-// bits come back unchanged. Thetis's group lookup (getGroup, SplitPins,
-// VFOBTX) chooses which group's PA flag to read; with one flag value for
-// every group it is reduced away, and no NereusSDR band falls outside the
-// three groups ("some issue finding band, skip" cannot happen).
-// Reduced lines' comments:
+// One band in, so SplitPins and VFOBTX, which choose between VFO A's group
+// and VFO B's, are not ported. Their comments, and the skip's:
 //   [original inline comment from Penny.cs:271] // need to find the group that is VFOA/VFOB
 //   [original inline comment from Penny.cs:285] // some issue finding band, skip
-int OcMatrix::adjustForRx(int bits)
+int OcMatrix::adjustForRx(Band band, int bits, bool pa) const
 {
-    // [original Thetis declaration: bool[,] RXPinPA, reduced to its default]
-    constexpr bool kConsiderPa = false;  // From Thetis HPSDR/Penny.cs:61 [v2.10.3.15]
-                                         // From Thetis-Enhanced (EU2AV) HPSDR/Penny.cs:61 [@567a7ec]
-    constexpr bool kPa = false;          // pa only matters when a pin considers it
+    const auto& ampPins = m_ampPins[int(pinGroup(band))];
     int mask = 0;
 
     for (int nPin = 0; nPin < kAllPinCount; nPin++) {
-        bool bConisderPA = kConsiderPa; // are we considering the PA state for this pin?
-                                        // PA state is an override button on the front end console
+        bool bConisderPA = ampPins[nPin][0]; // are we considering the PA state for this pin?
+                                             // PA state is an override button on the front end console
 
-        int nBit = !bConisderPA || (bConisderPA && kPa) ? 1 : 0;
+        int nBit = !bConisderPA || (bConisderPA && pa) ? 1 : 0;
 
         mask |= nBit << nPin;
     }
@@ -252,28 +319,23 @@ int OcMatrix::adjustForRx(int bits)
 // From Thetis-Enhanced (EU2AV) HPSDR/Penny.cs:297-360 [@567a7ec]
 //
 // One action per pin (NereusSDR collapses Thetis's [group, pin] array; see
-// m_pinActions), and TXPinPA reduced to its false default as in adjustForRx
-// (Penny.cs:60 [v2.10.3.15]; Thetis-Enhanced (EU2AV) Penny.cs:60
-// [@567a7ec]), so the action alone decides each bit. The group lookup is
-// reduced as in adjustForRx; its comments:
+// m_pinActions). The group lookup is reduced as in adjustForRx; its comments:
 //   [original inline comment from Penny.cs:306] // need to find the group that is VFOA/VFOB
 //   [original inline comment from Penny.cs:320] // some issue finding band, skip
-int OcMatrix::adjustForTxAction(int bits, bool tx, bool tune, bool twoTone) const
+int OcMatrix::adjustForTxAction(Band band, int bits, bool tx, bool tune, bool twoTone,
+                                bool pa) const
 {
-    // [original Thetis declaration: bool[,] TXPinPA, reduced to its default]
-    constexpr bool kConsiderPa = false;  // From Thetis HPSDR/Penny.cs:60 [v2.10.3.15]
-                                         // From Thetis-Enhanced (EU2AV) HPSDR/Penny.cs:60 [@567a7ec]
-    constexpr bool kPa = false;          // pa only matters when a pin considers it
+    const auto& ampPins = m_ampPins[int(pinGroup(band))];
     int mask = 0;
 
     for (int nPin = 0; nPin < kAllPinCount; nPin++) {
         const TXPinAction action = m_pinActions[nPin];
-        bool bConisderPA = kConsiderPa; // are we considering the PA state for this pin?
-                                        // PA state is an override button on the front end console
+        bool bConisderPA = ampPins[nPin][1]; // are we considering the PA state for this pin?
+                                             // PA state is an override button on the front end console
 
         int nBit = 0;
 
-        if (!bConisderPA || (bConisderPA && kPa)) {
+        if (!bConisderPA || (bConisderPA && pa)) {
             switch (action) {
             case TXPinAction::Mox: // tx only
                 nBit = tx && !tune && !twoTone ? 1 : 0;
@@ -365,8 +427,18 @@ QString OcMatrix::actionKey(int pin) const
         : QStringLiteral("%1/actions/pin%2/action").arg(persistenceKey()).arg(pin + 1);
 }
 
-namespace {
-constexpr char kDxFollowsBandKey[] = "dx/followBand";  // under hardware/<mac>/oc/
+// hardware/<mac>/oc/amp/{rx,tx}/{hf,vhf,swl}/pin<n>, or out<n> for DX OUT 7
+// to 10
+QString OcMatrix::ampPinKey(PinGroup group, int pin, bool tx) const
+{
+    const QString name = group == PinGroup::Hf ? QStringLiteral("hf")
+        : group == PinGroup::Vhf              ? QStringLiteral("vhf")
+                                              : QStringLiteral("swl");
+    const QString where = tx ? QStringLiteral("tx") : QStringLiteral("rx");
+    const QString which = isDxPin(pin)
+        ? QStringLiteral("out%1").arg(pin - kPinCount + kFirstDxOutput)
+        : QStringLiteral("pin%1").arg(pin + 1);
+    return QStringLiteral("%1/amp/%2/%3/%4").arg(persistenceKey(), where, name, which);
 }
 
 // Stable persistence slug for TXPinAction values
@@ -427,6 +499,18 @@ void OcMatrix::load()
 
         m_dxFollowsBand = s.value(QStringLiteral("%1/%2").arg(base, QLatin1String(kDxFollowsBandKey)),
                                   QStringLiteral("False")).toString() == QStringLiteral("True");
+
+        for (int group = 0; group < int(PinGroup::Count); ++group) {
+            for (int pin = 0; pin < kAllPinCount; ++pin) {
+                for (int tx = 0; tx < 2; ++tx) {
+                    m_ampPins[group][pin][tx] =
+                        s.value(ampPinKey(PinGroup(group), pin, tx != 0), QStringLiteral("False"))
+                            .toString() == QStringLiteral("True");
+                }
+            }
+        }
+        m_ampOn = s.value(QStringLiteral("%1/%2").arg(base, QLatin1String(kAmpOnKey)),
+                          QStringLiteral("False")).toString() == QStringLiteral("True");
     }
 
     emit changed();
@@ -465,6 +549,15 @@ void OcMatrix::save()
     }
     store(QStringLiteral("%1/%2").arg(base, QLatin1String(kDxFollowsBandKey)),
           m_dxFollowsBand ? kTrue : kFalse, kFalse);
+    for (int group = 0; group < int(PinGroup::Count); ++group) {
+        for (int pin = 0; pin < kAllPinCount; ++pin) {
+            for (int tx = 0; tx < 2; ++tx) {
+                store(ampPinKey(PinGroup(group), pin, tx != 0),
+                      m_ampPins[group][pin][tx] ? kTrue : kFalse, kFalse);
+            }
+        }
+    }
+    // Not the AMP button (setAmpOn).
 }
 
 // Thetis Penny.cs:53-63 init: pins all 0; actions all MOX_TUNE_TWOTONE
@@ -480,6 +573,9 @@ void OcMatrix::resetDefaults()
             for (int pin = 0; pin < pins; ++pin) { band[pin].fill(false); }
         }
         std::fill_n(m_pinActions.begin(), pins, TXPinAction::MoxTuneTwoTone);
+        for (auto& group : m_ampPins) {
+            for (int pin = 0; pin < pins; ++pin) { group[pin].fill(false); }
+        }
     }
     // Issue #191: persist immediately. Reset OC defaults button calls
     // resetDefaults() with no follow-up save().

@@ -24,6 +24,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - AMP, beside TUNE: the output pins ticked for an amplifier
+//                 (RadioModel::requestOutputAmp). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-11-16 - VOICE, the third button in the TUNE / MOX row (the voice
 //                 keyer, recording plan Task 12; VoiceButton drives it).
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -139,6 +142,21 @@ m_tuneBtn->setAccessibleName(QStringLiteral("Tune carrier"));
 m_tuneBtn->setToolTip(QStringLiteral("Enable TUNE carrier (single-tone CW)"));
 row->addWidget(m_tuneBtn, 1);
 
+// Thetis's xPA button (chkExternalPA), beside TUNE. Amber while on, so it
+// never reads as the red of a transmitting TUNE or MOX.
+m_ampBtn = new QPushButton(QStringLiteral("AMP"), this);
+m_ampBtn->setObjectName(QStringLiteral("TxAmpButton"));
+m_ampBtn->setCheckable(true);
+m_ampBtn->setFixedHeight(22);
+m_ampBtn->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+// Grayed when it cannot be pressed; still amber if it is on and locked.
+m_ampBtn->setStyleSheet(btnStyle
+    + QStringLiteral("QPushButton:disabled { color: %1; }").arg(Style::kDisabledText)
+    + Style::amberCheckedStyle());
+m_ampBtn->setContextMenuPolicy(Qt::CustomContextMenu);
+m_ampBtn->setAccessibleName(QStringLiteral("Amplifier pins"));
+row->addWidget(m_ampBtn, 1);
+
 m_moxBtn = new QPushButton(QStringLiteral("MOX"), this);
 m_moxBtn->setCheckable(true);
 m_moxBtn->setFixedHeight(22);
@@ -201,6 +219,7 @@ vbox->addWidget(m_takeTransmitBtn);
 // indicators are the letter row, the holder line and Take transmit
 // together, as setSliceIndicatorsHidden hides them.
 m_parts.add(QStringLiteral("tune"), QStringLiteral("TUNE button"), 0, {m_tuneBtn});
+m_parts.add(QStringLiteral("amp"), QStringLiteral("AMP button"), 0, {m_ampBtn});
 m_parts.add(QStringLiteral("mox"), QStringLiteral("MOX button"), 0, {m_moxBtn});
 m_parts.add(QStringLiteral("voice"), QStringLiteral("VOICE button"), 0, {m_voiceBtn});
 m_parts.add(QStringLiteral("sliceIndicators"), QStringLiteral("Slice indicators"), -1,

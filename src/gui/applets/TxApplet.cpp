@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - AMP, beside TUNE: the output pins ticked for an amplifier
+//                 (RadioModel::requestOutputAmp). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - Power limits for each band: a Limit menu on the RF Power and
 //                 Tune sliders, their red marks and their numbers.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -777,6 +780,13 @@ void TxApplet::wireControls()
 
     wirePowerSection(m_powerSection);
     wireKeyingSection(m_keyingSection);
+    // AMP follows the table, the connection and the air.
+    connect(m_model, &RadioModel::outputAmpChanged, this, &TxApplet::syncAmpButtons);
+    connect(m_model, &RadioModel::coreOnAirChanged, this, &TxApplet::syncAmpButtons);
+    connect(m_model, &RadioModel::connectionStateChanged, this, &TxApplet::syncAmpButtons);
+    connect(m_model, &RadioModel::stationLinkStateChanged, this, &TxApplet::syncAmpButtons);
+    connect(m_model, &RadioModel::currentRadioChanged, this, &TxApplet::syncAmpButtons);
+    syncAmpButtons();
 
     // The slider TUNE or the two-tone test is not using is grayed; Thetis
     // reruns setupTuneDriveSlider on each source change and on TUN and 2TONE
@@ -2000,6 +2010,35 @@ QPushButton* TxApplet::tuneButton() const
     return m_keyingSection ? m_keyingSection->tuneButton() : nullptr;
 }
 
+QPushButton* TxApplet::ampButton() const
+{
+    return m_keyingSection ? m_keyingSection->ampButton() : nullptr;
+}
+
+void TxApplet::syncAmpButtons()
+{
+    if (!m_model) { return; }
+    // Transmit permission first, as TUNE and MOX beside it.
+    const QString reason = m_transmitPermitted ? m_model->outputAmpUnavailableReason()
+                                               : m_transmitPermissionReason;
+    const BoardCapabilities& caps = m_model->boardCapabilities();
+    const bool hasPins = caps.ocOutputCount > 0 || caps.hasIoBoardHl2;
+    for (TxKeyingSection* s : allKeyingSections()) {
+        QPushButton* const amp = s->ampButton();
+        // The state that holds, not the press: a window waits for its Core.
+        amp->setChecked(m_model->outputAmpOn());
+        amp->setEnabled(reason.isEmpty());
+        const QString words = !reason.isEmpty() ? reason
+            : tr("Let the output pins ticked for an amplifier in Setup switch. "
+                 "This works on amplifiers keyed from an open-collector pin, "
+                 "not from the PTT output jack or the network. "
+                 "Right-click to choose the pins.");
+        amp->setToolTip(words);
+        amp->setAccessibleDescription(words);
+        s->parts().setDynamicVisible(QStringLiteral("amp"), hasPins);
+    }
+}
+
 QPushButton* TxApplet::takeTransmitButton() const
 {
     return m_keyingSection ? m_keyingSection->takeTransmitButton() : nullptr;
@@ -2405,6 +2444,7 @@ void TxApplet::setTransmitPermitted(bool permitted, const QString& unavailableRe
     for (TxProcessingSection* s : allProcessingSections()) {
         apply(s->twoToneButton());
     }
+    syncAmpButtons();
     // Task 16: the receive-only lock back on top (checkpoint join).
     applyCwLock();
     applyReceiveOnlyLock();
@@ -3944,6 +3984,19 @@ void TxApplet::wireKeyingSection(TxKeyingSection* s)
         s->tuneButton()->setText(QStringLiteral("TUNE"));
         m_updatingFromModel = false;
     });
+
+    // ── AMP → RadioModel::requestOutputAmp ──────────────────────────────────
+    // clicked, not toggled: only a press asks. The button then shows the
+    // state that holds (syncAmpButtons).
+    connectRow(s, s->ampButton(), &QPushButton::clicked, [this](bool on) {
+        const QString reason = m_model->requestOutputAmp(on);
+        syncAmpButtons();
+        if (!reason.isEmpty()) { emit ampRefused(reason); }
+    });
+    // From Thetis console.cs:46243-46246 [v2.10.3.15] chkExternalPA_MouseDown:
+    // a right-click shows Setup's OC tab.
+    connectRow(s, s->ampButton(), &QPushButton::customContextMenuRequested,
+               [this](const QPoint&) { emit outputPinsSetupRequested(); });
 
     // ── MOX button → RadioModel::setMoxFromButton(bool) ─────────────────────
     // B.5 setter: drives state machine through RX→TX or TX→RX transitions.

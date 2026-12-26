@@ -1420,6 +1420,8 @@ const QList<ReasonSource>& reasonSources()
           // setPowerLimit: RadioModel's own refusal, scanned in its entry.
           QStringLiteral("m_radioModel->setPowerLimitForStation( tune, *band, watts, "
                          "m_transmitSettingsOnAir)"),
+          // setOutputAmp: the same.
+          QStringLiteral("m_radioModel->requestOutputAmp(on.toBool())"),
           QStringLiteral("refusal"), QStringLiteral("facade->lastActionError()"),
           QStringLiteral("slice->nnrLastError()"), QStringLiteral("accepted ? QString() : reason"),
           // Recording plan Task 11: voiceKeyer.listen's at-once refusal from
@@ -2142,6 +2144,9 @@ const QList<ReasonSource>& reasonSources()
           QStringLiteral("setPowerLimitForStation"),
           QStringLiteral("requestPowerLimit"),
           QStringLiteral("powerLimitUnavailableReason"),
+          // The AMP button: setOutputAmp's command is the button's own.
+          QStringLiteral("requestOutputAmp"),
+          QStringLiteral("outputAmpUnavailableReason"),
           // R-R3-49 (parity Task 3): the TX profile commands and the RADE
           // vocoder reset.
           QStringLiteral("selectTxProfileForStation"),
@@ -2279,6 +2284,7 @@ const QList<ReasonSource>& reasonSources()
           QStringLiteral("diversityControlRefusal(requester, id, server)"),
           // A function of this file scanned here, and IStationLink.h's words.
           QStringLiteral("powerLimitUnavailableReason(tune)"),
+          QStringLiteral("outputAmpUnavailableReason()"),
           QStringLiteral("server->stationFreezeRefusal(id)"),
           QStringLiteral("frozen.text"), QStringLiteral("this->diversityEligibility(target, &code)"),
           QStringLiteral("diversityEligibility(sliceId)"),
@@ -2495,6 +2501,8 @@ const QList<AppSideReason>& appSideReasons()
         // The same for the output pins.
         {"src/core/session/IStationLink.h", "outputPinsUnavailableReason",
          "a remote window's own reason when its Core cannot take the choice"},
+        {"src/core/session/IStationLink.h", "outputAmpUnavailableReason",
+         "a remote window's own reason when its Core cannot take the press"},
         // The same for the watt meter correction for each band.
         {"src/models/RadioModel.cpp", "wattMeterCorrectionUnavailableReason",
          "a remote window's own reason its watt meter corrections are disabled"},

@@ -745,8 +745,7 @@ QMap<F, QList<Surface>> surfaces()
                                       named(QStringLiteral("antennaConflictPolicyGroup")))};
     map[F::OcExtras] = {
         functionButton(QStringLiteral("XPA"), B::Xpa),
-        onPage(QStringLiteral("Hardware Config"), QStringLiteral("hot switching"), named(QStringLiteral("ocAllowHotSwitching"))),
-        onPage(QStringLiteral("Hardware Config"), QStringLiteral("external PA"), named(QStringLiteral("ocExternalPaGroup")))};
+        onPage(QStringLiteral("Hardware Config"), QStringLiteral("hot switching"), named(QStringLiteral("ocAllowHotSwitching")))};
     map[F::MultimeterHolds] = {
         onPage(QStringLiteral("Multimeter"), QStringLiteral("peak hold"), text(QStringLiteral("Peak hold time:"))),
         onPage(QStringLiteral("Multimeter"), QStringLiteral("text hold"), text(QStringLiteral("Text hold time:"))),

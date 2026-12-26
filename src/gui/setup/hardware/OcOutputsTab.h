@@ -149,6 +149,9 @@ public:
     // and following the band, which also waits while the radio is on the air
     // (it can switch an amplifier), as the TX pins do.
     void setDxModePermitted(bool permitted, const QString& reason);
+    // outputPinsVersion 1: the amp pins, on this radio or a Core that has
+    // them.
+    void setAmpPinsAvailable(bool available, const QString& reason);
 
     // ── Test seams (P1 full-parity §4.3 — User Dig Out) ──────────────────
     // Exposed for tst_board_capability_flag_wiring; not part of the

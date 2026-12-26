@@ -3640,6 +3640,19 @@
         {
             "arguments": [
                 {
+                    "kind": "bool",
+                    "name": "on",
+                    "optional": false
+                }
+            ],
+            "capability": "outputPinsVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "setOutputAmp"
+        },
+        {
+            "arguments": [
+                {
                     "kind": "i64",
                     "name": "sliceId",
                     "optional": false
@@ -7369,6 +7382,18 @@
                     "kind": "i64",
                     "name": "dxOutputsByte",
                     "ordinal": 50
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "bool",
+                    "name": "outputAmpInUse",
+                    "ordinal": 51
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "bool",
+                    "name": "outputAmpOn",
+                    "ordinal": 52
                 }
             ]
         },

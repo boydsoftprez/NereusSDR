@@ -7,8 +7,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
-//   2026-12-25 - Whether the Anvelina's DX outputs may follow the band.
-//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - Whether the Anvelina's DX outputs may follow the band, and
+//                 the amp pins. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -500,6 +501,7 @@ void HardwarePage::applyTransmitHardwareGates()
     m_ocOutputsTab->setDxModePermitted(bandOffered && !onAir,
                                        bandOffered ? RadioModel::onAirReason()
                                                    : IStationLink::outputPinsUnavailableReason());
+    m_ocOutputsTab->setAmpPinsAvailable(bandOffered, IStationLink::outputAmpUnavailableReason());
     m_paCalTab->setTransmitCalibrationPermitted(offered, notOffered);
     // The N2ADR switch: a Core at version 8 applies its whole preset, so
     // its tooltip no longer says it moves the receive filters only.
@@ -558,6 +560,15 @@ bool HardwarePage::showAntennaTab()
         return false;
     }
     m_tabs->setCurrentIndex(m_antennaAlexIdx);
+    return true;
+}
+
+bool HardwarePage::showOcOutputsTab()
+{
+    if (!m_tabs->isTabVisible(m_ocOutputsIdx)) {
+        return false;
+    }
+    m_tabs->setCurrentIndex(m_ocOutputsIdx);
     return true;
 }
 

@@ -134,6 +134,22 @@ int dxByte(bool p2, const OcMatrix& oc, quint64 hz, int state)
     return out[1];
 }
 
+// Pins 1 to 7 as sent, pin 1 in bit 0: P2 byte 1401, P1 bank 0 C2, both one
+// bit up.
+int pinByte(bool p2, const OcMatrix& oc, quint64 hz, int state)
+{
+    if (p2) {
+        P2RadioConnection conn;
+        enter(conn, oc, hz, state);
+        return quint8(conn.cmdHighPriorityPacketForTest().at(1401)) >> 1;
+    }
+    P1RadioConnection conn;
+    enter(conn, oc, hz, state);
+    quint8 out[5] = {};
+    conn.composeCcForBankForTest(0, out);
+    return out[2] >> 1;
+}
+
 } // namespace
 
 class TstOutputPinWire : public QObject {
@@ -221,6 +237,62 @@ private slots:
         oc.setDxFollowsBand(false);
         QCOMPARE(dxByte(p2, oc, k20m, 0), 0x0A);
         QVERIFY(oc.pinEnabled(Band::Band20m, kOut7, false));
+    }
+
+    // An amp pin switches only with AMP on, a pin without the tick always.
+    void ampPinsWaitForTheButton_data() { theAnvelinaFollowsTheBand_data(); }
+    void ampPinsWaitForTheButton()
+    {
+        QFETCH(bool, p2);
+        using Group = OcMatrix::PinGroup;
+        constexpr int kOut8 = OcMatrix::kPinCount + 1;
+        OcMatrix oc;
+        oc.setDxFollowsBand(true);
+        for (Band band : {Band::Band20m, Band::Band31m}) {
+            for (int pin : {0, 1, 2, kOut8}) {
+                oc.setPin(band, pin, false, true);
+                oc.setPin(band, pin, true, true);
+            }
+        }
+        // Pin 2 is the amplifier's on transmit, pin 3 on receive; DX OUT 8 on
+        // both. The HF group only: 31 m is in the SWL group.
+        oc.setAmpPin(Group::Hf, 1, true, true);
+        oc.setAmpPin(Group::Hf, 2, false, true);
+        oc.setAmpPin(Group::Hf, kOut8, false, true);
+        oc.setAmpPin(Group::Hf, kOut8, true, true);
+        oc.setPinAction(2, OcMatrix::TXPinAction::Mox);
+        // Receive, transmit, TUNE, two-tone.
+        const int pinsOff[] = {0b011, 0b101, 0b001, 0b001};
+        const int pinsOn[] = {0b111, 0b111, 0b011, 0b011};
+        for (int state = 0; state < 4; ++state) {
+            oc.setAmpOn(false);
+            QCOMPARE(pinByte(p2, oc, k20m, state), pinsOff[state]);
+            QCOMPARE(dxByte(p2, oc, k20m, state), 0);
+            // From the table: the wire looks a frequency up by its ham band,
+            // so it sends no SWL band's pins.
+            const bool tune = state == 2;
+            const bool twoTone = state == 3;
+            QCOMPARE(int(oc.maskFor(Band::Band31m, state != 0, tune, twoTone)),
+                     state < 2 ? 0b111 : 0b011);
+            QCOMPARE(int(oc.dxMaskFor(Band::Band31m, state != 0, tune, twoTone)), 0x04);
+            oc.setAmpOn(true);
+            QCOMPARE(pinByte(p2, oc, k20m, state), pinsOn[state]);
+            QCOMPARE(dxByte(p2, oc, k20m, state), 0x04);
+            QCOMPARE(int(oc.maskFor(Band::Band31m, state != 0, tune, twoTone)),
+                     state < 2 ? 0b111 : 0b011);
+        }
+    }
+    // With no pin ticked the button changes no byte.
+    void theButtonAloneChangesNothing_data() { bytesAreUnchanged_data(); }
+    void theButtonAloneChangesNothing()
+    {
+        QFETCH(int, model);
+        QFETCH(bool, p2);
+        QFETCH(QByteArray, before);
+        OcMatrix oc;
+        fillPins(oc);
+        oc.setAmpOn(true);
+        QCOMPARE(sent(HPSDRModel(model), p2, oc, 0x0A), before);
     }
 };
 

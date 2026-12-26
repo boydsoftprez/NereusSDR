@@ -5,8 +5,9 @@
 // =================================================================
 //
 // Setup > Hardware > OC Outputs: the Anvelina PRO III's DX OUT 7 to 10
-// switched by hand or following the band, in this window, in a remote one
-// and against an older Core. The bytes themselves are tst_output_pin_wire's.
+// switched by hand or following the band, and the amp pins with the AMP
+// button beside TUNE, in this window, in a remote one and against an older
+// Core. The bytes themselves are tst_output_pin_wire's.
 // A mock radio and loopback only, no RF.
 //
 // =================================================================
@@ -23,11 +24,13 @@
 #include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPainter>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QScrollArea>
 #include <QTabWidget>
 #include <QTemporaryDir>
+#include <QToolTip>
 
 #include <memory>
 
@@ -48,7 +51,11 @@
 #include "fakes/LoopbackTransport.h"
 #include "fakes/UpgradedCoreToken.h"
 #include "gui/SetupDialog.h"
+#include "gui/applets/TxApplet.h"
+#include "gui/applets/TxKeyingSection.h"
+#include "gui/containers/ContainerWidget.h"
 #include "gui/setup/HardwarePage.h"
+#include "gui/setup/hardware/OcAmpPins.h"
 #include "gui/setup/hardware/OcOutputsHfTab.h"
 #include "gui/setup/hardware/OcOutputsSwlTab.h"
 #include "gui/setup/hardware/OcOutputsTab.h"
@@ -403,6 +410,198 @@ private slots:
         QVERIFY(tab->dxByHandForTest()->isChecked());
     }
 
+    void ampStartsClosedAndOpensWithATick()
+    {
+        Bench b;
+        TxApplet applet(&b.model);
+        QPushButton* const amp = applet.ampButton();
+        QVERIFY(amp && !amp->isHidden());
+        QVERIFY(!amp->isEnabled() && !amp->isChecked());
+        QCOMPARE(amp->toolTip(), b.model.outputAmpUnavailableReason());
+        QVERIFY(OperatorWording::isPlain(amp->toolTip()));
+
+        HardwarePage page(&b.model);
+        page.onCurrentRadioChanged(anvelina());
+        OcAmpPins* const pins = page.findChild<OcOutputsTab*>()->hfTabForTest()->ampPins();
+        QVERIFY(pins->boxForTest(kOut7, true)->isHidden());
+        pins->boxForTest(1, true)->click();
+        QVERIFY(b.model.ocMatrix().ampPin(OcMatrix::PinGroup::Hf, 1, true));
+        QVERIFY(amp->isEnabled() && !amp->isChecked());
+        QVERIFY(OperatorWording::isPlain(amp->toolTip()));
+        amp->click();
+        QVERIFY(amp->isChecked() && b.model.ocMatrix().ampOn());
+
+        // A second row in a container shows and works the same button.
+        QWidget host;
+        TxKeyingSection* const copy = applet.createKeyingSection(&host);
+        QVERIFY(copy->ampButton()->isChecked() && copy->ampButton()->isEnabled());
+        copy->ampButton()->click();
+        QVERIFY(!amp->isChecked());
+        amp->click();
+
+        // Unticking the last pin turns it off and closes it.
+        pins->boxForTest(1, true)->click();
+        QVERIFY(!amp->isEnabled() && !amp->isChecked());
+        QVERIFY(!b.model.ocMatrix().ampOn());
+
+        // A tick on DX OUT 7 counts only while it follows the band.
+        b.model.ocMatrixMutable().setAmpPin(OcMatrix::PinGroup::Hf, kOut7, true, true);
+        QVERIFY(!amp->isEnabled());
+        b.model.ocMatrixMutable().setDxFollowsBand(true);
+        QVERIFY(amp->isEnabled());
+        QVERIFY(!pins->boxForTest(kOut7, true)->isHidden());
+    }
+
+    // Nothing on the air moves it: not the press, not TUNE, not two-tone.
+    void ampIsLockedWhileOnTheAir()
+    {
+        Bench b;
+        b.model.ocMatrixMutable().setAmpPin(OcMatrix::PinGroup::Hf, 1, true, true);
+        TxApplet applet(&b.model);
+        QPushButton* const amp = applet.ampButton();
+        for (const bool on : {false, true}) {
+            // Once the relays have settled after the last TUNE.
+            if (on) { QTRY_COMPARE(b.model.requestOutputAmp(true), QString()); }
+            b.key(true);
+            QTRY_VERIFY(!amp->isEnabled());
+            QCOMPARE(amp->toolTip(), RadioModel::onAirReason());
+            QCOMPARE(b.model.requestOutputAmp(!on), RadioModel::onAirReason());
+            QCOMPARE(b.model.outputAmpOn(), on);
+            b.key(false);
+            QTRY_VERIFY(amp->isEnabled());
+            QCOMPARE(amp->isChecked(), on);
+
+            b.model.setTune(true);
+            QTRY_VERIFY(!amp->isEnabled());
+            QCOMPARE(b.model.outputAmpOn(), on);
+            // What a crash during TUNE leaves on the disk.
+            OcMatrix after;
+            after.setMacAddress(kMac);
+            after.load();
+            QCOMPARE(after.ampOn(), on);
+            b.model.setTune(false);
+            QTRY_VERIFY(amp->isEnabled());
+            QCOMPARE(b.model.outputAmpOn(), on);
+        }
+    }
+
+    void ampSurvivesARestartAndAReconnect()
+    {
+        AppSettings& settings = AppSettings::instance();
+        {
+            Bench b;
+            b.model.ocMatrixMutable().setAmpPin(OcMatrix::PinGroup::Swl, 6, false, true);
+            QCOMPARE(b.model.requestOutputAmp(true), QString());
+            // Another radio's AMP is its own.
+            b.model.ocMatrixMutable().setMacAddress(QStringLiteral("AA:BB:CC:DD:EE:22"));
+            b.model.ocMatrixMutable().load();
+            QVERIFY(!b.model.outputAmpOn() && !b.model.outputAmpInUse());
+        }
+        QCOMPARE(settings.value(hw(QStringLiteral("oc/amp/on"))).toString(), QStringLiteral("True"));
+        Bench again;
+        QVERIFY(again.model.outputAmpOn());
+        QVERIFY(again.model.ocMatrix().ampPin(OcMatrix::PinGroup::Swl, 6, false));
+        // An Anvelina whose only amp pin is a DX output keeps it while its
+        // model is not known.
+        OcMatrix& oc = again.model.ocMatrixMutable();
+        oc.setDxFollowsBand(true);
+        oc.setAmpPin(OcMatrix::PinGroup::Hf, kOut7, true, true);
+        oc.setAmpPin(OcMatrix::PinGroup::Swl, 6, false, false);
+        again.model.setHpsdrModelForTest(HPSDRModel::ANAN_G2);
+        oc.load();
+        QVERIFY(oc.ampOn());
+        QVERIFY(!again.model.outputAmpInUse());
+    }
+
+    void aRemoteWindowWorksTheCoresAmp()
+    {
+        Session s(m_securityDir.path(), this, /*coreUsesProcessSettings=*/true);
+        QVERIFY(s.connectWithTransmit());
+        TxApplet applet(&s.window);
+        applet.setTransmitPermitted(true, QString());
+        QPushButton* const amp = applet.ampButton();
+        QVERIFY(!amp->isEnabled());
+        s.proxy.setValue(hw(QStringLiteral("oc/amp/tx/hf/pin2")), QStringLiteral("True"));
+        QTRY_VERIFY(s.window.outputAmpInUse());
+        QVERIFY(amp->isEnabled());
+        amp->click();
+        QTRY_VERIFY(s.core.model.outputAmpOn());
+        QTRY_VERIFY(amp->isChecked());
+
+        // Its setting is not a window's to write.
+        QSignalSpy refused(&s.proxy, &SettingsProxy::valueRejected);
+        s.proxy.setValue(hw(QStringLiteral("oc/amp/on")), QStringLiteral("False"));
+        QTRY_COMPARE(refused.count(), 1);
+        QVERIFY(s.core.model.outputAmpOn());
+
+        // On the air the Core refuses the press and a transmit tick.
+        s.core.key(true);
+        QTRY_VERIFY(!amp->isEnabled());
+        QSignalSpy told(&s.window, &RadioModel::outputAmpRefused);
+        QVERIFY(s.window.stationLink()->requestOutputAmp(false).sent);
+        s.proxy.setValue(hw(QStringLiteral("oc/amp/tx/hf/pin3")), QStringLiteral("True"));
+        QTRY_COMPARE(refused.count(), 2);
+        QVERIFY(s.core.model.outputAmpOn());
+        s.core.key(false);
+        // The Core refuses a press until the relays have settled.
+        QTRY_VERIFY(s.core.model.moxController()->state() == MoxState::Rx);
+        QTRY_VERIFY(amp->isEnabled());
+        // The radio keeps transmit after its own key until a device takes it
+        // (ruling 8.1), so the press is refused with that, as tune power's
+        // is, and the button keeps showing the Core's state.
+        told.clear();
+        amp->click();
+        QTRY_COMPARE(told.count(), 1);
+        QVERIFY(OperatorWording::isPlain(told.first().at(0).toString()));
+        QVERIFY(s.core.model.outputAmpOn() && amp->isChecked());
+        // As the panel does once the operator has seen who holds it.
+        const qint64 shown = qint64(s.server->transmitHolder()->epoch());
+        QVERIFY(s.client->requestTakeTransmit(true, shown, false) != 0);
+        QTRY_VERIFY(s.server->transmitHolder()->isHeldBy(
+            ClientDeviceIdentity::forThisProfile()->fingerprint()));
+        amp->click();
+        QTRY_VERIFY(!s.core.model.outputAmpOn());
+        QTRY_VERIFY(!amp->isChecked());
+    }
+
+    // A device that may not transmit may not switch an amplifier's pins.
+    void aWindowWithoutTransmitIsRefused()
+    {
+        Session s(m_securityDir.path(), this, /*coreUsesProcessSettings=*/true);
+        s.core.model.ocMatrixMutable().setAmpPin(OcMatrix::PinGroup::Hf, 1, true, true);
+        s.core.model.setReceiveOnlyStationPolicy(true);
+        QVERIFY(s.connect());
+        QTRY_VERIFY(s.window.outputAmpInUse());
+        QSignalSpy told(&s.window, &RadioModel::outputAmpRefused);
+        QCOMPARE(s.window.requestOutputAmp(true), QString());
+        QTRY_COMPARE(told.count(), 1);
+        QVERIFY(OperatorWording::isPlain(told.first().at(0).toString()));
+        QVERIFY(!s.core.model.outputAmpOn());
+
+        TxApplet applet(&s.window);
+        applet.setTransmitPermitted(false, QStringLiteral("Another device has transmit."));
+        QVERIFY(!applet.ampButton()->isEnabled());
+        QCOMPARE(applet.ampButton()->toolTip(), QStringLiteral("Another device has transmit."));
+    }
+
+    void anOlderCoreLeavesAmpDisabledWithTheReason()
+    {
+        Session s(m_securityDir.path(), this, /*coreUsesProcessSettings=*/false);
+        s.coreEnd->setRewritesIncoming(withoutOutputPins);
+        QVERIFY(s.connectWithPages());
+        const QString reason = IStationLink::outputAmpUnavailableReason();
+        QVERIFY(OperatorWording::isPlain(reason));
+        TxApplet applet(&s.window);
+        applet.setTransmitPermitted(true, QString());
+        QVERIFY(!applet.ampButton()->isEnabled());
+        QCOMPARE(applet.ampButton()->toolTip(), reason);
+        HardwarePage page(&s.window);
+        page.setTransmitSettingsPermittedAt(8, true, QString());
+        OcAmpPins* const pins = page.findChild<OcOutputsTab*>()->hfTabForTest()->ampPins();
+        QVERIFY(!pins->boxForTest(0, false)->isEnabled());
+        QCOMPARE(pins->boxForTest(0, false)->toolTip(), reason);
+    }
+
     // Pictures for a design review, in the black workspace look.
     void captures()
     {
@@ -467,12 +666,63 @@ private slots:
         QTest::qWait(100);
         shoot(b.model, QStringLiteral("anvelina-follow-band-on-air"), false);
         b.key(false);
+        // AMP on the transmit panel: closed, off, on, on the air.
+        // At the usual and the narrowest docked width, with the reason the
+        // button is closed as the tooltip shows it, and the row alone as
+        // narrow as a free-form container goes.
+        const auto panel = [&](RadioModel& model, const QString& name) {
+            TxApplet applet(&model);
+            applet.setTransmitPermitted(true, QString());
+            applet.show();
+            for (const int width : {340, ContainerWidget::kMinContainerWidth}) {
+                applet.resize(width, applet.sizeHint().height());
+                QVERIFY(save(applet, QStringLiteral("%1-%2px").arg(name).arg(width)));
+            }
+            QWidget host;
+            TxKeyingSection* const row = applet.createKeyingSection(&host);
+            row->resize(ContainerWidget::kFreeMinContainerWidth, row->sizeHint().height());
+            host.resize(row->size());
+            host.show();
+            QVERIFY(save(host, name + QStringLiteral("-row-free-form-120px")));
+            if (applet.ampButton()->isEnabled()) { return; }
+            applet.resize(340, applet.sizeHint().height());
+            QPushButton* const amp = applet.ampButton();
+            QToolTip::showText(amp->mapToGlobal(QPoint(0, amp->height())), amp->toolTip(), amp);
+            QTest::qWait(400);
+            QWidget* tip = nullptr;
+            for (QWidget* w : QApplication::topLevelWidgets()) {
+                if (w->inherits("QTipLabel")) { tip = w; }
+            }
+            QVERIFY(tip);
+            const QPoint at = amp->mapTo(&applet, QPoint(0, amp->height() + 4));
+            QPixmap shot(qMax(applet.width(), at.x() + tip->width() + 4), applet.height());
+            shot.fill(Qt::black);
+            QPainter painter(&shot);
+            painter.drawPixmap(0, 0, applet.grab());
+            painter.drawPixmap(at, tip->grab());
+            painter.end();
+            QVERIFY(shot.save(QDir(dir).filePath(name + QStringLiteral("-reason.png"))));
+            QToolTip::hideText();
+        };
+        panel(b.model, QStringLiteral("amp-no-pin"));
+        oc.setAmpPin(OcMatrix::PinGroup::Hf, 1, true, true);
+        oc.setAmpPin(OcMatrix::PinGroup::Hf, kOut7, true, true);
+        panel(b.model, QStringLiteral("amp-off"));
+        QCOMPARE(b.model.requestOutputAmp(true), QString());
+        panel(b.model, QStringLiteral("amp-on"));
+        shoot(b.model, QStringLiteral("amp-pins-ticked"), true);
+        b.key(true);
+        QTest::qWait(100);
+        panel(b.model, QStringLiteral("amp-on-air"));
+        shoot(b.model, QStringLiteral("amp-pins-on-air"), true);
+        b.key(false);
         Bench other(HPSDRModel::ANAN_G2);
         shoot(other.model, QStringLiteral("other-radio"), true);
         Session older(m_securityDir.path(), this, false);
         older.coreEnd->setRewritesIncoming(withoutOutputPins);
         QVERIFY(older.connectWithPages());
-        shoot(older.window, QStringLiteral("anvelina-older-core"), false);
+        shoot(older.window, QStringLiteral("anvelina-older-core"), true);
+        panel(older.window, QStringLiteral("amp-older-core"));
         WorkspacePreview::setEnabledForTest(false);
     }
 
