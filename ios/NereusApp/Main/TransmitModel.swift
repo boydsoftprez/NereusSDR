@@ -1204,6 +1204,11 @@ final class TransmitModel: ObservableObject {
     static let ampOnProperty = "outputAmpOn"
     static let ampInUseProperty = "outputAmpInUse"
     static let ampPinsOlderCoreText = "This Core cannot switch amplifier pins for this app. Update the Core to use it."
+    static let ampPinsNoRadioText = "Connect to a radio to switch the amplifier pins."
+    static let ampPinsAbsentText = "This radio has no output pins that can key an amplifier."
+    /// What AMP is for, in the desktop's words.
+    static let ampPinsText = "Lets the output pins ticked for an amplifier in Setup switch. This works on "
+        + "amplifiers keyed from an open-collector pin, not from the PTT output jack or the network."
     /// The pins are ticked on the desktop's page, which this app does not have.
     static let ampPinsNoneText = "No output pin is ticked for an amplifier. Tick one in NereusSDR on a computer: "
         + "Setup > Hardware Config > OC Outputs."
@@ -1211,6 +1216,13 @@ final class TransmitModel: ObservableObject {
     /// Why the AMP button cannot change them now; nil when it can.
     var ampPinsReason: String? {
         ampPinsBlocked ?? (coreOnAir || ptt.transmitting ? Self.onAirText : nil)
+    }
+
+    /// The TX panel's lines about AMP: what it is for where the radio has the
+    /// pins, and why it is greyed.
+    var ampPinsNotes: (about: String?, reason: String?) {
+        let hasPins = ampPinsBlocked == nil || ampPinsBlocked == Self.ampPinsNoneText
+        return (hasPins ? Self.ampPinsText : nil, ampPinsReason)
     }
 
     /// Lets the output pins ticked for an amplifier switch, or not. It keys
@@ -1224,7 +1236,7 @@ final class TransmitModel: ObservableObject {
 
     /// Transmit permission first, as TUNE and MOX beside it.
     private func ampBlocked(_ radio: MirrorObject?) -> String? {
-        guard mirror.isSnapshotComplete else {
+        guard mirror.isSnapshotComplete, !mirror.isStale else {
             return SetupControlDispatcher.notConnectedReason
         }
         if !permitted {
@@ -1232,6 +1244,12 @@ final class TransmitModel: ObservableObject {
         }
         if mirror.capabilityVersion(Self.ampCapability) < 1 {
             return Self.ampPinsOlderCoreText
+        }
+        if mirror.capabilities["radioConnected"] == .bool(false) {
+            return Self.ampPinsNoRadioText
+        }
+        if (catalog ?? slices.catalog)?.board.outputPins == false {
+            return Self.ampPinsAbsentText
         }
         return radio?[Self.ampInUseProperty].flag == true ? nil : Self.ampPinsNoneText
     }

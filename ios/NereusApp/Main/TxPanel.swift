@@ -223,9 +223,16 @@ struct TxPanel: View {
                 note("TUNE and MOX: " + reason)
                     .accessibilityIdentifier("txInhibitReason")
             }
-            if transmit.permitted, let reason = transmit.ampPinsReason {
-                note("AMP: " + reason)
-                    .accessibilityIdentifier("txAmpPinsReason")
+            if transmit.permitted {
+                let amp = transmit.ampPinsNotes
+                if let about = amp.about {
+                    note("AMP: " + about)
+                        .accessibilityIdentifier("txAmpPinsAbout")
+                }
+                if let reason = amp.reason {
+                    note("AMP: " + reason)
+                        .accessibilityIdentifier("txAmpPinsReason")
+                }
             }
             if let reason = transmit.cwNotUsedReason {
                 note("VOX, LEV, EQ and CFC: " + reason)
@@ -290,7 +297,7 @@ struct TxPanel: View {
                 transmit.toggleAmpPins()
             }
             .accessibilityLabel("Amplifier pins")
-            .accessibilityHint(transmit.ampPinsReason ?? "")
+            .accessibilityHint(transmit.ampPinsReason ?? TransmitModel.ampPinsText)
             .accessibilityIdentifier("txAmpPins")
             PanelButton(label: "MOX", lit: transmit.ptt.pttKeyed, style: .red,
                         disabled: !keys || transmit.ptt.tuning || transmit.ptt.twoTone

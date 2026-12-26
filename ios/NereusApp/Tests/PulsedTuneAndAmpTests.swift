@@ -102,7 +102,39 @@ struct PulsedTuneAndAmpTests {
         await model.disconnect()
     }
 
+    @Test("AMP says what it is for with the pins there, and only its reason without a radio or without pins")
+    func ampNotes() async throws {
+        let (model, station) = try await connected([TransmitModel.ampCapability: .int(1)])
+        let transmit = model.main.transmit
+        await radio(station, [("outputAmpInUse", true), ("outputAmpOn", true)])
+        #expect(await settle { transmit.ampPinsReason == nil && transmit.ampPinsOn })
+        #expect(notes(transmit, about: TransmitModel.ampPinsText, reason: nil))
+        await radio(station, [("transmitting", true)])
+        #expect(await settle { notes(transmit, about: TransmitModel.ampPinsText, reason: TransmitModel.onAirText) })
+        await radio(station, [("transmitting", false)])
+        // The radio drops while AMP is on.
+        await ModesTabBindingTests.deliverCapabilities(station, model: model, ["radioConnected": .bool(false)])
+        #expect(await settle { notes(transmit, about: nil, reason: TransmitModel.ampPinsNoRadioText) })
+        transmit.toggleAmpPins()
+        await TransmitScreenTests.barrier(model, station)
+        #expect(!station.messages.contains { TransmitScreenTests.invoke($0)?.verb == TransmitModel.ampVerb })
+        // Another radio, with no pins to tick.
+        await ModesTabBindingTests.deliverCapabilities(station, model: model, ["radioConnected": .bool(true)])
+        let json = try #require(ModesTabBindingTests.catalogueJSON(
+            ModesTabBindingTests.anan, board: ["outputPins": false], removing: [], removingFromBoard: []))
+        await station.deliver(.delta(.init(key: "catalog", properties: [
+            .init(ordinal: 0, name: "json", value: .utf8(json)), .init(ordinal: 1, name: "revision", value: .i64(2)),
+        ])))
+        await radio(station, [("outputAmpInUse", false), ("outputAmpOn", false)])
+        #expect(await settle { notes(transmit, about: nil, reason: TransmitModel.ampPinsAbsentText) })
+        await model.disconnect()
+    }
+
     // MARK: Inside
+
+    private func notes(_ transmit: TransmitModel, about: String?, reason: String?) -> Bool {
+        transmit.ampPinsNotes.about == about && transmit.ampPinsNotes.reason == reason
+    }
 
     private func connected(_ capabilities: [String: MirrorValue]) async throws -> (AppModel, FakeStation) {
         let station = try FakeStation(additions: [.remoteTx])
