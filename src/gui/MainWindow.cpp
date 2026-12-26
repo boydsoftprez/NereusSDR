@@ -1418,6 +1418,8 @@
 //   2026-12-05 - J.J. Boyd (KG4VCF), rotor other-programs plan Task 1: the window's
 //                PstRotatorListener, made at startup and handed to Setup > Rotor. AI-assisted
 //                implementation via Anthropic Claude Code (Opus 5.5).
+//   2026-12-25 - Stop waiting also ends a connection already under way.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - Auto-connect keeps trying a radio that is still booting
 //                 for 60 s (StartupRadioWait) and says that it is waiting.
 //                 Idea by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF), AI-assisted
@@ -2629,9 +2631,9 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
         }
         showToast(message, ToastSeverity::Warning, 8000);
     });
-    // The operator chose Disconnect.
+    // The operator chose Disconnect, which ends the connection itself.
     connect(m_radioModel, &RadioModel::radioDisconnectRequested, this,
-            &MainWindow::stopStartupRadioWait);
+            &MainWindow::leaveStartupRadioWait);
 
     // autoConnectAmbiguous — multiple radios have AutoConnect = true.
     // The most-recently-connected MAC was chosen; post a 6-second advisory
@@ -24912,6 +24914,17 @@ void MainWindow::endStartupRadioWait()
 }
 
 void MainWindow::stopStartupRadioWait()
+{
+    if (!m_startupWait) { return; }
+    leaveStartupRadioWait();
+    // The wait may have found the radio and be connecting to it already.
+    if (m_radioModel->connectionState() != ConnectionState::Connected) {
+        m_radioModel->disconnectFromRadio();
+    }
+}
+
+// Ends the wait and leaves the connection alone.
+void MainWindow::leaveStartupRadioWait()
 {
     if (!m_startupWait) { return; }
     qCInfo(lcConnection) << "Startup: the operator ended the wait for" << m_startupWaitKey;

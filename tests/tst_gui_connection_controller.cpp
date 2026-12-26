@@ -194,6 +194,8 @@ private slots:
     void startupWaitsForARadioThatIsStillBooting();
     void theOperatorEndsTheStartupWait_data();
     void theOperatorEndsTheStartupWait();
+    void stopWaitingEndsAConnectionUnderWay();
+    void aRadioForgottenWhileItIsAskedStaysForgotten();
     void aRadioTypedInAndFoundIsOneRow();
     void staleAttemptCannotDismissSelector_data();
     void staleAttemptCannotDismissSelector();
@@ -716,6 +718,73 @@ void TestGuiConnectionController::theOperatorEndsTheStartupWait()
     MainWindow* now = controller.sessions()->window();
     QCOMPARE(now->radioModel()->connectionState(), ConnectionState::Disconnected);
     QVERIFY(now->startupRadioWaitText().isEmpty());
+    controller.shutdown();
+}
+
+// Stop waiting while the window is already connecting: the radio answers a
+// moment later and must not be connected.
+void TestGuiConnectionController::stopWaitingEndsAConnectionUnderWay()
+{
+    Test::P1FakeRadio fake;
+    fake.setBoardByte(0x04);
+    fake.start();
+    fake.goSilent();
+    RadioInfo known = typedInRadio(fake, false);
+    known.boardType = HPSDRHW::Angelia;
+    known.protocol = ProtocolVersion::Protocol1;
+    known.firmwareVersion = 72;
+    known.adcCount = 2;
+    AppSettings& settings = AppSettings::instance();
+    settings.saveRadio(known, false, true);
+    QVERIFY(settings.save());
+
+    GuiConnectionController controller;
+    keepRadioTrafficOnLoopback(controller);
+    controller.start({});
+    MainWindow* window = controller.sessions()->window();
+    RadioModel* model = window->radioModel();
+    QTRY_VERIFY(model->connectionState() == ConnectionState::Connecting
+                || model->connectionState() == ConnectionState::Probing);
+    window->stopStartupRadioWait();
+    QCOMPARE(model->connectionState(), ConnectionState::Disconnected);
+    fake.resume();
+    QTest::qWait(StartupRadioWait::kPauseMs + 1000);
+    QCOMPARE(model->connectionState(), ConnectionState::Disconnected);
+    QVERIFY(window->startupRadioWaitText().isEmpty());
+    controller.shutdown();
+}
+
+// Connect asks a typed-in radio what it is first. Forgotten before it
+// answers, it is neither connected nor saved again.
+void TestGuiConnectionController::aRadioForgottenWhileItIsAskedStaysForgotten()
+{
+    Test::P1FakeRadio fake;
+    fake.setBoardByte(0x04);
+    fake.start();
+    const RadioInfo typed = typedInRadio(fake, false);
+    AppSettings& settings = AppSettings::instance();
+    settings.saveRadio(typed, false, false);
+    QVERIFY(settings.save());
+
+    GuiConnectionController controller;
+    keepRadioTrafficOnLoopback(controller);
+    controller.start({});
+    QTRY_VERIFY(controller.selector()->isVisible());
+    const QString key = QStringLiteral("radio:") + typed.macAddress;
+    QString asked;
+    controller.selector()->connectRequested(key);
+    // Runs right after the queued Connect, before the radio's answer is read.
+    QTimer::singleShot(0, &controller, [&] {
+        asked = controller.selector()->findChild<QLabel*>(
+            QStringLiteral("connectionSelectorNotice"))->text();
+        controller.selector()->forgetRequested(key);
+    });
+    QTRY_VERIFY(!asked.isEmpty());
+    QVERIFY2(asked.contains(QStringLiteral("Asking the radio")), qPrintable(asked));
+    QTest::qWait(1500);
+    QCOMPARE(controller.sessions()->window()->radioModel()->connectionState(),
+             ConnectionState::Disconnected);
+    QVERIFY(!settings.savedRadio(typed.macAddress).has_value());
     controller.shutdown();
 }
 

@@ -1588,6 +1588,7 @@ private:
     void tryAutoReconnect();
     void beginStartupRadioWait(const SavedRadio& saved);
     void endStartupRadioWait();
+    void leaveStartupRadioWait();
     void setStartupRadioWaitText(const QString& text);
     void connectStartupRadio(const RadioInfo& info);
     // An attempt got no answer: try again, or stop with `message`.

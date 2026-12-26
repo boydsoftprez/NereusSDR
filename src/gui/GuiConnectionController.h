@@ -87,6 +87,9 @@ private:
     /// For a radio saved without ever answering: asks it what it is, saves
     /// that and connects, or says it did not answer.
     void askThenConnectRadio(const RadioInfo& radio);
+    /// Ends askThenConnectRadio() for `mac`, so a radio forgotten or edited
+    /// meanwhile is not connected and saved again when it answers.
+    void stopAskingRadio(const QString& mac);
     void disconnectCurrent();
     void editCore(const QString& id = {});
     void editRadio(const QString& mac = {});
@@ -128,6 +131,7 @@ private:
     quint64 m_selectorConnectRequest = 0;
     quint64 m_executingConnectRequest = 0;
     QMetaObject::Connection m_selectorDismissal;
+    QString m_askingRadioMac;   // the radio askThenConnectRadio() is asking
     bool m_storeLoaded = false;
     bool m_shuttingDown = false;
     QTimer m_negativeExpiryTimer;
