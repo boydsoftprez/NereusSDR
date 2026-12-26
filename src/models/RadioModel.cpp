@@ -29401,7 +29401,7 @@ void RadioModel::wireFrameAndMeterForwards()
 
 // Part of wireConnectionSignals; separate so a test can install exactly the
 // production wiring.
-void RadioModel::wireRadioStatusForwards()
+void RadioModel::wireRadioStatusForwards(LevelBacklog::Clock pttClock)
 {
     // Phase 3M-4 bench-fix 2026-05-23 (J.J. Boyd KG4VCF): source-first
     // PS pairing.  RadioConnection emits psPairedIqDataReceived once per
@@ -29496,14 +29496,16 @@ void RadioModel::wireRadioStatusForwards()
         // same again changes nothing (JJ, 2026-12-25). A shorter wait hands
         // over every level, so a quick tap still keys. The limit is above
         // the 200 ms between an idle radio's status frames (kStatusIntervalIdleMs,
-        // P1RadioConnection.h), so past it the radio has always reported
-        // again and the newest level is a current one.
+        // P1RadioConnection.h), so past it a radio that still sends has
+        // reported again and the newest level is a current one. If the radio
+        // has gone silent, the newest level is the last one it sent, and the
+        // loss of the link ends it.
         constexpr std::chrono::milliseconds kMicPttReplayLimit{250};
         MoxController* const mox = m_moxController;
         const auto micPtt = makeLevelBacklog(mox, kStatusFramesHeld, kMicPttReplayLimit,
                                              [mox](bool pressed) {
             mox->onMicPttFromRadio(pressed);
-        }, Qt::QueuedConnection);
+        }, Qt::QueuedConnection, pttClock);
         connect(m_connection, &RadioConnection::micPttFromRadio, mox,
                 [micPtt](bool pressed) {
             // Connection thread: takes no lock.

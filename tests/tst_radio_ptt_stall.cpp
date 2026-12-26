@@ -2,10 +2,12 @@
 // thread that is held (JJ's decision, 2026-12-25): a tap in an ordinary short
 // delay keys, and after a stall only the newest level counts. The levels come
 // out of real Protocol 1 and Protocol 2 frames and go through the production
-// wiring; no radio is involved.
+// wiring; no radio is involved. How long a level has waited is told by a clock
+// the test sets, so a busy machine changes nothing.
 #include <QtTest/QtTest>
 #include <QSignalSpy>
 
+#include <chrono>
 #include <memory>
 
 #include "core/HpsdrModel.h"
@@ -23,6 +25,14 @@ namespace {
 // Under and over the wait past which old levels are not replayed (250 ms).
 constexpr int kShortDelayMs = 60;
 constexpr int kStallMs = 500;
+
+// The clock of the waiting levels. It moves only in hold(). Read and set on
+// the main thread, which also parses the frames here.
+std::chrono::steady_clock::time_point g_now{std::chrono::hours(1)};
+std::chrono::steady_clock::time_point testNow() { return g_now; }
+
+// The main thread is held this long: no event of it runs, and the time passes.
+void hold(int ms) { g_now += std::chrono::milliseconds(ms); }
 
 struct Bench {
     explicit Bench(int protocolNumber) : protocol(protocolNumber)
@@ -42,7 +52,7 @@ struct Bench {
         model.setConnectionStateForTest(ConnectionState::Connected);
         model.addSlice(QStringLiteral("pan-0"));
         model.injectConnectionForTest(&link);
-        model.wireRadioStatusForwardsForTest();
+        model.wireRadioStatusForwardsForTest(&testNow);
         frame(false);
         QTest::qWait(20);
     }
@@ -104,15 +114,26 @@ class TestRadioPttStall : public QObject {
     Q_OBJECT
 
 private slots:
-    void aQuickTapInAShortDelayKeys_data() { protocols(); }
+    void aQuickTapInAShortDelayKeys_data()
+    {
+        QTest::addColumn<int>("protocol");
+        QTest::addColumn<int>("realPauseMs");
+        QTest::newRow("Protocol 1") << 1 << 0;
+        QTest::newRow("Protocol 2") << 2 << 0;
+        // The test machine itself pauses for longer than the limit.
+        QTest::newRow("Protocol 1, busy machine") << 1 << kStallMs;
+        QTest::newRow("Protocol 2, busy machine") << 2 << kStallMs;
+    }
     void aQuickTapInAShortDelayKeys()
     {
         QFETCH(int, protocol);
+        QFETCH(int, realPauseMs);
         Bench bench(protocol);
         QSignalSpy modes(bench.model.moxController(), &MoxController::pttModeChanged);
         bench.frame(true);
         bench.frame(false);
-        QThread::msleep(kShortDelayMs);
+        hold(kShortDelayMs);
+        QThread::msleep(realPauseMs);
         Bench::settle();
         QCOMPARE(keyings(modes), 1);
         QTRY_VERIFY(!bench.model.isTransmitting());
@@ -128,7 +149,7 @@ private slots:
         QSignalSpy walks(mox, &MoxController::moxStateChanged);
         bench.frame(true);
         bench.frame(false);
-        QThread::msleep(kStallMs);
+        hold(kStallMs);
         // A second tap just before the stall ends is not replayed either.
         bench.frame(true);
         bench.frame(false);
@@ -154,7 +175,7 @@ private slots:
         QSignalSpy modes(mox, &MoxController::pttModeChanged);
         QSignalSpy walks(mox, &MoxController::moxStateChanged);
         for (bool pressed : {true, false, true, false, true}) { bench.frame(pressed); }
-        QThread::msleep(kStallMs);
+        hold(kStallMs);
         QTRY_VERIFY(bench.model.isTransmitting());
         Bench::settle();
         QCOMPARE(keyings(modes), 1);
@@ -175,7 +196,7 @@ private slots:
         Bench::settle();
         QSignalSpy modes(mox, &MoxController::pttModeChanged);
         for (bool pressed : {false, true, false}) { bench.frame(pressed); }
-        QThread::msleep(kStallMs);
+        hold(kStallMs);
         // At once: with the first events after the stall.
         QCoreApplication::processEvents();
         QVERIFY(!mox->isMicPttHeld());
@@ -199,7 +220,7 @@ private slots:
         QSignalSpy walks(mox, &MoxController::moxStateChanged);
         bench.frame(false);
         bench.frame(true);
-        QThread::msleep(kStallMs);
+        hold(kStallMs);
         Bench::settle();
         QCOMPARE(modes.size(), 0);
         QCOMPARE(walks.size(), 0);

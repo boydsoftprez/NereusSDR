@@ -1151,6 +1151,7 @@ class QTimer;   // Core speaker's delay readout (native audio plan Task 21)
 #include <algorithm>  // std::clamp (used by computeWireDriveForTest)
 #include "core/session/RemoteMicSource.h"
 #include <atomic>     // AM Mod Monitor flags
+#include <chrono>     // the PTT levels' clock
 #include <array>      // std::array (HL2 temp averaging ring)
 #include <functional> // R-R3-21 DSP > Options apply observer (test seam)
 #include <vector>
@@ -5852,7 +5853,12 @@ public:
     // The production frame tick and meter hook, for a test that injects a
     // connection.
     void wireFrameAndMeterForwardsForTest() { wireFrameAndMeterForwards(); }
-    void wireRadioStatusForwardsForTest() { wireRadioStatusForwards(); }
+    // pttClock: a clock the test sets, for how long a PTT level has waited.
+    void wireRadioStatusForwardsForTest(
+        std::chrono::steady_clock::time_point (*pttClock)() = &std::chrono::steady_clock::now)
+    {
+        wireRadioStatusForwards(pttClock);
+    }
     void injectConnectionForTest(RadioConnection* conn) {
         m_connection = conn;
         syncTransmitCutTargets();
@@ -7840,7 +7846,9 @@ private:
     // What the connection reports once per packet or status frame and the
     // main thread acts on: the PureSignal feedback pair, the PA readings and
     // the radio's PTT level. Part of wireConnectionSignals.
-    void wireRadioStatusForwards();
+    // pttClock times the waiting PTT levels (LevelBacklog::Clock).
+    void wireRadioStatusForwards(
+        std::chrono::steady_clock::time_point (*pttClock)() = &std::chrono::steady_clock::now);
     /// Wire one slice's property changes to its OWN WDSP channel and to the
     /// radio. Call for every slice, not just the active one: this used to
     /// read m_activeSlice and run once, leaving 65 per-slice DSP handlers

@@ -283,8 +283,12 @@ private:
 /// lock or a wait.
 class LevelBacklog final {
 public:
-    LevelBacklog(std::size_t capacity, std::chrono::milliseconds maxWait)
-        : m_store(capacity), m_maxWaitMs(quint32(maxWait.count())) {}
+    /// Tells the time; a test may pass one it sets itself.
+    using Clock = std::chrono::steady_clock::time_point (*)();
+
+    LevelBacklog(std::size_t capacity, std::chrono::milliseconds maxWait,
+                 Clock clock = &std::chrono::steady_clock::now)
+        : m_store(capacity), m_maxWaitMs(quint32(maxWait.count())), m_clock(clock) {}
 
     const EventBacklogWake& wakeSource() const { return m_store.wakeSource(); }
 
@@ -315,15 +319,16 @@ private:
     // 31 bits of milliseconds beside the level, so one level fits an atomic.
     // They wrap after 24 days; the difference does not mind.
     static constexpr quint32 kMsMask = 0x7FFFFFFFU;
-    static quint32 nowMs()
+    quint32 nowMs() const
     {
         return quint32(std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::steady_clock::now().time_since_epoch()).count()) & kMsMask;
+            m_clock().time_since_epoch()).count()) & kMsMask;
     }
-    static quint32 waitedMs(quint32 level) { return (nowMs() - (level >> 1)) & kMsMask; }
+    quint32 waitedMs(quint32 level) const { return (nowMs() - (level >> 1)) & kMsMask; }
 
     EventBacklog<quint32> m_store;
     const quint32 m_maxWaitMs;
+    const Clock m_clock;
 };
 
 /// Display frames and waterfall ticks: one posted event per item, as a queued
@@ -410,9 +415,11 @@ std::shared_ptr<EventBacklog<T, Weight>> makeEventBacklog(
 template <typename Handler>
 std::shared_ptr<LevelBacklog> makeLevelBacklog(QObject* context, std::size_t capacity,
                                                std::chrono::milliseconds maxWait, Handler handler,
-                                               Qt::ConnectionType type = Qt::AutoConnection)
+                                               Qt::ConnectionType type = Qt::AutoConnection,
+                                               LevelBacklog::Clock clock
+                                                   = &std::chrono::steady_clock::now)
 {
-    auto store = std::make_shared<LevelBacklog>(capacity, maxWait);
+    auto store = std::make_shared<LevelBacklog>(capacity, maxWait, clock);
     connectBacklogReader(store, context, std::move(handler), type);
     return store;
 }
