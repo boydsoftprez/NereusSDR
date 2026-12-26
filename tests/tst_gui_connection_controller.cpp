@@ -62,6 +62,7 @@
 #include "gui/GuiConnectionController.h"
 #include "gui/GuiSessionCoordinator.h"
 #include "gui/MainWindow.h"
+#include "gui/TitleBar.h"
 #include "gui/RemoteConnectionController.h"
 #include "core/BoardCapabilities.h"
 #include "core/RadioIdentityCheck.h"
@@ -195,6 +196,8 @@ private slots:
     void typedInRadioThatIsOffIsNotGuessed();
     void startupWaitsForARadioThatIsStillBooting();
     void cancelRetryEndsTheLookForALostRadio();
+    void aLostLinkOpensConnectionsAndClosesIt_data();
+    void aLostLinkOpensConnectionsAndClosesIt();
     void theOperatorEndsTheStartupWait_data();
     void theOperatorEndsTheStartupWait();
     void stopWaitingEndsAConnectionUnderWay();
@@ -701,6 +704,44 @@ void TestGuiConnectionController::cancelRetryEndsTheLookForALostRadio()
     disconnect->click();
     QVERIFY(!model->isRadioLinkDown());
     QTRY_VERIFY(summary->text() != waiting);
+    controller.shutdown();
+}
+
+void TestGuiConnectionController::aLostLinkOpensConnectionsAndClosesIt_data()
+{
+    QTest::addColumn<QString>("operatorDoes");
+    QTest::newRow("not used") << QString();
+    QTest::newRow("used") << QStringLiteral("clicks");
+    QTest::newRow("open before") << QStringLiteral("opened it");
+}
+
+void TestGuiConnectionController::aLostLinkOpensConnectionsAndClosesIt()
+{
+    QFETCH(QString, operatorDoes);
+    GuiConnectionController controller;
+    keepRadioTrafficOnLoopback(controller);
+    controller.start({});
+    MainWindow* window = controller.sessions()->window();
+    RadioModel* model = window->radioModel();
+    auto* title = window->findChild<ConnectionSegment*>();
+    QVERIFY(title);
+    model->setNameForTest(QStringLiteral("Bench"));
+    controller.selector()->hide();
+    if (operatorDoes == QLatin1String("opened it")) { controller.showConnections(); }
+
+    model->onConnectionStateChangedForTest(ConnectionState::LinkLost);
+    model->retireConnectionForRecovery();
+    model->setStationRadioWaiting(QStringLiteral("The Core is reconnecting to its radio."));
+    QTRY_VERIFY(controller.selector()->isVisible());
+    QCOMPARE(title->remoteStatusText(), QStringLiteral("Waiting for radio"));
+    QTest::qWait(50);   // the loss asks for Connections twice; the radio is never back this soon
+    if (operatorDoes == QLatin1String("clicks")) {
+        QTest::mouseClick(controller.selector()->findChild<QTreeWidget*>()->viewport(), Qt::LeftButton);
+    }
+    model->onConnectionStateChangedForTest(ConnectionState::Connected);
+    QTest::qWait(50);
+    QCOMPARE(controller.selector()->isVisible(), !operatorDoes.isEmpty());
+    QVERIFY(title->remoteStatusText().isEmpty());
     controller.shutdown();
 }
 
@@ -1696,6 +1737,7 @@ int main(int argc, char** argv)
            QStringLiteral("typedInRadioThatIsOffIsNotGuessed"),
            QStringLiteral("startupWaitsForARadioThatIsStillBooting"),
            QStringLiteral("cancelRetryEndsTheLookForALostRadio"),
+           QStringLiteral("aLostLinkOpensConnectionsAndClosesIt"),
            QStringLiteral("theOperatorEndsTheStartupWait"),
            QStringLiteral("aRadioTypedInAndFoundIsOneRow")}}});
     return arguments ? QTest::qExec(&test, *arguments) : 1;
