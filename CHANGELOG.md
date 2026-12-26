@@ -135,8 +135,6 @@ the time of writing nobody had tried them on the equipment they are meant for:
   every band starts with none. TUNE and 2-Tone on **Use Fixed Drive** ignore
   them. A remote window with permission to transmit sets the Core's limits; an
   older Core needs an update first.
-<!-- LAST PASS: pulsed tune -->
-
 - **Pulsed tune.** Turn it on in Setup > Transmit > Power and **TUNE** sends
   short pulses instead of a steady carrier, which keeps the average power, and
   the heat, down while you adjust an amplifier or a tuner. The power in each
@@ -148,7 +146,11 @@ the time of writing nobody had tried them on the equipment they are meant for:
   TUNE goes steady by itself so that SWR protection still sees a bad antenna,
   and the button reads **TUNING...** as usual. It starts off. PA Gain
   Calibration always uses a steady carrier. A remote window sets it once its
-  Core is updated.
+  Core is updated. **SWR protection is off until you turn it on** with
+  **Enable Protection SWR >** on the same page.
+  <!-- LAST PASS: tuner cycles -->
+  A tuner that starts TUNE itself, such as a Tuner Genius XL, gets pulses
+  too.
 - The **TX** gain slider on the VAX panel now sets the level of the audio you
   transmit from VAX. It did nothing before. If yours was saved below 100%,
   you will see less drive after this update. Raise the slider to get it
@@ -166,7 +168,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - **PA Gain Calibration** on Setup → PA → PA Gain sets the PA gain and the
   drive-step values of the bands you tick, into a dummy load. The first **Go**
   on a band keys the 10 W to 90 W steps, starting low, and the second keys the
-  radio's rated power. Each step has its own power limit, and the run unkeys and stops on
+  radio's rated power. It never goes above 100 W, so a radio rated for 200 W is
+  calibrated up to 100 W only. Each step has its own power limit, and the run unkeys and stops on
   high SWR, too much power, no power, or power that disappears. The results go
   into a new profile, never the one you started from. **It has not yet been run
   on a real radio.** Thanks to Simo (IU3QEZ).

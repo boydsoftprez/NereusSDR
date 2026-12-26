@@ -62,7 +62,8 @@ for bug reports and feature requests that need tracking.
   width, and watch each transmit audio stage.
 - **iPhone and iPad.** Power limits and **AMP** come to the phone with the
   app's next build. Not yet tried on a real phone or radio.
-<!-- LAST PASS: pulsed tune -->
+- **Pulsed tune.** **TUNE** can send short pulses, to keep an amplifier or a
+  tuner cooler. Off until you turn it on. Not yet tried on a radio.
 - **Hear your transmit audio first.** **TX Audio Check** plays your processed
   audio without keying the radio, and the CFC window shows your live
   spectrum. Not yet tried on a real radio or by ear.

@@ -167,7 +167,7 @@ Before you start:
 - Unlock the transmit slice.
 
 1. Tick the bands and press **Start**. 6 m starts unticked. NereusSDR asks whether the dummy load is connected and names the antenna port the ticked bands transmit on.
-2. Each band runs from low to high power in two parts. The first **Go** keys the 10 W to 90 W steps below the radio's rated power on that band, starting near 10 W. The second **Go** keys the rated power. **Max W** plays no part. Each step is keyed again, with a corrected drive, until it reads right.
+2. Each band runs from low to high power in two parts. The first **Go** keys the 10 W to 90 W steps below the radio's rated power on that band, starting near 10 W. The second **Go** keys the rated power. **Max W** plays no part. The run never goes above 100 W, so a radio rated for 200 W, such as the ANAN-8000DLE, is calibrated up to 100 W only. Each step is keyed again, with a corrected drive, until it reads right.
 3. **Skip band** leaves a band out. **Stop**, or Esc in any NereusSDR window on the computer that started the run, unkeys at once. Leaving the **PA Gain** page also stops a run you started. Pressing MOX, TUNE, PTT or a key ends the run too, and that press transmits nothing.
 4. A run that finishes keeps the new profile active without asking. If you stop a run, or it stops by itself, after at least one band has been written, choose **Keep calibration profile** or **Revert to previous profile**. With no band written, NereusSDR removes the new profile and keeps yours.
 

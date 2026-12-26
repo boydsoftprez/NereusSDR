@@ -76,7 +76,9 @@ limited power, and your saved values are kept.
 
 The page can now
 [calibrate PA gain into a dummy load](../manual/17-hardware-antennas-calibration.md#calibrate-pa-gain-into-a-dummy-load).
-It transmits by itself, so read that section before you press **Start**. Take
+It transmits by itself, so read that section before you press **Start**. It
+never goes above 100 W, so a radio rated for 200 W is calibrated up to 100 W
+only. Take
 an automatic tuner out of line first, or turn off HF-Auto's **Follow my
 transmit frequency**.
 
@@ -118,8 +120,11 @@ All of these start off.
   keys. See
   [the check](../manual/09-tools.md#read-the-eq-spectrum-and-check-the-microphone-off-the-air).
 - **The CFC window can show your live transmit spectrum** behind both curves.
-
-<!-- LAST PASS: pulsed tune -->
+- **Pulsed tune**, in **Setup > Transmit > Power**, makes **TUNE** send short
+  pulses instead of a steady carrier. TUNE goes steady by itself when the pulse
+  is too short to measure or your radio's power readings cannot be trusted.
+  **SWR protection is off until you turn it on** with **Enable Protection SWR >**
+  on the same page. See [pulsed tune](../manual/05-transmit.md#pulsed-tune).
 
 ## After a slow spell on your computer
 
@@ -144,8 +149,8 @@ These arrive with the app's next TestFlight build and need an updated Core.
   TX panel, and both limits for every band in **Setup > Transmit > Power**.
 - **AMP** beside **TUNE** on the TX panel. The phone has no output pin page, so
   tick the pins in NereusSDR on a computer.
-
-<!-- LAST PASS: pulsed tune -->
+- **Pulsed tune** in **Setup > Transmit > Power**, in the Tune group. The
+  **TUNE** button reads **PULSING...** while it sends pulses.
 
 See [operating from an iPhone](../manual/07-iphone-operate.md#limit-the-power-on-each-band).
 
