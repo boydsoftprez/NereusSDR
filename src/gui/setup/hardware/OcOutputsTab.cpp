@@ -292,6 +292,12 @@ void OcOutputsTab::setTransmitPinsPermitted(bool permitted, const QString& reaso
     }
 }
 
+void OcOutputsTab::setResetsPermitted(bool permitted, const QString& reason)
+{
+    if (m_hfTab) { m_hfTab->setResetPermitted(permitted, reason); }
+    if (m_swlTab) { m_swlTab->setResetPermitted(permitted, reason); }
+}
+
 void OcOutputsTab::setPinActionsPermitted(bool permitted, const QString& reason)
 {
     if (m_hfTab) {

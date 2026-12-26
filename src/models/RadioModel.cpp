@@ -8802,6 +8802,15 @@ QString RadioModel::outputAmpUnavailableReason() const
     return {};
 }
 
+QString RadioModel::ampPinTicksHeldReason() const
+{
+    if (!paGainCalibrationHoldsTune() && !m_ocMatrix.ampHeldOff()) {
+        return {};
+    }
+    return QStringLiteral("PA gain calibration keeps the amplifier pins off. "
+                          "You can change this when it ends.");
+}
+
 QString RadioModel::requestOutputAmp(bool on)
 {
     if (const QString reason = outputAmpUnavailableReason(); !reason.isEmpty()) {

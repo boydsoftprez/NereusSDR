@@ -265,7 +265,9 @@ public:
     void setAmpOn(bool on);
     // NereusSDR: while held, the ticked pins are off whatever ampOn() says,
     // on receive and transmit. Never saved, and load() leaves it alone.
-    // RadioModel::syncAmpHold sets it, for a PA gain calibration.
+    // RadioModel::syncAmpHold sets it, for a PA gain calibration. A held pin
+    // stays an amp pin to the end of the hold: setAmpPin and resetDefaults
+    // change nothing, and a load() can add amp pins but not free one.
     bool ampHeldOff() const;
     void setAmpHeldOff(bool held);
 
@@ -334,6 +336,11 @@ private:
     std::array<std::array<std::array<bool, 2>, kAllPinCount>, int(PinGroup::Count)> m_ampPins{};
     bool m_ampOn{false};
     bool m_ampHeldOff{false};
+    // Every amp tick seen during the hold; empty outside one.
+    std::array<std::array<std::array<bool, 2>, kAllPinCount>, int(PinGroup::Count)> m_heldAmpPins{};
+
+    // Callers hold m_lock for writing.
+    void addHeldAmpPins();
 
     QString m_mac;
 
@@ -355,6 +362,7 @@ private:
 
     // Penny.cs adjustForTXAction / adjustForRX over the stored actions.
     // Callers hold m_lock for reading.
+    bool isAmpPin(Band band, int pin, bool tx) const;
     int adjustForTxAction(Band band, int bits, bool tx, bool tune, bool twoTone, bool pa) const;
     int adjustForRx(Band band, int bits, bool pa) const;
 

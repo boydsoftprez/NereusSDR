@@ -339,6 +339,10 @@ void OcOutputsSwlTab::setTransmitPinsPermitted(bool permitted, const QString& re
 {
     HardwareTransmitGate::apply(m_txGroup, permitted, reason);
     m_ampPins->setTransmitPermitted(permitted, reason);
+}
+
+void OcOutputsSwlTab::setResetPermitted(bool permitted, const QString& reason)
+{
     HardwareTransmitGate::apply(m_resetButton, permitted, reason);
 }
 

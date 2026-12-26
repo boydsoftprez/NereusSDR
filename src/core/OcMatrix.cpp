@@ -254,6 +254,7 @@ void OcMatrix::setAmpPin(PinGroup group, int pin, bool tx, bool amp)
     }
     {
         QWriteLocker locker(&m_lock);
+        if (m_ampHeldOff) { return; }
         bool& slot = m_ampPins[int(group)][pin][tx ? 1 : 0];
         if (slot == amp) { return; }
         slot = amp;
@@ -308,8 +309,29 @@ void OcMatrix::setAmpHeldOff(bool held)
         QWriteLocker locker(&m_lock);
         if (m_ampHeldOff == held) { return; }
         m_ampHeldOff = held;
+        m_heldAmpPins = {};
+        addHeldAmpPins();
     }
     emit changed();
+}
+
+void OcMatrix::addHeldAmpPins()
+{
+    if (!m_ampHeldOff) { return; }
+    for (int group = 0; group < int(PinGroup::Count); ++group) {
+        for (int pin = 0; pin < kAllPinCount; ++pin) {
+            for (int tx = 0; tx < 2; ++tx) {
+                m_heldAmpPins[group][pin][tx] =
+                    m_heldAmpPins[group][pin][tx] || m_ampPins[group][pin][tx];
+            }
+        }
+    }
+}
+
+bool OcMatrix::isAmpPin(Band band, int pin, bool tx) const
+{
+    const int group = int(pinGroup(band));
+    return m_ampPins[group][pin][tx ? 1 : 0] || m_heldAmpPins[group][pin][tx ? 1 : 0];
 }
 
 // From Thetis HPSDR/Penny.cs:262-296 [v2.10.3.15] adjustForRX
@@ -321,11 +343,10 @@ void OcMatrix::setAmpHeldOff(bool held)
 //   [original inline comment from Penny.cs:285] // some issue finding band, skip
 int OcMatrix::adjustForRx(Band band, int bits, bool pa) const
 {
-    const auto& ampPins = m_ampPins[int(pinGroup(band))];
     int mask = 0;
 
     for (int nPin = 0; nPin < kAllPinCount; nPin++) {
-        bool bConisderPA = ampPins[nPin][0]; // are we considering the PA state for this pin?
+        bool bConisderPA = isAmpPin(band, nPin, false); // are we considering the PA state for this pin?
                                              // PA state is an override button on the front end console
 
         int nBit = !bConisderPA || (bConisderPA && pa) ? 1 : 0;
@@ -346,12 +367,11 @@ int OcMatrix::adjustForRx(Band band, int bits, bool pa) const
 int OcMatrix::adjustForTxAction(Band band, int bits, bool tx, bool tune, bool twoTone,
                                 bool pa) const
 {
-    const auto& ampPins = m_ampPins[int(pinGroup(band))];
     int mask = 0;
 
     for (int nPin = 0; nPin < kAllPinCount; nPin++) {
         const TXPinAction action = m_pinActions[nPin];
-        bool bConisderPA = ampPins[nPin][1]; // are we considering the PA state for this pin?
+        bool bConisderPA = isAmpPin(band, nPin, true); // are we considering the PA state for this pin?
                                              // PA state is an override button on the front end console
 
         int nBit = 0;
@@ -530,6 +550,7 @@ void OcMatrix::load()
                 }
             }
         }
+        addHeldAmpPins();
         m_ampOn = s.value(QStringLiteral("%1/%2").arg(base, QLatin1String(kAmpOnKey)),
                           QStringLiteral("False")).toString() == QStringLiteral("True");
     }
@@ -587,6 +608,7 @@ void OcMatrix::resetDefaults()
 {
     {
         QWriteLocker locker(&m_lock);
+        if (m_ampHeldOff) { return; }
         // The DX ticks go only while they are on the page, so a reset in
         // "Switch by hand" loses nothing the operator cannot see.
         const int pins = m_dxFollowsBand ? kAllPinCount : kPinCount;

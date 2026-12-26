@@ -177,6 +177,8 @@ public:
     // the air in either window, and in a remote window while its Core does
     // not take them (HardwarePage decides).
     void setTransmitPinsPermitted(bool permitted, const QString& reason);
+    // The reset clears the transmit pins and the amp pins, so it waits for both.
+    void setResetPermitted(bool permitted, const QString& reason);
     // R-R3-46 / R-R3-49 (parity Task 13): the TX pin actions, closed while
     // the radio is on the air (Thetis leaves them open, but one switches the
     // keyed pins at once) and in a remote window whose Core does not take

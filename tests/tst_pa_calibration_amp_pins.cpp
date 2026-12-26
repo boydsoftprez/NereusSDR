@@ -438,6 +438,47 @@ private slots:
         }
     }
 
+    // At a prompt no way of losing a tick turns an amp pin into an ordinary
+    // one: the operator's change, a reset, and a table read again without it.
+    void noTickIsLostWhileHeld_data() { betweenStepsTheyStayOff_data(); }
+    void noTickIsLostWhileHeld()
+    {
+        QFETCH(bool, p2);
+        Rig r(p2, true);
+        QVERIFY(r.start());
+        QTRY_COMPARE(r.pins(), kPlain);
+        QTRY_COMPARE(r.dx(), kDxPlain);
+        r.forget();
+        OcMatrix& oc = r.model.ocMatrixMutable();
+        for (const bool tx : {false, true}) {
+            oc.setAmpPin(OcMatrix::PinGroup::Hf, 1, tx, false);
+            oc.setAmpPin(OcMatrix::PinGroup::Hf, OcMatrix::kPinCount, tx, false);
+            QVERIFY(oc.ampPin(OcMatrix::PinGroup::Hf, 1, tx));
+            QVERIFY(oc.ampPin(OcMatrix::PinGroup::Hf, OcMatrix::kPinCount, tx));
+        }
+        oc.resetDefaults();
+        QVERIFY(oc.ampPin(OcMatrix::PinGroup::Hf, 1, true));
+        QVERIFY(oc.pinEnabled(Band::Band20m, 0, true));
+        // Pin 2 and DX OUT 7, untied from the amplifier in the saved table.
+        for (const char* key : {"rx/hf/pin2", "tx/hf/pin2", "rx/hf/out7", "tx/hf/out7"}) {
+            AppSettings::instance().setValue(
+                QStringLiteral("hardware/%1/oc/amp/%2").arg(kMac, QLatin1String(key)),
+                QStringLiteral("False"));
+        }
+        oc.load();
+        QTest::qWait(100);
+        QVERIFY(r.ampStayedOff());
+        QVERIFY(r.go());
+        QTest::qWait(60);
+        QVERIFY(r.ampStayedOff());
+        // Over, the table as it was read counts.
+        r.model.requestPaGainCalibrationStop();
+        QTRY_COMPARE(r.pins(), kWithAmp);
+        QVERIFY(r.ampCameBackUnkeyed());
+        oc.setAmpPin(OcMatrix::PinGroup::Hf, 1, true, true);
+        QVERIFY(oc.ampPin(OcMatrix::PinGroup::Hf, 1, true));
+    }
+
     // TUNE takes longer to end than the calibration waits before it puts the
     // radio back: the pins wait for TUNE all the same.
     void aRadioSlowToUnkeyKeepsThemOff()

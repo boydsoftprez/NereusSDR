@@ -868,6 +868,10 @@ void OcOutputsHfTab::setTransmitPinsPermitted(bool permitted, const QString& rea
 {
     HardwareTransmitGate::apply(m_txGroup, permitted, reason);
     m_ampPins->setTransmitPermitted(permitted, reason);
+}
+
+void OcOutputsHfTab::setResetPermitted(bool permitted, const QString& reason)
+{
     HardwareTransmitGate::apply(m_resetButton, permitted, reason);
 }
 

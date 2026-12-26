@@ -132,6 +132,8 @@ public:
     // either window, and in a remote window while its Core does not take
     // them (HardwarePage decides).
     void setTransmitPinsPermitted(bool permitted, const QString& reason);
+    // The reset clears the transmit pins and the amp pins, so it waits for both.
+    void setResetPermitted(bool permitted, const QString& reason);
     // As OcOutputsHfTab::setDxPinsShown.
     void setDxPinsShown(bool shown);
     // The amp pin boxes (OcAmpPins).

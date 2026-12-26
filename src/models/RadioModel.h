@@ -5172,6 +5172,11 @@ public:
     QString requestOutputAmp(bool on);
     // Why it cannot be switched now; empty when it can.
     QString outputAmpUnavailableReason() const;
+    // Why the Amp pins boxes in Setup, and the resets that clear them, are
+    // locked while a PA gain calibration holds the pins off; empty when they
+    // are not. outputAmpChanged says when. The Core refuses a remote
+    // window's change with the same words.
+    QString ampPinTicksHeldReason() const;
     // Power limits: the most the RF Power slider (`tune` false) or the Tune
     // slider (`tune` true) can send on each band, 0 to 100, 100 off. They
     // only lower power. Read them with TransmitModel::limitPowerForBand and

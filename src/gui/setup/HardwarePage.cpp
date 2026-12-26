@@ -266,6 +266,9 @@ HardwarePage::HardwarePage(RadioModel* model, QWidget* parent)
         // relays have settled after MOX drops, and until TUNE's own ending.
         connect(m_model, &RadioModel::stationOnAirLockChanged,
                 this, [this](bool) { applyTransmitHardwareGates(); });
+        // And a PA gain calibration that holds the amp pins off.
+        connect(m_model, &RadioModel::outputAmpChanged,
+                this, &HardwarePage::applyTransmitHardwareGates);
     }
     applyTransmitHardwareGates();
 
@@ -504,6 +507,12 @@ void HardwarePage::applyTransmitHardwareGates()
             || (m_model->ownsLocalDsp() && m_model->stationOnAirRefusal(nullptr)));
     m_ocOutputsTab->setTransmitPinsPermitted(offered && !onAir,
                                              offered ? RadioModel::onAirReason() : notOffered);
+    // The resets clear the amp ticks too, which a PA gain calibration holds.
+    const QString held = m_model != nullptr ? m_model->ampPinTicksHeldReason() : QString();
+    m_ocOutputsTab->setResetsPermitted(offered && !onAir && held.isEmpty(),
+                                       !offered          ? notOffered
+                                       : !held.isEmpty() ? held
+                                                         : RadioModel::onAirReason());
     m_ocOutputsTab->setPinActionsPermitted(offered && !onAir,
                                            offered ? RadioModel::onAirReason() : notOffered);
     m_ocOutputsTab->setPennyExtCtrlPermitted(!onAir, RadioModel::onAirReason());
@@ -520,9 +529,10 @@ void HardwarePage::applyTransmitHardwareGates()
                                        bandOffered ? RadioModel::onAirReason()
                                                    : IStationLink::outputPinsUnavailableReason());
     // The amp ticks, receive and transmit, wait on the air as AMP itself does.
-    m_ocOutputsTab->setAmpPinsAvailable(bandOffered && !onAir,
-                                        bandOffered ? RadioModel::onAirReason()
-                                                    : IStationLink::outputAmpUnavailableReason());
+    m_ocOutputsTab->setAmpPinsAvailable(bandOffered && !onAir && held.isEmpty(),
+                                        !bandOffered ? IStationLink::outputAmpUnavailableReason()
+                                        : !held.isEmpty() ? held
+                                                          : RadioModel::onAirReason());
     m_paCalTab->setTransmitCalibrationPermitted(offered, notOffered);
     // The N2ADR switch: a Core at version 8 applies its whole preset, so
     // its tooltip no longer says it moves the receive filters only.

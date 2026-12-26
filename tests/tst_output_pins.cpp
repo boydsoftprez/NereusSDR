@@ -78,6 +78,8 @@ namespace {
 const QString kMac = QStringLiteral("AA:BB:CC:DD:EE:21");
 const QString kCalibrating = QStringLiteral(
     "PA gain calibration keeps the amplifier pins off. AMP comes back when it ends.");
+const QString kTicksHeld = QStringLiteral(
+    "PA gain calibration keeps the amplifier pins off. You can change this when it ends.");
 constexpr int kOut7 = OcMatrix::kPinCount;
 constexpr int kOut10 = kOut7 + 3;
 
@@ -922,6 +924,85 @@ private slots:
         QVERIFY(s.core.model.ocMatrix().ampOn());
         s.window.requestPaGainCalibrationStop();
         QTRY_VERIFY(amp->isEnabled() && amp->isChecked());
+    }
+
+    // The Amp pins boxes and the resets close with the reason from the first
+    // prompt, and open again when the pins are let go.
+    void theAmpPinBoxesWaitForACalibration()
+    {
+        Bench b;
+        b.loadPaProfiles();
+        HardwarePage page(&b.model);
+        page.onCurrentRadioChanged(anvelina());
+        auto* tab = page.findChild<OcOutputsTab*>();
+        tab->dxFollowBandForTest()->click();
+        QList<QWidget*> closing;
+        for (OcAmpPins* pins : {tab->hfTabForTest()->ampPins(), tab->swlTabForTest()->ampPins()}) {
+            for (const bool tx : {false, true}) {
+                for (int pin = 0; pin < OcMatrix::kAllPinCount; ++pin) {
+                    closing << pins->boxForTest(pin, tx);
+                }
+            }
+        }
+        closing << resetButton(page, QStringLiteral("Reset OC defaults"))
+                << resetButton(page, QStringLiteral("Reset SWL OC pins"));
+        QCheckBox* const box = tab->hfTabForTest()->ampPins()->boxForTest(1, true);
+        box->click();
+        for (QWidget* w : closing) { QVERIFY(w->isEnabled()); }
+        QCOMPARE(b.model.requestStartPaGainCalibration({Band::Band40m}), QString());
+        QVERIFY(!b.model.isTune());
+        for (QWidget* w : closing) {
+            QVERIFY(!w->isEnabled());
+            QCOMPARE(w->toolTip(), kTicksHeld);
+        }
+        QVERIFY(OperatorWording::isPlain(kTicksHeld));
+        QCheckBox* const tx = tick(&page, QStringLiteral("TX OC pin 1, band 20m"));
+        QVERIFY(tx->isEnabled());   // no amp pin of its own
+        b.model.requestPaGainCalibrationStop();
+        for (QWidget* w : closing) { QTRY_VERIFY(w->isEnabled()); }
+        box->click();
+        QVERIFY(!b.model.ocMatrix().ampPin(OcMatrix::PinGroup::Hf, 1, true));
+    }
+
+    // The machine with the radio refuses it, also from a window that does
+    // not gray the boxes.
+    void aRemoteWindowsTicksWaitForACalibration()
+    {
+        Session s(m_securityDir.path(), this, /*coreUsesProcessSettings=*/true);
+        s.core.loadPaProfiles();
+        s.core.model.ocMatrixMutable().setAmpPin(OcMatrix::PinGroup::Hf, 1, true, true);
+        s.core.model.ocMatrixMutable().setAmpPin(OcMatrix::PinGroup::Swl, 1, false, true);
+        QVERIFY(s.connectWithTransmit());
+        s.window.alexAntennaFacade()->setWindowAvailability(true, {});
+        HardwarePage page(&s.window);
+        auto* tab = page.findChild<OcOutputsTab*>();
+        QCheckBox* const box = tab->hfTabForTest()->ampPins()->boxForTest(1, false);
+        QTRY_VERIFY(box->isEnabled());
+        QCOMPARE(s.core.model.requestStartPaGainCalibration({Band::Band40m}), QString());
+        QTRY_VERIFY(!box->isEnabled());
+        QCOMPARE(box->toolTip(), kTicksHeld);
+        QPushButton* const reset = resetButton(page, QStringLiteral("Reset OC defaults"));
+        QVERIFY(!reset->isEnabled());
+
+        QSignalSpy refused(&s.window, &RadioModel::sliceAddRejected);
+        s.proxy.setValue(hw(QStringLiteral("oc/amp/tx/hf/pin2")), QStringLiteral("False"));
+        QTRY_COMPARE(refused.count(), 1);
+        s.proxy.setValue(hw(QStringLiteral("oc/amp/rx/swl/pin2")), QStringLiteral("False"));
+        QTRY_COMPARE(refused.count(), 2);
+        s.proxy.remove(hw(QStringLiteral("oc/amp/tx/hf/pin2")));
+        QTRY_COMPARE(refused.count(), 3);
+        for (const QVariantList& one : refused) {
+            QCOMPARE(one.value(0).toString(), kTicksHeld);
+        }
+        const OcMatrix& oc = s.core.model.ocMatrix();
+        QVERIFY(oc.ampPin(OcMatrix::PinGroup::Hf, 1, true));
+        QVERIFY(oc.ampPin(OcMatrix::PinGroup::Swl, 1, false));
+
+        s.core.model.requestPaGainCalibrationStop();
+        QTRY_VERIFY(box->isEnabled());
+        QTRY_VERIFY(!oc.ampHeldOff());
+        s.proxy.setValue(hw(QStringLiteral("oc/amp/tx/hf/pin2")), QStringLiteral("False"));
+        QTRY_VERIFY(!oc.ampPin(OcMatrix::PinGroup::Hf, 1, true));
     }
 
     // Pictures for a design review, in the black workspace look.

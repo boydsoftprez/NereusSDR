@@ -139,6 +139,7 @@ public:
     // and resets, and the HF TX pin actions (OcOutputsHfTab /
     // OcOutputsSwlTab), each with its own gate and reason.
     void setTransmitPinsPermitted(bool permitted, const QString& reason);
+    void setResetsPermitted(bool permitted, const QString& reason);
     void setPinActionsPermitted(bool permitted, const QString& reason);
     void setPennyExtCtrlPermitted(bool permitted, const QString& reason);
     // The HF tab's "N2ADR Filter (HL2)" pointer, shown on an HL2 only
