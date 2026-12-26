@@ -229,6 +229,24 @@ final class ReleaseTourUITests: XCTestCase {
         shoot("setup-power-limits-refused")
     }
 
+    /// At a large text size the keys take two rows, three to a row, and the
+    /// settings below them still show, held upright or on its side.
+    @MainActor
+    func testTxPanelAtLargeType() throws {
+        let app = launch("current", largeType: true)
+        txPanel(app)
+        keysTakeTwoRows(app)
+        shoot("tx-panel-large-type")
+        show(app.buttons["txRfPowerLimit"], app, "the RF Power limit")
+        shoot("tx-panel-limits-large-type")
+        if !pad {
+            XCUIDevice.shared.orientation = .landscapeLeft
+            wait(1.5)
+            keysTakeTwoRows(app)
+            shoot("tx-panel-large-type-sideways")
+        }
+    }
+
     @MainActor
     func testWattMeterWithNoRadio() throws {
         let app = launch("noRadio")
@@ -315,10 +333,11 @@ final class ReleaseTourUITests: XCTestCase {
     // MARK: Going places
 
     @MainActor
-    private func launch(_ state: String, keyed: Bool = false) -> XCUIApplication {
+    private func launch(_ state: String, keyed: Bool = false, largeType: Bool = false) -> XCUIApplication {
         XCUIDevice.shared.orientation = pad ? .landscapeLeft : .portrait
         let app = XCUIApplication()
         app.launchArguments = ["-NereusShowBand", "-NereusFlagsOnBand"] + (keyed ? ["-NereusKeyedFixture"] : [])
+            + (largeType ? ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityM"] : [])
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent()
@@ -494,6 +513,19 @@ final class ReleaseTourUITests: XCTestCase {
         }
         XCTFail("could not bring \(name) into view")
         shoot("could-not-show-" + name.replacingOccurrences(of: " ", with: "-"))
+    }
+
+    @MainActor
+    private func keysTakeTwoRows(_ app: XCUIApplication) {
+        let keys = ["txTune", "txAmpPins", "txMox", "txTwoTone", "txPsa"].map { app.buttons[$0] }
+        show(keys[0], app, "the keys")
+        for key in keys {
+            XCTAssertTrue(key.isHittable, "\(key.label) is not on the screen")
+        }
+        let rows = keys.map { $0.frame.midY }
+        XCTAssertLessThan(abs(rows[0] - rows[2]), 10, "TUNE, AMP and MOX share the first row")
+        XCTAssertLessThan(abs(rows[3] - rows[4]), 10, "2-Tone and PS-A share the second")
+        XCTAssertGreaterThan(rows[3], rows[0] + 10)
     }
 
     /// Why AMP is grayed out shows with the limits on the screen, before any
