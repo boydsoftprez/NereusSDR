@@ -69,6 +69,8 @@ warren@wpratt.com
 // Modification history (NereusSDR):
 //   2026-12-25 - setTunePulse: pulsed TUNE (Thetis console.cs SetupTunePulse).
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - holdTunePulse: a pulsed TUNE goes steady. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-10-04 — Acknowledge PS3 calibration reset before AutoAtt changes,
 //                 with causal TX status and cancellation drain. J.J. Boyd
 //                 (KG4VCF), with OpenAI Codex assistance.
@@ -833,6 +835,9 @@ public:
     // From Thetis console.cs:30210-30235 [v2.10.3.15] SetupTunePulse.
     void setTunePulse(double freqHz, double magnitude, int pulsesPerSecond,
                       double onFraction, double rampSeconds);
+    // The pulse that is on, or else the next one, stays on: the same tone and
+    // level, by the pulse's own ramp.
+    void holdTunePulse();
 
     // ── TX I/Q production loop (3M-1a G.1) ──────────────────────────────────
     //

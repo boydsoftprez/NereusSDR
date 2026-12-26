@@ -233,6 +233,7 @@ public:
 
     // Protocol identifier — 1 for OpenHPSDR P1.  See RadioConnection::protocolVersion.
     int protocolVersion() const override { return 1; }
+    bool paPowersAreNewPair() const override { return m_paPowersAreNewPair; }
 
     // Wire-format compose helpers — static, testable in isolation.
     // Each implementation cites its Thetis source line.
@@ -1666,6 +1667,8 @@ private:
     quint16 m_paUserAdc0Raw{0};   // AIN3 — MKII PA Volts
     quint16 m_paUserAdc1Raw{0};   // AIN4 — MKII PA Amps
     quint16 m_paSupplyRaw{0};     // AIN6 — Hermes supply Volts
+    bool m_paForwardIsNew{false};   // no reflected power has come since
+    bool m_paPowersAreNewPair{false};
     // 2026-10-14: these latches are now emitted at the status tick
     // (serviceStatusTick, kStatusIntervalIdleMs), not once per parsed frame.
 

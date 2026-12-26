@@ -1684,6 +1684,10 @@ public:
     Q_PROPERTY(int pulsedTuneRampMs READ pulsedTuneRampMs WRITE setPulsedTuneRampMs
                NOTIFY pulsedTuneRampMsChanged)
     Q_PROPERTY(bool tunePulsing READ tunePulsing WRITE setTunePulsing NOTIFY tunePulsingChanged)
+    // The least time at full power (ms) a pulse needs for the Core's radio to
+    // read its SWR; 0 with no radio known. Set and sent as tunePulsing is.
+    Q_PROPERTY(int pulsedTuneMinOnMs READ pulsedTuneMinOnMs WRITE setPulsedTuneMinOnMs
+               NOTIFY pulsedTuneMinOnMsChanged)
 
     /// Bypass PA settings flag. false (default) = use board-specific table.
     bool paSettingsBypass() const noexcept { return m_paSettingsBypass; }
@@ -2227,6 +2231,7 @@ public:
     int pulsedTuneOnPercent() const noexcept { return m_pulsedTuneOnPercent; }
     int pulsedTuneRampMs() const noexcept { return m_pulsedTuneRampMs; }
     bool tunePulsing() const noexcept { return m_tunePulsing; }
+    int pulsedTuneMinOnMs() const noexcept { return m_pulsedTuneMinOnMs; }
 
     // What one pulse takes, in ms. From Thetis setup.cs:34442-34465
     // [v2.10.3.15] updateTunePulseInfo.
@@ -2235,7 +2240,11 @@ public:
         float duty = 0.0f;         // at full power
         float totalRamp = 0.0f;    // both ramps
         float total = 0.0f;        // the whole pulse
+        float minOn = 0.0f;        // the radio's pulsedTuneMinOnMs
         bool fits() const { return window >= total; }
+        bool longEnough() const { return duty >= minOn; }
+        // TUNE pulses with these; else it is steady.
+        bool pulses() const { return fits() && longEnough(); }
     };
     PulsedTuneTiming pulsedTuneTiming() const;
 
@@ -2907,6 +2916,7 @@ public slots:
     void setPulsedTuneOnPercent(int percent);
     void setPulsedTuneRampMs(int ms);
     void setTunePulsing(bool pulsing);
+    void setPulsedTuneMinOnMs(int ms);
 
     // ── Two-tone drive-power source (3M-1c B.3) ───────────────────────────
     void setTwoToneDrivePowerSource(DrivePowerSource source);
@@ -3055,6 +3065,7 @@ signals:
     void pulsedTuneOnPercentChanged(int percent);
     void pulsedTuneRampMsChanged(int ms);
     void tunePulsingChanged(bool pulsing);
+    void pulsedTuneMinOnMsChanged(int ms);
 
     // ── DEXP envelope signals (3M-3a-iii Task 7) ──────────────────────────
     void dexpEnabledChanged(bool on);
@@ -3458,6 +3469,7 @@ private:
     int    m_pulsedTuneOnPercent = kPulsedTuneOnPercentDefault;
     int    m_pulsedTuneRampMs = kPulsedTuneRampMsDefault;
     bool   m_tunePulsing = false;    // not saved
+    int    m_pulsedTuneMinOnMs = 0;  // not saved
 
     // ── Two-tone drive-power source (3M-1c B.3) ──────────────────────────
     // Default DriveSlider per Thetis console.cs:46553 [v2.10.3.13]:

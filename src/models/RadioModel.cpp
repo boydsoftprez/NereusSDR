@@ -23,6 +23,9 @@
 //   2026-12-25 - Pulsed TUNE (Thetis SetupTunePulse): the option when TUNE
 //                 starts, and SWR protection on the pulse's readings alone.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - Pulsed TUNE goes steady when the power readings do not show
+//                 the pulses; PA readings carry the time they came. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - wireRadioStatusForwards: a main thread that is held collects
 //                 one posted event per kind, not one per packet, from the
 //                 PureSignal feedback, PA readings and radio PTT. Wideband
@@ -3841,7 +3844,10 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     // changes; a remote window follows the Core's copy of the setting.
     applyRxOnly();
     connect(this, &RadioModel::currentRadioChanged, this,
-            [this](const NereusSDR::RadioInfo&) { applyRxOnly(); });
+            [this](const NereusSDR::RadioInfo&) {
+        applyRxOnly();
+        refreshPulsedTuneMinOnMs();
+    });
     // The band stack lives on the Core, one per radio, so it starts when the
     // first radio is known. It follows later radios and reconnects itself.
     if (m_role == Role::Local) {
@@ -8687,6 +8693,17 @@ QString RadioModel::pulsedTuneUnavailableReason() const
                                           : QString();
 }
 
+void RadioModel::refreshPulsedTuneMinOnMs()
+{
+    if (m_role == Role::Remote) {
+        return;
+    }
+    m_transmitModel.setPulsedTuneMinOnMs(
+        m_lastRadioInfo.protocol == ProtocolVersion::Protocol2
+            ? safety::PulsedTuneSampleGate::kMinFullPowerPairedMs
+            : safety::PulsedTuneSampleGate::kMinFullPowerUnpairedMs);
+}
+
 void RadioModel::setStationPulsedTuneVersion(int version)
 {
     if (m_role != Role::Remote || m_stationPulsedTuneVersion == version) {
@@ -8696,6 +8713,7 @@ void RadioModel::setStationPulsedTuneVersion(int version)
     if (version < 1) {
         // Nothing of the last Core's stays on the TUNE button.
         m_transmitModel.setTunePulsing(false);
+        m_transmitModel.setPulsedTuneMinOnMs(0);
     }
     emit pulsedTuneAvailabilityChanged();
 }
@@ -23098,6 +23116,7 @@ void RadioModel::connectToRadioImpl(const RadioInfo& info, bool preserveSlices)
 
     m_widebandDemandRetiring = false;
     m_lastRadioInfo = info;
+    refreshPulsedTuneMinOnMs();
     m_pureSignalSettings->load(info.macAddress);
     m_dspAssets->setRadioIdentity(info.macAddress);
     // Follow-up item 1 (R-R3-21): find now whether an NR3 model file is
@@ -25651,13 +25670,22 @@ void RadioModel::wireConnectionSignals(int wdspInSize)
     }
 }
 
+qint64 RadioModel::paTelemetryNowNs() const
+{
+    return m_paTelemetryNowNsForTest
+        ? *m_paTelemetryNowNsForTest
+        : static_cast<qint64>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+              std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+
 // P1 full-parity §3.4: per-sample PA telemetry handler.
 // Extracted from the wireConnectionSignals lambda so the test hook
 // handlePaTelemetryForTest() can drive the routing without spinning up
 // the full DSP-thread / RxDspWorker pipeline.
 void RadioModel::handlePaTelemetry(quint16 fwdRaw, quint16 revRaw,
                                    quint16 exciterRaw, quint16 userAdc0Raw,
-                                   quint16 userAdc1Raw, quint16 supplyRaw)
+                                   quint16 userAdc1Raw, quint16 supplyRaw,
+                                   bool newPowerPair, qint64 takenNs)
 {
     const HPSDRModel model = m_hardwareProfile.model;
     // PA gain calibration: one count per sample, so a reader polling faster
@@ -25770,10 +25798,7 @@ void RadioModel::handlePaTelemetry(quint16 fwdRaw, quint16 revRaw,
     double hl2TempC = 0.0;
     bool   hl2TempValid = false;
     if (model == HPSDRModel::HERMESLITE) {
-        const qint64 nowNs = m_paTelemetryNowNsForTest
-            ? *m_paTelemetryNowNsForTest
-            : static_cast<qint64>(std::chrono::duration_cast<std::chrono::nanoseconds>(
-                  std::chrono::steady_clock::now().time_since_epoch()).count());
+        const qint64 nowNs = paTelemetryNowNs();
         const auto pushHl2Temp = [this](quint16 value) {
             m_hl2TempRing[static_cast<std::size_t>(m_hl2TempHead)] = value;
             m_hl2TempHead = (m_hl2TempHead + 1) % kHl2TempSamples;
@@ -25849,10 +25874,12 @@ void RadioModel::handlePaTelemetry(quint16 fwdRaw, quint16 revRaw,
     // Pulsed TUNE: the powers and SWR come from the readings taken with the
     // pulse on. Those from the gaps leave them as they were.
     const bool pulseReading = !inTx || !m_pulsedTuneGate.active()
-        || m_pulsedTuneGate.accept(fwdW, revW, m_paTelemetryNowNsForTest
-               ? *m_paTelemetryNowNsForTest
-               : static_cast<qint64>(std::chrono::duration_cast<std::chrono::nanoseconds>(
-                     std::chrono::steady_clock::now().time_since_epoch()).count()));
+        || m_pulsedTuneGate.accept(fwdW, revW, newPowerPair, takenNs);
+    // A latched wind-back holds the power down until the key is released,
+    // whatever is read.
+    if (inTx && m_pulsedTuneGate.shouldGoSteady() && !m_swrProt.windBackLatched()) {
+        goOnWithSteadyTune();
+    }
     if (pulseReading) {
         m_paMeasuredForwardWatts = inTx ? fwdW : 0.0;
         m_paMeasuredReflectedWatts = inTx ? revW : 0.0;
@@ -29499,21 +29526,35 @@ void RadioModel::wireRadioStatusForwards()
     struct PaTelemetry {
         quint16 fwdRaw{0}, revRaw{0}, exciterRaw{0};
         quint16 userAdc0Raw{0}, userAdc1Raw{0}, supplyRaw{0};
+        bool newPowerPair{true};    // RadioConnection::paPowersAreNewPair
+        // When it came, and its number: this thread may read it much later,
+        // and the oldest are dropped when too many wait.
+        qint64 takenNs{0};
+        quint32 number{0};
     };
     // About 1 s of the status frames a keyed radio sends, one per ms.
     constexpr std::size_t kStatusFramesHeld = 1024;
+    m_lastPaTelemetryNumber = 0;
     const auto telemetry = makeEventBacklog<PaTelemetry>(this, kStatusFramesHeld,
                                                          [this](const PaTelemetry& t) {
+        if (t.number != m_lastPaTelemetryNumber + 1) {
+            m_pulsedTuneGate.readingsLost();
+        }
+        m_lastPaTelemetryNumber = t.number;
         handlePaTelemetry(t.fwdRaw, t.revRaw, t.exciterRaw,
-                          t.userAdc0Raw, t.userAdc1Raw, t.supplyRaw);
+                          t.userAdc0Raw, t.userAdc1Raw, t.supplyRaw, t.newPowerPair, t.takenNs);
     });
     connect(m_connection, &RadioConnection::paTelemetryUpdated,
-            this, [telemetry](quint16 fwdRaw, quint16 revRaw, quint16 exciterRaw,
-                              quint16 userAdc0Raw, quint16 userAdc1Raw,
-                              quint16 supplyRaw) {
-        // Connection thread: copies six numbers, takes no lock.
+            this, [telemetry, connection = m_connection, number = quint32(0)](
+                      quint16 fwdRaw, quint16 revRaw, quint16 exciterRaw,
+                      quint16 userAdc0Raw, quint16 userAdc1Raw,
+                      quint16 supplyRaw) mutable {
+        // Connection thread: copies a few numbers, takes no lock.
+        const qint64 takenNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
         telemetry->push({fwdRaw, revRaw, exciterRaw,
-                         userAdc0Raw, userAdc1Raw, supplyRaw});
+                         userAdc0Raw, userAdc1Raw, supplyRaw,
+                         connection->paPowersAreNewPair(), takenNs, ++number});
     }, Qt::DirectConnection);
 
     // R-R3-32 (parity Task 6): the connection's PA drain and supply volts
@@ -34502,7 +34543,7 @@ bool RadioModel::endTuneIfRequest(quint64 tag, quint64 expectedAcceptedGeneratio
 // [v2.10.3.15]), so its pulse option never reaches it either.
 bool RadioModel::tuneShouldPulse() const
 {
-    return m_transmitModel.pulsedTune() && m_transmitModel.pulsedTuneTiming().fits()
+    return m_transmitModel.pulsedTune() && m_transmitModel.pulsedTuneTiming().pulses()
         && !(m_paGainCalService && m_paGainCalService->holdsTuneSettings());
 }
 
@@ -34512,6 +34553,7 @@ bool RadioModel::tuneShouldPulse() const
 // run together; ours is then steady, as Setup says.
 void RadioModel::startTuneTone(double signedFreqHz, double magnitude)
 {
+    refreshPulsedTuneMinOnMs();
     const bool pulse = tuneShouldPulse();
     if (m_txChannel) {
         if (pulse) {
@@ -34523,12 +34565,25 @@ void RadioModel::startTuneTone(double signedFreqHz, double magnitude)
         }
     }
     if (pulse) {
-        m_pulsedTuneGate.start(m_transmitModel.pulsedTuneRate(),
-                               m_lastRadioInfo.protocol == ProtocolVersion::Protocol2);
+        m_pulsedTuneGate.start({m_transmitModel.pulsedTuneRate(),
+                                m_transmitModel.pulsedTuneOnPercent() / 100.0,
+                                double(m_transmitModel.pulsedTuneRampMs())},
+                               m_lastRadioInfo.protocol == ProtocolVersion::Protocol2,
+                               paTelemetryNowNs());
     } else {
         m_pulsedTuneGate.stop();
     }
     m_transmitModel.setTunePulsing(pulse);
+}
+
+void RadioModel::goOnWithSteadyTune()
+{
+    qCInfo(lcDsp) << "Pulsed TUNE: the power readings do not show the pulses; the carrier goes steady";
+    if (m_txChannel) {
+        m_txChannel->holdTunePulse();
+    }
+    m_pulsedTuneGate.carrierGoesSteady(paTelemetryNowNs());
+    m_transmitModel.setTunePulsing(false);
 }
 
 void RadioModel::endTunePulsing()

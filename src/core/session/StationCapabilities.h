@@ -424,8 +424,8 @@ struct StationCapabilities {
     int hfAutoControlVersion = 0;
     /// Pulsed TUNE: 1 means the Core pulses TUNE when its option is on, and
     /// carries transmit's pulsedTune, pulsedTuneRate, pulsedTuneOnPercent,
-    /// pulsedTuneRampMs and tunePulsing. Sent after hfAutoControlVersion and
-    /// before coreBuildInfo, only to a peer at minor 11 whose hello declared
+    /// pulsedTuneRampMs, tunePulsing and pulsedTuneMinOnMs. Sent after
+    /// hfAutoControlVersion and before coreBuildInfo, only to a peer at minor 11 whose hello declared
     /// `pulsedTune` 1. 0 (absent): the controls are disabled.
     int pulsedTuneVersion = 0;
     /// ProtocolVersion as an integer: 1 or 2. 0: not reported.

@@ -6144,7 +6144,7 @@ public:
         // pipeline run exactly as it would on a live transmit sample.
         m_forceTxForTest = true;
         handlePaTelemetry(fwdRaw, revRaw, exciterRaw,
-                          userAdc0Raw, userAdc1Raw, supplyRaw);
+                          userAdc0Raw, userAdc1Raw, supplyRaw, true, paTelemetryNowNs());
         m_forceTxForTest = false;
     }
 
@@ -6153,7 +6153,7 @@ public:
     // arrives while not keyed (after an unkey) leaves the SWR protection
     // alone.
     void handlePaTelemetryAsReceivedForTest(quint16 fwdRaw, quint16 revRaw) {
-        handlePaTelemetry(fwdRaw, revRaw, 0, 0, 0, 0);
+        handlePaTelemetry(fwdRaw, revRaw, 0, 0, 0, 0, true, paTelemetryNowNs());
     }
 
     // Drives the steady clock handlePaTelemetry reads (nanoseconds), so a
@@ -8107,13 +8107,19 @@ private:
     // separates the user's click from gen1 going off.
     void completeTuneOff();
     // Pulsed TUNE. Whether a TUNE starting now pulses: the option is on, its
-    // pulse fits (else Setup's line says TUNE is steady), and no PA gain
+    // pulse fits and is long enough for this radio to read the SWR in it
+    // (else Setup's line says TUNE is steady), and no PA gain
     // calibration holds the tune settings: that reads a steady carrier.
     // The one place that decides it.
     bool tuneShouldPulse() const;
     // Puts the tone for this TUNE on, steady or pulsed.
     void startTuneTone(double signedFreqHz, double magnitude);
     void endTunePulsing();
+    // The radio's readings do not show the pulses, so SWR protection would
+    // not see a bad load: this TUNE goes on with a steady carrier.
+    void goOnWithSteadyTune();
+    // This radio's TransmitModel::pulsedTuneMinOnMs. Not in a remote window.
+    void refreshPulsedTuneMinOnMs();
 
     // Task 7 fix wave, I2: pushes TX inhibit (TxInhibitMonitor) and the PA
     // trip (paTripped()) into MoxController, whose gates refuse every key
@@ -8141,7 +8147,9 @@ private:
     // up the full wireConnectionSignals DSP-thread pipeline.
     void handlePaTelemetry(quint16 fwdRaw, quint16 revRaw, quint16 exciterRaw,
                            quint16 userAdc0Raw, quint16 userAdc1Raw,
-                           quint16 supplyRaw);
+                           quint16 supplyRaw, bool newPowerPair, qint64 takenNs);
+    // The steady clock (ns), or the time a test set.
+    qint64 paTelemetryNowNs() const;
     void saveSliceState(SliceModel* slice);
     void scheduleSettingsSave(SliceModel* slice = nullptr);
     void wireNnrSettings(SliceModel* slice);
@@ -9006,6 +9014,7 @@ private:
     safety::SwrProtectionController m_swrProt{this};
     // Picks the PA readings a pulsed TUNE took with its pulse on.
     safety::PulsedTuneSampleGate m_pulsedTuneGate;
+    quint32 m_lastPaTelemetryNumber{0};
     safety::TxInhibitMonitor        m_txInhibit{this};
     safety::BandPlanGuard           m_bandPlan;
 

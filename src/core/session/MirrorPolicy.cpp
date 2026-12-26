@@ -6,7 +6,7 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
-//   2026-12-25: Pulsed TUNE: transmit's five properties, gated on pulsedTune.
+//   2026-12-25: Pulsed TUNE: transmit's six properties, gated on pulsedTune.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25: PA gain calibration: radio's paGainCalibration.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -744,6 +744,7 @@ const MirrorPolicy::Entry kEntries[] = {
     { "TransmitModel", "pulsedTuneOnPercent", MirrorDirection::Bidirectional },
     { "TransmitModel", "pulsedTuneRampMs", MirrorDirection::Bidirectional },
     { "TransmitModel", "tunePulsing", MirrorDirection::Outbound },
+    { "TransmitModel", "pulsedTuneMinOnMs", MirrorDirection::Outbound },
 
     // ---- TunerModel (21 entries) ----
     { "TunerModel", "relayC1", MirrorDirection::Outbound },
@@ -1568,6 +1569,7 @@ const QList<MirrorPolicy::FeatureGate>& MirrorPolicy::featureGates()
         {"TransmitModel", "pulsedTuneOnPercent", "pulsedTune", 1},
         {"TransmitModel", "pulsedTuneRampMs", "pulsedTune", 1},
         {"TransmitModel", "tunePulsing", "pulsedTune", 1},
+        {"TransmitModel", "pulsedTuneMinOnMs", "pulsedTune", 1},
         // Shared-input filters, ruling (d) (rxFilterLowPassVersion 1): the
         // receive low-pass reason and the slice holding it, to a peer that
         // declared rxFilterLowPass 1.

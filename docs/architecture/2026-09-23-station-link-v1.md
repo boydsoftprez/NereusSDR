@@ -1179,9 +1179,9 @@ does.
 **`pulsedTune` 1** (pulsed TUNE): the client shows and sets the Core's
 pulsed TUNE option, and shows when TUNE is pulsing. A peer at agreed minor 11
 that declares it is sent `pulsedTuneVersion` (section 6.3) and `transmit`'s
-`pulsedTune`, `pulsedTuneRate`, `pulsedTuneOnPercent`, `pulsedTuneRampMs` and
-`tunePulsing` (section 7.1). A peer that does not sees exactly the wire it
-was built for; its TUNE still pulses when the Core's option is on. The
+`pulsedTune`, `pulsedTuneRate`, `pulsedTuneOnPercent`, `pulsedTuneRampMs`,
+`tunePulsing` and `pulsedTuneMinOnMs` (section 7.1). A peer that does not sees
+exactly the wire it was built for; its TUNE still pulses when the Core's option is on. The
 station does not declare it; the desktop's remote window does.
 
 **`roundtable` 1** (Roundtable plan Task 11): the client shows the Core's
@@ -3783,7 +3783,7 @@ resume below 250 ms remains independent of warning presentation.
 | 23 | `rx2AutoAttUndoDelayMs` | `i64` | bidirectional |  |
 | 24 | `rx2PreampMode` | `i64` | bidirectional |  |
 
-**TransmitModel** (127 properties)
+**TransmitModel** (128 properties)
 
 | Ordinal | Property | Wire kind | Direction | Enum values |
 | --- | --- | --- | --- | --- |
@@ -3914,6 +3914,7 @@ resume below 250 ms remains independent of warning presentation.
 | 124 | `pulsedTuneOnPercent` | `i64` | bidirectional |  |
 | 125 | `pulsedTuneRampMs` | `i64` | bidirectional |  |
 | 126 | `tunePulsing` | `bool` | outbound |  |
+| 127 | `pulsedTuneMinOnMs` | `i64` | outbound |  |
 
 **TransmitState** (57 properties)
 
@@ -4780,17 +4781,23 @@ Notes on the keys:
   `setPowerLimit` (section 9).
 - **Pulsed TUNE** (`pulsedTune` `bool`, `pulsedTuneRate`,
   `pulsedTuneOnPercent` and `pulsedTuneRampMs` `i64`, bidirectional;
-  `tunePulsing` `bool`, outbound; after `limitTunePowerByBandJson`). With
+  `tunePulsing` `bool` and `pulsedTuneMinOnMs` `i64`, outbound; after
+  `limitTunePowerByBandJson`). With
   `pulsedTune` on, TUNE sends pulses instead of a steady carrier, at the same
   tune power and by the same key and stop: `pulsedTuneRate` pulses per second
   (1 to 50, default 10), each `pulsedTuneOnPercent` percent of its period at
   full power (1 to 99, default 25), with a ramp of `pulsedTuneRampMs` before
   and after it (1 to 100 ms, default 9). When 1000 / rate is less than
   1000 / rate x percent / 100 + 2 x ramp the pulse does not fit and TUNE sends
-  a steady carrier; an app shows which it is. The Core reads the four when
+  a steady carrier; an app shows which it is. The same when the time at full
+  power, 1000 / rate x percent / 100, is under `pulsedTuneMinOnMs`: the ms the
+  Core's radio needs in each pulse to read its SWR, 8 on Protocol 1, 4 on
+  Protocol 2 and 0 with no radio known. The Core reads the four when
   TUNE goes on, so a change waits for the next TUNE. A PA gain calibration is
   always steady. A value outside its range is refused, as other transmit
-  settings are. `tunePulsing` is true while the TUNE on now is pulsing. Sent
+  settings are. `tunePulsing` is true while the TUNE on now is pulsing. It goes
+  false during a TUNE when the radio's power readings do not show the pulses:
+  the carrier is then steady, so that SWR protection reads it. Sent
   only to a peer that declared `pulsedTune` 1; a write from another is
   answered "Update this app to change pulsed TUNE on this Core.".
 - **Whose each slice is** (iPhone app plan Task 73; the several-devices

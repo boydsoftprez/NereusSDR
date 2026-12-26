@@ -1948,6 +1948,7 @@ constexpr PeerOnlyProperty kPeerOnlyProperties[] = {
     {"TransmitModel", "transmit", false, "pulsedTuneOnPercent", "pulsedTune"},
     {"TransmitModel", "transmit", false, "pulsedTuneRampMs", "pulsedTune"},
     {"TransmitModel", "transmit", false, "tunePulsing", "pulsedTune"},
+    {"TransmitModel", "transmit", false, "pulsedTuneMinOnMs", "pulsedTune"},
     // Why the receive low-pass on chain 0's input is held, and the slice
     // holding it (rxFilterLowPassVersion 1, shared-input filters ruling (d)).
     {"RadioModel", "radio", false, "rxFilter0LowPassReason", "rxFilterLowPass"},
