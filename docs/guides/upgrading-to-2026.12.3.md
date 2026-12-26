@@ -15,7 +15,16 @@ and the ones it links to.
 A window connected to a Core that has not been updated grays out the new
 settings it cannot use there, such as ANF tuning, the CW peak filter's type,
 bandwidth and gain, watt meter correction, PA gain calibration, power limits
-and the HF-Auto buttons.
+the HF-Auto buttons, **AMP** and DX outputs that follow the band.
+
+## Check the SWL tab if equipment is wired to the output pins
+
+Ticks on the **SWL** tab of **Setup > Hardware Config > OC Outputs** now
+switch on the shortwave bands, 120 m to 11 m. They did nothing before. **If an
+amplifier or a filter is wired to these pins, check the ticks on the SWL tab
+before you use it.** On a Hermes Lite 2 with the **N2ADR** filter on, the
+board's broadcast filter (pin 7) now comes on for shortwave reception. See
+[the SWL tab](../manual/17-hardware-antennas-calibration.md#check-the-swl-tab-before-you-use-wired-equipment).
 
 ## Check your VAX transmit level
 
@@ -91,6 +100,38 @@ All of these start off.
   turn on **Allow control**. See
   [working the tuner](../manual/09-tools.md#work-the-tuner-from-nereussdr).
 
+- **AMP**, beside **TUNE**, lets the output pins you tick for an amplifier
+  switch. It is grayed out, and changes nothing, until you tick one under
+  **Amp pins**. See
+  [AMP](../manual/17-hardware-antennas-calibration.md#switch-an-amplifier-with-amp).
+- **Anvelina PRO III: DX OUT 7 to 10 can follow the band.** They start as
+  **Switch by hand**, as before. See
+  [DX outputs](../manual/17-hardware-antennas-calibration.md#let-the-anvelinas-dx-outputs-follow-the-band).
+
+<!-- LAST PASS: pulsed tune -->
+<!-- LAST PASS: processed audio check and CFC live audio -->
+
+## After a slow spell on your computer
+
+- The window no longer stays frozen after the computer was slow while the TCI
+  server was on.
+- If NereusSDR or the Core stalls for more than a quarter of a second, a press
+  of the radio's own PTT that is already over no longer keys. The waterfall
+  jumps over the missed time instead of replaying it.
+
+## On the iPhone and iPad
+
+These arrive with the app's next TestFlight build and need an updated Core.
+
+- **Power limits**: a **Limit** row under **RF Power** and **Tune Pwr** on the
+  TX panel, and both limits for every band in **Setup > Transmit > Power**.
+- **AMP** beside **TUNE** on the TX panel. The phone has no output pin page, so
+  tick the pins in NereusSDR on a computer.
+
+<!-- LAST PASS: pulsed tune -->
+
+See [operating from an iPhone](../manual/07-iphone-operate.md#limit-the-power-on-each-band).
+
 ## Read a WaveNode over USB
 
 **Tools > WaveNode…** can now read a WaveNode meter plugged in by USB. It has
@@ -151,7 +192,14 @@ test.
 - **The new key, controller, deck and CAT actions** have not been tried with
   a radio, controller, deck or CAT program.
 - **Watt meter correction** has not been tried on a radio by us. The values
-  are Yurij's (EU2AV).
+  are Yuri's (EU2AV).
+- **AMP, the DX outputs that follow the band and the shortwave output pins**
+  have not been tried on a radio or with an amplifier.
+- **The frozen window fix** has not been tried on a radio or with a real TCI
+  program, and we could not reproduce the freeze itself. **The rule for old
+  PTT presses** has not been tried on a radio.
+- **Power limits and AMP on the phone** have not been tried on a real phone or
+  radio.
 - **The HF-Auto buttons** have not been tried on a real tuner. Watch the
   tuner's own front panel.
 - **The serial port foot switch** has been tried only on a test port, not with

@@ -53,8 +53,16 @@ for bug reports and feature requests that need tracking.
   tuner), and key with a foot switch on a CAT serial port.
 - **WaveNode over USB.** Read a WaveNode meter directly. Not yet tried on a
   real meter, and the watts are not checked.
+- **Amplifiers and outputs.** An **AMP** button switches your amplifier's
+  output pin in and out, and an Anvelina PRO III's DX OUT 7 to 10 can follow
+  the band. Not yet tried on a radio. Ticks on the OC Outputs **SWL** tab now
+  switch, so check them first if equipment is wired to those pins.
 - **Small comforts.** Tune one digit with the wheel, hold a docked panel's
   width, and watch each transmit audio stage.
+- **iPhone and iPad.** Power limits and **AMP** come to the phone with the
+  app's next build. Not yet tried on a real phone or radio.
+<!-- LAST PASS: pulsed tune -->
+<!-- LAST PASS: processed audio check and CFC live audio -->
 - **Transmit audio controls that reach the air.** The VAX **TX** slider sets
   your level, and the **DEXP** noise gate lowers background noise. Read the
   [upgrade checklist](docs/guides/upgrading-to-2026.12.3.md) before you
@@ -64,7 +72,7 @@ for bug reports and feature requests that need tracking.
 - **Diversity.** **Auto null broadband noise** finds the phase and gain that
   cancel broadband noise, on radios with two synchronized antenna inputs.
 
-Thanks to Joe Torrey (WD5Y), Simo (IU3QEZ), Yurij (EU2AV) and Sigi (DH1KLM).
+Thanks to Joe Torrey (WD5Y), Simo (IU3QEZ), Yuri (EU2AV) and Sigi (DH1KLM).
 
 ## What's new in 2026.12.2
 
