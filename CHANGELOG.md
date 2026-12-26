@@ -215,6 +215,10 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - **Stop All TX** pressed just after **2-Tone**, while it was still turning
   **TUNE** or **MOX** off, left the 2-Tone button lit with nothing on the air.
   The button now goes off.
+- **Fixed on Windows:** when the computer was very short of processor time,
+  letting go of transmit could take seconds to reach the radio, and **Stop All
+  TX** too, while the receive picture kept running. The radio and an amplifier
+  stayed keyed until then. Both now go out ahead of received data.
 
 ### Radio control
 

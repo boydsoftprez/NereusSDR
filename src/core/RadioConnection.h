@@ -7,6 +7,9 @@
 // reproduced in this header.
 //
 // Modification history (NereusSDR):
+//   2026-12-26 - letPostedCallsRunBeforeNextRead, so an unkey never waits
+//                behind received packets. J.J. Boyd (KG4VCF), AI-assisted
+//                via Anthropic Claude Code.
 //   2026-12-25 - The Anvelina DX byte sent is reported (dxOutputsComposed).
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - paPowersAreNewPair, for SWR protection during a pulsed TUNE.
@@ -1111,6 +1114,11 @@ public:
     const CwWireState& cwWireState() const noexcept { return m_cwWire; }
 
 protected:
+    // onReadyRead calls this when it stopped at its packet limit with
+    // datagrams still waiting: this thread's event loop goes round, so the
+    // calls posted to it (setMox, setTrxRelay, the transmit cut) run before
+    // the next read. Nothing runs inside this call.
+    static void letPostedCallsRunBeforeNextRead();
     // Called when the applied TUNE / two-tone pair changed, to put the new
     // OC byte on the wire. The base does nothing.
     virtual void onOcTxModesChanged() {}
@@ -1186,9 +1194,9 @@ signals:
     // the emitter fires at the full frame rate; throttling is the receiver's job.
     // Design doc §4.1.
     // 2026-10-14: both protocols now emit it once per socket read, not per
-    // frame (P2 once per drain, P1 once per onReadyRead call of up to
-    // kMaxEp6DatagramsPerRead datagrams). It is an activity tick, not a
-    // frame count.
+    // frame (once per onReadyRead call, of up to kMaxDatagramsPerRead
+    // datagrams on P2 and kMaxEp6DatagramsPerRead on P1). It is an activity
+    // tick, not a frame count.
     void frameReceived();
 
     // Emitted when connectToRadio() fails to reach the Connected state.

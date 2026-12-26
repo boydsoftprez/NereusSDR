@@ -237,6 +237,11 @@
 //   2026-10-26 - CW transmit early fix wave I1: clearing the cut sends
 //                CmdTx and high priority with the restored CW state.
 //                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-26 - onReadyRead reads at most kMaxDatagramsPerRead datagrams a
+//                call and then lets the calls posted to its thread run, so
+//                an unkey never waits behind received packets.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                Claude Code.
 // =================================================================
 
 //
@@ -3910,9 +3915,10 @@ void P2RadioConnection::setTxStepAttenuation(int dB)
 
 void P2RadioConnection::onReadyRead()
 {
-    // One drain is one batch: ReceiverManager holds the stamped I/Q it
-    // queues to the DSP worker until iqBatchFinished, and frameReceived is
-    // emitted once at the end, so the drain costs one post per stream and
+    // One read is one batch (a drain, unless kMaxDatagramsPerRead ends it
+    // first): ReceiverManager holds the stamped I/Q it queues to the DSP
+    // worker until iqBatchFinished, and frameReceived is emitted once at
+    // the end, so the read costs one post per stream and
     // one to the main thread rather than one of each per packet. Samples
     // and their order per stream are unchanged.
     const bool outerDrain = !m_inIqDrain;
@@ -3932,7 +3938,13 @@ void P2RadioConnection::onReadyRead()
             emit frameReceived();
         }
     });
-    while (m_socket && m_socket->hasPendingDatagrams()) {
+    // At most kMaxDatagramsPerRead, then back to the event loop so the calls
+    // posted to this thread run (setMox, the transmit cut) and the heartbeat
+    // with them; the read notifier calls back for the rest.
+    int datagramsRead = 0;
+    while (datagramsRead < kMaxDatagramsPerRead
+           && m_socket && m_socket->hasPendingDatagrams()) {
+        ++datagramsRead;
         QNetworkDatagram datagram = m_socket->receiveDatagram();
         QByteArray data = datagram.data();
         quint16 sourcePort = datagram.senderPort();
@@ -4089,6 +4101,10 @@ void P2RadioConnection::onReadyRead()
                                   << "from" << datagram.senderAddress().toString();
             break;
         }
+    }
+    if (datagramsRead == kMaxDatagramsPerRead
+        && m_socket && m_socket->hasPendingDatagrams()) {
+        letPostedCallsRunBeforeNextRead();
     }
 }
 

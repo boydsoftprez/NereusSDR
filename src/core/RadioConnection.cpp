@@ -5,6 +5,9 @@
 // implemented from the Thetis console.cs interface specification.
 //
 // Modification history (NereusSDR):
+//   2026-12-26 - letPostedCallsRunBeforeNextRead, so an unkey never waits
+//                behind received packets. J.J. Boyd (KG4VCF), AI-assisted
+//                via Anthropic Claude Code.
 //   2026-10-27: Add approved remote CW hold/activity integration for
 //               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-27: Propose unused isolated CW bridge RED bootstrap for
@@ -24,6 +27,8 @@
 #include "P1RadioConnection.h"
 #include "P2RadioConnection.h"
 #include "LogCategories.h"
+
+#include <QAbstractEventDispatcher>
 
 #include <algorithm>
 
@@ -99,6 +104,31 @@ bool RadioConnection::cwOutputSuppressed() const noexcept
 void RadioConnection::applyRemoteRfHold()
 {
     // Concrete connections prompt their existing control-bank paths.
+}
+
+// ---------------------------------------------------------------------------
+// letPostedCallsRunBeforeNextRead (2026-12-26). NereusSDR-original.
+//
+// Returning from onReadyRead is not enough on Windows. Qt's dispatcher there
+// (QEventDispatcherWin32::processEvents, Qt 6.11.0) delivers posted calls
+// once at its top, then handles window messages until none is left, and the
+// socket's next read arrives as one of those messages for as long as
+// datagrams wait. An unkey posted while packets came faster than this thread
+// read them waited until the flood ended (8.3 s on Protocol 1, 117 s on
+// Protocol 2, measured 2026-12-26).
+//
+// interrupt() only sets a flag and wakes the thread. processEvents then
+// returns to QThread's event loop, which calls it again, and posted calls go
+// first. The socket's message, or the one that re-arms it, stays queued, so
+// the rest is read without a new arrival. On Linux and macOS a connection
+// thread's dispatcher delivers posted calls on every pass already; there this
+// costs one extra pass that does not wait.
+// ---------------------------------------------------------------------------
+void RadioConnection::letPostedCallsRunBeforeNextRead()
+{
+    if (QAbstractEventDispatcher* dispatcher = QAbstractEventDispatcher::instance()) {
+        dispatcher->interrupt();
+    }
 }
 
 void RadioConnection::clearTransmitCut()
