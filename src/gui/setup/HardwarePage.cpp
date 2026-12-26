@@ -7,6 +7,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - The amp ticks and the resets wait for a PA gain calibration;
+//                Penny Ext Control is gray with the N2ADR filter board on.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-26 - The transmit pins open again when TUNE ends. J.J. Boyd
 //                (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-26 - The TX pin actions and Penny Ext Control wait on the air as
@@ -269,6 +272,9 @@ HardwarePage::HardwarePage(RadioModel* model, QWidget* parent)
         // And a PA gain calibration that holds the amp pins off.
         connect(m_model, &RadioModel::outputAmpChanged,
                 this, &HardwarePage::applyTransmitHardwareGates);
+        // The N2ADR filter board, which keeps Penny Ext Control on.
+        connect(m_model, &RadioModel::pennyExtCtrlLockChanged,
+                this, &HardwarePage::applyTransmitHardwareGates);
     }
     applyTransmitHardwareGates();
 
@@ -515,7 +521,6 @@ void HardwarePage::applyTransmitHardwareGates()
                                                          : RadioModel::onAirReason());
     m_ocOutputsTab->setPinActionsPermitted(offered && !onAir,
                                            offered ? RadioModel::onAirReason() : notOffered);
-    m_ocOutputsTab->setPennyExtCtrlPermitted(!onAir, RadioModel::onAirReason());
     // radioHardwareVersion 14: the Anvelina DX Outputs, which the Core
     // applies to its radio at once ("ocDx" reload). No on-air rule: the
     // gateware takes byte 1397 keyed or not.
@@ -525,6 +530,12 @@ void HardwarePage::applyTransmitHardwareGates()
     // outputPinsVersion 1: the choice that lets them follow the band, which
     // waits while the radio is on the air as the TX pins do.
     const bool bandOffered = !m_remote || (link != nullptr && link->outputPinsAvailable());
+    const QString board = m_model != nullptr ? m_model->pennyExtCtrlLockedReason() : QString();
+    m_ocOutputsTab->setPennyExtCtrlPermitted(
+        bandOffered && !onAir && board.isEmpty(),
+        !bandOffered       ? IStationLink::pennyExtCtrlUnavailableReason()
+        : !board.isEmpty() ? board
+                           : RadioModel::onAirReason());
     m_ocOutputsTab->setDxModePermitted(bandOffered && !onAir,
                                        bandOffered ? RadioModel::onAirReason()
                                                    : IStationLink::outputPinsUnavailableReason());

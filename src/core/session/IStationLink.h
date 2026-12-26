@@ -929,6 +929,9 @@ public:
     virtual bool outputPinsAvailable() const { return false; }
     static QString outputPinsUnavailableReason()
     { return QStringLiteral("This Core cannot switch these outputs by band for this app. Update the Core to use it."); }
+    // An older Core saves "Penny Ext Control enabled" and does nothing with it.
+    static QString pennyExtCtrlUnavailableReason()
+    { return QStringLiteral("This Core does not use this setting. Update the Core to use it."); }
     // And the AMP button, verb "setOutputAmp" (on). The Core owns it; its
     // state comes back as radio's outputAmpInUse and outputAmpOn.
     static QString outputAmpUnavailableReason()

@@ -47,6 +47,7 @@
 #include "core/PaProfileManager.h"
 #include "core/TxChannel.h"
 #include "core/accessories/AlexAntennaFacade.h"
+#include "core/accessories/PennyLaneController.h"
 #include "core/security/ClientDeviceIdentity.h"
 #include "core/security/DeviceStore.h"
 #include "core/session/IStationLink.h"
@@ -60,6 +61,7 @@
 #include "gui/applets/TxKeyingSection.h"
 #include "gui/containers/ContainerWidget.h"
 #include "gui/setup/HardwarePage.h"
+#include "gui/setup/hardware/Hl2IoBoardTab.h"
 #include "gui/setup/hardware/OcAmpPins.h"
 #include "gui/setup/hardware/OcOutputsHfTab.h"
 #include "gui/setup/hardware/OcOutputsSwlTab.h"
@@ -225,6 +227,18 @@ QCheckBox* tick(QWidget* root, const QString& tip)
     }
     return nullptr;
 }
+
+QCheckBox* pennyBox(const QWidget& root)
+{
+    for (QCheckBox* box : root.findChildren<QCheckBox*>()) {
+        if (box->text() == QStringLiteral("Penny Ext Control enabled")) { return box; }
+    }
+    return nullptr;
+}
+
+const QString kBoardUsesThePins = QStringLiteral(
+    "The N2ADR filter board uses these pins to choose the transmit filters, so they stay on. "
+    "To use this, turn off Enable N2ADR Filter board on the HL2 I/O tab.");
 
 QPushButton* resetButton(const QWidget& root, const QString& text)
 {
@@ -567,6 +581,10 @@ private slots:
         HardwarePage page(&s.window);
         page.setTransmitSettingsPermittedAt(8, true, QString());
         auto* tab = page.findChild<OcOutputsTab*>();
+        QCheckBox* const penny = pennyBox(page);   // saved there, and not used
+        QVERIFY(!penny->isEnabled());
+        QVERIFY(OperatorWording::isPlain(penny->toolTip()));
+        QVERIFY(penny->toolTip().contains(QStringLiteral("Update the Core")));
         const QString reason = IStationLink::outputPinsUnavailableReason();
         QVERIFY(OperatorWording::isPlain(reason));
         for (QRadioButton* choice : {tab->dxByHandForTest(), tab->dxFollowBandForTest()}) {
@@ -1003,6 +1021,84 @@ private slots:
         QTRY_VERIFY(!oc.ampHeldOff());
         s.proxy.setValue(hw(QStringLiteral("oc/amp/tx/hf/pin2")), QStringLiteral("False"));
         QTRY_VERIFY(!oc.ampPin(OcMatrix::PinGroup::Hf, 1, true));
+    }
+
+    // "Penny Ext Control enabled" on a Hermes Lite 2 with the N2ADR filter
+    // board: grayed out, and an old unticked value switches nothing off.
+    void theN2adrBoardKeepsItsPins()
+    {
+        AppSettings::instance().setValue(hw(QStringLiteral("penny/extCtrlEnabled")),
+                                         QStringLiteral("False"));
+        AppSettings::instance().setValue(hw(QStringLiteral("hl2IoBoard/n2adrFilter")),
+                                         QStringLiteral("True"));
+        Bench b(HPSDRModel::HERMESLITE);
+        b.model.setBoardForTest(HPSDRHW::HermesLite);
+        b.model.ocMatrixMutable().setPin(Band::Band20m, 3, true, true);
+        HardwarePage page(&b.model);
+        page.onCurrentRadioChanged(anvelina());
+        QCheckBox* const penny = pennyBox(page);
+        auto* board = page.findChild<Hl2IoBoardTab*>();
+        QCheckBox* n2adr = nullptr;
+        for (QCheckBox* box : board->findChildren<QCheckBox*>()) {
+            if (box->text() == QStringLiteral("Enable N2ADR Filter board")) { n2adr = box; }
+        }
+        QVERIFY(n2adr && n2adr->isChecked());
+        QVERIFY(!penny->isEnabled());
+        QCOMPARE(penny->toolTip(), kBoardUsesThePins);
+        QVERIFY(OperatorWording::isPlain(kBoardUsesThePins));
+        const OcMatrix& oc = b.model.ocMatrix();
+        QCOMPARE(int(oc.maskFor(Band::Band20m, true)), 0x08);
+        n2adr->click();
+        QVERIFY(penny->isEnabled());
+        b.model.ocMatrixMutable().setPin(Band::Band20m, 3, true, true);
+        QCOMPARE(int(oc.maskFor(Band::Band20m, true)), 0);
+        penny->click();
+        QCOMPARE(int(oc.maskFor(Band::Band20m, true)), 0x08);
+        penny->click();
+        n2adr->click();
+        QVERIFY(!penny->isEnabled());
+        QCOMPARE(int(oc.maskFor(Band::Band20m, true)), 0x08);
+    }
+
+    // The Core reads a window's change at once, and on the air once it is
+    // back on receive.
+    void aRemoteWindowSwitchesTheCoresPinsOff()
+    {
+        Session s(m_securityDir.path(), this, /*coreUsesProcessSettings=*/true);
+        OcMatrix& oc = s.core.model.ocMatrixMutable();
+        oc.setPin(Band::Band20m, 3, false, true);
+        QVERIFY(s.connectWithTransmit());
+        const auto set = [&s](bool on) {
+            s.proxy.setValue(hw(QStringLiteral("penny/extCtrlEnabled")),
+                             on ? QStringLiteral("True") : QStringLiteral("False"));
+        };
+        set(false);
+        QTRY_COMPARE(int(oc.maskFor(Band::Band20m, false)), 0);
+        set(true);
+        QTRY_COMPARE(int(oc.maskFor(Band::Band20m, false)), 0x08);
+        s.core.key(true);
+        QTRY_VERIFY(s.core.model.isCoreOnAir());
+        set(false);
+        QTest::qWait(200);
+        QCOMPARE(int(oc.maskFor(Band::Band20m, false)), 0x08);
+        s.core.key(false);
+        QTRY_COMPARE(int(oc.maskFor(Band::Band20m, false)), 0);
+    }
+
+    // The window's box follows the Core's, and waits for one that reads it.
+    void theWindowsBoxFollowsTheCore()
+    {
+        Session s(m_securityDir.path(), this, /*coreUsesProcessSettings=*/false);
+        QVERIFY(s.connectWithPages());
+        HardwarePage page(&s.window);
+        page.onCurrentRadioChanged(anvelina());
+        QCheckBox* const penny = pennyBox(page);
+        QTRY_VERIFY(penny->isEnabled() && penny->isChecked());
+        penny->click();
+        QTRY_COMPARE(s.settings.value(hw(QStringLiteral("penny/extCtrlEnabled"))).toString(),
+                     QStringLiteral("False"));
+        s.settings.setValue(hw(QStringLiteral("penny/extCtrlEnabled")), QStringLiteral("True"));
+        QTRY_VERIFY(penny->isChecked());
     }
 
     // Pictures for a design review, in the black workspace look.

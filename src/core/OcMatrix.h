@@ -271,6 +271,15 @@ public:
     bool ampHeldOff() const;
     void setAmpHeldOff(bool held);
 
+    // "Penny Ext Control enabled" unticked: maskFor and dxMaskFor are 0, on
+    // receive and transmit. Hand-switched DX outputs never come from here and
+    // are left alone: Thetis-Enhanced (EU2AV) has the DX byte (netInterface.c
+    // SetOCExtraBits [@567a7ec]) but never clears it with this box.
+    // Never saved here (PennyLaneController saves the box), and load() leaves
+    // it alone. RadioModel::syncOutputPinsOff sets it.
+    bool outputsOff() const;
+    void setOutputsOff(bool off);
+
     // Shared-input filters, ruling (c) 2026-09-30: a band's index as
     // mi0bot's UpdateExtCtrl computes it, the order its HL2 receive arm
     // compares ("the filter for the high band"):
@@ -307,6 +316,7 @@ public:
 
     // ── Persistence ─────────────────────────────────────────────────────────
     void setMacAddress(const QString& mac);
+    QString macAddress() const { return m_mac; }
     void load();   // hydrate from AppSettings under hardware/<mac>/oc/...
     void save();   // persist current state to AppSettings
 
@@ -336,6 +346,7 @@ private:
     std::array<std::array<std::array<bool, 2>, kAllPinCount>, int(PinGroup::Count)> m_ampPins{};
     bool m_ampOn{false};
     bool m_ampHeldOff{false};
+    bool m_outputsOff{false};
     // Every amp tick seen during the hold; empty outside one.
     std::array<std::array<std::array<bool, 2>, kAllPinCount>, int(PinGroup::Count)> m_heldAmpPins{};
 

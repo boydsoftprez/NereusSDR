@@ -28,6 +28,12 @@ board's broadcast filter (pin 7) now comes on for shortwave reception. See
 While you transmit, the transmit pins, the amp pin boxes, the DX output
 choice and the reset buttons are now grayed out.
 
+**Check "Penny Ext Control enabled" on the same page too.** It did nothing
+before. If it is unticked, all the output pins go off after this update, on
+receive and transmit, and so does anything wired to them. Tick it to have them
+back. See
+[turn every output pin off](../manual/17-hardware-antennas-calibration.md#turn-every-output-pin-off).
+
 ## Check your VAX transmit level
 
 The **TX** slider on the **VAX** applet now sets the level of the audio you

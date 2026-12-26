@@ -13,6 +13,12 @@ now switch on the shortwave bands. If an amplifier or a filter is wired to
 them, check those ticks before you use it. A Hermes Lite 2 with the **N2ADR**
 filter on now switches pin 7 on shortwave receive.
 
+**Check "Penny Ext Control enabled".** This box, on the same **OC Outputs**
+page, did nothing before. If you unticked it at some time, all your output pins
+go off after this update, on receive and transmit, and so does anything wired
+to them, such as an amplifier, a filter or an antenna switch. Tick it again to
+have the pins back at once.
+
 **Not yet tried on real hardware.** These passed their software tests, but at
 the time of writing nobody had tried them on the equipment they are meant for:
 
@@ -261,12 +267,23 @@ the time of writing nobody had tried them on the equipment they are meant for:
   While you transmit, the transmit pins, the **TX Pin Action mapping** boxes,
   **Penny Ext Control enabled**, the amp pin boxes, the DX output choice and the
   reset buttons in Setup are grayed out. Thanks to Joe Torrey (WD5Y).
+- **Fixed:** **Penny Ext Control enabled** in **Setup > Hardware Config > OC
+  Outputs** (**Hermes Lite Control** on a Hermes Lite 2) now works. It did
+  nothing before. Untick it and output pins 1 to 7 stay off, on receive and
+  transmit, and so do DX OUT 7 to 10 while they follow the band. DX outputs you
+  switch by hand are left alone. Tick it and the pins come back at once. If you
+  unticked it before this update, your pins go off now. On a Hermes Lite 2 with
+  the **N2ADR** filter on it is grayed out and has no effect, because those pins
+  choose the transmit filters. A remote window needs an updated Core.
 - **Fixed:** output pins ticked on the **SWL** tab of **Setup > Hardware
   Config > OC Outputs** now switch on the shortwave bands, 120 m to 11 m. They
   did nothing before. If an amplifier or a filter is wired to these pins,
   check the ticks on the SWL tab before you use it. On a Hermes Lite 2 with
   the N2ADR filter board, the board's broadcast filter (pin 7) now comes on
-  for shortwave reception.
+  for shortwave reception. The receive pins follow the radio's first receiver
+  (on a Hermes Lite 2, the highest one in use), so a remote window that tunes
+  another receiver does not switch them. On transmit they follow the band you
+  transmit on.
 - If your radio is still starting up when NereusSDR opens, auto-connect
   keeps trying for 60 seconds and says it is waiting. It used to give up
   after one try. **Stop waiting**, **Disconnect** or connecting to something

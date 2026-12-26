@@ -3106,6 +3106,8 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     // held behind another's filter. Recompute at once rather than at the
     // next slice or band change.
     connect(&m_ocMatrix, &OcMatrix::changed, this, &RadioModel::syncOutputAmp);
+    connect(&m_pennyLaneController, &PennyLaneController::extCtrlEnabledChanged,
+            this, &RadioModel::syncOutputPinsOff);
     connect(this, &RadioModel::infoChanged, this, &RadioModel::syncOutputAmp);
     connect(this, &RadioModel::transmittingChanged, this, &RadioModel::syncAmpHold);
     connect(this, &RadioModel::connectionStateChanged, this, &RadioModel::syncAmpHold);
@@ -8802,6 +8804,27 @@ QString RadioModel::outputAmpUnavailableReason() const
         return onAirReason();
     }
     return {};
+}
+
+QString RadioModel::pennyExtCtrlLockedReason() const
+{
+    const QString mac = m_ocMatrix.macAddress();
+    if (!boardCapabilities().hasIoBoardHl2 || mac.isEmpty()
+        || AppSettings::instance().hardwareValue(mac, QStringLiteral("hl2IoBoard/n2adrFilter"),
+                                                 QStringLiteral("True")).toString()
+               != QStringLiteral("True")) {
+        return {};
+    }
+    return QStringLiteral("The N2ADR filter board uses these pins to choose the transmit filters, "
+                          "so they stay on. To use this, turn off Enable N2ADR Filter board on the "
+                          "HL2 I/O tab.");
+}
+
+void RadioModel::syncOutputPinsOff()
+{
+    m_ocMatrix.setOutputsOff(!m_pennyLaneController.extCtrlEnabled()
+                             && pennyExtCtrlLockedReason().isEmpty());
+    emit pennyExtCtrlLockChanged();
 }
 
 QString RadioModel::ampPinTicksHeldReason() const
@@ -39453,6 +39476,8 @@ void RadioModel::scheduleRemoteHardwareApply(const QString& key)
         reload = QStringLiteral("oc");
     } else if (rest == QLatin1String("hl2IoBoard/n2adrFilter")) {
         reload = QStringLiteral("n2adr");
+    } else if (rest == QLatin1String("penny/extCtrlEnabled")) {
+        reload = QStringLiteral("penny");
     } else if (rest.startsWith(QLatin1String("cal/Diy"), Qt::CaseInsensitive)) {
         // Home-built (DIY) sensors: display only, so they apply at once,
         // keyed or not (no on-air hold in flushRemoteHardwareApply).
@@ -39550,7 +39575,8 @@ void RadioModel::flushRemoteHardwareApply()
     // therefore reaches the radio once it is back on receive.
     if (stationOnAirRefusal(nullptr)) {
         for (const QString& held : {QStringLiteral("pa"), QStringLiteral("cal"),
-                                    QStringLiteral("oc"), QStringLiteral("n2adr")}) {
+                                    QStringLiteral("oc"), QStringLiteral("n2adr"),
+                                    QStringLiteral("penny")}) {
             if (reloads.remove(held)) {
                 m_pendingHardwareReloads.insert(held);
             }
@@ -39599,7 +39625,14 @@ void RadioModel::flushRemoteHardwareApply()
         // applies it (Hl2IoBoardTab::onN2adrToggled).
         applyN2adrPreset(m_ocMatrix, n2adrOn);
         m_ocMatrix.save();
+        syncOutputPinsOff();
         observe(QStringLiteral("n2adr"));
+    }
+    // "Penny Ext Control enabled": load() hands it to the pins.
+    if (reloads.contains(QStringLiteral("penny"))) {
+        m_pennyLaneController.setMacAddress(mac);
+        m_pennyLaneController.load();
+        observe(QStringLiteral("penny"));
     }
     // The P2 codec reads effectiveFreqCorrectionFactor() for every
     // high-priority command, so the reloaded factor goes out with the next.
@@ -39995,8 +40028,12 @@ void RadioModel::scheduleRemoteOcReload(const QString& key)
     // The Core's radio, as its capabilities named it (a remote model has
     // no connection of its own).
     const QString mac = m_lastRadioInfo.macAddress;
+    const auto under = [&](const char* rest) {
+        return key.startsWith(QStringLiteral("hardware/%1/%2").arg(mac, QLatin1String(rest)),
+                              Qt::CaseInsensitive);
+    };
     if (mac.isEmpty()
-        || !key.startsWith(QStringLiteral("hardware/%1/oc/").arg(mac), Qt::CaseInsensitive)) {
+        || !(under("oc/") || under("penny/extCtrlEnabled") || under("hl2IoBoard/n2adrFilter"))) {
         return;
     }
     if (m_remoteOcReloadTimer == nullptr) {
@@ -40012,6 +40049,8 @@ void RadioModel::scheduleRemoteOcReload(const QString& key)
             // The Anvelina DX outputs sit under the same oc/ prefix.
             m_anvelinaDxOutputs.setMacAddress(current);
             m_anvelinaDxOutputs.load();
+            m_pennyLaneController.setMacAddress(current);
+            m_pennyLaneController.load();
         });
     }
     if (!m_remoteOcReloadTimer->isActive()) {

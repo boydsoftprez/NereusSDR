@@ -38,6 +38,9 @@
 //                through this table (dxFollowsBand, dxMaskFor). Idea by Joe
 //                Torrey (WD5Y). J.J. Boyd (KG4VCF), AI-assisted via
 //                Anthropic Claude Code.
+//   2026-12-26 - Amp ticks and the resets wait while the amp pins are held,
+//                and setOutputsOff: Penny.cs ExtCtrlEnable's disabled arm.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-26 - setAmpHeldOff: the amp pins off for a time, the AMP
 //                button's choice kept. J.J. Boyd (KG4VCF), AI-assisted via
 //                Anthropic Claude Code.
@@ -202,12 +205,35 @@ void OcMatrix::setDxFollowsBand(bool on)
     emit changed();
 }
 
+bool OcMatrix::outputsOff() const
+{
+    QReadLocker locker(&m_lock);
+    return m_outputsOff;
+}
+
+void OcMatrix::setOutputsOff(bool off)
+{
+    {
+        QWriteLocker locker(&m_lock);
+        if (m_outputsOff == off) { return; }
+        m_outputsOff = off;
+    }
+    emit changed();
+}
+
 int OcMatrix::bitsFor(Band band, bool tx, bool tune, bool twoTone) const
 {
     const int b = int(band);
     // [original inline comment from Penny.cs:162] //26
     if (b < 0 || b >= kBandCount) { return 0; }
     QReadLocker locker(&m_lock);
+    // From Thetis HPSDR/Penny.cs:134-147 [v2.10.3.15] ExtCtrlEnable
+    //   if (!enable)
+    //   {
+    //       NetworkIO.SetOCBits(0);
+    //       bits = 0;
+    //   }
+    if (m_outputsOff) { return 0; }
     int bits = 0;
     for (int pin = 0; pin < kAllPinCount; ++pin) {
         if (m_pins[b][pin][tx ? 1 : 0]) { bits |= 1 << pin; }

@@ -20,6 +20,9 @@
 //                per-MAC persistence. OC bitmask logic lives in OcMatrix
 //                (Phase 3P-D Task 1). Setup UI deferred to a follow-up if
 //                Penny owners request it.
+//   2026-12-26 - The toggle reaches the pins (RadioModel::syncOutputPinsOff,
+//                OcMatrix::setOutputsOff). J.J. Boyd (KG4VCF), AI-assisted
+//                via Anthropic Claude Code.
 // =================================================================
 //
 // === Verbatim Thetis Console/HPSDR/Penny.cs header (lines 1-22) ===
@@ -119,8 +122,8 @@ namespace NereusSDR {
 //
 // Thetis default: penny_ext_ctrl_enabled = true  [console.cs:14899]
 //
-// NereusSDR: protocol wire-up (Penny.ExtCtrlEnable / NetworkIO.SetOCBits)
-// deferred to the codec layer, which composes OcMatrix + this toggle.
+// NereusSDR: RadioModel::syncOutputPinsOff hands the toggle to OcMatrix,
+// whose masks both protocols send.
 class NEREUS_CORE_EXPORT PennyLaneController : public QObject {
     Q_OBJECT
 

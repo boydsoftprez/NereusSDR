@@ -5177,6 +5177,13 @@ public:
     // are not. outputAmpChanged says when. The Core refuses a remote
     // window's change with the same words.
     QString ampPinTicksHeldReason() const;
+
+    // Why "Penny Ext Control enabled" cannot be changed: on a Hermes Lite 2
+    // with the N2ADR filter on, the pins choose the transmit filters and stay
+    // on whatever the box says. Empty when it can.
+    QString pennyExtCtrlLockedReason() const;
+    // Hands the box to the output pins; after either setting changes.
+    void syncOutputPinsOff();
     // Power limits: the most the RF Power slider (`tune` false) or the Tune
     // slider (`tune` true) can send on each band, 0 to 100, 100 off. They
     // only lower power. Read them with TransmitModel::limitPowerForBand and
@@ -5553,6 +5560,7 @@ signals:
     void powerLimitRefused(const QString& reason);
     /// The AMP button, its amp pins or whether it can be switched changed.
     void outputAmpChanged();
+    void pennyExtCtrlLockChanged();
     /// Remote window: the Core did not switch it.
     void outputAmpRefused(const QString& reason);
     // Remote window: the Core refused a start this window sent.

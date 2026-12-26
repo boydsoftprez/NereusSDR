@@ -1257,6 +1257,8 @@ void Hl2IoBoardTab::applyN2adrMatrix(bool checked)
     }
     // Persist whichever state we just composed (cleared or populated).
     oc.save();
+    // An unticked Penny Ext Control counts only without the filter board.
+    m_model->syncOutputPinsOff();
 }
 
 void Hl2IoBoardTab::setTransmitPermitted(bool permitted, const QString& reason)

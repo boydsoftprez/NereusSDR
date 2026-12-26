@@ -187,7 +187,8 @@ OcOutputsHfTab::OcOutputsHfTab(RadioModel* model, OcMatrix* ocMatrix,
         auto* row = new QHBoxLayout();
 
         m_pennyExtCtrl = new QCheckBox(tr("Penny Ext Control enabled"), this);
-        m_pennyExtCtrl->setToolTip(tr("Enable the Penelope/Hermes open-collector external control outputs"));
+        m_pennyExtCtrl->setToolTip(tr("Off, output pins 1 to 7 stay off on receive and transmit, and so do "
+                                      "DX OUT 7 to 10 while they follow the band."));
         row->addWidget(m_pennyExtCtrl);
 
         auto* n2adrHint = new QLabel(
