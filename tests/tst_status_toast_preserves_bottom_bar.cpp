@@ -29,6 +29,9 @@
 #include <QtTest/QtTest>
 
 #include <QLabel>
+#include <QLayout>
+#include <QPushButton>
+#include <QSignalSpy>
 #include <QMouseEvent>
 #include <QStatusBar>
 
@@ -59,7 +62,78 @@ private:
         return sb;
     }
 
+    // What the wrapped words and the button need at the toast's width.
+    static int neededHeight(const StatusToast& toast)
+    {
+        auto* words = toast.findChild<QLabel*>();
+        auto* button = toast.findChild<QPushButton*>();
+        const QMargins edge = toast.layout()->contentsMargins();
+        int inner = toast.width() - edge.left() - edge.right();
+        int tallest = 0;
+        if (button != nullptr && !button->isHidden()) {
+            inner -= button->width() + toast.layout()->spacing();
+            tallest = button->sizeHint().height();
+        }
+        tallest = qMax(tallest, words->heightForWidth(inner));
+        return tallest + edge.top() + edge.bottom();
+    }
+
 private slots:
+
+    // Every message with a button, as MainWindow raises it: shown first, its
+    // button after. As tall as its words need, then and later, whatever
+    // resizes it from outside.
+    void a_toast_is_as_tall_as_its_words_and_button_need_data()
+    {
+        QTest::addColumn<QString>("words");
+        QTest::addColumn<QString>("button");
+        QTest::newRow("Stop waiting, one line") << u"Waiting for G2."_s << u"Stop waiting"_s;
+        QTest::newRow("Stop waiting, long name")
+            << u"Waiting for Shack radio in the back room to answer. It connects when the radio is ready."_s
+            << u"Stop waiting"_s;
+        QTest::newRow("Undo, shortest") << u"Removed 1 expired entry"_s << u"Undo"_s;
+        QTest::newRow("Return") << u"Moved to 14.074 MHz for a spot"_s << u"Return"_s;
+        QTest::newRow("Take transmit, longest")
+            << u"A program asked to transmit, but nothing is going out because this window does not have "
+               "transmit. JJ's iPhone in the living room has transmit. Ask for it with Take transmit, or "
+               "wait until that device gives it up."_s
+            << u"Take transmit"_s;
+    }
+
+    void a_toast_is_as_tall_as_its_words_and_button_need()
+    {
+        QFETCH(QString, words);
+        QFETCH(QString, button);
+        StatusToast toast(words, ToastSeverity::Info, StatusToast::kUntilClosed);
+        toast.setAttribute(Qt::WA_DeleteOnClose, false);
+        toast.show();
+        QCoreApplication::processEvents();
+        // By name: across the GUI DLL a signal's address is MinGW's thunk.
+        QSignalSpy taller(&toast, SIGNAL(heightChanged()));
+        const int before = toast.height();
+        toast.setAction(button, [] {});
+        QCoreApplication::processEvents();
+        QVERIFY(toast.findChild<QPushButton*>()->isVisible());
+        QCOMPARE(toast.width(), 380);
+        QCOMPARE(toast.height(), neededHeight(toast));
+        QCOMPARE(taller.count() > 0, toast.height() != before);
+
+        // A window manager, or a script, that makes it 869 tall.
+        toast.resize(380, 869);
+        QCoreApplication::processEvents();
+        QCOMPARE(toast.height(), neededHeight(toast));
+
+        // Other words or another button on the same toast.
+        auto* label = toast.findChild<QLabel*>();
+        for (const QString& text : {u"Short."_s, words + u' ' + words, words}) {
+            label->setText(text);
+            QCoreApplication::processEvents();
+            QCOMPARE(toast.height(), neededHeight(toast));
+        }
+        toast.setAction(u"Stop waiting for this radio"_s, [] {});
+        QCoreApplication::processEvents();
+        QCOMPARE(toast.height(), neededHeight(toast));
+    }
 
     // ── 1. The root cause, pinned ────────────────────────────────────────
     //

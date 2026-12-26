@@ -18645,6 +18645,8 @@ StatusToast* MainWindow::showToast(const QString& message,
         });
         restackToasts();
     });
+    // Its button comes after it shows, and may make it taller.
+    connect(toast, &StatusToast::heightChanged, this, &MainWindow::restackToasts);
     m_toasts.append(toast);
     toast->show();
     restackToasts();

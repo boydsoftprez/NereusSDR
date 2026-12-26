@@ -31,6 +31,8 @@
 //   2026-11-06 setAction: a toast may carry one button, for the band stack's
 //              Undo. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
 //              Code.
+//   2026-12-26 The height is fixed to what the words and the button need.
+//              J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 //
 // no-port-check: NereusSDR-original
@@ -94,11 +96,20 @@ public:
     /// Pressing it runs `action` and closes the toast.
     void setAction(const QString& label, std::function<void()> action);
 
+signals:
+    /// Its words, its button or their font changed how tall it is.
+    void heightChanged();
+
 protected:
+    bool event(QEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
     void paintEvent(QPaintEvent* event) override;
 
 private:
+    // As tall as the wrapped words and the button need, and nothing else may
+    // make it another height.
+    void fitHeight();
+
     QString m_message;
     QTimer  m_dismissTimer;
     QPushButton* m_actionButton{nullptr};

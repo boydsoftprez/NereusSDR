@@ -206,7 +206,8 @@ The states release 2026.12.3 added are at the end of `PreviewScenes.cpp`
 (`appendReleaseScenes()`): `dialog-remote-setup-*--older-core` (a Core that
 lacks the setting), the PA gain calibration, power limits, pulsed TUNE, stage lights,
 WaveNode, HF-Auto, and the window scenes `flag-tab--dsp-cw-look`,
-`flag-digit-wheel-look`, `toast-startup-wait`, `container-text-items` and
+`flag-digit-wheel-look`, `toast-startup-wait`, `toast-take-transmit`,
+`toast-undo`, `container-text-items` and
 `strip-keep-width--*`. Each poses a radio model of its own; nothing connects,
 keys or opens a device.
 

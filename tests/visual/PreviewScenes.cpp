@@ -14478,30 +14478,40 @@ void appendReleaseWindowScenes(QVector<Scene>& scenes)
         if (ctx.failure.isEmpty()) { captureWindow(ctx, QStringLiteral("flag-digit-wheel-look")); }
         VfoWidget::setWheelTunesDigits(false);
     }, true});
-    // At startup, waiting for the saved radio.
-    scenes.append({QStringLiteral("toast-startup-wait"), QStringLiteral("2v"), false, [](SceneContext& ctx) {
-        runPopupScene(ctx, [](SceneContext& c) {
-            auto* segment = c.window->findChild<ConnectionSegment*>();
-            if (segment == nullptr) {
-                c.failure = QStringLiteral("no connection segment");
-                return;
-            }
-            segment->setStartupWaitText(QStringLiteral("Waiting for the radio"));
-            shootToast<StatusToast>(c, QStringLiteral("toast-startup-wait"),
-                QStringLiteral("MainWindow::setStartupRadioWaitText's words and its Stop waiting button; "
-                               "no radio is looked for"), [&c] {
-                    auto* toast = new StatusToast(
-                        QStringLiteral("Waiting for Shack radio to answer. It connects when the radio is ready."),
-                        ToastSeverity::Info, StatusToast::kUntilClosed, c.window);
-                    toast->setAction(QStringLiteral("Stop waiting"), [] {});
-                    toast->adjustSize();
-                    toast->move(c.window->mapToGlobal(c.window->rect().bottomRight())
-                                - QPoint(toast->width() + 16, toast->height() + 60));
-                    toast->show();
-                });
-            segment->setStartupWaitText({});
-        });
-    }});
+    // Messages with a button, in the order the window raises them: shown,
+    // then the button. The startup wait, the longest and the shortest.
+    const struct { const char* name; const char* words; const char* button; } buttoned[] = {
+        {"toast-startup-wait", "Waiting for Shack radio to answer. It connects when the radio is ready.",
+         "Stop waiting"},
+        {"toast-take-transmit", "A program asked to transmit, but nothing is going out because this window does "
+         "not have transmit. Shack PC has transmit.", "Take transmit"},
+        {"toast-undo", "Removed 1 expired entry", "Undo"}};
+    for (const auto& t : buttoned) {
+        const QString name = QString::fromLatin1(t.name);
+        scenes.append({name, QStringLiteral("2v"), false,
+                       [name, words = QString::fromLatin1(t.words),
+                        button = QString::fromLatin1(t.button)](SceneContext& ctx) {
+            runPopupScene(ctx, [&](SceneContext& c) {
+                auto* segment = c.window->findChild<ConnectionSegment*>();
+                if (segment == nullptr) {
+                    c.failure = QStringLiteral("no connection segment");
+                    return;
+                }
+                const bool startup = name == QStringLiteral("toast-startup-wait");
+                if (startup) { segment->setStartupWaitText(QStringLiteral("Waiting for the radio")); }
+                shootToast<StatusToast>(c, name,
+                    QStringLiteral("the window's words and button, raised in its order; no radio is looked for"),
+                    [&] {
+                        auto* toast = new StatusToast(words, ToastSeverity::Info, StatusToast::kUntilClosed, c.window);
+                        toast->show();
+                        toast->setAction(button, [] {});
+                        toast->move(c.window->mapToGlobal(c.window->rect().bottomRight())
+                                    - QPoint(toast->width() + 16, toast->height() + 60));
+                    });
+                if (startup) { segment->setStartupWaitText({}); }
+            });
+        }});
+    }
     // Text, Text box and Filter display in containers, then the editor on each.
     scenes.append({QStringLiteral("container-text-items"), QStringLiteral("2v"), false, [](SceneContext& ctx) {
         const QString name = QStringLiteral("container-text-items");
