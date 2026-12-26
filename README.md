@@ -38,6 +38,7 @@ together, from the first connection to shared stations, digital modes and
 accessories. Join Discord for questions and discussion; use GitHub Issues
 for bug reports and feature requests that need tracking.
 
+<!-- RELEASE DAY: the heading below becomes "What's new in 2026.12.3" and its first line "2026.12.3 adds:". -->
 ## Coming in 2026.12.3
 
 2026.12.3 is not released yet. It adds:
@@ -94,6 +95,7 @@ Thanks to Joe Torrey (WD5Y), Simo (IU3QEZ), Yuri (EU2AV) and Sigi (DH1KLM).
   to reduce clicks. During rapid tuning, Roundtable refreshes **Earlier Turns**
   once you stop turning the dial.
 
+<!-- RELEASE DAY: 2026.12.2 on the next line becomes 2026.12.3. -->
 **Current desktop and Core release is 2026.12.2.** Get the packages from
 [GitHub Releases](https://github.com/boydsoftprez/NereusSDR/releases).
 Update both ends together. See the [release notes](CHANGELOG.md) for

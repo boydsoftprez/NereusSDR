@@ -13,14 +13,42 @@ amplifier or a filter is wired to them, check those ticks before you use it. A
 Hermes Lite 2 with the **N2ADR** filter on now switches pin 7 on shortwave
 receive.
 
-**Not yet tried on real hardware.** PA Gain Calibration has run only against a
-simulated radio. The HF-Auto buttons have not been tried on a real tuner, or
-the serial port foot switch on a real port. Pulsed tune has not been keyed
-into a dummy load or an antenna. **AMP**, DX OUT 7 to 10 following the band,
-the shortwave output pins, the frozen window fix, the rule for old PTT presses
-and the new controls on the phone have not been tried on a radio either. TX
-Audio Check has not been tried on a real radio or by ear, nor the CFC spectrum
-on a radio.
+**Not yet tried on real hardware.** These passed their software tests, but at
+the time of writing nobody had tried them on the equipment they are meant for:
+
+- **PA gain calibration** has run only against a simulated radio. No real
+  radio has been keyed by it. Use a dummy load, watch your own wattmeter and
+  be ready to press **Stop**.
+- **The VAX TX slider and the noise gate** have not been tried on a radio or
+  by ear. The gate has also not been tried with a remote microphone, VAX or a
+  recording.
+- **ANF settings and the CW peak filter** have not been tried on a radio or
+  by ear.
+- **The new key, controller, deck and CAT actions** have not been tried with
+  a radio, controller, deck or CAT program.
+- **Watt meter correction** has not been tried on a radio by us. The values
+  are Yuri's (EU2AV).
+- **Power limits** have not been tried on a radio.
+- **Pulsed tune** has not been keyed into a dummy load or an antenna.
+- **AMP, the DX outputs that follow the band and the shortwave output pins**
+  have not been tried on a radio or with an amplifier.
+- **TX Audio Check** has not been tried on a real radio or by ear. **The CFC
+  spectrum** has not been tried on a radio.
+- **The frozen window fix** has not been tried on a radio or with a real TCI
+  program, and we could not reproduce the freeze itself. **The rule for old
+  PTT presses** has not been tried on a radio.
+- **The HF-Auto buttons** have not been tried on a real tuner. Watch the
+  tuner's own front panel.
+- **WaveNode over USB** has not been tried on a real meter, and its watts have
+  not been checked.
+- **The serial port foot switch** has been tried only on a test port, not with
+  a real serial port or switch.
+- **Waiting for a radio that is starting up**, and asking a typed-in radio
+  what it is, have been tried only against a simulated radio, and not against
+  a Protocol 2 one.
+- **The new controls on the iPhone and iPad** have not been tried on a real
+  phone or radio.
+- **macOS and Linux:** the new screens had been tried only on Windows.
 
 ### WDSP 2.2.0
 
@@ -50,9 +78,8 @@ on a radio.
   ANF has always run, so nothing sounds different until you move one. A
   remote window can set them once its Core is updated.
   ([#785](https://github.com/boydsoftprez/NereusSDR/issues/785))
-- The **speaker volume** starts at 50% the first time you run NereusSDR. It
-  started at 100%. A volume you have already set is kept. Thanks to Joe
-  Torrey (WD5Y).
+- The **speaker volume** starts at 50% on a new installation. It started at
+  100%. If you are upgrading, yours is kept. Thanks to Joe Torrey (WD5Y).
 - The ANF tab in Setup → DSP → NR/ANF is headed **Automatic Notch Filter**.
   It said Adaptive Noise Filter.
 - In Setup → DSP → NR/ANF, the number beside each slider follows a change
@@ -105,7 +132,8 @@ on a radio.
   Pwr** slider and choose **Limit** to set the most it can send on the band you
   are on. A red mark on the slider shows where the limit is. **Setup > Transmit >
   Power** lists both limits for every band. A limit only lowers power, and
-  every band starts with none. A remote window sets the Core's limits; an
+  every band starts with none. TUNE and 2-Tone on **Use Fixed Drive** ignore
+  them. A remote window with permission to transmit sets the Core's limits; an
   older Core needs an update first.
 <!-- LAST PASS: pulsed tune -->
 
@@ -129,12 +157,12 @@ on a radio.
   Joe Torrey (WD5Y).
 - **DEXP**, the noise gate, now lowers the background noise you transmit
   between words. It only moved its meter before. While it is on, your voice
-  goes out up to about 60 ms later at the standard Look Ahead setting. DIGU,
+  goes out up to about 62 ms later at the standard Look Ahead setting. DIGU,
   DIGL, DRM and RADE are not gated. Thanks to Joe Torrey (WD5Y).
 - **PA Gain Calibration** on Setup → PA → PA Gain sets the PA gain and the
   drive-step values of the bands you tick, into a dummy load. The first **Go**
-  on a band keys the 10 W to 90 W steps, starting low, and the second keys Max
-  Power. Each step has its own power limit, and the run unkeys and stops on
+  on a band keys the 10 W to 90 W steps, starting low, and the second keys the
+  radio's rated power. Each step has its own power limit, and the run unkeys and stops on
   high SWR, too much power, no power, or power that disappears. The results go
   into a new profile, never the one you started from. **It has not yet been run
   on a real radio.** Thanks to Simo (IU3QEZ).
@@ -143,7 +171,9 @@ on a radio.
   away, loses permission, or another device takes transmit. It needs an
   updated Core. Pressing MOX, TUNE, PTT or a key also ends the run without
   transmitting. Before it starts, it names the antenna port that needs the
-  dummy load. Esc stops it from any NereusSDR window. While it runs, the
+  dummy load. Esc in any NereusSDR window on the computer that started the run stops it, and
+  so does leaving the PA Gain page. Before you start, take an automatic tuner
+  out of line or turn off HF-Auto's **Follow my transmit frequency**. While it runs, the
   **Tune Pwr** number is the power in use.
 - **Copy Bands** on the same page copies the bands you choose from another PA
   profile into the active one. Thanks to Simo (IU3QEZ).
@@ -198,7 +228,7 @@ on a radio.
   bands each output is on for, separately for receive and transmit, beside
   pins 1 to 7. They start as **Switch by hand**, as before, and changing the
   choice keeps your switches and your ticks. A remote window needs an updated
-  Core. Thanks to Joe Torrey (WD5Y) and Yurij (EU2AV).
+  Core. Thanks to Joe Torrey (WD5Y) and Yuri (EU2AV).
 - **AMP**, a new button beside **TUNE** on the transmit panel, decides whether
   the output pins you use to key an amplifier may switch. Tick those pins
   under **Amp pins** in **Setup > Hardware Config > OC Outputs**, for receive
@@ -206,7 +236,8 @@ on a radio.
   changes. It starts off, and only you turn it on: TUNE never changes it. It
   waits while you transmit. It works on amplifiers keyed from an
   open-collector pin, not from the PTT output jack or the network. A remote
-  window needs an updated Core. Thanks to Joe Torrey (WD5Y).
+  window needs an updated Core. The output pin boxes and reset buttons in Setup
+  are locked while you transmit. Thanks to Joe Torrey (WD5Y).
 - **Fixed:** output pins ticked on the **SWL** tab of **Setup > Hardware
   Config > OC Outputs** now switch on the shortwave bands, 120 m to 11 m. They
   did nothing before. If an amplifier or a filter is wired to these pins,

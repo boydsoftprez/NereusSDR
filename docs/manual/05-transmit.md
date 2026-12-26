@@ -105,13 +105,15 @@ but the power sent stops at the mark, and the number shows what is sent. A
 new limit on the transmit band takes effect at once, on the air too.
 
 **File > Settings... > Transmit > Power** lists both limits for every band
-under **Power Limits**. In a remote window these are the Core's limits. A
-Core that has not been updated grays them out with the reason. There is no
+under **Power Limits**. In a remote window these are the Core's limits,
+and changing them needs permission to transmit. A Core that has not been
+updated grays them out with the reason. There is no
 limit for a frequency outside the listed bands.
 
 Which limit applies to TUNE and 2-Tone follows their drive source. **Use
 Drive Slider** takes the RF Power limit, **Use Tune Slider** takes the Tune
-limit, and **Use Fixed Drive** takes neither. During a PA gain calibration
+limit, and **Use Fixed Drive** takes neither, so TUNE and 2-Tone on fixed
+drive ignore the limits. During a PA gain calibration
 the Tune limits cannot be set.
 
 ## Choose the TUNE drive source and transmit attenuation
@@ -286,8 +288,7 @@ link-loss event.
 
 Figure 4. The TX applet while receiving: **RF Power** (1), **Tune Pwr** (2), **TUNE** (3), **MOX** (4), monitor output and volume (5), processing (6), profile selector (7), and **TX BW** (8). Neither MOX nor TUNE is keyed in this capture. The displayed values are not recommended starting levels.
 
-**AMP**, beside **TUNE** on radios with output pins, lets the pins you ticked
-for an amplifier switch. It keys nothing. It is not in the capture above; see
+**AMP**, beside **TUNE**, lets the pins you ticked for an amplifier switch. It keys nothing. It is not in the capture above; see
 [Switch an amplifier with AMP](17-hardware-antennas-calibration.md#switch-an-amplifier-with-amp).
 
 <!-- LAST PASS: pulsed tune -->

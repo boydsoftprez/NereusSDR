@@ -182,7 +182,7 @@ The **TX panel** has **RF Power** and **Tune Pwr** sliders, in the radio's own u
 
 ### Limit the power on each band
 
-The **Limit** row under the two sliders is for the band you transmit on. Its **RF** and **Tune** buttons offer **Off**, **At the slider's place** and a list of numbers; a red mark on the slider shows the limit, and the number stops there. **Setup > Transmit > Power** lists both limits for every band, where you can pick or type one. A limit only lowers power, and every band starts with none. The limits belong to the Core, so they apply to every window and device. An older Core grays them out and says to update it. See [how limits work](05-transmit.md#limit-the-power-on-each-band).
+The **Limit** row under the two sliders is for the band you transmit on. Its **RF** and **Tune** buttons offer **Off**, **At the slider's place** and a list of numbers; a red mark on the slider shows the limit, and the number stops there. **Setup > Transmit > Power** lists both limits for every band, where you can pick or type one. A limit only lowers power, and every band starts with none. The limits belong to the Core, so they apply to every window and device, and changing them needs permission to transmit. An older Core grays them out and says to update it. See [how limits work](05-transmit.md#limit-the-power-on-each-band).
 
 ### Switch your amplifier with AMP
 
