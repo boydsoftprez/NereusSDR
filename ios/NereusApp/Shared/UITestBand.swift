@@ -487,6 +487,7 @@ enum UITestBand {
                 let values: [LinkMessage.PropertyEntry]? = invoke.verb == "tx.key"
                     ? [.init(name: "epoch", value: .i64(1))] : nil
                 Task { @MainActor [weak reports] in
+                    freshReadings?.cancel()
                     if let reports {
                         let now = Int64(Date().timeIntervalSince1970 * 1000)
                         // The room can end before the unkey acknowledgement.
@@ -497,6 +498,7 @@ enum UITestBand {
                             .filter { keyed || $0.id != "turn:12" }
                         reports.apply(.init(stream: RoundtableModel.frequencyStreamPrefix + roundtableRoomId,
                                             generation: 1, reset: true, upserts: records, removes: []))
+                        if keyed { sendFreshReadings(of: records, to: reports) }
                     }
                     await commands.handle(.message(.commandResult(.init(verb: invoke.verb, id: invoke.id,
                                                                         accepted: true, reason: "",
@@ -522,6 +524,35 @@ enum UITestBand {
         settings.handle(.message(.settingsSnapshot(.init(properties: takesRegion
             ? [.init(name: regionSetting, value: .utf8(regionAtStart))] : []))))
         Task { await commands.handle(.stateChanged(.ready)) }
+    }
+
+    /// The listeners' readings of our transmission, once a second while PTT
+    /// is down.
+    @MainActor
+    private static var freshReadings: Task<Void, Never>?
+
+    /// Sends the keyed room's readings again each second with the time they
+    /// are taken, as a real Core does (RoundtableClient::kReadingIntervalMs).
+    /// The app drops a reading older than 20 s, so one sent only as PTT went
+    /// down was gone before a slow test let go.
+    @MainActor
+    private static func sendFreshReadings(of records: [LinkMessage.RecordBatch.Record],
+                                          to reports: RecordStreamClient) {
+        let readings = records.filter { $0.fields["record"] == .string("reading") }
+        freshReadings = Task { @MainActor [weak reports] in
+            while true {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled, let reports else { return }
+                let now = Double(Int64(Date().timeIntervalSince1970 * 1000))
+                let fresh = readings.map { original in
+                    var record = original
+                    record.fields["t"] = .number(now)
+                    return record
+                }
+                reports.apply(.init(stream: RoundtableModel.frequencyStreamPrefix + roundtableRoomId,
+                                    generation: 1, reset: false, upserts: fresh, removes: []))
+            }
+        }
     }
 
     /// The document's new region, sent as the Core sends a change.

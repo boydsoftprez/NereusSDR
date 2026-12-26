@@ -191,6 +191,8 @@ struct TakeTransmitButton: View {
     /// take that did not start (transmit changing hands) leaves it up,
     /// with the reason it shows.
     var then: () -> Void = {}
+    /// Larger with the TX panel's own words at a large text size; 1 elsewhere.
+    @Environment(\.panelTextScale) private var textScale
 
     static let title = "Take transmit"
 
@@ -225,7 +227,7 @@ struct TakeTransmitButton: View {
                     }
                     Text(Self.title)
                 }
-                .font(.system(size: 13, weight: .bold))
+                .font(.system(size: 13 * textScale, weight: .bold))
                 .foregroundStyle(workspaceForeground(look))
                 .padding(.horizontal, 12)
                 .frame(minHeight: 32)
@@ -238,7 +240,7 @@ struct TakeTransmitButton: View {
             .accessibilityIdentifier(identifier)
             if let why = Self.reason(take) {
                 Text(why)
-                    .font(.system(size: 12))
+                    .font(.system(size: 12 * textScale))
                     .foregroundStyle(ChromeColours.textDim)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier(identifier + "Unavailable")
