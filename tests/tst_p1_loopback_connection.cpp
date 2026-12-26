@@ -1492,16 +1492,21 @@ private slots:
             fake.stop();
         }
         {
-            // A radio that never answers: the connect times out (2 s).
+            // A radio that hears the start and never sends: the connect times
+            // out (2 s).
             P1FakeRadio fake;
+            fake.setAutoStreamEnabled(false);
             fake.start();
-            fake.goSilent();
             P1RadioConnection conn;
             conn.init();
             QSignalSpy failed(&conn, &P1RadioConnection::connectFailed);
             conn.connectToRadio(makeInfo(fake));
             QVERIFY(conn.ep2SenderRunningForTest());
+            QTest::qWait(100);
+            const int stops = fake.metisStopCount();
             QVERIFY(failed.wait(5000));
+            // The radio was started, so it is stopped: it is free for the next try.
+            QTRY_COMPARE(fake.metisStopCount(), stops + 1);
             QCOMPARE(conn.state(), ConnectionState::Disconnected);
             QVERIFY(!conn.ep2SenderRunningForTest());
             QCOMPARE(conn.ep2BytesUnrecordedForTest(), qint64(0));

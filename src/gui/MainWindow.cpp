@@ -24994,7 +24994,9 @@ void MainWindow::updateRadioWaitPrompt()
     if (!m_titleBar || !m_radioModel->ownsLocalDsp()) { return; }
     const bool waits = !m_startupWaitText.isEmpty()
         || (m_radioModel->isRadioLinkDown() && !m_radioModel->stationRadioWaiting().isEmpty());
-    m_titleBar->connectionSegment()->setStartupWaitText(waits ? tr("Waiting for radio") : QString());
+    const QString text = waits ? tr("Waiting for radio") : QString();
+    m_titleBar->connectionSegment()->setStartupWaitText(text);
+    if (m_stationBlock) { m_stationBlock->setPlaceholder(text); }
 }
 
 void MainWindow::connectStartupRadio(const RadioInfo& info)

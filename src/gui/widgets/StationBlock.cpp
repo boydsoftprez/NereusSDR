@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original compact station presentation.
 // 2026-10-02 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+// 2026-12-26 setPlaceholder: the block says when a radio is waited for.
+//            J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // src/gui/widgets/StationBlock.cpp
 #include "StationBlock.h"
 
@@ -78,8 +80,14 @@ void StationBlock::setRadioName(const QString& name)
     if (name.isEmpty()) {
         setHardwareLine(QString(), QString());
     }
-    m_label->setText(name.isEmpty() ? QStringLiteral("Click to connect") : name);
     applyStyle();
+    updateElision();
+}
+
+void StationBlock::setPlaceholder(const QString& text)
+{
+    if (m_placeholder == text) { return; }
+    m_placeholder = text;
     updateElision();
 }
 
@@ -124,7 +132,8 @@ void StationBlock::updateElision()
         label->setText(label->fontMetrics().elidedText(text, Qt::ElideRight, available));
         label->setToolTip(text);
     };
-    set(m_label, m_radioName.isEmpty() ? QStringLiteral("Click to connect") : m_radioName);
+    set(m_label, !m_radioName.isEmpty() ? m_radioName
+        : !m_placeholder.isEmpty() ? m_placeholder : QStringLiteral("Click to connect"));
     set(m_hardwareLabel, m_hardwareLine); set(m_audioLabel, m_audioLine);
 }
 void StationBlock::resizeEvent(QResizeEvent* event)
