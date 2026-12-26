@@ -55,6 +55,7 @@
 #include <optional>
 #include "models/RadioModel.h"
 #include "core/AudioEngine.h"
+#include "core/EventBacklog.h"
 #include "core/RadioConnection.h"
 #include "gui/setup/SoundSystemLine.h"
 
@@ -336,14 +337,17 @@ NetworkDiagnosticsDialog::NetworkDiagnosticsDialog(RadioModel* model,
 
         // (PSU / supplyVoltsChanged wiring removed — see addRow note above.)
 
-        connect(conn, &RadioConnection::userAdc0Changed,
-                this, [this](float volts) {
+        // 2026-12-25: a sagging supply can send this on many status frames;
+        // only the newest value waits for the window.
+        const auto paVolts = makeLatestValue<float>(this, [this](float volts) {
                     m_lastUserAdc0Volts = volts;
                     if (m_paVoltLabel) {
                         m_paVoltLabel->setText(
                             QString::asprintf("%.2f V", static_cast<double>(volts)));
                     }
                 });
+        connect(conn, &RadioConnection::userAdc0Changed, this,
+                [paVolts](float volts) { paVolts->push(volts); }, Qt::DirectConnection);
     }
 
     if (m_audio) {

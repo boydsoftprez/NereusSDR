@@ -961,6 +961,100 @@ private slots:
         QVERIFY(released.count() >= 1);
     }
 
+    // TX Audio Check: any key pressed during it is refused and says how to
+    // stop it, once per press, and the check stays on.
+    void audioCheck_saysWhyForEveryKey()
+    {
+        MoxController ctrl;
+        makeSync(ctrl);
+        ctrl.onModeChanged(DSPMode::USB);
+        ctrl.setCwBreakInMode(CwBreakInMode::Semi);
+        QVERIFY(ctrl.setAudioCheckBlocked(true));
+        QSignalSpy rejected(&ctrl, &MoxController::moxRejected);
+        const auto told = [&] {
+            drain();
+            const bool once = rejected.count() == 1
+                && rejected.first().first().toString().contains(QStringLiteral("turn it off in the TX Equalizer"));
+            rejected.clear();
+            return once && !ctrl.isMox() && ctrl.state() == MoxState::Rx;
+        };
+        micFrames(ctrl, true);
+        QVERIFY(told());
+        micFrames(ctrl, false);
+        QCOMPARE(rejected.count(), 0);
+        micFrames(ctrl, true);
+        QVERIFY(told());
+        micFrames(ctrl, false);
+        ctrl.onCatPtt(true);
+        QVERIFY(told());
+        ctrl.onCatPtt(false);
+        ctrl.onTciPtt(true);
+        QVERIFY(told());
+        ctrl.onTciPtt(false);
+        ctrl.setMox(true);
+        QVERIFY(told());
+        ctrl.onModeChanged(DSPMode::CWU);
+        ctrl.setCwModeActive(true);
+        ctrl.onCwPtt(true);
+        QVERIFY(told());
+        ctrl.onCwPtt(false);
+        QVERIFY(ctrl.setAudioCheckBlocked(false));
+
+        // The other blocks stay silent for the mic, as before.
+        ctrl.setCwModeActive(false);
+        ctrl.onModeChanged(DSPMode::USB);
+        ctrl.setTxInhibited(true);
+        micFrames(ctrl, true);
+        QCOMPARE(rejected.count(), 0);
+        QVERIFY(!ctrl.isMox());
+    }
+
+    // A key pressed during the check and still held when it is turned off
+    // keys on the radio's next PTT report (at most 200 ms on either
+    // protocol). The serial line reports only its changes, so the radio's
+    // report, mic PTT up, is what picks a held serial PTT up.
+    void audioCheck_heldKeyKeysOnceTheCheckIsOff_data()
+    {
+        QTest::addColumn<bool>("serial");
+        QTest::newRow("radio mic PTT") << false;
+        QTest::newRow("serial CW PTT") << true;
+    }
+
+    void audioCheck_heldKeyKeysOnceTheCheckIsOff()
+    {
+        QFETCH(bool, serial);
+        MoxController ctrl;
+        makeSync(ctrl);
+        ctrl.onModeChanged(serial ? DSPMode::CWU : DSPMode::USB);
+        ctrl.setCwModeActive(serial);
+        ctrl.setCwBreakInMode(CwBreakInMode::Semi);
+        QVERIFY(ctrl.setAudioCheckBlocked(true));
+        if (serial) { ctrl.onCwPtt(true); }
+        micFrames(ctrl, !serial);
+        QVERIFY(!ctrl.isMox());
+
+        QVERIFY(ctrl.setAudioCheckBlocked(false));
+        drain();
+        QVERIFY(!ctrl.isMox());   // ending the check keys nothing itself
+        micFrames(ctrl, !serial, 1);
+        QVERIFY(ctrl.isMox());
+        QCOMPARE(ctrl.pttMode(), serial ? PttMode::Cw : PttMode::Mic);
+
+        if (serial) { ctrl.onCwPtt(false); }
+        micFrames(ctrl, false);
+        QVERIFY(!ctrl.isMox());
+        QCOMPARE(ctrl.state(), MoxState::Rx);
+
+        // Let go before the check ends: nothing keys.
+        QVERIFY(ctrl.setAudioCheckBlocked(true));
+        if (serial) { ctrl.onCwPtt(true); ctrl.onCwPtt(false); }
+        else { micFrames(ctrl, true); }
+        micFrames(ctrl, false);
+        QVERIFY(ctrl.setAudioCheckBlocked(false));
+        micFrames(ctrl, false);
+        QVERIFY(!ctrl.isMox());
+    }
+
     // ── A subscriber deletes the controller during the pass ─────────────────
 
     void deletedDuringThePass_isNotUsedAgain_data()

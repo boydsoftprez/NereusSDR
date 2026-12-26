@@ -28,6 +28,9 @@
 //   2026-09-27   R-IOS-13 / R-R3-49: the Core's readings in a remote
 //                window, and the disabled state with its reason. J.J.
 //                Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25   A remote window says why it has no readings outside AM, SAM
+//                and DSB. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                Claude Code.
 // =================================================================
 #pragma once
 
@@ -38,6 +41,7 @@
 #include <vector>
 
 class QLabel;
+class QPainter;
 class QPushButton;
 class QSpinBox;
 class QStackedWidget;
@@ -57,11 +61,16 @@ public:
     void setFlashThresholds(double posPct, double negPct);
     /// Vintage look: dark-green graticule with a mirrored, filled envelope.
     void setVintage(bool on);
+    /// Words over the empty graticule, in either look; "" for none.
+    void setMessage(const QString& message);
+    QString message() const { return m_message; }
     QSize sizeHint() const override { return {240, 96}; }
     QSize minimumSizeHint() const override { return {120, 60}; }
 protected:
     void paintEvent(QPaintEvent* event) override;
 private:
+    void paintMessage(QPainter& p) const;
+    QString m_message;
     std::vector<float> m_trace;
     double m_posFlash{125.0};
     double m_negFlash{95.0};
@@ -113,6 +122,10 @@ public:
 
     /// Why a remote window cannot show the monitor with no Core connected.
     static QString notConnectedReason();
+    /// Why a remote window has no readings while its Core transmits in a
+    /// mode the Core does not measure.
+    static QString otherModeReason();
+    QString scopeMessageForTest() const;
 
 public slots:
     void setSource(Source s);
@@ -128,7 +141,9 @@ private:
     void buildUI();
     void loadSettings();
     void tick();
-    void applySnapshot(const AmModulationAnalyzer::Snapshot& s);
+    // `idleLamp` is the carrier lamp's text while `s` has no carrier.
+    void applySnapshot(const AmModulationAnalyzer::Snapshot& s,
+                       const QString& idleLamp = QStringLiteral("NO CARRIER"));
     bool isRemoteWindow() const;
     // A remote window: whether the Core sends the readings now; disables
     // the applet with the reason otherwise.

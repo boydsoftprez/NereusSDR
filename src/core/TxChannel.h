@@ -935,6 +935,13 @@ public:
     ///   "DEXP code runs continuously so it can be used to trigger VOX also."
     void setVoxListening(bool on);
 
+    /// TX Audio Check: while on, each block pumped off the air also goes out
+    /// on checkMonitorReady(). It opens no gate of its own: setVoxListening
+    /// still decides whether blocks are pumped, and a block that goes to the
+    /// radio never takes this path. Any thread. Never saved.
+    void setCheckMonitor(bool on) { m_checkMonitor.store(on, std::memory_order_release); }
+    bool checkMonitor() const { return m_checkMonitor.load(std::memory_order_acquire); }
+
     // ── Per-mode TXA configuration (3M-1b D.2) ──────────────────────────────
 
     /// Set the TXA channel's DSP mode (LSB / USB / DIGL / DIGU / etc.).
@@ -2931,6 +2938,12 @@ signals:
     /// Plan: 3M-1b D.5 (this commit). Pre-code review §4.3.
     void sip1OutputReady(const float* samples, int frames);
 
+    /// TX Audio Check: the same signal as sip1OutputReady, but for a block
+    /// that did not go to the radio, and only while setCheckMonitor(true).
+    /// Apart from sip1OutputReady so nothing that follows a transmission
+    /// (the recorder) ever hears a check. **DirectConnection ONLY**, as above.
+    void checkMonitorReady(const float* samples, int frames);
+
     // ── Phase 3M-3a-iii Task 17 — DEXP pushvox bridge signal ─────────────────
     //
     /// Emitted from the WDSP DEXP detector's pushvox callback when the mic
@@ -3222,6 +3235,10 @@ private:
     // gates on m_running for power-saving when neither MOX nor VOX
     // is in play; this flag re-enables pumping for VOX detection.
     std::atomic<bool> m_voxListening{false};
+
+    // TX Audio Check: play the off-air blocks (setCheckMonitor). Read only
+    // on the pump's off-air branch.
+    std::atomic<bool> m_checkMonitor{false};
 
     // ── Phase 3J-1 bench fix (2026-05-10): TCI audio source gate ───────────
     // When a TCI client holds the TX audio mutex (trx:N,true,tci;) the

@@ -1169,6 +1169,9 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
     // Setup > Transmit > Power sets the Core's pulsed TUNE, and the TUNE
     // button shows it (pulsedTuneVersion 1).
     m_declaredFeatures.insert(QByteArrayLiteral("pulsedTune"), 1);
+    // Setup > OC Outputs sets the Core's Anvelina outputs by band and shows
+    // their lamps, and AMP switches its amp pins (outputPinsVersion 1).
+    m_declaredFeatures.insert(QByteArrayLiteral("outputPins"), 1);
     m_declaredFeatures.insert(QByteArrayLiteral("hfAuto"), 1);
     if (auto* input = radioModel ? radioModel->findChild<HfAutoMonitor*>() : nullptr) {
         connect(input, &HfAutoMonitor::readCore, this, [this, input] {
@@ -2547,6 +2550,7 @@ void StationClient::attachTransport(SessionTransport* transport, const QString& 
     m_capabilities.paGainCalibrationVersion = 0;
     m_capabilities.powerLimitsVersion = 0;
     m_capabilities.pulsedTuneVersion = 0;
+    m_capabilities.outputPinsVersion = 0;
     if (m_radioModel) {
         m_radioModel->setStationRadeAutoEnabled(false);
         m_radioModel->setStationRadeV2Enabled(false);
@@ -2791,6 +2795,7 @@ void StationClient::endSession(const QString& reason, bool attemptReconnect,
     m_capabilities.paGainCalibrationVersion = 0;
     m_capabilities.powerLimitsVersion = 0;
     m_capabilities.pulsedTuneVersion = 0;
+    m_capabilities.outputPinsVersion = 0;
     if (m_radioModel) {
         m_radioModel->setStationRadeAutoEnabled(false);
         m_radioModel->setStationRadeV2Enabled(false);
@@ -7087,6 +7092,21 @@ StationClient::CommandOutcome StationClient::requestStartPaGainCalibration(const
     }
     return sendCommand("startPaGainCalibration", -1, { stringArgument("bands", bands) },
                        QStringLiteral("the PA gain calibration"));
+}
+
+bool StationClient::outputPinsAvailable() const
+{
+    return stationLinkReady() && m_agreedMinor >= kRadioIdentitySessionProtocolMinor
+        && m_capabilities.outputPinsVersion >= 1;
+}
+
+StationClient::CommandOutcome StationClient::requestOutputAmp(bool on)
+{
+    if (!outputPinsAvailable()) {
+        return IStationLink::requestOutputAmp(on);
+    }
+    return sendCommand("setOutputAmp", -1, { boolArgument("on", on) },
+                       QStringLiteral("the amplifier pins"));
 }
 
 bool StationClient::powerLimitsAvailable() const

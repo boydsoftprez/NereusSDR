@@ -7,10 +7,20 @@ Update the desktop and Core together. See the
 before your first transmission. The phone app updates separately through
 [TestFlight](https://testflight.apple.com/join/61K3p3xn).
 
+**Check your SWL tab.** Output pins ticked on the **SWL** tab of **Setup >
+Hardware Config > OC Outputs** now switch on the shortwave bands. If an
+amplifier or a filter is wired to them, check those ticks before you use it. A
+Hermes Lite 2 with the **N2ADR** filter on now switches pin 7 on shortwave
+receive.
+
 **Not yet tried on real hardware.** PA Gain Calibration has run only against a
 simulated radio. The HF-Auto buttons have not been tried on a real tuner, or
 the serial port foot switch on a real port. Pulsed tune has not been keyed
-into a dummy load or an antenna.
+into a dummy load or an antenna. **AMP**, DX OUT 7 to 10 following the band,
+the shortwave output pins, the frozen window fix, the rule for old PTT presses
+and the new controls on the phone have not been tried on a radio either. TX
+Audio Check has not been tried on a real radio or by ear, nor the CFC spectrum
+on a radio.
 
 ### WDSP 2.2.0
 
@@ -69,11 +79,25 @@ into a dummy load or an antenna.
 
 ### Transmit
 
+- **TX Audio Check now plays your processed audio**, so you can hear your
+  equalizer, CFC and compressor without transmitting. It is in the parametric
+  view of the TX equalizer. It plays at the monitor volume on the monitor's
+  output, whether or not **MON** is on, so use headphones. It never keys the
+  radio. Transmit is blocked while it runs, so what you are listening to cannot
+  go on the air, and a key pressed during it tells you how to turn it off. A
+  microphone button still held when you turn it off then keys. It needs VOX
+  off, stops when you close the window or disconnect, and works only on the
+  computer that runs the radio. It has not been tried on a real radio or by
+  ear. Thanks to Joe Torrey (WD5Y).
+- **The CFC window can show your live transmit spectrum** behind both curves,
+  with peak hold and a floor, as the TX equalizer does. It works from a remote
+  window too, once its Core is updated. It has not been tried on a radio.
+  Thanks to Joe Torrey (WD5Y).
 - **Watt Meter Correction by Band** in **Setup > PA > Watt Meter** sets what
   the watts shown are multiplied by on each band, 160 to 6 m, from 0.50 to
   2.00. The Anvelina PRO III reads high on the low bands and now starts with
   0.91 on 160 m, 0.92 on 80 m and 0.96 on 40 m; every other radio starts with
-  1.00. The method and the values are Yurij's (EU2AV). SWR and the power you
+  1.00. The method and the values are Yuri's (EU2AV). SWR and the power you
   transmit do not change. If you had already changed the calibration points on
   that page, every band stays at 1.00 until you change it or press **Reset to
   defaults**.
@@ -83,6 +107,8 @@ into a dummy load or an antenna.
   Power** lists both limits for every band. A limit only lowers power, and
   every band starts with none. A remote window sets the Core's limits; an
   older Core needs an update first.
+<!-- LAST PASS: pulsed tune -->
+
 - **Pulsed tune.** Turn it on in Setup > Transmit > Power and **TUNE** sends
   short pulses instead of a steady carrier, which keeps the average power, and
   the heat, down while you adjust an amplifier or a tuner. The power in each
@@ -167,6 +193,26 @@ into a dummy load or an antenna.
   what it is before it connects, from the Connect button or by itself at
   startup. Radios saved this way before are put right the same way. If the
   radio does not answer, a message says so. Thanks to Joe Torrey (WD5Y).
+- **DX OUT 7 to 10 can follow the band** on an Anvelina PRO III. In **Setup >
+  Hardware Config > OC Outputs** choose **Follow the band**, then tick the
+  bands each output is on for, separately for receive and transmit, beside
+  pins 1 to 7. They start as **Switch by hand**, as before, and changing the
+  choice keeps your switches and your ticks. A remote window needs an updated
+  Core. Thanks to Joe Torrey (WD5Y) and Yurij (EU2AV).
+- **AMP**, a new button beside **TUNE** on the transmit panel, decides whether
+  the output pins you use to key an amplifier may switch. Tick those pins
+  under **Amp pins** in **Setup > Hardware Config > OC Outputs**, for receive
+  and transmit. Until you tick one, the button is grayed out and nothing
+  changes. It starts off, and only you turn it on: TUNE never changes it. It
+  waits while you transmit. It works on amplifiers keyed from an
+  open-collector pin, not from the PTT output jack or the network. A remote
+  window needs an updated Core. Thanks to Joe Torrey (WD5Y).
+- **Fixed:** output pins ticked on the **SWL** tab of **Setup > Hardware
+  Config > OC Outputs** now switch on the shortwave bands, 120 m to 11 m. They
+  did nothing before. If an amplifier or a filter is wired to these pins,
+  check the ticks on the SWL tab before you use it. On a Hermes Lite 2 with
+  the N2ADR filter board, the board's broadcast filter (pin 7) now comes on
+  for shortwave reception.
 - If your radio is still starting up when NereusSDR opens, auto-connect
   keeps trying for 60 seconds and says it is waiting. It used to give up
   after one try. **Stop waiting**, **Disconnect** or connecting to something
@@ -175,6 +221,11 @@ into a dummy load or an antenna.
   reports, instead of the name of its board. A radio you added by address
   and the same radio found on the network are one row, with your name and
   settings. Thanks to Joe Torrey (WD5Y).
+- **Fixed:** the window no longer freezes for good after the computer was slow
+  while the TCI server was on.
+- If the window freezes for more than a quarter of a second, a press of the
+  radio's own PTT that is already over no longer keys. After a long pause, the
+  waterfall jumps over the missed time instead of replaying it.
 
 ### Panadapter and containers
 
@@ -216,6 +267,21 @@ into a dummy load or an antenna.
   Thanks to Joe Torrey (WD5Y).
 - The waterfall takes less processor time to color each line. It looks the
   same. Thanks to Joe Torrey (WD5Y).
+
+### Remote operation
+
+- The **TX** mark at the bottom right of a remote window lights while the Core
+  transmits, and reads **Held** while the Core holds the power off. It stayed
+  gray. It also lights when another device on that Core transmits.
+- **AM Mod Monitor** in a remote window says why it has no readings while you
+  transmit in a mode other than AM, SAM or DSB. It said NO CARRIER.
+- **Starting with `--station`** connects to a Core you have not saved. The
+  window stayed disconnected and gave no reason. Without the certificate
+  fingerprint it still does not connect, but now says the connection failed,
+  with the reason in the connection details.
+- The bottom of a remote window says **No Core name** when the Core has none,
+  and shows the name to a window signed in with a token too. Both said "Core
+  name not reported".
 
 ### Meters and tuners
 

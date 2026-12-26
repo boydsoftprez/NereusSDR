@@ -678,6 +678,12 @@ if(TARGET wdsp_static)
     # clears it, and the TX time-out does not see it. REALTIME, as
     # tst_stop_transmit_now: a real TX channel runs.
     nereus_add_test(tst_tx_rf_hold EXTRA_LABELS core REALTIME)
+    # TX Audio Check with sound (2026-12-25): heard on the monitor, never
+    # keyed, no I/Q, and ordinary transmit sample for sample as before.
+    nereus_add_test(tst_tx_audio_check
+        fakes/P1FakeRadio.cpp
+        fakes/ConnectableRadioModel.cpp
+        EXTRA_LABELS core REALTIME)
     # Pulsed TUNE on a real TX channel: the pulse's rate, on time and ramp,
     # nothing after it stops, and an unchanged steady TUNE. No wall clock.
     nereus_add_test(tst_tune_pulse_envelope EXTRA_LABELS core)
@@ -2843,6 +2849,16 @@ target_compile_definitions(tst_usb_bcd_output PRIVATE NEREUS_BUILD_TESTS)
 # applying a window's change at once, keyed or not.
 nereus_add_test(tst_anvelina_dx_outputs)
 target_compile_definitions(tst_anvelina_dx_outputs PRIVATE NEREUS_BUILD_TESTS)
+
+# ── The output pins on the wire: unchanged bytes for every radio while the
+# Anvelina band outputs and the AMP button are off, and their masks when on.
+nereus_add_test(tst_output_pin_wire)
+target_compile_definitions(tst_output_pin_wire PRIVATE NEREUS_BUILD_TESTS)
+# And their Setup page, a remote window and an older Core.
+nereus_add_test(tst_output_pins
+    fakes/LoopbackTransport.cpp
+    EXTRA_LABELS core session gui)
+target_compile_definitions(tst_output_pins PRIVATE NEREUS_BUILD_TESTS)
 
 # ── Phase 3P-D Task 2: OC Outputs HF sub-sub-tab UI + matrix wiring ──────────
 # Smoke-tests construction, RX/TX pin sync (matrix→UI via changed()), reset
@@ -8810,6 +8826,13 @@ nereus_add_test(tst_tci_multislice_surface)
 # iq_start:0 was fed consecutive blocks from unrelated DDCs under one header.
 nereus_add_test(tst_legacy_iq_tap_is_stream_zero)
 
+# 2026-12-25: a held main thread collects a bounded number of posted events.
+nereus_add_test(tst_event_backlog)
+nereus_add_test(tst_radio_status_backlog)
+target_compile_definitions(tst_radio_status_backlog PRIVATE NEREUS_BUILD_TESTS)
+nereus_add_test(tst_radio_ptt_stall)
+target_compile_definitions(tst_radio_ptt_stall PRIVATE NEREUS_BUILD_TESTS)
+
 # Bench report 2026-07-30: TUNE with PureSignal active blanked the whole bottom
 # bar for six seconds. QStatusBar::showMessage hides every non-permanent widget
 # while a message is up, and MainWindow::buildStatusBar adds the entire bar as
@@ -9876,6 +9899,16 @@ target_compile_definitions(tst_data_channel_transport PRIVATE
 # teardown, including one closed during that teardown, and nothing is left
 # for the next application (three applications in one process).
 nereus_add_test(tst_data_channel_linger_teardown EXTRA_LABELS session)
+# The stand-in radio (release checks in the real app): one fake radio on
+# 127.0.0.1 only, run until stopped. Built by name only, never part of the
+# default build or an installer.
+add_executable(nereus_stand_in_radio EXCLUDE_FROM_ALL
+    tools/nereus_stand_in_radio.cpp
+    fakes/P1FakeRadio.cpp
+    fakes/P2FakeRadio.cpp)
+target_include_directories(nereus_stand_in_radio PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(nereus_stand_in_radio PRIVATE NereusCore Qt6::Network)
+set_target_properties(nereus_stand_in_radio PROPERTIES AUTOMOC ON)
 # iPhone app plan Task 27: one end of a connection through the remote
 # access service, for the traversal harness below. Not linked with the test
 # sandbox: it reaches a service in another network namespace, which a

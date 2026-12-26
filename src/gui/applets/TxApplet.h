@@ -14,6 +14,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - AMP, beside TUNE: the output pins ticked for an amplifier
+//                 (RadioModel::requestOutputAmp). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - The audio stage lights row and its panel menu switch
 //                (setStageLightsAvailable, audioChainRequested), off by
 //                default. Idea by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF),
@@ -419,6 +422,8 @@ public slots:
     // not alter TransmitModel, station settings, or the displayed state of an
     // already-authoritative control.
     void setTransmitPermitted(bool permitted, const QString& unavailableReason = QString());
+    // AMP in the applet's own keying row.
+    QPushButton* ampButton() const;
     // Fix wave 2 (M8): VOX listens to this computer's microphone line to
     // the Core. While the window has none, the VOX button is shown disabled
     // with `reason` (on top of setTransmitPermitted); the Core's refusal
@@ -601,6 +606,10 @@ signals:
     void voiceKeyerPanelRequested(int n);
     /// Recording plan Task 12: the Core refused what VOICE asked.
     void voiceRefused(const QString& reason);
+    /// AMP was not switched, and why.
+    void ampRefused(const QString& reason);
+    /// Right-click on AMP: Setup's OC Outputs, where its pins are ticked.
+    void outputPinsSetupRequested();
     // ── Phase 3M-1c J.1: right-click on TX Profile combo ────────────────────
     // Mirrors Thetis comboTXProfile_MouseDown (console.cs:44519-44522
     // [v2.10.3.13]):
@@ -808,6 +817,8 @@ private:
     void reapplyGates();
     void syncPsaFromFacadeIn(TxProcessingSection* s);
     void refreshTransmitSliceChoicesIn(TxKeyingSection* s);
+    // AMP in every keying row: the Core's state, or why it is closed.
+    void syncAmpButtons();
     void removePsaFacadeReasonIn(TxProcessingSection* s);
     QList<QWidget*> transmitSettingsGatedControls() const;
     QList<QWidget*> chainSettingsGatedControls() const;
@@ -851,6 +862,7 @@ private:
     // requestOpenCfcDialog(). Owned by the retained applet across container
     // moves; explicit dialog destruction clears the cache for the next open.
     QPointer<TxCfcDialog> m_cfcDialog;
+    QString m_liveSpectrumReason;   // why the CFC window's spectrum is off; empty when it works
     // Parity Task 33: a remote window's CFC chart source and its note.
     std::function<void(bool)> m_stationCfcBarChart;
     QString m_stationCfcBarChartReason;

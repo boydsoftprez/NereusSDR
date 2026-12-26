@@ -51,6 +51,8 @@
 //   2026-12-25: PA gain calibration: its availability, start and answers.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25: Power limits: their availability and requestPowerLimit.
+//   2026-12-25: The output pins: outputPinsAvailable and the reasons without,
+//               and the AMP button (requestOutputAmp).
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-07: Zero beat: zeroBeatAvailable and requestZeroBeat (zeroBeatVersion 1).
 //               Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
@@ -920,6 +922,19 @@ public:
     // Pulsed TUNE (pulsedTuneVersion 1): plain `transmit` properties, no verb.
     static QString pulsedTuneUnavailableReason()
     { return QStringLiteral("This Core cannot pulse TUNE for this app. Update the Core to use it."); }
+    // The output pins (outputPinsVersion 1): the Core's OC table takes the
+    // Anvelina's DX OUT 7 to 10 and its `radio` object carries their lamps.
+    // The default says no, and the window shows the choice disabled with
+    // the reason.
+    virtual bool outputPinsAvailable() const { return false; }
+    static QString outputPinsUnavailableReason()
+    { return QStringLiteral("This Core cannot switch these outputs by band for this app. Update the Core to use it."); }
+    // And the AMP button, verb "setOutputAmp" (on). The Core owns it; its
+    // state comes back as radio's outputAmpInUse and outputAmpOn.
+    static QString outputAmpUnavailableReason()
+    { return QStringLiteral("This Core cannot switch amplifier pins for this app. Update the Core to use it."); }
+    virtual CommandOutcome requestOutputAmp(bool /*on*/)
+    { return { false, outputAmpUnavailableReason() }; }
     // Level Cal (radioHardwareVersion 12): the Core's stepAtt carries
     // rx2PreampMode, RX2's own preamp mode, which a slice on the other ADC
     // uses. The default says no, and the window shows that slice's preamp

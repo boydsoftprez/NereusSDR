@@ -46,6 +46,10 @@
 //                 drawCompressionBins, shared by the local timer and a remote
 //                 window's copy of the Core's CFC display. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - Live transmit spectrum behind both curves, from
+//                 AudioTools as in the TX equalizer. Idea by Joe Torrey
+//                 (WD5Y). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-09-29 - Setup publication (CFC band editor): in a remote window
 //                 pushCfcProfileToModel sends the whole band table as the
 //                 Core's cfc.setProfile command with the revision last seen,
@@ -107,6 +111,8 @@
 #include "gui/StyleConstants.h"
 #include "gui/widgets/ParametricEqWidget.h"
 #include "gui/widgets/EqEditHistory.h"
+#include "models/AudioTools.h"
+#include "models/RadioModel.h"
 #include "models/TransmitModel.h"
 
 #include <QApplication>
@@ -182,6 +188,12 @@ constexpr const char* kOgGuideUrl =
 // Bar chart timer interval (ms) — frmCFCConfig.cs:447 [v2.10.3.13]: 50 ms.
 constexpr int    kBarChartTimerMs     = 50;
 
+// Live transmit spectrum: the TX equalizer's channel, pace and age limit
+// (TxEqDialog.cpp).
+constexpr int    kTxAudioChannel      = -1;
+constexpr int    kSpectrumTimerMs     = 80;
+constexpr int    kSpectrumHeldMs      = 350;
+
 } // namespace
 
 // ─────────────────────────────────────────────────────────────────────
@@ -227,6 +239,15 @@ TxCfcDialog::TxCfcDialog(TransmitModel* tm,
     m_barChartTimer = new QTimer(this);
     m_barChartTimer->setInterval(kBarChartTimerMs);
     connect(m_barChartTimer, &QTimer::timeout, this, &TxCfcDialog::onBarChartTick);
+    m_spectrumTimer = new QTimer(this);
+    m_spectrumTimer->setInterval(kSpectrumTimerMs);
+    connect(m_spectrumTimer, &QTimer::timeout, this, [this] {
+        if (!m_spectrumAge.isValid() || m_spectrumAge.elapsed() > kSpectrumHeldMs) {
+            m_spectrumStatus->setText(m_spectrumAge.isValid()
+                ? tr("TX after ALC / modulation · held") : tr("TX after ALC / modulation · waiting"));
+        }
+        if (m_audioTools) { m_audioTools->requestFrame(kTxAudioChannel, true, false); }
+    });
 
     // Workspace preview: the scoped stylesheet pass runs each time the
     // dialog is shown (preview scaffolding; nothing with the switch off).
@@ -254,7 +275,8 @@ void TxCfcDialog::setSettingsPermitted(bool permitted, const QString& reason)
     // dialog (the layouts own none of them).
     for (QWidget* child : findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly)) {
         if (child == m_settingsReasonLabel || child == m_barChartReasonLabel
-            || child == m_profileReasonLabel) {
+            || child == m_profileReasonLabel || child == m_spectrumRow) {
+            // The spectrum changes nothing, so it can be switched on the air.
             continue;
         }
         child->setEnabled(permitted);
@@ -380,6 +402,7 @@ void TxCfcDialog::buildUi()
                                     m_postEqWidget->width() - m_postEqWidget->plotRect().right()));
     m_compWidget->setMinimumPlotGutters(left, right);
     m_postEqWidget->setMinimumPlotGutters(left, right);
+    outer->addWidget(buildSpectrumRow());
     outer->addWidget(new QLabel(tr("Compression · Configured curve / live measured compression bars"), this));
     outer->addWidget(m_compWidget, 1);
     outer->addWidget(new QLabel(tr("EQ after compression · Combined configured curve"), this));
@@ -1409,6 +1432,101 @@ void TxCfcDialog::onBarChartTick()
     m_barChartBusy = false;
 }
 
+QWidget* TxCfcDialog::buildSpectrumRow()
+{
+    // The TX equalizer's spectrum controls, for both graphs at once.
+    m_spectrumRow = new QWidget(this);
+    m_spectrumRow->setObjectName(QStringLiteral("TxCfcSpectrumRow"));
+    auto* row = new QHBoxLayout(m_spectrumRow);
+    row->setContentsMargins(0, 0, 0, 0);
+    m_spectrumShow = new QCheckBox(tr("Spectrum"), m_spectrumRow);
+    m_spectrumShow->setObjectName(QStringLiteral("TxCfcShowSpectrum"));
+    auto* hold = new QCheckBox(tr("Peak hold"), m_spectrumRow);
+    hold->setObjectName(QStringLiteral("TxCfcSpectrumHold"));
+    auto* decay = new QSpinBox(m_spectrumRow);
+    decay->setRange(0, 60);
+    decay->setValue(m_compWidget->spectrumHoldDecayDbPerSec());
+    decay->setSuffix(tr(" dB/s"));
+    decay->setAccessibleName(tr("Peak hold fall rate"));
+    auto* floor = new QSpinBox(m_spectrumRow);
+    floor->setObjectName(QStringLiteral("TxCfcSpectrumFloor"));
+    floor->setRange(-120, -20);
+    floor->setValue(-80);
+    floor->setPrefix(tr("Floor "));
+    floor->setSuffix(tr(" dBFS"));
+    floor->setAccessibleName(tr("Spectrum floor"));
+    m_spectrumStatus = new QLabel(m_spectrumRow);
+    row->addWidget(m_spectrumShow);
+    row->addWidget(hold);
+    row->addWidget(decay);
+    row->addWidget(floor);
+    row->addWidget(m_spectrumStatus, 1);
+    for (auto* graph : {m_compWidget, m_postEqWidget}) {
+        connect(m_spectrumShow, &QCheckBox::toggled, graph, &ParametricEqWidget::setSpectrumVisible);
+        connect(hold, &QCheckBox::toggled, graph, &ParametricEqWidget::setSpectrumHoldEnabled);
+        connect(decay, &QSpinBox::valueChanged, graph, &ParametricEqWidget::setSpectrumHoldDecayDbPerSec);
+        connect(floor, &QSpinBox::valueChanged, graph, &ParametricEqWidget::setSpectrumFloorDb);
+    }
+    connect(m_spectrumShow, &QCheckBox::toggled, this, [this] {
+        m_spectrumAge.invalidate();
+        m_spectrumStatus->clear();
+        updateSpectrumTimer();
+    });
+    setLiveSpectrumUnavailable(tr("Connect to a radio to see your transmit spectrum here."));
+    return m_spectrumRow;
+}
+
+void TxCfcDialog::setLiveSpectrumSource(RadioModel* radio)
+{
+    if (m_radio == radio) { return; }
+    m_radio = radio;
+    m_audioTools = radio ? radio->findChild<AudioTools*>() : nullptr;
+    if (!m_audioTools) { return; }
+    connect(m_audioTools, &AudioTools::audioFrame, this,
+            [this](int channel, const QVector<float>& bins, int rate, const QVector<double>&) {
+        if (channel != kTxAudioChannel || !isVisible() || !m_spectrumShow->isChecked()
+            || bins.isEmpty() || rate <= 0) { return; }
+        m_spectrumAge.start();
+        m_compWidget->setSpectrumBins(bins, rate);
+        m_postEqWidget->setSpectrumBins(bins, rate);
+        m_spectrumStatus->setText(tr("TX after ALC / modulation · live · floor %1 dBFS")
+            .arg(qRound(m_compWidget->spectrumFloorMeasuredDb())));
+    });
+    // Another device took transmit: what is on screen was this operator's.
+    connect(radio, &RadioModel::transmitHolderChanged, this, [this] {
+        if (m_radio && !m_radio->otherDeviceHoldsRefusal().isEmpty()) { clearSpectrum(); }
+    });
+    setLiveSpectrumUnavailable(QString());
+}
+
+void TxCfcDialog::setLiveSpectrumUnavailable(const QString& reason)
+{
+    if (!reason.isEmpty()) { m_spectrumShow->setChecked(false); }
+    for (QWidget* control : m_spectrumRow->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly)) {
+        if (control == m_spectrumStatus) { continue; }
+        control->setEnabled(reason.isEmpty());
+        control->setToolTip(control == m_spectrumShow && reason.isEmpty()
+            ? tr("Show your transmit audio's live spectrum behind both curves.") : reason);
+    }
+}
+
+void TxCfcDialog::clearSpectrum()
+{
+    m_spectrumAge.invalidate();
+    m_spectrumStatus->clear();
+    for (auto* graph : {m_compWidget, m_postEqWidget}) {
+        graph->setSpectrumVisible(false);
+        graph->setSpectrumVisible(m_spectrumShow->isChecked());
+    }
+}
+
+void TxCfcDialog::updateSpectrumTimer()
+{
+    if (!m_spectrumTimer) { return; }
+    if (isVisible() && m_spectrumShow->isChecked()) { m_spectrumTimer->start(); }
+    else { m_spectrumTimer->stop(); }
+}
+
 void TxCfcDialog::drawCompressionBins(const double* bins, int count)
 {
     if (!m_compWidget || count < TxChannel::kCfcDisplayBinCount) {
@@ -1478,6 +1596,7 @@ void TxCfcDialog::setBarChartUnavailable(const QString& reason)
 void TxCfcDialog::showEvent(QShowEvent* event)
 {
     QDialog::showEvent(event);
+    updateSpectrumTimer();
     // Parity Task 33: a remote window asks the Core for its CFC display.
     if (m_stationBarChart) {
         m_stationBarChart(true);
@@ -1491,6 +1610,8 @@ void TxCfcDialog::showEvent(QShowEvent* event)
 void TxCfcDialog::hideEvent(QHideEvent* event)
 {
     QDialog::hideEvent(event);
+    updateSpectrumTimer();
+    clearSpectrum();
     if (m_barChartTimer) {
         m_barChartTimer->stop();
     }

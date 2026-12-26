@@ -7,6 +7,8 @@
 // reproduced in this header.
 //
 // Modification history (NereusSDR):
+//   2026-12-25 - The Anvelina DX byte sent is reported (dxOutputsComposed).
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-12 - #864. Snapshot diversity once per EP6 frame without
 //                delaying any slot. J.J. Boyd (KG4VCF) with OpenAI Codex.
 //   2026-10-26: "Gnd BPF2 on Tx" (setBpf2GndOnTx, bpf2GndOnTx). J.J. Boyd
@@ -1391,6 +1393,10 @@ signals:
     // [v2.10.3.15]); RadioModel publishes it to every window.
     void alexLpfBitsComposed(quint8 bits);
 
+    // The Anvelina PRO III's DX byte (DX OUT 7 to 10) as composed for the
+    // radio, once per change: P2 byte 1397, P1 bank 17 C1.
+    void dxOutputsComposed(quint8 bits);
+
 private:
     // setIqSequenceGapClockForTest's clock (2026-10-24); empty in use.
     std::function<qint64()> m_iqSequenceGapClockForTest;
@@ -1430,6 +1436,8 @@ private:
     mutable int m_publishedOcKeyed{-1};
     // publishAlexLpfBits: what was last reported. -1 = nothing yet.
     mutable int m_publishedLpfBits{-1};
+    // publishDxOutputs: what was last reported. -1 = nothing yet.
+    mutable int m_publishedDxOutputs{-1};
 
     // Ping RTT state. Zero means no outstanding ping. Atomic: P1 notes its
     // pings on the EP2 sender thread, and receives them on its own.
@@ -1544,6 +1552,17 @@ protected:
         }
         m_publishedLpfBits = int(bits);
         emit const_cast<RadioConnection*>(this)->alexLpfBitsComposed(bits);
+    }
+
+    // Reports the DX byte sent (dxOutputsComposed), once per change.
+    int publishedDxOutputs() const noexcept { return m_publishedDxOutputs; }
+    void publishDxOutputs(quint8 bits) const
+    {
+        if (m_publishedDxOutputs == int(bits)) {
+            return;
+        }
+        m_publishedDxOutputs = int(bits);
+        emit const_cast<RadioConnection*>(this)->dxOutputsComposed(bits);
     }
 
     void setState(ConnectionState newState);

@@ -1354,6 +1354,12 @@ public:
     /// Plan: 3M-1b E.3. Pre-code review §4.3 + §4.4.
     void txMonitorBlockReady(const float* samples, int frames);
 
+    /// TX Audio Check: a block of processed audio that was not transmitted,
+    /// from TxChannel::checkMonitorReady on the transmit thread. Plays as
+    /// txMonitorBlockReady plays MON, but does not need MON to be on. Same
+    /// DirectConnection contract. Receivers are not muted or turned down.
+    void txCheckMonitorBlockReady(const float* samples, int frames);
+
     /// The sample rate of the blocks txMonitorBlockReady receives: the
     /// transmit channel's output rate, 192 kHz on Protocol 2 and 48 kHz
     /// on Protocol 1. The mix runs at kMasterMixSampleRateHz, so a block
@@ -2356,6 +2362,9 @@ private:
     // audio thread in E.3's txMonitorBlockReady slot. Same acq_rel /
     // acquire pairing as m_masterMuted above.
     std::atomic<bool>  m_txMonitorEnabled{false};  // default off per plan §0 row 9
+    // The shared half of txMonitorBlockReady and txCheckMonitorBlockReady:
+    // convert to the mix rate and queue for the DSP thread.
+    void queueTxMonitorBlock(const float* samples, int frames);
     // Default 0.5f — mirrors the fixed coefficient used in Thetis audio.cs
     // for the aaudio mix path; NereusSDR exposes this as user-adjustable
     // volume (pre-code review §4.4). Not a port; AudioEngine is NereusSDR-native.

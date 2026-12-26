@@ -12,6 +12,7 @@
 //   2026-12-25: paGainCalibrationVersion.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25: powerLimitsVersion.
+//   2026-12-25: outputPinsVersion.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25: The watt meter correction for each band:
 //               wattMeterCorrectionVersion, after apfShapeVersion, for a
@@ -744,6 +745,9 @@ QList<MirrorUpdate> StationCapabilities::toUpdates() const
     if (pulsedTuneVersion > 0) {
         updates.append(intEntry("pulsedTuneVersion", pulsedTuneVersion));
     }
+    if (outputPinsVersion > 0) {
+        updates.append(intEntry("outputPinsVersion", outputPinsVersion));
+    }
     if (coreBuildInfo) {
         const QByteArray json = coreBuildInfo->toJson();
         if (!json.isEmpty()) updates.append(stringEntry("coreBuildInfo", QString::fromUtf8(json)));
@@ -778,6 +782,7 @@ StationCapabilities StationCapabilities::fromUpdates(const QList<MirrorUpdate>& 
     int waveNodeUsbEntries = 0;
     int hfAutoControlEntries = 0;
     int pulsedTuneEntries = 0;
+    int outputPinsEntries = 0;
     int nnrLoadWarningEntries = 0;
     int usbBcdEntries = 0;
     int displayCodecEntries = 0;
@@ -909,6 +914,14 @@ StationCapabilities StationCapabilities::fromUpdates(const QList<MirrorUpdate>& 
             caps.hfAutoControlVersion = ++hfAutoControlEntries == 1 && u.ordinal == 0
                 && u.kind == MirrorWireKind::Int64 && u.value.typeId() == QMetaType::LongLong
                 && u.value.toLongLong() == 1 ? 1 : 0;
+        } else if (u.name == "outputPinsVersion") {
+            caps.outputPinsVersion = 0;
+            if (++outputPinsEntries == 1 && u.ordinal == 0
+                && u.kind == MirrorWireKind::Int64 && u.value.typeId() == QMetaType::LongLong) {
+                const qlonglong version = u.value.toLongLong();
+                caps.outputPinsVersion = version > 0 && version <= 65535
+                    ? static_cast<int>(version) : 0;
+            }
         } else if (u.name == "waveNodeUsbVersion") {
             caps.waveNodeUsbVersion = ++waveNodeUsbEntries == 1 && u.ordinal == 0
                 && u.kind == MirrorWireKind::Int64 && u.value.typeId() == QMetaType::LongLong

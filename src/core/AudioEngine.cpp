@@ -5697,6 +5697,20 @@ void AudioEngine::txMonitorBlockReady(const float* samples, int frames)
     if (!m_txMonitorEnabled.load(std::memory_order_acquire)) {
         return;
     }
+    queueTxMonitorBlock(samples, frames);
+}
+
+// TX Audio Check (NereusSDR-original): the operator asked to hear the check,
+// so it plays whether or not MON is on, at MON's level and on MON's output.
+// Same thread as txMonitorBlockReady (the transmit thread), never both for
+// one block, so the resampler and the queue keep their one producer.
+void AudioEngine::txCheckMonitorBlockReady(const float* samples, int frames)
+{
+    queueTxMonitorBlock(samples, frames);
+}
+
+void AudioEngine::queueTxMonitorBlock(const float* samples, int frames)
+{
     if (samples == nullptr || frames <= 0) {
         return;
     }

@@ -119,6 +119,8 @@ public:
     // tab while the radio has one; otherwise the page stays on its current
     // tab. True when the antenna tab is showing.
     bool showAntennaTab();
+    // The same for OC Outputs, for a right-click on AMP.
+    bool showOcOutputsTab();
     // The tab the page is showing (its QTabWidget text).
     QString currentTabText() const;
 

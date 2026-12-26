@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25: The dBFS numbers of the live spectrum sit clear of the gain
+//               arrow, and only as many show as fit. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 //   2026-12-12 — Preserve the press frequency during vertical point drags
 //                 (#173). J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-10-02 — Native editor presentation, width gestures and exact runtime
@@ -422,6 +425,12 @@ private:
     QRect  computePlotRect()                                   const;
     int    computedPlotMarginLeft()                            const;
     int    computedPlotMarginRight()                           const;
+    // The live spectrum's dBFS numbers (NereusSDR-original): right of the
+    // gain arrow's lane, and only as many as fit without touching.
+    struct SpectrumLabel { int db; QRect box; };
+    QFont  spectrumLabelFont()                                 const;
+    int    spectrumLabelOffset()                               const;
+    QVector<SpectrumLabel> spectrumLabels(const QRect& plot)   const;
     int    computedPlotMarginBottom()                          const;
     int    axisLabelMaxWidth()                                 const;
     float  xFromFreq(const QRect& plot, double frequencyHz)    const;

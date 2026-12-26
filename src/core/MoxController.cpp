@@ -25,6 +25,9 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-25: reportAudioCheckPress: a mic, CAT, TCI or CW key press the
+//               TX Audio Check refuses says why. The block is unchanged.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-25: A PTT pass whose key-down, refusal or release deleted the
 //               radio returns at once. J.J. Boyd (KG4VCF), AI-assisted
 //               via Anthropic Claude Code.
@@ -2412,11 +2415,27 @@ bool MoxController::setAudioCheckBlocked(bool on)
     return true;
 }
 
+// TX Audio Check (NereusSDR-original): the operator started it, so the words
+// say how to stop it.
+static QString audioCheckBlockText()
+{
+    return MoxController::tr(
+        "TX Audio Check is on. To transmit, turn it off in the TX Equalizer window.");
+}
+
+void MoxController::reportAudioCheckPress()
+{
+    if (m_audioCheckBlocked) {
+        const TxRefusal refusal = transmitBlockRefusal();
+        reportRefusal(refusal.text, refusal, /*quiet=*/false);
+    }
+}
+
 TxRefusal MoxController::transmitBlockRefusal() const
 {
     if (m_audioCheckBlocked) {
         TxRefusal refusal = TxRefusals::txInhibited();
-        refusal.text = tr("Stop TX Audio Check to transmit.");
+        refusal.text = audioCheckBlockText();
         return refusal;
     }
     // iPhone app plan Task 34: transmitBlockReason's gate as a TxRefusal,
@@ -2444,7 +2463,7 @@ TxRefusal MoxController::transmitBlockRefusal() const
 
 QString MoxController::transmitBlockReason() const
 {
-    if (m_audioCheckBlocked) { return tr("Stop TX Audio Check to transmit."); }
+    if (m_audioCheckBlocked) { return audioCheckBlockText(); }
     if (m_radioLinkDown) {
         return TxRefusals::radioLinkDown().text;
     }
@@ -3404,6 +3423,10 @@ void MoxController::onMicPttFromRadio(bool pressed)
         return;
     }
     if (!scopeOwner) { return; }
+    if (pressEdge) {
+        reportAudioCheckPress();
+        if (!scopeOwner) { return; }
+    }
     pollPtt();
 }
 
@@ -3485,6 +3508,7 @@ void MoxController::onCatPtt(bool pressed, const KeyerIdentity& requester)
     // is for every source.
     if (pressed && transmitBlocked()) {   // Task 16: and receive only
         qCInfo(lcDsp) << "MoxController: CAT PTT refused while transmit is blocked";
+        reportAudioCheckPress();
         return;
     }
     // Task 7 follow-up, N2: a rising edge is a new press too. A refusal
@@ -3615,6 +3639,10 @@ void MoxController::onCwPtt(bool pressed)
     if (pressEdge && interceptPressDuringTune(kRefusedCw)) {
         return;
     }
+    if (pressEdge && m_cwModeActive) {
+        reportAudioCheckPress();
+        if (!lifetime) { return; }
+    }
     if (!pressed) {
         clearCwHoldIfReleased();      // M3 and R-R3-36: a new press
         if (!lifetime) { return; }
@@ -3677,6 +3705,7 @@ void MoxController::onTciPtt(bool pressed)
     // trx:N,false.
     if (pressed && transmitBlocked()) {   // Task 16: and receive only
         qCInfo(lcDsp) << "MoxController: TCI PTT refused while transmit is blocked";
+        reportAudioCheckPress();
         return;
     }
     // Task 7 follow-up, N2: a rising edge is a new press too (see

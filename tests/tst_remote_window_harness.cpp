@@ -198,6 +198,7 @@
 #include "core/session/SessionMessages.h"
 #include "core/session/SliceAccessMirror.h"
 #include "core/session/SliceAccessSet.h"
+#include "core/session/StationDevicesFacade.h"
 #include "core/session/TransmitStateFacade.h"
 #include "gui/meters/MeterPoller.h"
 #include "gui/MainWindow.h"
@@ -232,6 +233,7 @@
 #include "core/RadioDiscovery.h"
 #include "gui/widgets/VfoWidget.h"
 #include "gui/widgets/StationBlock.h"
+#include "gui/widgets/StatusBadge.h"
 #include "models/BandPlanManager.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
@@ -3130,6 +3132,55 @@ private slots:
                                      QStringLiteral("tx.take"),
                                      QStringLiteral("tx.setTxSlice")}));
         QVERIFY(!h.station().mox());
+    }
+
+    // The TX mark at the bottom right follows the Core's transmit state,
+    // whichever device keyed it, and reads Held while the Core holds the RF.
+    // The Core here has no radio and no transmit channel.
+    void theTxMarkFollowsTheCoresTransmitState()
+    {
+        RemoteWindowHarness h;
+        QVERIFY(h.start());
+        h.startStartupConnection();
+        QTRY_VERIFY_WITH_TIMEOUT(h.client()->isHandshakeComplete(), 10000);
+        auto* mark = h.window()->findChild<StatusBadge*>(QStringLiteral("txStatusBadge"));
+        QVERIFY(mark);
+        QCOMPARE(mark->variant(), StatusBadge::Variant::Off);
+
+        MoxController* mox = h.station().moxController();
+        QVERIFY(mox);
+        mox->setMoxCheck({});
+        mox->setMox(true);
+        QTRY_COMPARE(mark->variant(), StatusBadge::Variant::Tx);
+        QCOMPARE(mark->label(), QStringLiteral("TX"));
+
+        h.client()->transmitState()->setRfHold(true, QStringLiteral("link"));
+        QTRY_COMPARE(mark->label(), QStringLiteral("Held"));
+        QCOMPARE(mark->variant(), StatusBadge::Variant::Warn);
+        h.client()->transmitState()->setRfHold(false, QString());
+        QTRY_COMPARE(mark->variant(), StatusBadge::Variant::Tx);
+
+        // A transmit inhibit that clears while the Core still transmits.
+        emit h.remoteModel()->txInhibitedChanged(true);
+        emit h.remoteModel()->txInhibitedChanged(false);
+        QCOMPARE(mark->variant(), StatusBadge::Variant::Tx);
+
+        mox->setMox(false);
+        QTRY_COMPARE(mark->variant(), StatusBadge::Variant::Off);
+    }
+
+    // The banner names the Core for a window signed in with the token, and
+    // says so when the Core has no name.
+    void theBannerNamesTheCoreForATokenSignIn()
+    {
+        RemoteWindowHarness h;
+        QVERIFY(h.start());
+        h.startStartupConnection();
+        QTRY_VERIFY_WITH_TIMEOUT(h.client()->isHandshakeComplete(), 10000);
+        QVERIFY(!h.client()->signedInWithDeviceKey());
+        QTRY_COMPARE(h.stationBlock()->radioName(), QStringLiteral("No Core name"));
+        QVERIFY(h.server().devicesFacade()->rename(QStringLiteral("W1AW/Shack")).accepted);
+        QTRY_COMPARE(h.stationBlock()->radioName(), QStringLiteral("W1AW/Shack"));
     }
 
     // TX badge take fix round 1: a badge take does not outlive the link. A

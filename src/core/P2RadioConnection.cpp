@@ -40,6 +40,13 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - The output pins' band is found with the SWL bands
+//                (BandDefaults::outputPinBandFromFrequency), so the SWL
+//                tab's ticks are sent. J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
+//   2026-12-25 - Byte 1397 follows the band on an Anvelina PRO III set to it
+//                (composedDxByte). J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-11-01 - Keep radio-speaker audio clocked with zero PCM when the
 //                mixer has no output, independently of computer sidetone.
 //                NereusSDR-original transport repair; J.J. Boyd KG4VCF,
@@ -439,6 +446,7 @@ warren@wpratt.com
 #include "codec/P2CodecOrionMkII.h"
 #include "codec/P2CodecSaturn.h"
 #include "models/Band.h"
+#include "models/BandDefaults.h"
 #include "platform/ThreadPlacement.h"
 #include "TxIqNativeDest.h"
 
@@ -2313,7 +2321,7 @@ quint64 P2RadioConnection::ocBandFrequencyHz() const
 quint8 P2RadioConnection::composedOcByte() const
 {
     if (m_ocMatrix && m_caps && m_caps->ocOutputCount > 0) {
-        const Band currentBand = bandFromFrequency(static_cast<double>(ocBandFrequencyHz()));
+        const Band currentBand = BandDefaults::outputPinBandFromFrequency(double(ocBandFrequencyHz()));
         // 3M-1a E.7: was m_tx[0].pttOut != 0
         // Keyed, each TX pin is masked by its TX pin action against MOX,
         // TUNE and two-tone (OcMatrix::maskFor, Penny.cs UpdateExtCtrl):
@@ -2323,6 +2331,17 @@ quint8 P2RadioConnection::composedOcByte() const
         return m_ocMatrix->maskFor(currentBand, m_mox, ocTune(), ocTwoTone());
     }
     return 0;
+}
+
+quint8 P2RadioConnection::composedDxByte() const
+{
+    if (m_ocMatrix && m_hardwareProfile.model == HPSDRModel::ANVELINAPRO3
+        && m_ocMatrix->dxFollowsBand()) {
+        return m_ocMatrix->dxMaskFor(
+            BandDefaults::outputPinBandFromFrequency(double(ocBandFrequencyHz())),
+            m_mox, ocTune(), ocTwoTone());
+    }
+    return ocExtrasByte();
 }
 
 // ---------------------------------------------------------------------------
@@ -2338,7 +2357,8 @@ quint8 P2RadioConnection::composedOcByte() const
 //             if (listenSock != INVALID_SOCKET && prn->sendHighPriority != 0)
 //                 CmdHighPriority();
 // A band change that leaves the byte alone sends nothing; the band shown
-// with the byte is still updated.
+// with the byte is still updated. The Anvelina's DX byte counts the same way
+// (SetOCExtraBits, onOcExtrasChanged below).
 // ---------------------------------------------------------------------------
 void P2RadioConnection::pushBandOutputsIfChanged()
 {
@@ -2346,12 +2366,15 @@ void P2RadioConnection::pushBandOutputsIfChanged()
         return;
     }
     const quint8 byte = (m_useLegacyP2Codec || !m_codec) ? quint8(0) : composedOcByte();
-    if (int(byte) != publishedOcByte()) {
+    const bool dxChanged = !m_useLegacyP2Codec && m_codec
+        && m_hardwareProfile.model == HPSDRModel::ANVELINAPRO3
+        && int(composedDxByte()) != publishedDxOutputs();
+    if (int(byte) != publishedOcByte() || dxChanged) {
         sendCmdHighPriority();
         return;
     }
     publishBandOutputs(byte,
-                       int(bandFromFrequency(static_cast<double>(ocBandFrequencyHz()))),
+                       int(BandDefaults::outputPinBandFromFrequency(double(ocBandFrequencyHz()))),
                        m_mox);
 }
 
@@ -4752,7 +4775,7 @@ CodecContext P2RadioConnection::buildCodecContext() const
     // carries it, as byte 1401 carries the OC byte. The codec's gate reads
     // the model, which this context did not carry before (no compose read
     // it; the DDC assignment takes RadioModel::currentCodecContext's).
-    ctx.ocExtrasByte = ocExtrasByte();
+    ctx.ocExtrasByte = composedDxByte();
     ctx.model        = m_hardwareProfile.model;
 
     // The speaker amplifier mute, high-priority byte 1400 bit 1, only on a
@@ -4789,6 +4812,10 @@ void P2RadioConnection::composeCmdGeneral(char buf[60]) const
     memcpy(buf, tmp, 60);
 }
 
+// The Anvelina PRO III's DX outputs in the high-priority packet (Spec:
+// Open_Collector_Anvelina_DX for Thetis (EU2AV, 2026-05-21), page 2).
+static constexpr int kDxOutputsOffset = 1397;
+
 void P2RadioConnection::composeCmdHighPriority(char buf[kBufLen]) const
 {
     // Plan Task 14 fix wave (R-R3-49): byte 1401 of this packet is the band
@@ -4796,7 +4823,7 @@ void P2RadioConnection::composeCmdHighPriority(char buf[kBufLen]) const
     // window shows it (RadioModel::bandOutputsByte), as Thetis's LED strip
     // shows the bits UpdateExtCtrl returned (console.cs:29106-29107
     // [v2.10.3.15]).
-    const int band = int(bandFromFrequency(static_cast<double>(ocBandFrequencyHz())));
+    const int band = int(BandDefaults::outputPinBandFromFrequency(double(ocBandFrequencyHz())));
     if (m_useLegacyP2Codec || !m_codec) {
         composeCmdHighPriorityLegacy(buf);
         // The rollback compose does not write byte 1401: the radio gets 0.
@@ -4808,6 +4835,9 @@ void P2RadioConnection::composeCmdHighPriority(char buf[kBufLen]) const
     m_codec->composeCmdHighPriority(ctx, tmp);
     memcpy(buf, tmp, kBufLen);
     publishBandOutputs(ctx.ocByte, band, m_mox);
+    if (ctx.model == HPSDRModel::ANVELINAPRO3) {
+        publishDxOutputs(tmp[kDxOutputsOffset]);
+    }
 }
 
 void P2RadioConnection::composeCmdRx(char buf[kBufLen]) const

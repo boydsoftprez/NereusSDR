@@ -876,6 +876,10 @@ std::optional<QList<QByteArray>> liveSessionWire(
                                   // Pulsed TUNE: pulsedTuneVersion and
                                   // transmit's five properties.
                                   {"pulsedTune", 1},
+                                  // The output pins: outputPinsVersion and
+                                  // radio's dxOutputsByte, outputAmpInUse and
+                                  // outputAmpOn.
+                                  {"outputPins", 1},
                                   {"nnrLoadWarning", 1},
                                   // NSDC v2: displayCodecVersion and the
                                   // start's declaration.
@@ -1021,6 +1025,7 @@ QJsonArray captureCapabilities()
     caps.hfAutoControlVersion = 1;
     // Pulsed TUNE: sent to a peer that declared pulsedTune.
     caps.pulsedTuneVersion = 1;
+    caps.outputPinsVersion = 1;
     caps.nnrLoadWarningVersion = 1;
     // NSDC v2: sent to a peer that declared displayCodec 2.
     caps.displayCodecVersion = 2;

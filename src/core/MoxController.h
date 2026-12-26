@@ -38,6 +38,9 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-25: reportAudioCheckPress: a mic, CAT, TCI or CW key press the
+//               TX Audio Check refuses says why. The block is unchanged.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-25: setKeyIntercept: a key press while the PA gain calibration
 //                runs ends the run and keys nothing. J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
@@ -1671,6 +1674,9 @@ private:
     // Task 34: a refusal, as moxRejected(reason) and moxRefused(refusal);
     // `quiet` (a held source's repeat, M3) records it and says nothing.
     void reportRefusal(const QString& reason, const TxRefusal& refusal, bool quiet);
+    // A mic, CAT, TCI or CW press the TX Audio Check refused: says so. Words
+    // only; the other blocks stay silent for these sources, as PollPTT is.
+    void reportAudioCheckPress();
     static TxRefusal refusalForCheck(const safety::BandPlanGuard::MoxCheckResult& result);
     // isVoiceMode: true for the 8 voice-family DSP modes.
     //

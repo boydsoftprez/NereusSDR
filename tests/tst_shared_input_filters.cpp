@@ -28,6 +28,9 @@
 // that forces it (AlexAdcState::lowPassReason, lowPassSlice).
 //
 // Modification history (NereusSDR):
+//   2026-12-25  J.J. Boyd / KG4VCF  The SWL bands' own pins; the GEN case
+//                                    moves to 30.5 MHz. AI-assisted via
+//                                    Anthropic Claude Code.
 //   2026-09-30  J.J. Boyd / KG4VCF  Created (shared-input filters, rulings
 //                                    (c) and (d)). AI-assisted via
 //                                    Anthropic Claude Code.
@@ -550,20 +553,18 @@ private slots:
         QVERIFY2(st.lowPassReason.contains(letterOn(s.model, a, "20m")), qPrintable(st.lowPassReason));
     }
 
-    // RX1 at 6.0 MHz, slice B on 20 m. NereusSDR's band lookup has no SWL
-    // ranges, so 6.0 MHz is GEN, a band outside mi0bot's range
-    // (OcMatrix::extCtrlBandIndex -1, where mi0bot sends no pins,
-    // Penny.cs:162-165 [@c26a8a4]). It ranks below every band in range, so
-    // the pins follow 20 m and the reason names the 20 m slice. (SWL enum
-    // order cannot be reached by frequency here; WWV, below, is the case
-    // that tests the frequency ordering against mi0bot's enum.)
+    // RX1 at 30.5 MHz, slice B on 20 m. 30.5 MHz is GEN, a band outside
+    // mi0bot's range (OcMatrix::extCtrlBandIndex -1, where mi0bot sends no
+    // pins, Penny.cs:162-165 [@c26a8a4]). It ranks below every band in
+    // range, though its frequency is higher, so the pins follow 20 m and the
+    // reason names the 20 m slice.
     void hl2_genAndTwenty_pinsFollowTwenty()
     {
-        constexpr double kGenHz = 6000000.0;
+        constexpr double kGenHz = 30500000.0;
         P1Session s(HPSDRHW::HermesLite);
         OcMatrix& oc = sharedPins(s.model, s.conn);
         s.model.alexControllerMutable().setBpfMode(0, AlexController::BpfMode::ForceBand);
-        QCOMPARE(bandFromFrequency(kGenHz), Band::GEN);
+        QCOMPARE(BandDefaults::outputPinBandFromFrequency(kGenHz), Band::GEN);
         const int a = s.add(kGenHz);
         const int b = s.add(k20mHz);
         QCOMPARE(s.conn.rx1SlotForTest(), 0);
@@ -577,6 +578,31 @@ private slots:
         QVERIFY2(st.lowPassReason.contains(QStringLiteral("%1 on ")
                                                .arg(s.model.sliceById(a)->sliceLetter())),
                  qPrintable(st.lowPassReason));
+    }
+
+    // The N2ADR preset's SWL rows: pin 7 on receive, nothing on transmit
+    // (N2adrPreset.cpp, Step 2b), on every SWL band.
+    void hl2_shortwaveGetsPin7OnReceiveOnly()
+    {
+        P1Session s(HPSDRHW::HermesLite);
+        const OcMatrix& oc = n2adrPins(s.model, s.conn);
+        const int a = s.add(k20mHz);
+        const quint8 twenty = p1OcByte(s.conn);
+        for (double hz : {2.4e6, 3.3e6, 4.8e6, 6.0e6, 7.5e6, 9.6e6, 11.8e6, 13.7e6, 15.4e6,
+                          17.6e6, 18.9e6, 21.6e6, 26.0e6}) {
+            s.model.sliceById(a)->setFrequency(hz);
+            QCOMPARE(p1OcByte(s.conn), kHighPassBit);
+            QCOMPARE(int(oc.maskFor(BandDefaults::outputPinBandFromFrequency(hz), true)), 0);
+            s.conn.setTxFrequency(quint64(hz));
+            s.conn.setMox(true);
+            QCOMPARE(p1OcByte(s.conn), quint8(0));
+            s.conn.setMox(false);
+        }
+        // Back on 20 m, its own pins; with a shortwave slice below it, still.
+        s.model.sliceById(a)->setFrequency(k20mHz);
+        QCOMPARE(p1OcByte(s.conn), twenty);
+        s.add(9.6e6);
+        QCOMPARE(p1OcByte(s.conn), twenty);
     }
 
     // RX1 on 20 m, slice B on WWV at 10 MHz. mi0bot's enum puts WWV

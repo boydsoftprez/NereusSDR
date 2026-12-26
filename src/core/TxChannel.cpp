@@ -4045,6 +4045,17 @@ void TxChannel::driveOneTxBlockFromInterleaved(const double* interleavedIn)
     // until the operator is actually transmitting.
     const bool shouldWriteRx = actualRunning;
     if (!shouldWriteRx) {
+        // TX Audio Check (NereusSDR-original): the operator hears this block
+        // and nothing else gets it. This branch always returns before the
+        // radio write, the AM and SSB taps and the MON siphon below, so a
+        // block played here can never become I/Q on the wire.
+        if (m_checkMonitor.load(std::memory_order_acquire)) {
+            for (int i = 0; i < outN; ++i) {
+                m_outIFloatScratch[static_cast<size_t>(i)] =
+                    static_cast<float>(m_out[static_cast<size_t>(2 * i + 0)]);
+            }
+            emit checkMonitorReady(m_outIFloatScratch.data(), outN);
+        }
         return;
     }
 

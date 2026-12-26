@@ -95,6 +95,8 @@
 //                 channel. AI-assisted via Anthropic Claude Code.
 //   2026-12-25 : J.J. Boyd (KG4VCF): test-only friendship for the noise
 //                 gate's audio test. AI-assisted via Anthropic Claude Code.
+//   2026-12-25 : J.J. Boyd (KG4VCF): the same for the TX Audio Check test.
+//                 AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 /*  cmaster.cs
@@ -191,6 +193,8 @@ class TestWdspEngineTxChannel;
 class TstWdspEngineDexpInit;
 // The noise gate's audio test runs a real transmit channel and its DEXP.
 class TestDexpGateAudio;
+// The TX Audio Check test runs a real transmit channel.
+class TestTxAudioCheck;
 // Phase 3M-4 Task 4: same pattern for the PsFeedbackChannel lifecycle test.
 class TstPsFeedbackChannel;
 // Phase 3R Task J3: same pattern for the SliceModel RADE mode-swap test;
@@ -1155,6 +1159,7 @@ private:
     // Phase 3M-3a-iii Task 20: same friendship for the create_dexp test.
     friend class ::TstWdspEngineDexpInit;
     friend class ::TestDexpGateAudio;
+    friend class ::TestTxAudioCheck;
     // Phase 3M-4 Task 4: same friendship for the PsFeedbackChannel test.
     friend class ::TstPsFeedbackChannel;
     // Phase 3R Task J3: same friendship for the SliceModel RADE mode-swap test.

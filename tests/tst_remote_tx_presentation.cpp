@@ -22,6 +22,7 @@
 #include <QtTest>
 #include <QAbstractButton>
 #include <QAction>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
 #include <QDir>
@@ -40,6 +41,7 @@
 #include "gui/SetupDialog.h"
 #include "gui/applets/AudioToolsDialog.h"
 #include "gui/applets/TxApplet.h"
+#include "gui/applets/TxCfcDialog.h"
 #include "gui/applets/TxEqDialog.h"
 #include "gui/applets/TxStageLights.h"
 #include "gui/widgets/ScrollableLabel.h"
@@ -229,6 +231,28 @@ private slots:
         TxApplet* applet = window.findChild<TxApplet*>();
         QVERIFY(applet);
         QTRY_COMPARE(applet->stageLightsAction()->isEnabled(), !older);
+        // The CFC window's live spectrum reads the same thing.
+        applet->requestOpenCfcDialog();
+        auto* spectrum = applet->cfcDialog()->findChild<QCheckBox*>(QStringLiteral("TxCfcShowSpectrum"));
+        QVERIFY(spectrum);
+        QCOMPARE(spectrum->isEnabled(), !older);
+        const auto asked = [stationLink] {
+            for (const QByteArray& wire : stationLink->received()) {
+                SessionMessage message;
+                if (SessionMessages::decode(wire, &message)
+                    && message.kind == SessionMessageKind::CommandInvoke
+                    && message.commandVerb == "audioTools.read") { return true; }
+            }
+            return false;
+        };
+        if (older) {
+            QVERIFY(spectrum->toolTip().contains(QStringLiteral("Update the Core")));
+        } else {
+            stationLink->clearReceived();
+            spectrum->setChecked(true);
+            QTRY_VERIFY(asked());
+        }
+        applet->cfcDialog()->close();
         if (older) {
             QCOMPARE(applet->stageLightsAction()->toolTip(), TxApplet::stageLightsNeedNewerCoreText());
             return;

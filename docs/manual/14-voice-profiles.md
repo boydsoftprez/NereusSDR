@@ -187,6 +187,14 @@ Bars do not belong to edit history. If stored legacy frequencies cannot span
 count reset. A visible configured curve alone proves neither clean audio nor
 successful compression.
 
+In the CFC window, **Spectrum**, **Peak hold** and **Floor** show your live
+transmit audio behind both curves, as in the parametric equalizers. The
+spectrum moves while you transmit, or while
+[TX Audio Check](09-tools.md#read-the-eq-spectrum-and-check-the-microphone-off-the-air)
+runs, which lets you hear and see a change without transmitting. It starts off
+each time NereusSDR opens. It works in a remote window; an older Core grays it
+out and says to update the Core. It has not been tried on a radio.
+
 In **CESSB**, **Enable** requests Controlled-Envelope SSB. It needs **CPDR
 Enable** as well as the profile's CESSB state; check both on the stage dashboard.
 Use the same controlled phrase and monitor evidence before relying on that chain.
