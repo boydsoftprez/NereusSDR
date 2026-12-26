@@ -61,6 +61,7 @@
 #include "core/BoardCapabilities.h"
 #include "core/ControlRanges.h"
 #include "core/HpsdrModel.h"
+#include "core/PaBandCorrection.h"
 #include "core/SkuUiProfile.h"
 #include "core/StepAttenuatorController.h"
 #include "core/session/MirrorPolicy.h"
@@ -518,6 +519,17 @@ private slots:
             if (!preampReason.isNull()) {
                 QCOMPARE(preampReason.toString(), caps.rx1PreampUnavailableReason());
                 QVERIFY(OperatorWording::isPlain(preampReason.toString()));
+            }
+            // The desktop shows its AMP button on the same rule.
+            QCOMPARE(board.value(QStringLiteral("outputPins")).toBool(),
+                     caps.ocOutputCount > 0 || caps.hasIoBoardHl2);
+            const QJsonObject starting =
+                board.value(QStringLiteral("wattMeterStartingValues")).toObject();
+            QCOMPARE(starting.size(), PaBandCorrection::kBandCount);
+            for (int b = 0; b < PaBandCorrection::kBandCount; ++b) {
+                const auto band = static_cast<Band>(b);
+                QCOMPARE(starting.value(bandKeyName(band)).toDouble(),
+                         PaBandCorrection::startingValue(model, band));
             }
             const QJsonObject relays = board.value(QStringLiteral("relays")).toObject();
             // RX out on TX: the VFO flag's BYPS gate, the antenna popup's.

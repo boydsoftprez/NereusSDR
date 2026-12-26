@@ -6194,7 +6194,8 @@ The object has exactly these seventeen keys (a Core from before
 `radeV2Enabled` sends sixteen, one from before `noiseReduction` fifteen, and
 one from before `display` fourteen; an
 app detects each by its presence, as it does `board`'s `transmit`,
-`rx1Preamp`, `rx1PreampReason` and `relays`):
+`rx1Preamp`, `rx1PreampReason`, `relays`, `outputPins` and
+`wattMeterStartingValues`):
 
 | Key | Holds |
 | --- | --- |
@@ -6249,6 +6250,8 @@ app detects each by its presence, as it does `board`'s `transmit`,
 | `rx2AttenuatorReason` | Why RX2 has no input control of its own, in operator words, when `rx2Attenuator` is `null` and `rx2PreampItems` is empty (RX2 shares RX1's input, or the radio's second input is not known); `null` otherwise |
 | `radioMic` | Whether the operator can choose the radio's own mic input (Radio Mic) on this radio. True on every board with a mic jack, and on the Hermes Lite 2, which takes mic audio through its audio add-on board; false on the receive-only kits |
 | `radioMicNote` | What the radio's mic input needs, in operator words, when it depends on hardware the radio cannot report: on the Hermes Lite 2, "Needs the Hermes Lite 2 audio add-on board. A stock Hermes Lite 2 sends no mic audio."; `null` otherwise |
+| `outputPins` | Whether it has output pins that can key an amplifier, the desktop's rule for showing AMP. Without the key an app cannot tell |
+| `wattMeterStartingValues` | `{<band>: number}`, `160m` to `6m`: the watt meter correction each band starts with on this radio, in use while the band has no number of its own and `StartingValues` is not `False` (section 8). Without the key an app names no number |
 
 `board.transmit`: each key is `{min, max, step}` in the property's own
 units, as the desktop's control ranges it (the TX applet's RF Power and Tune
