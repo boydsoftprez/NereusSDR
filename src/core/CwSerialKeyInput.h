@@ -175,6 +175,7 @@ public:
 
 signals:
     void pttLineChanged(bool down);     // on the main thread, never an old press
+    void pttPressAlreadyOver();         // one made and let go in a hold-up
     void paddleActivity();              // for the auto mode switch
     void keyRefused(const NereusSDR::TxRefusal& refusal); // once per physical key hold
     void failed(const QString& words);

@@ -629,6 +629,10 @@ bool ControllerHost::toggleTxLatch(DeviceId id, const QString& control)
     }
     // A toggle: an old press never keys (HotKeyDispatcher::setOldPressCheck).
     if (m_dispatcher->pressMayBeOld()) {
+        // It may still end a calibration.
+        if (m_dispatcher->endCalibration()) {
+            return true;
+        }
         qCInfo(lcHotKeys) << "RC-28 press not run: the window was held up when it was made";
         return true;
     }

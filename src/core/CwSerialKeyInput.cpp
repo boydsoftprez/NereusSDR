@@ -581,7 +581,10 @@ CwSerialKeyInput::CwSerialKeyInput(std::unique_ptr<LineSource> source, QObject* 
     : QObject(parent)
     , m_source(source ? std::move(source) : std::make_unique<NoLineSource>())
     , m_pttLevels(makeLevelBacklog(this, kPttLevelsHeld, kOldPressLimit,
-                                   [this](bool down) { emit pttLineChanged(down); },
+                                   [this](bool down, bool, bool pressAlreadyOver) {
+                                       emit pttLineChanged(down);
+                                       if (pressAlreadyOver) { emit pttPressAlreadyOver(); }
+                                   },
                                    Qt::QueuedConnection, pttClock))
 {}
 

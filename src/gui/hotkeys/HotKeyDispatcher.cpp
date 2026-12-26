@@ -219,6 +219,14 @@ void HotKeyDispatcher::turn(const QString& idUp, const QString& idDown, int step
 
 bool HotKeyDispatcher::handleOldPress(const HotKeyAction& action, const HotKeySource& source)
 {
+    // First, and never through the key: an old press ends a calibration for
+    // certain, also one that is between two steps, and cannot transmit.
+    if ((action.id.startsWith(QLatin1String("tx.")) || action.id.startsWith(QLatin1String("voice."))
+         || action.id.startsWith(QLatin1String("msg."))) && endCalibration()) {
+        qCInfo(lcHotKeys) << "Press from before the window went on: it ended the PA gain calibration:"
+                          << action.id;
+        return true;
+    }
     if (action.gesture != HotKeyGesture::Hold) {
         if (m_targets->transmitPressTurnsOff(action.id)) {
             return false;
@@ -545,6 +553,10 @@ void HotKeyDispatcher::startHold(const HotKeyAction& action, const HotKeySource&
         // Duplicates first: key repeat must not retry or toast, whatever has
         // happened to the key since.
         if (m_holdSources.contains(source)) {
+            return;
+        }
+        // The calibration's own TUNE is not a key to join: the press ends it.
+        if (endCalibration()) {
             return;
         }
         const QString reason = m_targets->unavailableReason(action.id);

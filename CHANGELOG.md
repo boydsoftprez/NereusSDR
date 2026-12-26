@@ -296,13 +296,15 @@ the time of writing nobody had tried them on the equipment they are meant for:
   settings. Thanks to Joe Torrey (WD5Y).
 - **Fixed:** the window no longer freezes for good after the computer was slow
   while the TCI server was on.
-- If the window freezes for more than a quarter of a second, a press that is
-  already over no longer keys the radio. This goes for the radio's own PTT, a
+- If the window freezes for more than a quarter of a second, or the whole
+  program or the computer stops or sleeps, a press that is already over no
+  longer keys the radio. This goes for the radio's own PTT, a
   foot switch on a serial port, MIDI and USB controller buttons and pedals,
   deck keys, a front panel, the space bar and the transmit hot keys. If you are
   still holding it, it keys, and letting go always unkeys at once. A **MOX**,
   **TUNE**, **2-TONE** or **VOX** key pressed during the freeze can turn
-  transmit off but never on. **VOX** does not key on sound from during the
+  transmit off but never on. A key, PTT or front panel press from during the
+  freeze still ends a PA gain calibration. **VOX** does not key on sound from during the
   freeze. CAT and TCI programs work as before. After a long pause, the
   waterfall jumps over the missed time instead of replaying it.
 

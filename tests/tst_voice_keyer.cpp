@@ -588,6 +588,30 @@ private slots:
         QVERIFY(!r.mox->isMox());
     }
 
+    // A tap of the station's PTT that waited out a hold-up does what one made
+    // now does, and never leaves the radio keyed on the microphone.
+    void aTapFromAHoldUpIsAsATapMadeNow()
+    {
+        bool sending[2]{};
+        for (const bool late : {false, true}) {
+            Rig r(newFolder());
+            QVERIFY(fill(*r.vk, 1, 100 * kBlock));
+            QString refusal;
+            QVERIFY(r.vk->send(1, station(), &refusal));
+            if (late) {
+                r.mox->onPressAlreadyOver(&MoxController::onMicPttFromRadio);
+            } else {
+                r.mox->onMicPttFromRadio(true);
+                r.mox->onMicPttFromRadio(false);
+            }
+            QCoreApplication::processEvents();
+            sending[late] = r.vk->sending().has_value();
+            QCOMPARE(r.mox->isMox(), sending[late]);
+            QVERIFY(!r.mox->isMicPttHeld());
+        }
+        QCOMPARE(sending[true], sending[false]);
+    }
+
     // RemoteKeying tells the keyer of a tx.key only once it is admitted.
     void theSendersAdmittedTxKeyHandsOver()
     {

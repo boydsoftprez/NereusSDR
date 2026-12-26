@@ -17,6 +17,7 @@
 #include "core/P2RadioConnection.h"
 #include "core/TxChannel.h"
 #include "fakes/QuietRadioConnection.h"
+#include "core/ProgramStopWatch.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
 
@@ -188,6 +189,31 @@ private slots:
         QTRY_VERIFY(!bench.model.isTransmitting());
     }
 
+    // It still ends what a tap made now would end, here a PA gain calibration.
+    void aTapInAStallEndsACalibration_data() { protocols(); }
+    void aTapInAStallEndsACalibration()
+    {
+        QFETCH(int, protocol);
+        Bench bench(protocol);
+        MoxController* const mox = bench.model.moxController();
+        bench.frame(false);
+        Bench::settle();
+        int ended = 0;
+        mox->setKeyIntercept([&ended]() { return ++ended == 1; });
+        QSignalSpy walks(mox, &MoxController::moxStateChanged);
+        bench.frame(true);
+        bench.frame(false);
+        hold(300);
+        Bench::settle();
+        QCOMPARE(ended, 1);
+        QCOMPARE(walks.size(), 0);
+        // A stall with no press in it ends nothing.
+        bench.frame(false);
+        hold(300);
+        Bench::settle();
+        QCOMPARE(ended, 1);
+    }
+
     void aLongStallEndingPressedKeysOnce_data() { protocols(); }
     void aLongStallEndingPressedKeysOnce()
     {
@@ -265,6 +291,68 @@ private slots:
         QVERIFY(!bench.model.isTransmitting());
         // A sound made now keys as ever.
         bench.vox(true);
+        QTRY_VERIFY(bench.model.isTransmitting());
+        bench.vox(false);
+        QTRY_VERIFY(!bench.model.isTransmitting());
+    }
+
+    // The whole program is stopped, so its threads read the radio's frames and
+    // the microphone's sound late and stamp them with the time it went on.
+    void aStopOfTheWholeProgram_data() { protocols(); }
+    void aStopOfTheWholeProgram()
+    {
+        QFETCH(int, protocol);
+        Bench bench(protocol);
+        ProgramStopWatch program(&testNow);
+        program.becomeThePrograms();
+        program.beat();
+        const auto caughtUp = [&] { program.beat(); hold(200); program.beat(); hold(100); program.beat(); };
+        QSignalSpy modes(bench.model.moxController(), &MoxController::pttModeChanged);
+        // A press that is over.
+        hold(kStallMs);
+        for (bool pressed : {true, true, false}) { bench.frame(pressed); }
+        Bench::settle();
+        caughtUp();
+        Bench::settle();
+        QCOMPARE(modes.size(), 0);
+        QVERIFY(!bench.model.isTransmitting());
+        // One still held keys once the program has caught up.
+        hold(kStallMs);
+        bench.frame(true);
+        Bench::settle();
+        QCOMPARE(modes.size(), 0);
+        caughtUp();
+        QTRY_VERIFY(bench.model.isTransmitting());
+        // A release from the next stop unkeys at once.
+        hold(kStallMs);
+        bench.frame(false);
+        QTRY_VERIFY(!bench.model.isTransmitting());
+    }
+
+    void voxAfterAStopOfTheWholeProgram()
+    {
+        VoxBench bench;
+        ProgramStopWatch program(&testNow);
+        program.becomeThePrograms();
+        program.beat();
+        const auto caughtUp = [&] { program.beat(); hold(200); program.beat(); hold(100); program.beat(); };
+        QSignalSpy modes(bench.model.moxController(), &MoxController::pttModeChanged);
+        hold(kStallMs);
+        bench.sound = true;
+        bench.vox(true);
+        Bench::settle();
+        QCOMPARE(modes.size(), 0);
+        // The old sound ends.
+        bench.sound = false;
+        bench.vox(false);
+        caughtUp();
+        QTest::qWait(300);
+        QCOMPARE(modes.size(), 0);
+        // One that goes on keys.
+        hold(kStallMs);
+        bench.vox(true);
+        bench.sound = true;
+        caughtUp();
         QTRY_VERIFY(bench.model.isTransmitting());
         bench.vox(false);
         QTRY_VERIFY(!bench.model.isTransmitting());

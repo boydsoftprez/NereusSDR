@@ -494,6 +494,7 @@ private slots:
         QFETCH(QList<bool>, said);
         Reader r(/*gate=*/true, &heldNow);
         QSignalSpy ptt(r.input.get(), &CwSerialKeyInput::pttLineChanged);
+        QSignalSpy over(r.input.get(), &CwSerialKeyInput::pttPressAlreadyOver);
         QVERIFY(r.start(/*paddles=*/false, CwSerialLine::None, CwSerialLine::Cts));
         for (bool level : levels) { r.push(false, level); }
         g_heldMs += heldMs;
@@ -501,6 +502,7 @@ private slots:
         QList<bool> got;
         for (const QVariantList& one : ptt) { got.append(one.at(0).toBool()); }
         QCOMPARE(got, said);
+        QCOMPARE(over.size(), heldMs > 250 && !levels.last() ? 1 : 0);
         // What it holds is let go by a release and by a stop.
         if (levels.last()) {
             r.input->releaseKeys();
