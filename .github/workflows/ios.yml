@@ -31,7 +31,9 @@
 # release's pictures alone: one runner builds the app and takes them on an
 # iPhone, then on an iPad, with no other test. ipad_tests runs the UI tests
 # that need an iPad and skip themselves on part 2's iPhone, which no other
-# run does: one runner, only those tests. J.J. Boyd's rule, 2026-11-06
+# run does: one runner, only those tests. unit_tests_and, for a small change
+# after a full run, runs the app's unit tests and the picture tests it names,
+# on one runner. J.J. Boyd's rule, 2026-11-06
 # (docs/development/fast-test-loop.md).
 name: iOS
 
@@ -44,6 +46,10 @@ on:
         default: false
       ipad_tests:
         description: Only run the UI tests that need an iPad (one runner). "all", or names such as IPadUITests/testTwoPansFromThePanSheet with spaces between
+        type: string
+        default: ''
+      unit_tests_and:
+        description: Only run the app's unit tests on an iPhone, and these picture tests on an iPhone and an iPad (one runner). Names such as testTuneLimitDuringCalibration with spaces between
         type: string
         default: ''
   pull_request:
@@ -70,9 +76,8 @@ permissions:
   contents: read
 
 concurrency:
-  # The pictures or the iPad's tests alone run beside a full run, not in
-  # place of it.
-  group: ios-${{ github.ref }}${{ inputs.ipad_tests && '-ipad' || inputs.pictures_only && '-pictures' || '' }}
+  # A run of only some tests goes beside a full run, not in place of it.
+  group: ios-${{ github.ref }}${{ inputs.ipad_tests && '-ipad' || inputs.pictures_only && '-pictures' || inputs.unit_tests_and && '-unit' || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -100,9 +105,10 @@ jobs:
         env:
           PICTURES_ONLY: ${{ inputs.pictures_only }}
           IPAD_TESTS: ${{ inputs.ipad_tests }}
+          UNIT_TESTS_AND: ${{ inputs.unit_tests_and }}
         run: |
           parts='[1,2]'
-          if [ "$PICTURES_ONLY" = true ] || [ -n "$IPAD_TESTS" ]; then
+          if [ "$PICTURES_ONLY" = true ] || [ -n "$IPAD_TESTS$UNIT_TESTS_AND" ]; then
             parts='[1]'
           fi
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
@@ -120,7 +126,7 @@ jobs:
           echo "parts=$parts" >> "$GITHUB_OUTPUT"
 
   package:
-    if: ${{ !github.event.pull_request.draft && !inputs.pictures_only && !inputs.ipad_tests }}
+    if: ${{ !github.event.pull_request.draft && !inputs.pictures_only && !inputs.ipad_tests && !inputs.unit_tests_and }}
     runs-on: macos-26
     name: NereusKit package tests
     steps:
@@ -135,7 +141,7 @@ jobs:
         run: ios/scripts/swift-test.sh
 
   interop:
-    if: ${{ !github.event.pull_request.draft && !inputs.pictures_only && !inputs.ipad_tests }}
+    if: ${{ !github.event.pull_request.draft && !inputs.pictures_only && !inputs.ipad_tests && !inputs.unit_tests_and }}
     runs-on: macos-26
     name: Media and pairing interop with the Core
     env:
@@ -257,7 +263,7 @@ jobs:
 
       - name: Build for devices
         # Unsigned: CI holds no signing identity. Once, in part 1.
-        if: ${{ matrix.part == 1 && !inputs.pictures_only && !inputs.ipad_tests }}
+        if: ${{ matrix.part == 1 && !inputs.pictures_only && !inputs.ipad_tests && !inputs.unit_tests_and }}
         run: |
           xcodebuild -project ios/NereusSDR.xcodeproj -scheme NereusSDR \
             -destination 'generic/platform=iOS' \
@@ -324,6 +330,7 @@ jobs:
         env:
           PART: ${{ matrix.part }}
           PICTURES_ONLY: ${{ inputs.pictures_only }}
+          UNIT_TESTS_AND: ${{ inputs.unit_tests_and }}
           # Where part 1's Modes picture tests write what they draw; they
           # draw and check the same without it. NEREUS_MAIN_SHOTS writes
           # every other screen the same way, 1.4 GB of them, so it is left
@@ -341,6 +348,12 @@ jobs:
           esac
           if [ "$PICTURES_ONLY" = true ]; then
             selection=(-only-testing:NereusSDRUITests/ReleaseTourUITests)
+          elif [ -n "$UNIT_TESTS_AND" ]; then
+            selection=(-only-testing:NereusSDRTests -skip-testing:NereusSDRTests/ScrollViewIdentifierTests)
+            read -ra names <<< "$UNIT_TESTS_AND"
+            for name in "${names[@]}"; do
+              selection+=("-only-testing:NereusSDRUITests/ReleaseTourUITests/$name")
+            done
           fi
           echo "Part $PART of 2: ${selection[*]}"
           if [ "$PART" = 1 ]; then
@@ -382,6 +395,7 @@ jobs:
         shell: bash
         env:
           IPAD_TESTS: ${{ inputs.ipad_tests }}
+          UNIT_TESTS_AND: ${{ inputs.unit_tests_and }}
           # Every UI test that skips itself on an iPhone. Part 2's log names
           # them; add a new one here.
           ALL_IPAD_TESTS: >-
@@ -414,6 +428,10 @@ jobs:
             all) read -ra names <<< "$ALL_IPAD_TESTS" ;;
             *) read -ra names <<< "$IPAD_TESTS" ;;
           esac
+          if [ -z "$IPAD_TESTS" ] && [ -n "$UNIT_TESTS_AND" ]; then
+            read -ra names <<< "$UNIT_TESTS_AND"
+            names=("${names[@]/#/ReleaseTourUITests/}")
+          fi
           selection=()
           for name in "${names[@]}"; do
             selection+=("-only-testing:NereusSDRUITests/$name")
