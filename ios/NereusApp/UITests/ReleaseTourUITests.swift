@@ -87,10 +87,20 @@ final class ReleaseTourUITests: XCTestCase {
         setup(app, "DSP", "NR/ANF")
         show(app.staticTexts["Automatic Notch Filter"], app, "Setup's ANF rows", up: true)
         shoot("setup-dsp-anf")
+        show(item(app, "dsp.nrAnf.anfLeakage"), app, "Setup's ANF leak")
+        XCTAssertEqual(item(app, "dsp.nrAnf.anfGain").value as? String, "100")
+        XCTAssertEqual(item(app, "dsp.nrAnf.anfLeakage").value as? String, "100")
+        shoot("setup-dsp-anf-gain-and-leak")
         setup(app, "PA", "Watt Meter")
         let band = item(app, "wattMeterCorrection.20m")
         show(item(app, "wattMeterCorrection.160m"), app, "the 160m correction", up: true)
+        XCTAssertEqual(item(app, "wattMeterCorrection.160m").value as? String, "0.87")
         shoot("setup-watt-meter-defaults")
+        item(app, "wattMeterCorrection.160m").coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+            .withOffset(CGVector(dx: -145, dy: 0)).tap()
+        XCTAssertTrue(item(app, "valuePad").waitForExistence(timeout: 5), "a tap on the number opened no pad")
+        shoot("setup-watt-meter-typing-from-the-start-value")
+        app.buttons["valuePadCancel"].tap()
         show(band, app, "the 20m correction")
         XCTAssertEqual(band.value as? String, "0.96")
         band.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -30, dy: 0)).tap()
@@ -103,9 +113,14 @@ final class ReleaseTourUITests: XCTestCase {
         show(reset, app, "Reset to defaults")
         shoot("setup-watt-meter-own-number")
         reset.tap()
-        XCTAssertTrue(waitUntil { band.value as? String == "Default" }, "Reset left 20m at \(band.value ?? "nothing")")
+        XCTAssertTrue(waitUntil { band.value as? String == "0.90" }, "Reset left 20m at \(band.value ?? "nothing")")
         shoot("setup-watt-meter-after-reset")
         setup(app, "PA", "PA Gain")
+        if pad {
+            show(item(app, "pa.gain.table.useMax.reason"), app, "why Use Max is grayed out")
+            XCTAssertTrue(says(app, "Max W does not limit power."))
+            shoot("setup-pa-gain-table")
+        }
         paGainCalibration(app, "setup-pa-gain-calibration")
 
         // Setup's limits for every band.
@@ -173,6 +188,30 @@ final class ReleaseTourUITests: XCTestCase {
         shoot("tx-panel-pulsing")
         tune.tap()
         XCTAssertTrue(waitUntil { tune.label == "TUNE" && amp.isEnabled }, "TUNE says \(tune.label)")
+        show(item(app, "txAmpPinsAbout"), app, "what AMP is for")
+        shoot("tx-panel-amp-note")
+    }
+
+    /// While a PA gain calibration runs, the Tune limits wait; this radio
+    /// has no output pins for AMP either.
+    @MainActor
+    func testTuneLimitDuringCalibration() throws {
+        let app = launch("calibrating")
+        txPanel(app)
+        show(app.buttons["txTunePowerLimit"], app, "the Tune limit")
+        XCTAssertFalse(app.buttons["txTunePowerLimit"].isEnabled)
+        XCTAssertTrue(app.buttons["txRfPowerLimit"].isEnabled)
+        XCTAssertTrue(says(app, "PA gain calibration is running."))
+        shoot("tx-panel-limits-calibrating")
+        show(item(app, "txAmpPinsReason"), app, "why AMP is grayed out")
+        XCTAssertFalse(app.buttons["txAmpPins"].isEnabled)
+        XCTAssertTrue(says(app, "This radio has no output pins that can key an amplifier."))
+        shoot("tx-panel-amp-no-pins")
+        setup(app, "Transmit", "Power")
+        show(item(app, "powerLimits.tuneReason"), app, "Power Limits", up: true)
+        XCTAssertFalse(app.buttons["powerLimits.tune.160m"].isEnabled)
+        XCTAssertTrue(app.buttons["powerLimits.rfPower.160m"].isEnabled)
+        shoot("setup-power-limits-calibrating")
     }
 
     @MainActor
@@ -184,6 +223,11 @@ final class ReleaseTourUITests: XCTestCase {
         XCTAssertFalse(first.isEnabled)
         XCTAssertTrue(says(app, "Connect to a radio to change this."))
         shoot("setup-watt-meter-no-radio")
+        txPanel(app)
+        show(item(app, "txAmpPinsReason"), app, "why AMP is grayed out")
+        XCTAssertFalse(app.buttons["txAmpPins"].isEnabled)
+        XCTAssertTrue(says(app, "Connect to a radio to switch the amplifier pins."))
+        shoot("tx-panel-amp-no-radio")
     }
 
     @MainActor
