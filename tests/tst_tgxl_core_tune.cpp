@@ -25,6 +25,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26: startTuner waits for the tuner's first status.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-09-30: original implementation for NereusSDR by J.J. Boyd
 //               (KG4VCF), TGXL tune lane, with AI-assisted implementation
 //               via Anthropic Claude Code.
@@ -323,9 +325,15 @@ bool startTuner(Core& core, FakeTuner& tuner,
     if (!listener->start(QHostAddress::Any, 0) || !tuner.listen(tunerAt)) {
         return false;
     }
-    core.model->tgxlConnection()->connectToTgxl(dial, tuner.port());
-    if (!QTest::qWaitFor([&core]() { return core.model->tgxlConnection()->isConnected(); },
-                         3000)) {
+    // Up once its first status is answered: a sweep reported before that began
+    // before the link, and the Core gives it no carrier.
+    TgxlConnection* const link = core.model->tgxlConnection();
+    QSignalSpy replies(link, &TgxlConnection::replyReceived);   // info, then status
+    QSignalSpy statuses(link, &TgxlConnection::statusUpdated);
+    link->connectToTgxl(dial, tuner.port());
+    if (!QTest::qWaitFor([&]() {
+            return link->isConnected() && (statuses.count() > 0 || replies.count() > 1);
+        }, 3000)) {
         return false;
     }
     return tuner.lan.connectTo(lanFrom, listener->serverPort());
