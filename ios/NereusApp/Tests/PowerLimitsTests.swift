@@ -48,8 +48,10 @@ struct PowerLimitsTests {
     func onTheTransmitBand() async throws {
         let (model, station) = try await connected()
         let transmit = model.main.transmit
-        #expect(await settle { transmit.powerLimitRowReason == nil && transmit.powerLimitBand == "20m" })
-        #expect(transmit.limitInForce(.rfPower) == 40)
+        // The stand-in Core starts on 20 m, so the band is known before the
+        // limits come: wait for the limit itself.
+        #expect(await settle { transmit.limitInForce(.rfPower) == 40 })
+        #expect(transmit.powerLimitRowReason == nil && transmit.powerLimitBand == "20m")
         #expect(transmit.limitInForce(.tune) == nil)
         transmit.setPowerLimit(.tune, band: "20m", 30)
         #expect(await asked(station, band: "20m") == ["tune", "20m", "30"])
