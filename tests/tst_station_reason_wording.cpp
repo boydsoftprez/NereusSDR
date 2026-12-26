@@ -1169,6 +1169,9 @@ const QList<ReasonSource>& reasonSources()
           QStringLiteral("TxRefusals::appCannotTransmit()"),
           QStringLiteral("refusal.text"),
           QStringLiteral("decision.refusal.text"),
+          // Or, while a PA gain calibration holds the amp pins,
+          // RadioModel::ampPinTicksHeldReason (scanned below).
+          QStringLiteral("held.isEmpty() ? decision.refusal.text : held"),
           // Radio input admission and its synchronous recheck forward the
           // canonical TxRefusal.cpp sentences, including holder refusals.
           QStringLiteral("TxRefusals::notReady().text"),
@@ -2147,6 +2150,8 @@ const QList<ReasonSource>& reasonSources()
           // The AMP button: setOutputAmp's command is the button's own.
           QStringLiteral("requestOutputAmp"),
           QStringLiteral("outputAmpUnavailableReason"),
+          // A PA gain calibration holds the amp ticks and the DX outputs.
+          QStringLiteral("ampPinTicksHeldReason"),
           // R-R3-49 (parity Task 3): the TX profile commands and the RADE
           // vocoder reset.
           QStringLiteral("selectTxProfileForStation"),
@@ -2511,6 +2516,11 @@ const QList<AppSideReason>& appSideReasons()
          "a remote window's own reason when its Core cannot take the choice"},
         {"src/core/session/IStationLink.h", "outputAmpUnavailableReason",
          "a remote window's own reason when its Core cannot take the press"},
+        // "Penny Ext Control enabled": the page's own words, never sent.
+        {"src/core/session/IStationLink.h", "pennyExtCtrlUnavailableReason",
+         "a remote window's own reason when its Core does not use the setting"},
+        {"src/models/RadioModel.cpp", "pennyExtCtrlLockedReason",
+         "a window's own reason the box is disabled with an N2ADR filter board"},
         // The same for the watt meter correction for each band.
         {"src/models/RadioModel.cpp", "wattMeterCorrectionUnavailableReason",
          "a remote window's own reason its watt meter corrections are disabled"},
