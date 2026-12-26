@@ -125,6 +125,57 @@ final class ReleaseTourUITests: XCTestCase {
     }
 
     @MainActor
+    func testPulsedTuneAndAmp() throws {
+        let app = launch("current", keyed: true)
+
+        setup(app, "Transmit", "Power")
+        let option = app.switches["pulsedTune.on"]
+        show(option, app, "Pulsed tune", up: true)
+        XCTAssertEqual(option.value as? String, "0")
+        XCTAssertFalse(app.buttons["pulsedTune.pulsedTuneRate"].isEnabled)
+        shoot("setup-pulsed-tune-off")
+        option.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -25, dy: 0)).tap()
+        XCTAssertTrue(waitUntil { option.value as? String == "1" }, "Pulsed tune stayed off")
+        let fit = item(app, "pulsedTune.fit")
+        XCTAssertTrue(fit.label.contains("It fits."), fit.label)
+        let onTime = item(app, "pulsedTune.pulsedTuneOnPercent")
+        show(onTime, app, "On time")
+        shoot("setup-pulsed-tune-on")
+        onTime.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -145, dy: 0)).tap()
+        XCTAssertTrue(item(app, "valuePad").waitForExistence(timeout: 5), "a tap on the number opened no pad")
+        shoot("setup-pulsed-tune-typing")
+        app.buttons["valuePadCancel"].tap()
+        // Two 80 ms ramps are longer than the tenth of a second a pulse has.
+        let ramp = item(app, "pulsedTune.pulsedTuneRampMs")
+        show(ramp, app, "Ramp")
+        ramp.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -145, dy: 0)).tap()
+        XCTAssertTrue(item(app, "valuePad").waitForExistence(timeout: 5), "a tap on the number opened no pad")
+        for digit in ["8", "0"] {
+            item(app, "valuePad").buttons[digit].tap()
+        }
+        app.buttons["valuePadEnter"].tap()
+        XCTAssertTrue(waitUntil { ramp.value as? String == "80 ms" }, "the ramp stayed at \(ramp.value ?? "nothing")")
+        show(fit, app, "whether the pulse fits")
+        XCTAssertTrue(fit.label.contains("It does not fit, so TUNE sends a steady carrier."), fit.label)
+        shoot("setup-pulsed-tune-does-not-fit")
+
+        txPanel(app)
+        let amp = app.buttons["txAmpPins"]
+        XCTAssertTrue(amp.waitForExistence(timeout: 10) && amp.isEnabled)
+        shoot("tx-panel-amp-off")
+        amp.tap()
+        XCTAssertTrue(waitUntil { amp.isSelected }, "AMP stayed off")
+        shoot("tx-panel-amp-on")
+        let tune = app.buttons["txTune"]
+        tune.tap()
+        XCTAssertTrue(waitUntil { tune.label == "PULSING..." }, "TUNE says \(tune.label)")
+        XCTAssertFalse(amp.isEnabled)
+        shoot("tx-panel-pulsing")
+        tune.tap()
+        XCTAssertTrue(waitUntil { tune.label == "TUNE" && amp.isEnabled }, "TUNE says \(tune.label)")
+    }
+
+    @MainActor
     func testWattMeterWithNoRadio() throws {
         let app = launch("noRadio")
         setup(app, "PA", "Watt Meter")
@@ -164,6 +215,10 @@ final class ReleaseTourUITests: XCTestCase {
         XCTAssertFalse(app.buttons["txRfPowerLimit"].isEnabled)
         XCTAssertTrue(says(app, "This Core cannot set power limits for this app."))
         shoot("tx-panel-limits-older-core")
+        XCTAssertFalse(app.buttons["txAmpPins"].isEnabled)
+        show(item(app, "txAmpPinsReason"), app, "why AMP is grayed out")
+        XCTAssertTrue(says(app, "This Core cannot switch amplifier pins for this app."))
+        shoot("tx-panel-amp-older-core")
 
         tools(app)
         open(app, "tools.spotHub")
@@ -185,6 +240,10 @@ final class ReleaseTourUITests: XCTestCase {
         setup(app, "PA", "PA Gain")
         paGainCalibration(app, "setup-pa-gain-calibration-older-core")
         setup(app, "Transmit", "Power")
+        show(app.switches["pulsedTune.on"], app, "Pulsed tune", up: true)
+        XCTAssertFalse(app.switches["pulsedTune.on"].isEnabled)
+        XCTAssertTrue(says(app, "This Core cannot pulse TUNE for this app."))
+        shoot("setup-pulsed-tune-older-core")
         show(item(app, "powerLimits.reason"), app, "Power Limits", up: true)
         XCTAssertFalse(app.buttons["powerLimits.rfPower.160m"].isEnabled)
         XCTAssertTrue(says(app, "This Core cannot set power limits for this app."))
@@ -194,10 +253,10 @@ final class ReleaseTourUITests: XCTestCase {
     // MARK: Going places
 
     @MainActor
-    private func launch(_ state: String) -> XCUIApplication {
+    private func launch(_ state: String, keyed: Bool = false) -> XCUIApplication {
         XCUIDevice.shared.orientation = pad ? .landscapeLeft : .portrait
         let app = XCUIApplication()
-        app.launchArguments = ["-NereusShowBand", "-NereusFlagsOnBand"]
+        app.launchArguments = ["-NereusShowBand", "-NereusFlagsOnBand"] + (keyed ? ["-NereusKeyedFixture"] : [])
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent()

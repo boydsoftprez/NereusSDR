@@ -16,7 +16,7 @@
 // 2026-11-16: the app declares recordings 1 (recording plan Task 15).
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-12-25: the app declares anfTuning 1, apfShape 1,
-//   wattMeterCorrection 1 and powerLimits 1. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   wattMeterCorrection 1, powerLimits 1, pulsedTune 1 and outputPins 1. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 /// The `features` object of the app's `hello` (link document section 6.1):
 /// what the Core must know about this app before it sends capabilities.
@@ -290,6 +290,16 @@
 /// `transmit`'s `limitPowerByBandJson` and `limitTunePowerByBandJson`; a Core
 /// that sends none leaves the limits greyed with the reason.
 ///
+/// `pulsedTune` 1: Setup shows and sets the Core's pulsed TUNE option, and
+/// TUNE says when it pulses. The Core then sends `pulsedTuneVersion` and
+/// `transmit`'s `pulsedTune`, `pulsedTuneRate`, `pulsedTuneOnPercent`,
+/// `pulsedTuneRampMs` and `tunePulsing`.
+///
+/// `outputPins` 1: the TX panel's AMP button lets the output pins ticked for
+/// an amplifier switch (`setOutputAmp`). The Core then sends
+/// `outputPinsVersion` and `radio`'s `outputAmpInUse` and `outputAmpOn`. The
+/// app has no page for the pins themselves.
+///
 /// The app does not declare `paGainCalibration`: it does not run the PA gain
 /// calibration, and PA Gain says where to run it.
 ///
@@ -314,5 +324,5 @@ public enum LinkFeatures {
                                             "roundtable": 2, "remoteCw": 2, "cwSettings": 1, "nnrLoadWarning": 1,
                                             "bandStack": 1, "recordings": 1,
                                             "anfTuning": 1, "apfShape": 1, "wattMeterCorrection": 1,
-                                            "powerLimits": 1]
+                                            "powerLimits": 1, "pulsedTune": 1, "outputPins": 1]
 }

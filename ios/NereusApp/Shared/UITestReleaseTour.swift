@@ -43,7 +43,7 @@ enum UITestReleaseTour: String, Sendable {
                                            ("recordStreamVersion", 2)]
         if self != .older {
             versions += [("anfTuningVersion", 1), ("apfShapeVersion", 1), ("wattMeterCorrectionVersion", 1),
-                         ("powerLimitsVersion", 1),
+                         ("powerLimitsVersion", 1), ("pulsedTuneVersion", 1), ("outputPinsVersion", 1),
                          ("stationFreedvVersion", 2)]
         }
         var entries: [LinkMessage.PropertyEntry] = versions.map { .init(name: $0.0, value: .i64($0.1)) }
@@ -128,6 +128,11 @@ enum UITestReleaseTour: String, Sendable {
         }
         var messages: [LinkMessage] = [
             .objectCreate(transmit),
+            // An output pin ticked for an amplifier; on the older Core, none told.
+            .objectCreate(.init(key: "radio", className: "RadioModel", properties: self == .older ? [] : [
+                .init(name: "outputAmpInUse", value: .bool(self != .noRadio)),
+                .init(name: "outputAmpOn", value: .bool(false)),
+            ])),
             .objectCreate(.init(key: "stepAtt", className: "StepAttenuatorFacade", properties: [
                 .init(ordinal: 0, name: "enabled", value: .bool(true)),
                 .init(ordinal: 1, name: "attenuationDb", value: .i64(6)),
@@ -180,6 +185,11 @@ enum UITestReleaseTour: String, Sendable {
         if self != .older {
             entries.append(.init(ordinal: 120, name: "limitPowerByBandJson", value: .utf8(Self.limits(["20m": 40]))))
             entries.append(.init(ordinal: 121, name: "limitTunePowerByBandJson", value: .utf8(Self.limits(["20m": 55]))))
+            entries += [.init(ordinal: 122, name: "pulsedTune", value: .bool(false)),
+                        .init(ordinal: 123, name: "pulsedTuneRate", value: .i64(10)),
+                        .init(ordinal: 124, name: "pulsedTuneOnPercent", value: .i64(25)),
+                        .init(ordinal: 125, name: "pulsedTuneRampMs", value: .i64(9)),
+                        .init(ordinal: 126, name: "tunePulsing", value: .bool(false))]
         }
         return .init(key: "transmit", className: "TransmitModel", properties: entries)
     }
@@ -199,6 +209,7 @@ enum UITestReleaseTour: String, Sendable {
     func link(_ app: AppModel) {
         let settings = app.settings
         let commands = app.commands
+        let mirror = app.mirror
         app.useBandFixtureCommandSender { [weak settings] message in
             switch message {
             case .settingsWrite(let write):
@@ -211,9 +222,20 @@ enum UITestReleaseTour: String, Sendable {
                     settings?.handle(.message(.settingsValue(.init(key: remove.key, origin: "", properties: []))))
                 }
             case .commandInvoke(let invoke):
-                Task {
-                    await commands.handle(.message(.commandResult(.init(verb: invoke.verb, id: invoke.id, accepted: true,
-                                                                        reason: "", affected: []))))
+                let on = invoke.args.contains { $0.name == "on" && $0.value == .bool(true) }
+                let tune = invoke.verb == "tx.tune"
+                Task { @MainActor in
+                    if invoke.verb == "setOutputAmp" {
+                        mirror.apply(.delta(.init(key: "radio", properties: [.init(name: "outputAmpOn", value: .bool(on))])))
+                    } else if tune {
+                        // The pictures' TUNE pulses. Nothing here is a radio.
+                        mirror.apply(.delta(.init(key: "transmit", properties: [
+                            .init(name: "tune", value: .bool(on)), .init(name: "tunePulsing", value: .bool(on)),
+                        ])))
+                    }
+                    await commands.handle(.message(.commandResult(.init(
+                        verb: invoke.verb, id: invoke.id, accepted: true, reason: "", affected: [],
+                        values: tune && on ? [.init(name: "epoch", value: .i64(1))] : nil))))
                 }
             default:
                 throw LinkSendError.notConnected

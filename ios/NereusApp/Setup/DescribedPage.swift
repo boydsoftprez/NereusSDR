@@ -115,6 +115,10 @@ struct DescribedPage: View {
                                 DisplayPhoneGroupRows(group: phone, main: main)
                             }
                         }
+                        if let main, category == "transmit", pageId == PulsedTuneRows.pageId,
+                           section.title == PulsedTuneRows.section {
+                            PulsedTuneRows(transmit: main.transmit)
+                        }
                         if let note = section.note {
                             Text(note).font(.footnote).foregroundStyle(WorkspacePalette.textSecondary)
                         }

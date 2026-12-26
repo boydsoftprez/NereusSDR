@@ -286,6 +286,8 @@ struct PanelButton: View {
     /// The desktop's amber mark in the corner: the Core holds this back
     /// (NNR stepped back), with its reason beside the button.
     var warning = false
+    /// Lit while greyed too: a state that holds while it cannot change (AMP on the air).
+    var litWhileDisabled = false
     let action: () -> Void
     /// 36 points tall, and 44 in a flag's tab panel (``FlagPanel``).
     @Environment(\.panelButtonHeight) private var height
@@ -319,7 +321,7 @@ struct PanelButton: View {
     /// The face it draws: raised at rest and while greyed (plan call 2),
     /// lit in its style's treatment.
     var look: WorkspaceLook {
-        Self.look(style: style, lit: lit, disabled: disabled)
+        Self.look(style: style, lit: lit, disabled: disabled && !litWhileDisabled)
     }
 
     static func look(style: Style, lit: Bool, disabled: Bool) -> WorkspaceLook {

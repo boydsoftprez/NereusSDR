@@ -200,7 +200,7 @@ import Testing
                                   "spectrumPicture": 1, "firmwareBeta": 1, "tuneDriveSource": 1, "displayCodec": 2,
                                   "roundtable": 2, "remoteCw": 2, "cwSettings": 1, "nnrLoadWarning": 1,
                                   "bandStack": 1, "recordings": 1,
-                                  "anfTuning": 1, "apfShape": 1, "wattMeterCorrection": 1, "powerLimits": 1])
+                                  "anfTuning": 1, "apfShape": 1, "wattMeterCorrection": 1, "powerLimits": 1, "pulsedTune": 1, "outputPins": 1])
     }
 
     /// JSON inside a string (section 16.1): an app's runner sends the

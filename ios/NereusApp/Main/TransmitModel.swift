@@ -21,7 +21,8 @@
 // 2026-11-16: Recording plan Task 18, PTT tapped while the Core's voice
 //   keyer sends this phone's message stops the message and keys nothing.
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
-// 2026-12-25: Power limits for each band (powerLimitsVersion 1).
+// 2026-12-25: Power limits for each band (powerLimitsVersion 1), pulsed
+//   TUNE (pulsedTuneVersion 1) and the AMP button (outputPinsVersion 1).
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Combine
@@ -122,6 +123,16 @@ final class TransmitModel: ObservableObject {
     @Published private(set) var powerLimitsReason: String?
     /// The Core's words for a limit it did not take.
     @Published private(set) var powerLimitProblem: String?
+    /// Pulsed TUNE as the Core keeps it (`pulsedTuneVersion` 1).
+    @Published private(set) var pulsedTune = PulsedTune()
+    /// Why pulsed TUNE cannot change; nil when it can.
+    @Published private(set) var pulsedTuneReason: String?
+    /// The TUNE on now sends pulses.
+    @Published private(set) var tunePulsing = false
+    /// The output pins ticked for an amplifier may switch (`outputPinsVersion` 1).
+    @Published private(set) var ampPinsOn = false
+    /// Why this phone cannot switch them on this Core and radio, on or off the air.
+    @Published private(set) var ampPinsBlocked: String?
     @Published private(set) var proc = false
     @Published private(set) var vox = false
     /// MON lit: the Core's `monEnabled` is on and the Core has put the
@@ -1165,6 +1176,64 @@ final class TransmitModel: ObservableObject {
     private static func powerLimits(_ transmit: MirrorObject?) -> PowerLimits {
         PowerLimits(rfPower: transmit?[PowerLimits.Slider.rfPower.property].text,
                     tune: transmit?[PowerLimits.Slider.tune.property].text)
+    }
+
+    // MARK: Pulsed TUNE
+
+    /// The Core reads the option when TUNE goes on: a change never alters
+    /// the TUNE on now.
+    func setPulsedTune(_ on: Bool) {
+        guard pulsedTuneReason == nil else {
+            return
+        }
+        write(Self.transmitKey, PulsedTune.onProperty, .bool(on))
+    }
+
+    func setPulsedTune(_ number: PulsedTune.Number, _ value: Int) {
+        guard pulsedTuneReason == nil else {
+            return
+        }
+        let held = min(max(Double(value), number.range.lowerBound), number.range.upperBound)
+        write(Self.transmitKey, number.property, .int(Int64(held)))
+    }
+
+    // MARK: The AMP button
+
+    static let ampCapability = "outputPinsVersion"
+    static let ampVerb = "setOutputAmp"
+    static let ampOnProperty = "outputAmpOn"
+    static let ampInUseProperty = "outputAmpInUse"
+    static let ampOlderCoreText = "This Core cannot switch amplifier pins for this app. Update the Core to use it."
+    /// The pins are ticked on the desktop's page, which this app does not have.
+    static let ampNoPinsText = "No output pin is ticked for an amplifier. Tick one in NereusSDR on a computer: "
+        + "Setup > Hardware Config > OC Outputs."
+
+    /// Why the AMP button cannot change them now; nil when it can.
+    var ampPinsReason: String? {
+        ampPinsBlocked ?? (coreOnAir || ptt.transmitting ? Self.onAirText : nil)
+    }
+
+    /// Lets the output pins ticked for an amplifier switch, or not. It keys
+    /// nothing. The button shows the Core's state, not the press.
+    func toggleAmpPins() {
+        guard ampPinsReason == nil else {
+            return
+        }
+        invoke(Self.ampVerb, [CommandArgument(name: "on", value: .bool(!ampPinsOn))], shows: [])
+    }
+
+    /// Transmit permission first, as TUNE and MOX beside it.
+    private func ampBlocked(_ radio: MirrorObject?) -> String? {
+        guard mirror.isSnapshotComplete else {
+            return SetupControlDispatcher.notConnectedReason
+        }
+        if !permitted {
+            return permission?.reason ?? Self.noRemoteTransmitText
+        }
+        if mirror.capabilityVersion(Self.ampCapability) < 1 {
+            return Self.ampOlderCoreText
+        }
+        return radio?[Self.ampInUseProperty].flag == true ? nil : Self.ampNoPinsText
     }
 
     func toggleProc() {
@@ -2342,6 +2411,13 @@ final class TransmitModel: ObservableObject {
         set(\.powerLimitsReason, mirror.isSnapshotComplete && mirror.capabilityVersion(PowerLimits.capability) < 1
             ? PowerLimits.olderCoreText
             : settingsReason(1) ?? (mirror.isSnapshotComplete ? nil : SetupControlDispatcher.notConnectedReason))
+        set(\.pulsedTune, PulsedTune(transmit))
+        set(\.pulsedTuneReason, mirror.isSnapshotComplete && mirror.capabilityVersion(PulsedTune.capability) < 1
+            ? PulsedTune.olderCoreText
+            : settingsReason(1) ?? (mirror.isSnapshotComplete ? nil : SetupControlDispatcher.notConnectedReason))
+        set(\.tunePulsing, transmit?[PulsedTune.pulsingProperty].flag == true)
+        set(\.ampPinsOn, radio?[Self.ampOnProperty].flag == true)
+        set(\.ampPinsBlocked, ampBlocked(radio))
 
         // The transmit stage meters (JJ, 2026-09-28): the Core's seven
         // readings at `txReadingsVersion` 3, and each one's recent peak,
