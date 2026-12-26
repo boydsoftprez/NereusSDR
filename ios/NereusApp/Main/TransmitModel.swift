@@ -121,6 +121,10 @@ final class TransmitModel: ObservableObject {
     @Published private(set) var powerLimitBand: String?
     /// Why no limit can change; nil when they can.
     @Published private(set) var powerLimitsReason: String?
+    /// A PA gain calibration runs at the Core, so no Tune limit can change.
+    @Published private(set) var paCalibrating = false
+    /// The calibration sets the tune power itself, past the band's limit.
+    @Published private(set) var paCalibrationSetsTune = false
     /// The Core's words for a limit it did not take.
     @Published private(set) var powerLimitProblem: String?
     /// Pulsed TUNE as the Core keeps it (`pulsedTuneVersion` 1).
@@ -1122,6 +1126,11 @@ final class TransmitModel: ObservableObject {
         slider == .rfPower ? powerControl : tuneControl
     }
 
+    /// Why this slider's limits cannot change on any band.
+    func powerLimitsReason(_ slider: PowerLimits.Slider) -> String? {
+        powerLimitsReason ?? (slider == .tune && paCalibrating ? PowerLimits.calibratingText : nil)
+    }
+
     /// Why the TX panel's Limit row is greyed: no limit can change, or the
     /// transmit slice is on a band that has none.
     var powerLimitRowReason: String? {
@@ -1136,7 +1145,8 @@ final class TransmitModel: ObservableObject {
 
     /// The limit the slider's mark and number show, or nil with none on the
     /// transmit band. RF Power has none while TUNE or the two-tone test
-    /// sends Setup's fixed power, as on the desktop.
+    /// sends Setup's fixed power, and Tune none while a PA gain calibration
+    /// sets its power, as on the desktop.
     func limitInForce(_ slider: PowerLimits.Slider) -> Double? {
         guard let powerLimitBand else {
             return nil
@@ -1146,6 +1156,9 @@ final class TransmitModel: ObservableObject {
                : twoToneOn && twoToneDrivePowerSource == Self.fixedSource {
             return nil
         }
+        if slider == .tune, paCalibrationSetsTune {
+            return nil
+        }
         let limit = powerLimits.limit(slider, powerLimitBand)
         return PowerLimits.holds(limit, on: control(of: slider)) ? Double(limit) : nil
     }
@@ -1153,7 +1166,7 @@ final class TransmitModel: ObservableObject {
     /// One band's limit, in slider steps; the slider's top or more is none.
     /// The Core keeps it and holds its drive to it at once.
     func setPowerLimit(_ slider: PowerLimits.Slider, band: String, _ limit: Int) {
-        guard powerLimitsReason == nil, PowerLimits.bands.contains(band) else {
+        guard powerLimitsReason(slider) == nil, PowerLimits.bands.contains(band) else {
             return
         }
         let watts = PowerLimits.holds(limit, on: control(of: slider)) ? max(limit, 0) : PowerLimits.off
@@ -2429,6 +2442,9 @@ final class TransmitModel: ObservableObject {
         set(\.powerLimitsReason, mirror.isSnapshotComplete && mirror.capabilityVersion(PowerLimits.capability) < 1
             ? PowerLimits.olderCoreText
             : settingsReason(1) ?? (mirror.isSnapshotComplete ? nil : SetupControlDispatcher.notConnectedReason))
+        let calibration = PowerLimits.calibrationState(radio?["paGainCalibration"].text)
+        set(\.paCalibrating, calibration != nil)
+        set(\.paCalibrationSetsTune, ["stepsKeying", "awaitFull", "fullKeying"].contains(calibration))
         set(\.pulsedTune, PulsedTune(transmit))
         set(\.pulsedTuneReason, mirror.isSnapshotComplete && mirror.capabilityVersion(PulsedTune.capability) < 1
             ? PulsedTune.olderCoreText

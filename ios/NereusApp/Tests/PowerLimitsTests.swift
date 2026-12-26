@@ -74,6 +74,32 @@ struct PowerLimitsTests {
         await model.disconnect()
     }
 
+    @Test("a PA gain calibration greys the Tune limit with the reason, on every band, and leaves RF Power's")
+    func duringCalibration() async throws {
+        let (model, station) = try await connected()
+        let transmit = model.main.transmit
+        #expect(await settle { transmit.powerLimitsReason(.tune) == nil && transmit.limitInForce(.rfPower) == 40 })
+        await station.deliver(.delta(.init(key: "transmit", properties: [
+            .init(ordinal: 121, name: "limitTunePowerByBandJson", value: .utf8(#"{"20m":55}"#)),
+        ])))
+        #expect(await settle { transmit.limitInForce(.tune) == 55 })
+        await calibration(station, "awaitSteps")
+        #expect(await settle { transmit.powerLimitsReason(.tune) == PowerLimits.calibratingText })
+        #expect(transmit.powerLimitsReason(.rfPower) == nil && transmit.limitInForce(.tune) == 55)
+        transmit.setPowerLimit(.tune, band: "20m", 30)
+        transmit.setPowerLimit(.rfPower, band: "6m", 50)
+        #expect(await asked(station, band: "6m") == ["rfPower", "6m", "50"])
+        let sliders = station.messages.compactMap(TransmitScreenTests.invoke).filter { $0.verb == PowerLimits.verb }
+            .compactMap(\.args.first?.value)
+        #expect(sliders == [.utf8("rfPower")])
+        // While it keys, it sets the tune power itself: no mark.
+        await calibration(station, "stepsKeying")
+        #expect(await settle { transmit.limitInForce(.tune) == nil })
+        await calibration(station, "done")
+        #expect(await settle { transmit.powerLimitsReason(.tune) == nil && transmit.limitInForce(.tune) == 55 })
+        await model.disconnect()
+    }
+
     @Test("a refused limit goes back to the Core's and shows its words")
     func refused() async throws {
         let (model, station) = try await connected()
@@ -113,6 +139,12 @@ struct PowerLimitsTests {
     }
 
     // MARK: Inside
+
+    private func calibration(_ station: FakeStation, _ state: String) async {
+        await station.deliver(.delta(.init(key: "radio", properties: [
+            .init(name: "paGainCalibration", value: .utf8(#"{"state":"\#(state)"}"#)),
+        ])))
+    }
 
     /// A Core on 20 m with RF Power held to 40 there.
     private func connected(version: Int64? = 1) async throws -> (AppModel, FakeStation) {

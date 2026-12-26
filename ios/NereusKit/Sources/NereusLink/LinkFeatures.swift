@@ -16,7 +16,8 @@
 // 2026-11-16: the app declares recordings 1 (recording plan Task 15).
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-12-25: the app declares anfTuning 1, apfShape 1,
-//   wattMeterCorrection 1, powerLimits 1, pulsedTune 1 and outputPins 1. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   wattMeterCorrection 1, powerLimits 1, pulsedTune 1, outputPins 1 and
+//   paGainCalibration 1. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 /// The `features` object of the app's `hello` (link document section 6.1):
 /// what the Core must know about this app before it sends capabilities.
@@ -300,8 +301,10 @@
 /// `outputPinsVersion` and `radio`'s `outputAmpInUse` and `outputAmpOn`. The
 /// app has no page for the pins themselves.
 ///
-/// The app does not declare `paGainCalibration`: it does not run the PA gain
-/// calibration, and PA Gain says where to run it.
+/// `paGainCalibration` 1: the app follows the Core's PA gain calibration, so
+/// the Tune limits wait while one runs. The Core then sends
+/// `paGainCalibrationVersion` and `radio`'s `paGainCalibration`. The app does
+/// not run one, and PA Gain says where to.
 ///
 /// The PA readings need no declaration: the Core sends its telemetry to
 /// every peer at `stationTelemetryVersion` 4 or later.
@@ -324,5 +327,5 @@ public enum LinkFeatures {
                                             "roundtable": 2, "remoteCw": 2, "cwSettings": 1, "nnrLoadWarning": 1,
                                             "bandStack": 1, "recordings": 1,
                                             "anfTuning": 1, "apfShape": 1, "wattMeterCorrection": 1,
-                                            "powerLimits": 1, "pulsedTune": 1, "outputPins": 1]
+                                            "powerLimits": 1, "pulsedTune": 1, "outputPins": 1, "paGainCalibration": 1]
 }

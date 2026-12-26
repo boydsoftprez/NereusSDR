@@ -131,6 +131,9 @@ struct TxPanel: View {
             if let reason = transmit.powerLimitRowReason, transmit.settingsReason(1) == nil || reason == PowerLimits.olderCoreText {
                 note("Limit: " + reason)
                     .accessibilityIdentifier("txPowerLimitReason")
+            } else if transmit.powerLimitRowReason == nil, let reason = transmit.powerLimitsReason(.tune) {
+                note("Tune limit: " + reason)
+                    .accessibilityIdentifier("txTuneLimitReason")
             }
             if let reason = transmit.settingsReason(1) {
                 note("RF Power, Tune Pwr, TX filter and the settings below: " + reason)
