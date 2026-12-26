@@ -7,6 +7,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - The event filter no longer touches content that was
+//                 deleted from outside. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-12-25 - Keep this width, for a panel docked at the top or bottom.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-13 - Per-meter ANAN menu and focused settings.
@@ -2102,13 +2105,15 @@ bool ContainerWidget::eventFilter(QObject* watched, QEvent* event)
             event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease) {
             QTimer::singleShot(0, this, &ContainerWidget::updateChrome);
         }
-        if (auto *widget = qobject_cast<QWidget *>(watched);
-            widget && (widget == this || isAncestorOf(widget))) {
-            if (event->type() == QEvent::Enter || event->type() == QEvent::MouseMove) {
-                m_hoverChrome = true;
-                updateChrome();
-            }
-            if (event->type() == QEvent::Resize) {
+        // The type first: this filter sees every event of the program, and
+        // those a widget gets while it is destroyed need no look at it.
+        const bool pointerOver = event->type() == QEvent::Enter || event->type() == QEvent::MouseMove;
+        if (pointerOver || event->type() == QEvent::Resize) {
+            if (auto *widget = qobject_cast<QWidget *>(watched);
+                widget && (widget == this || isAncestorOf(widget))) {
+                if (pointerOver) {
+                    m_hoverChrome = true;
+                }
                 updateChrome();
             }
         }
@@ -2213,14 +2218,17 @@ bool ContainerWidget::eventFilter(QObject* watched, QEvent* event)
 
     // Content area hover — detect mouse in title region when title bar is hidden
     // (hidden title bar collapses in layout, so content fills top area)
-    bool isContentArea = (watched == m_contentHolder || watched == m_content);
-    if (!isContentArea && m_content) {
+    // Only a mouse move asks which widgets hold which: other events also
+    // come while widgets are being destroyed.
+    const bool hoverMove = !m_structuredChrome && event->type() == QEvent::MouseMove && !m_locked;
+    bool isContentArea = hoverMove && (watched == m_contentHolder || watched == m_content);
+    if (hoverMove && !isContentArea && m_content) {
         QWidget* w = qobject_cast<QWidget*>(watched);
         if (w && w->isAncestorOf(m_content) == false && m_content->isAncestorOf(w)) {
             isContentArea = true;
         }
     }
-    if (!m_structuredChrome && isContentArea && event->type() == QEvent::MouseMove && !m_locked) {
+    if (isContentArea) {
         QMouseEvent* me = static_cast<QMouseEvent*>(event);
         bool noControls = m_noControls && !(QApplication::keyboardModifiers() & Qt::ShiftModifier);
         if (!noControls) {

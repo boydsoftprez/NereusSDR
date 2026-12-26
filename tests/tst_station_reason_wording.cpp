@@ -2328,6 +2328,9 @@ const QList<ReasonSource>& reasonSources()
          {QStringLiteral("hi"),
           // CW transmit: the CW and CWX settings' ranges, numbers.
           QStringLiteral("kCwxRepeatDelaySMin"), QStringLiteral("kCwxRepeatDelaySMax"),
+          QStringLiteral("kPulsedTuneRateMin"), QStringLiteral("kPulsedTuneRateMax"),
+          QStringLiteral("kPulsedTuneOnPercentMin"), QStringLiteral("kPulsedTuneOnPercentMax"),
+          QStringLiteral("kPulsedTuneRampMsMin"), QStringLiteral("kPulsedTuneRampMsMax"),
           QStringLiteral("kCwxSpeedMin"), QStringLiteral("kCwxSpeedMax"),
           QStringLiteral("kCwBreakInDelayMsMin"), QStringLiteral("kCwBreakInDelayMsMax"),
           QStringLiteral("kCwKeyDownDelayMsMin"), QStringLiteral("kCwKeyDownDelayMsMax"),
@@ -2498,6 +2501,11 @@ const QList<AppSideReason>& appSideReasons()
          "a window's own reason its power limits are disabled"},
         {"src/core/session/IStationLink.h", "powerLimitsUnavailableReason",
          "a remote window's own reason when its Core cannot take the request"},
+        // The same for pulsed TUNE.
+        {"src/models/RadioModel.cpp", "pulsedTuneUnavailableReason",
+         "a remote window's own reason its pulsed TUNE settings are disabled"},
+        {"src/core/session/IStationLink.h", "pulsedTuneUnavailableReason",
+         "a remote window's own reason when its Core cannot pulse TUNE"},
         // The same for the output pins.
         {"src/core/session/IStationLink.h", "outputPinsUnavailableReason",
          "a remote window's own reason when its Core cannot take the choice"},

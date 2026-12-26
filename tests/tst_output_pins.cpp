@@ -28,6 +28,7 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QScrollArea>
+#include <QStackedWidget>
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QToolTip>
@@ -294,6 +295,43 @@ private slots:
         QVERIFY(again.pinEnabled(Band::Band20m, kOut7, false));
     }
 
+    // A name longer than its box shows its start, and the tooltip has it all.
+    void aLongOutputNameShowsItsStart()
+    {
+        Bench b;
+        HardwarePage page(&b.model);
+        page.onCurrentRadioChanged(anvelina());
+        auto* tab = page.findChild<OcOutputsTab*>();
+        QLineEdit* name = tab->dxNameFieldForTest(8);
+        const QString whole = QStringLiteral("Six metre preamplifier relay");
+        for (QRadioButton* choice : {tab->dxByHandForTest(), tab->dxFollowBandForTest()}) {
+            b.model.anvelinaDxOutputsMutable().setLabel(8, QString());
+            choice->click();
+            b.model.anvelinaDxOutputsMutable().setLabel(8, whole);
+            QCOMPARE(name->text(), whole);
+            QCOMPARE(name->cursorPosition(), 0);
+            QCOMPARE(name->toolTip().section(QLatin1Char('\n'), 0, 0), whole);
+        }
+        // Editing keeps its place at the end, and leaving shows the start.
+        page.show();
+        page.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&page));
+        for (QWidget* w = name; w != &page; w = w->parentWidget()) {
+            if (auto* stack = qobject_cast<QStackedWidget*>(w->parentWidget())) {
+                stack->setCurrentWidget(w);
+            }
+        }
+        name->setFocus();
+        QTRY_VERIFY(name->hasFocus());
+        QTest::keyClick(name, Qt::Key_End);
+        QTest::keyClicks(name, QStringLiteral(" 2"));
+        QCOMPARE(name->cursorPosition(), whole.size() + 2);
+        tab->dxNameFieldForTest(9)->setFocus();
+        QCOMPARE(name->cursorPosition(), 0);
+        QCOMPARE(b.model.anvelinaDxOutputs().label(8), whole + QStringLiteral(" 2"));
+        QVERIFY(name->toolTip().startsWith(whole + QStringLiteral(" 2\n")));
+    }
+
     void anotherRadioHasNoneOfIt()
     {
         Bench b(HPSDRModel::ANAN_G2);
@@ -452,6 +490,34 @@ private slots:
         b.model.ocMatrixMutable().setDxFollowsBand(true);
         QVERIFY(amp->isEnabled());
         QVERIFY(!pins->boxForTest(kOut7, true)->isHidden());
+    }
+
+    // Every word on the row, "PULSING..." the longest, at the narrowest docked
+    // width. 8 is the border, the padding and a pixel each side.
+    void theRowsWordsFitBesideAmp()
+    {
+        Bench b;
+        TxApplet applet(&b.model);
+        applet.resize(ContainerWidget::kMinContainerWidth, applet.sizeHint().height());
+        applet.show();
+        b.model.setTune(true);
+        b.model.transmitModel().setTunePulsing(true);
+        auto* const row = applet.findChild<TxKeyingSection*>();
+        QTRY_COMPARE(row->tuneButton()->text(), QStringLiteral("PULSING..."));
+        row->tuneButton()->ensurePolished();
+        const QFontMetrics font = row->tuneButton()->fontMetrics();
+        if (font.horizontalAdvance(QLatin1Char('i')) == font.horizontalAdvance(QLatin1Char('W'))) {
+            b.model.setTune(false);
+            QSKIP("No real font here: every letter is a placeholder box of one width.");
+        }
+        for (QPushButton* button : {row->tuneButton(), row->ampButton(), row->moxButton()}) {
+            button->ensurePolished();
+            const int words = button->fontMetrics().horizontalAdvance(button->text());
+            QVERIFY2(words + 8 <= button->width(),
+                     qPrintable(QStringLiteral("%1: %2 of %3").arg(button->text()).arg(words)
+                                    .arg(button->width())));
+        }
+        b.model.setTune(false);
     }
 
     // Nothing on the air moves it: not the press, not TUNE, not two-tone.
@@ -718,6 +784,14 @@ private slots:
         panel(b.model, QStringLiteral("amp-on-air"));
         shoot(b.model, QStringLiteral("amp-pins-on-air"), true);
         b.key(false);
+        // Pulsed TUNE, the longest word on the row, beside AMP on.
+        QTRY_VERIFY(b.model.moxController()->state() == MoxState::Rx);
+        b.model.setTune(true);
+        b.model.transmitModel().setTunePulsing(true);
+        QTest::qWait(100);
+        panel(b.model, QStringLiteral("amp-tune-pulsing"));
+        b.model.transmitModel().setTunePulsing(false);
+        b.model.setTune(false);
         Bench other(HPSDRModel::ANAN_G2);
         shoot(other.model, QStringLiteral("other-radio"), true);
         Session older(m_securityDir.path(), this, false);

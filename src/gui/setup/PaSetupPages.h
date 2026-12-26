@@ -439,6 +439,9 @@ private slots:
     void refreshCalUi();
 
 protected:
+    /// Esc in any window of this program stops the run this window started.
+    /// Installed on the application only while that run can be stopped.
+    bool eventFilter(QObject* watched, QEvent* event) override;
     /// Leaving the page or closing Setup stops a running calibration.
     void hideEvent(QHideEvent* event) override;
 
@@ -563,6 +566,8 @@ private:
     QString       m_calTransmitReason;
     /// A run is active: the profile editor is locked (applyPaSettingsGate).
     bool          m_calRunActive{false};
+    bool          m_calWatchesEscape{false};
+    bool          m_calWasKeying{false};
     /// The cells the results table shows, so a refresh with the same
     /// results leaves the table alone.
     QList<QStringList> m_calResultCells;

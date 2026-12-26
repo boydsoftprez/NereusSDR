@@ -1112,6 +1112,7 @@ set(CORE_SOURCES
     src/core/RadioConnection.cpp
     src/core/RadioLinkStats.cpp
     src/core/TciProtocol.cpp
+    src/core/EventBacklog.cpp
     src/core/TciSendQueue.cpp
     src/core/TciVfoCoalescer.cpp
     src/core/TciUpdateGap.cpp
@@ -1345,6 +1346,7 @@ set(CORE_SOURCES
     src/core/audio/VirtualCableDetector.cpp
     src/core/safety/BandPlanGuard.cpp
     src/core/safety/CwKeyerGate.cpp
+    src/core/safety/PulsedTuneSampleGate.cpp
     src/core/safety/SwrProtectionController.cpp
     src/core/safety/TxInhibitMonitor.cpp
     src/core/safety/TxRefusal.cpp

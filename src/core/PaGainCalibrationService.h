@@ -18,8 +18,12 @@
 //                (transmitStopped); the calibration frequency follows the
 //                region's band plan; Max Power is held to the radio's
 //                rating; a remote device can start and answer a run
-//                (startFor), which ends when that device is gone (abandon). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
-//                Claude Code.
+//                (startFor), which ends when that device is gone (abandon).
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - The operator's Tune limits are never written: only the limit
+//                in use is lifted, and the transmit band's own is put back. A
+//                locked slice goes back to its frequency. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #pragma once

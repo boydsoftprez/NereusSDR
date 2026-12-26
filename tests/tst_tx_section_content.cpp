@@ -1173,12 +1173,12 @@ private slots:
         QVERIFY(swapped);
         QVERIFY(lineIndex(swapped, swapped->moxButton()) < lineIndex(swapped, swapped->tuneButton()));
         QVERIFY(swapped->moxButton()->geometry().x() < swapped->tuneButton()->geometry().x());
-        // Each keeps its stretch.
+        // Each keeps its stretch: 4 for MOX, 5 for TUNE, the longer word.
         QBoxLayout* line = qobject_cast<QBoxLayout*>(
             swapped->layout()->itemAt(columnIndex(swapped, swapped->moxButton()))->layout());
         QVERIFY(line);
-        QCOMPARE(line->stretch(lineIndex(swapped, swapped->moxButton())), 1);
-        QCOMPARE(line->stretch(lineIndex(swapped, swapped->tuneButton())), 1);
+        QCOMPARE(line->stretch(lineIndex(swapped, swapped->moxButton())), 4);
+        QCOMPARE(line->stretch(lineIndex(swapped, swapped->tuneButton())), 5);
 
         // The letters above the buttons, the holder line and Take transmit
         // with them.

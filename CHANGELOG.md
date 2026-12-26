@@ -2,18 +2,36 @@
 
 ## [Unreleased]
 
+Update the desktop and Core together. See the
+[upgrade checklist](https://github.com/boydsoftprez/NereusSDR/blob/v2026.12.3/docs/guides/upgrading-to-2026.12.3.md)
+before your first transmission. The phone app updates separately through
+[TestFlight](https://testflight.apple.com/join/61K3p3xn).
+
+**Not yet tried on real hardware.** PA Gain Calibration has run only against a
+simulated radio. The HF-Auto buttons have not been tried on a real tuner, or
+the serial port foot switch on a real port. Pulsed tune has not been keyed
+into a dummy load or an antenna.
+
 ### WDSP 2.2.0
 
 - Choose Voice Standard, Voice Premium, CW Standard or CW Premium in NNR.
   Each receiver remembers one choice for CWU and CWL and one for other modes.
   Voice Standard remains the default. Existing choices and voice model files carry over.
-- With a synchronized diversity pair running, the station desktop or the
-  paired desktop controlling the slice can use **Auto null broadband noise**
+- With a synchronized diversity pair running, the desktop that runs the radio
+  or the paired desktop controlling the slice can use **Auto null broadband noise**
   in Tools → Diversity. The dialog shows acquisition and lock status.
   Switch it off to resume the saved manual phase and gain. The ANAN-G2E
   has a single ADC and cannot run this mode.
 - The PureSignal applet and bench show when low TX peaks are holding up
   recalibration. The existing correction stays applied.
+- **NNR on 64-bit Arm Linux**, including a Raspberry Pi, runs the models with
+  tuned code that takes less processor time than WDSP's own and produces the
+  same audio. In our tests a Raspberry Pi 4 kept up with Voice Premium on one
+  receiver. CW Premium has very little headroom there.
+- **Fixed:** shutting down the DSP, or PureSignal's correction with it, could
+  touch a part that had never started or had already stopped. A damaged filter
+  cache is now thrown away instead of half loaded. Thanks to Joe Torrey
+  (WD5Y).
 
 ### Receive
 
@@ -42,6 +60,12 @@
   Thanks to Simo (IU3QEZ).
 - **Fixed:** the peak filter could turn unstable when its center was below
   about 507 Hz. Thanks to Simo (IU3QEZ).
+- **Fixed:** in CW, the **Filter passband** pane and **Filter Display** drew
+  the passband one CW pitch away from the signal you heard. Both are now drawn
+  around your dial frequency, as on the panadapter. Thanks to Simo (IU3QEZ).
+- **Fixed:** with Extended View on, when **B** switched to a narrower band the
+  old display width could briefly bypass the Alex filter. Thanks to Sigi
+  (DH1KLM).
 
 ### Transmit
 
@@ -53,12 +77,20 @@
   transmit do not change. If you had already changed the calibration points on
   that page, every band stays at 1.00 until you change it or press **Reset to
   defaults**.
-- **Limit the power on each band.** Right-click the **RF Power** or **Tune**
-  slider and choose **Limit** to set the most it can send on the band you are
-  on. A red mark on the slider shows where the limit is. **Setup > Transmit >
+- **Limit the power on each band.** Right-click the **RF Power** or **Tune
+  Pwr** slider and choose **Limit** to set the most it can send on the band you
+  are on. A red mark on the slider shows where the limit is. **Setup > Transmit >
   Power** lists both limits for every band. A limit only lowers power, and
   every band starts with none. A remote window sets the Core's limits; an
   older Core needs an update first.
+- **Pulsed tune.** Turn it on in Setup > Transmit > Power and **TUNE** sends
+  short pulses instead of a steady carrier, which keeps the average power, and
+  the heat, down while you adjust an amplifier or a tuner. The power in each
+  pulse is your tune power, under the same limit for the band. Choose the
+  pulses per second, the on time and the ramp; Setup says whether they fit, and
+  TUNE stays steady when they do not. The button reads **PULSING...** while it
+  runs. It starts off. PA Gain Calibration always uses a steady carrier. A
+  remote window sets it once its Core is updated.
 - The **TX** gain slider on the VAX panel now sets the level of the audio you
   transmit from VAX. It did nothing before. If yours was saved below 100%,
   you will see less drive after this update. Raise the slider to get it
@@ -78,13 +110,15 @@
   on a band keys the 10 W to 90 W steps, starting low, and the second keys Max
   Power. Each step has its own power limit, and the run unkeys and stops on
   high SWR, too much power, no power, or power that disappears. The results go
-  into a new profile, never the one you started from. Thanks to Simo (IU3QEZ).
+  into a new profile, never the one you started from. **It has not yet been run
+  on a real radio.** Thanks to Simo (IU3QEZ).
 - Run **PA Gain Calibration** from a remote window that may transmit. The Core
   does the work and stops, unkeys and puts everything back if that window goes
   away, loses permission, or another device takes transmit. It needs an
   updated Core. Pressing MOX, TUNE, PTT or a key also ends the run without
   transmitting. Before it starts, it names the antenna port that needs the
-  dummy load.
+  dummy load. Esc stops it from any NereusSDR window. While it runs, the
+  **Tune Pwr** number is the power in use.
 - **Copy Bands** on the same page copies the bands you choose from another PA
   profile into the active one. Thanks to Simo (IU3QEZ).
 - The old **Auto-Calibrate** box on that page is gone. While ticked, it saved
@@ -196,6 +230,12 @@
 - A **slider you cannot use** has a gray handle, like other grayed out
   controls. It looked the same as a live one.
 - A **drop-down you cannot use** is gray too, everywhere in the app.
+- **Fixed:** a panel docked in the workspace could resize its neighbors and
+  scramble their meters. Thanks to Joe Torrey (WD5Y).
+- **Fixed:** a signal just above S9 could read **S9+0**. It now reads **S9**.
+  Thanks to Joe Torrey (WD5Y).
+- The waterfall takes less processor time to color each line. It looks the
+  same. Thanks to Joe Torrey (WD5Y).
 
 ### Meters and tuners
 
@@ -283,6 +323,10 @@ simulated reports.
 - **TCI loggers** receive the callsign and frequency when you select a spot
   on the desktop panadapter, even with automatic mode switching off
   ([#889](https://github.com/boydsoftprez/NereusSDR/issues/889)).
+- The window no longer freezes for good after the computer was slow while the
+  TCI server was on.
+- After the computer was slow, a press of the radio's PTT that is already over
+  no longer keys. The waterfall shows a gap instead of replaying a long pause.
 - **Andromeda / G2-V2** honors saved button assignments. Band Shift can
   select a different band with band-plan tuning limits enabled. Thanks to
   Sigi, DH1KLM ([#906](https://github.com/boydsoftprez/NereusSDR/pull/906)).

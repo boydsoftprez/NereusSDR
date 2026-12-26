@@ -12,6 +12,12 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - paMeasuredForwardWatts, paMeasuredReflectedWatts; driveTxBand
+//                 is public. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-12-25 - Pulsed TUNE (Thetis SetupTunePulse): the option when TUNE
+//                 starts, and SWR protection on the pulse's readings alone.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - The Anvelina's DX outputs sent (dxOutputsByte), and the AMP
 //                button (requestOutputAmp, outputAmpOn). J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
@@ -1116,6 +1122,7 @@
 #include "core/StationNetwork.h"  // StationBind (R-R3-22 station listeners)
 #include "core/StationAccessoryAdmission.h"
 #include "core/SkuUiProfile.h"  // issue #257 — setLastBandForTest passes the SKU into refreshAntennasFromAlex
+#include "core/safety/PulsedTuneSampleGate.h"
 #include "core/safety/SwrProtectionController.h"
 #include "core/safety/TxInhibitMonitor.h"
 #include "core/safety/BandPlanGuard.h"
@@ -5168,6 +5175,11 @@ public:
     QString setPowerLimitForStation(bool tune, Band band, int watts, bool takenOnAir);
     // Remote window: the Core's powerLimitsVersion; -1 with no Core.
     void setStationPowerLimitsVersion(int version);
+    // Why this window cannot set pulsed TUNE; empty when it can. The settings
+    // are TransmitModel's pulsedTune properties.
+    QString pulsedTuneUnavailableReason() const;
+    // Remote window: the Core's pulsedTuneVersion; -1 with no Core.
+    void setStationPulsedTuneVersion(int version);
     // R-R3-49 (parity Task 3, transmitSettingsVersion 3): a window's TX
     // profile combos and Setup > Audio > TX Profile. Select applies the
     // profile as the local combo does; save stores the Core's current
@@ -5448,6 +5460,13 @@ public:
     void closePaGainCalibrationForTest();
     // A count that changes on every PA telemetry sample, transmitting or not.
     quint64 paTelemetrySampleCount() const { return m_paTelemetrySamples; }
+    // The latest forward and reflected watts before the operator's watt meter
+    // corrections, the pair SWR protection reads; 0 while not transmitting.
+    double paMeasuredForwardWatts() const { return m_paMeasuredForwardWatts; }
+    double paMeasuredReflectedWatts() const { return m_paMeasuredReflectedWatts; }
+    // m_txBand once known, else transmitSliceBand(): the band the drive math
+    // reads and saves PWR to (Thetis _tx_band).
+    Band driveTxBand() const;
     // Zero beat, Thetis btnZeroBeat_Click (console.cs:36095-36182
     // [v2.10.3.15]) on one slice (-1: the active slice). Available always
     // locally, in a remote window when its Core offers zeroBeat. Empty when
@@ -5508,6 +5527,8 @@ signals:
     void paGainCalibrationAvailabilityChanged();
     // powerLimitUnavailableReason() may have changed.
     void powerLimitAvailabilityChanged();
+    // pulsedTuneUnavailableReason() may have changed.
+    void pulsedTuneAvailabilityChanged();
     // Remote window: the Core answered the last limit request this window
     // sent; and it refused one, with its reason.
     void powerLimitRequestsAnswered();
@@ -5877,6 +5898,7 @@ public:
     // The production frame tick and meter hook, for a test that injects a
     // connection.
     void wireFrameAndMeterForwardsForTest() { wireFrameAndMeterForwards(); }
+    void wireRadioStatusForwardsForTest() { wireRadioStatusForwards(); }
     void injectConnectionForTest(RadioConnection* conn) {
         m_connection = conn;
         syncTransmitCutTargets();
@@ -7780,9 +7802,6 @@ private:
     // loads the new band's stored power into PWR. `initializing` is the
     // connect-time call after the per-band store loads. Local role only.
     void applyTransmitBand(Band band, bool initializing);
-    // m_txBand once known, else transmitSliceBand(): the band the drive math
-    // reads and saves PWR to (Thetis _tx_band).
-    Band driveTxBand() const;
     // The first-MOX audioVolume seed: PWR's drive, pushed once the TxChannel
     // exists so the first key is not silent (txSetup in connectToRadio).
     void seedInitialAudioVolume();
@@ -7864,6 +7883,10 @@ private:
     // main thread only what something there needs. Part of
     // wireConnectionSignals.
     void wireFrameAndMeterForwards();
+    // What the connection reports once per packet or status frame and the
+    // main thread acts on: the PureSignal feedback pair, the PA readings and
+    // the radio's PTT level. Part of wireConnectionSignals.
+    void wireRadioStatusForwards();
     /// Wire one slice's property changes to its OWN WDSP channel and to the
     /// radio. Call for every slice, not just the active one: this used to
     /// read m_activeSlice and run once, leaving 65 per-slice DSP handlers
@@ -8122,6 +8145,14 @@ private:
     // chained off MoxController::rxReady, so the same total ~130 ms gap
     // separates the user's click from gen1 going off.
     void completeTuneOff();
+    // Pulsed TUNE. Whether a TUNE starting now pulses: the option is on, its
+    // pulse fits (else Setup's line says TUNE is steady), and no PA gain
+    // calibration holds the tune settings: that reads a steady carrier.
+    // The one place that decides it.
+    bool tuneShouldPulse() const;
+    // Puts the tone for this TUNE on, steady or pulsed.
+    void startTuneTone(double signedFreqHz, double magnitude);
+    void endTunePulsing();
 
     // Task 7 fix wave, I2: pushes TX inhibit (TxInhibitMonitor) and the PA
     // trip (paTripped()) into MoxController, whose gates refuse every key
@@ -9012,6 +9043,8 @@ private:
     // SwrProtectionController and TxInhibitMonitor are QObject children
     // (parent=this); BandPlanGuard is a plain value class.
     safety::SwrProtectionController m_swrProt{this};
+    // Picks the PA readings a pulsed TUNE took with its pulse on.
+    safety::PulsedTuneSampleGate m_pulsedTuneGate;
     safety::TxInhibitMonitor        m_txInhibit{this};
     safety::BandPlanGuard           m_bandPlan;
 
@@ -9681,6 +9714,8 @@ private:
     int m_stationPaGainCalVersion{-1};
     // The Core's powerLimitsVersion; -1 until a Core has said.
     int m_stationPowerLimitsVersion{-1};
+    // The Core's pulsedTuneVersion; -1 until a Core has said.
+    int m_stationPulsedTuneVersion{-1};
     QSet<quint32> m_powerLimitCommandIds;
     bool m_stationPaGainCalMine{false};
     quint32 m_paGainCalStartCommandId{0};
@@ -10687,6 +10722,8 @@ private:
     // The watt meter correction the last raw reading was announced with.
     double m_paRawWattCorrection{1.0};
     quint64 m_paTelemetrySamples{0};
+    double m_paMeasuredForwardWatts{0.0};
+    double m_paMeasuredReflectedWatts{0.0};
     int m_stationDspAssetVersion{0};
     qint64 m_dspOptionsLastApplyMs{0};
     bool m_stationRadioChangeUnderway{false};

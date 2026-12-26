@@ -140,7 +140,9 @@ m_tuneBtn->setStyleSheet(btnStyle + redChecked);
 m_tuneBtn->setEnabled(true);  // Phase 3M-1a H.3: wired
 m_tuneBtn->setAccessibleName(QStringLiteral("Tune carrier"));
 m_tuneBtn->setToolTip(QStringLiteral("Enable TUNE carrier (single-tone CW)"));
-row->addWidget(m_tuneBtn, 1);
+// TUNE and VOICE, the longer words, get a little more of the row than AMP and
+// MOX, so "PULSING..." fits beside AMP at the narrowest docked width.
+row->addWidget(m_tuneBtn, 5);
 
 // Thetis's xPA button (chkExternalPA), beside TUNE. Amber while on, so it
 // never reads as the red of a transmitting TUNE or MOX.
@@ -155,7 +157,7 @@ m_ampBtn->setStyleSheet(btnStyle
     + Style::amberCheckedStyle());
 m_ampBtn->setContextMenuPolicy(Qt::CustomContextMenu);
 m_ampBtn->setAccessibleName(QStringLiteral("Amplifier pins"));
-row->addWidget(m_ampBtn, 1);
+row->addWidget(m_ampBtn, 4);
 
 m_moxBtn = new QPushButton(QStringLiteral("MOX"), this);
 m_moxBtn->setCheckable(true);
@@ -165,11 +167,10 @@ m_moxBtn->setStyleSheet(btnStyle + redChecked);
 m_moxBtn->setEnabled(true);  // Phase 3M-1a H.3: wired
 m_moxBtn->setAccessibleName(QStringLiteral("MOX transmit"));
 m_moxBtn->setToolTip(QStringLiteral("Manual transmit (MOX)"));
-row->addWidget(m_moxBtn, 1);
+row->addWidget(m_moxBtn, 4);
 
 // Recording plan Task 12 (spec 6.6, Desktop VOICE): the voice keyer's
-// button, the third in the row, the same height and stretch as TUNE and
-// MOX. VoiceButton opens its box and shows a message going out.
+// button, the last in the row, the same height as TUNE and MOX. VoiceButton opens its box and shows a message going out.
 m_voiceBtn = new QPushButton(QStringLiteral("VOICE"), this);
 m_voiceBtn->setObjectName(QStringLiteral("TxVoiceButton"));
 m_voiceBtn->setFixedHeight(22);
@@ -177,7 +178,7 @@ m_voiceBtn->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
 m_voiceBtn->setStyleSheet(btnStyle);
 m_voiceBtn->setAccessibleName(QStringLiteral("Voice keyer"));
 m_voiceBtn->setToolTip(QStringLiteral("Voice keyer: send one of your eight recorded messages"));
-row->addWidget(m_voiceBtn, 1);
+row->addWidget(m_voiceBtn, 5);
 
 vbox->addLayout(row);
 

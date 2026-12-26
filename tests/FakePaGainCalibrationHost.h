@@ -22,6 +22,7 @@
 #include <array>
 #include <cmath>
 #include <deque>
+#include <functional>
 #include <map>
 #include <optional>
 #include <utility>
@@ -50,6 +51,7 @@ public:
     QString prepareRefusal;
     QString keyRefusalText;  // keyTune() refuses with this
     QString blockedText;     // keyRefusal() answers this
+    std::function<QString()> duringKey;  // runs inside keyTune(); its text refuses
     bool tuneDropped = false;  // someone else turned TUNE off
     int cutCount = 0;
     bool keyed = false;
@@ -179,6 +181,12 @@ public:
         calls << QStringLiteral("key");
         if (!keyRefusalText.isEmpty()) {
             return keyRefusalText;
+        }
+        if (duringKey) {
+            const QString refusal = duringKey();
+            if (!refusal.isEmpty()) {
+                return refusal;
+            }
         }
         keyed = true;
         ++keyCount;

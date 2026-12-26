@@ -109,6 +109,7 @@
 #include "models/RadioModel.h"
 #include "models/TransmitModel.h"
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -450,9 +451,16 @@ void OcOutputsTab::buildDxGroup()
 
         auto* name = new QLineEdit(m_dxGroup);
         name->setPlaceholderText(tr("Name"));
-        name->setToolTip(tr("Your name for this output, shown here only"));
         name->setAccessibleName(tr("Name for DX OUT %1").arg(out));
         name->setMaximumWidth(kNameFieldWidth);
+        // A name longer than the field shows its start, not its end, once
+        // the operator leaves it.
+        connect(qApp, &QApplication::focusChanged, name, [name](QWidget* old, QWidget*) {
+            if (old == name && !name->hasFocus() && name->isActiveWindow()
+                && QApplication::activePopupWidget() == nullptr) {
+                name->setCursorPosition(0);
+            }
+        });
         m_dxNames[static_cast<std::size_t>(column)] = name;
         col->addWidget(name);
 
@@ -535,7 +543,9 @@ void OcOutputsTab::syncDxFromModel()
             if (name->text() != label && !name->isModified()) {
                 const QSignalBlocker block(name);
                 name->setText(label);
+                if (!name->hasFocus()) { name->setCursorPosition(0); }
             }
+            applyDxNameToolTip(column);
         }
     }
 }
@@ -568,8 +578,7 @@ void OcOutputsTab::applyDxRunning()
         }
         if (QLineEdit* name = m_dxNames[static_cast<std::size_t>(column)]) {
             name->setEnabled(m_dxAvailable);
-            name->setToolTip(m_dxAvailable ? tr("Your name for this output, shown here only")
-                                           : m_dxUnavailableReason);
+            applyDxNameToolTip(column);
         }
     }
     for (QPushButton* button : {m_dxAllOn, m_dxAllOff}) {
@@ -585,6 +594,20 @@ void OcOutputsTab::applyDxRunning()
             : tr("Tick the bands for each output below, beside pins P1 to P7."));
         m_dxReason->setVisible(m_dxAvailable && (!running || followsBand));
     }
+}
+
+// The whole name first, as the field shows only the start of a long one.
+void OcOutputsTab::applyDxNameToolTip(int column)
+{
+    QLineEdit* const name = m_dxNames[static_cast<std::size_t>(column)];
+    if (name == nullptr) {
+        return;
+    }
+    const QString label = m_model != nullptr
+        ? m_model->anvelinaDxOutputs().label(dxOutputAt(column)) : QString();
+    const QString note = m_dxAvailable ? tr("Your name for this output, shown here only")
+                                       : m_dxUnavailableReason;
+    name->setToolTip(label.isEmpty() ? note : label + QLatin1Char('\n') + note);
 }
 
 void OcOutputsTab::setDxModePermitted(bool permitted, const QString& reason)

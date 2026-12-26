@@ -1,0 +1,213 @@
+// no-port-check: NereusSDR-original test of the radio's PTT across a main
+// thread that is held (JJ's decision, 2026-12-25): a tap in an ordinary short
+// delay keys, and after a stall only the newest level counts. The levels come
+// out of real Protocol 1 and Protocol 2 frames and go through the production
+// wiring; no radio is involved.
+#include <QtTest/QtTest>
+#include <QSignalSpy>
+
+#include <memory>
+
+#include "core/HpsdrModel.h"
+#include "core/MoxController.h"
+#include "core/P1RadioConnection.h"
+#include "core/P2RadioConnection.h"
+#include "fakes/QuietRadioConnection.h"
+#include "models/RadioModel.h"
+#include "models/SliceModel.h"
+
+using namespace NereusSDR;
+
+namespace {
+
+// Under and over the wait past which old levels are not replayed (250 ms).
+constexpr int kShortDelayMs = 60;
+constexpr int kStallMs = 500;
+
+struct Bench {
+    explicit Bench(int protocolNumber) : protocol(protocolNumber)
+    {
+        p1.init();
+        p2.init();
+        QObject::connect(&p1, &RadioConnection::micPttFromRadio,
+                         &link, &RadioConnection::micPttFromRadio);
+        QObject::connect(&p2, &RadioConnection::micPttFromRadio,
+                         &link, &RadioConnection::micPttFromRadio);
+        model.setBoardForTest(HPSDRHW::HermesLite);
+        RadioInfo info;
+        info.macAddress = QStringLiteral("AA:BB:CC:DD:EE:42");
+        info.name = QStringLiteral("Bench");
+        info.boardType = HPSDRHW::HermesLite;
+        model.setLastRadioInfoForTest(info);
+        model.setConnectionStateForTest(ConnectionState::Connected);
+        model.addSlice(QStringLiteral("pan-0"));
+        model.injectConnectionForTest(&link);
+        model.wireRadioStatusForwardsForTest();
+        frame(false);
+        QTest::qWait(20);
+    }
+    ~Bench() { model.injectConnectionForTest(nullptr); }
+
+    // One status frame from the radio. Nothing of the main thread's event
+    // list runs here: until settle() the main thread is held.
+    void frame(bool pressed)
+    {
+        if (protocol == 1) {
+            QByteArray packet(1032, '\0');
+            auto* p = reinterpret_cast<quint8*>(packet.data());
+            p[0] = 0xEF; p[1] = 0xFE; p[2] = 0x01; p[3] = 0x06;
+            for (int start : {8, 520}) {
+                p[start] = p[start + 1] = p[start + 2] = 0x7F;
+                p[start + 3] = pressed ? 0x01 : 0x00;
+            }
+            p1.parseEp6FrameForTest(packet);
+        } else {
+            QByteArray packet(60, '\0');
+            auto* p = reinterpret_cast<quint8*>(packet.data());
+            ++sequence;
+            p[2] = quint8(sequence >> 8);
+            p[3] = quint8(sequence);
+            p[4] = pressed ? 0x01 : 0x00;
+            p2.processHighPriorityStatusForTest(packet);
+        }
+    }
+    static void settle() { QTest::qWait(150); }
+
+    // Declared before the model, which holds the link.
+    int protocol;
+    quint32 sequence{0};
+    P1RadioConnection p1;
+    P2RadioConnection p2;
+    Test::QuietRadioConnection link;
+    RadioModel model;
+};
+
+int keyings(const QSignalSpy& modes)
+{
+    int count = 0;
+    for (const auto& change : modes) {
+        if (change.at(0).value<PttMode>() == PttMode::Mic) { ++count; }
+    }
+    return count;
+}
+
+void protocols()
+{
+    QTest::addColumn<int>("protocol");
+    QTest::newRow("Protocol 1") << 1;
+    QTest::newRow("Protocol 2") << 2;
+}
+
+} // namespace
+
+class TestRadioPttStall : public QObject {
+    Q_OBJECT
+
+private slots:
+    void aQuickTapInAShortDelayKeys_data() { protocols(); }
+    void aQuickTapInAShortDelayKeys()
+    {
+        QFETCH(int, protocol);
+        Bench bench(protocol);
+        QSignalSpy modes(bench.model.moxController(), &MoxController::pttModeChanged);
+        bench.frame(true);
+        bench.frame(false);
+        QThread::msleep(kShortDelayMs);
+        Bench::settle();
+        QCOMPARE(keyings(modes), 1);
+        QTRY_VERIFY(!bench.model.isTransmitting());
+    }
+
+    void aTapInsideALongStallKeysNothing_data() { protocols(); }
+    void aTapInsideALongStallKeysNothing()
+    {
+        QFETCH(int, protocol);
+        Bench bench(protocol);
+        MoxController* const mox = bench.model.moxController();
+        QSignalSpy modes(mox, &MoxController::pttModeChanged);
+        QSignalSpy walks(mox, &MoxController::moxStateChanged);
+        bench.frame(true);
+        bench.frame(false);
+        QThread::msleep(kStallMs);
+        // A second tap just before the stall ends is not replayed either.
+        bench.frame(true);
+        bench.frame(false);
+        Bench::settle();
+        QCOMPARE(modes.size(), 0);
+        QCOMPARE(walks.size(), 0);
+        QVERIFY(!bench.model.isTransmitting());
+
+        // The next real press keys as ever.
+        bench.frame(true);
+        QTRY_VERIFY(bench.model.isTransmitting());
+        QCOMPARE(keyings(modes), 1);
+        bench.frame(false);
+        QTRY_VERIFY(!bench.model.isTransmitting());
+    }
+
+    void aLongStallEndingPressedKeysOnce_data() { protocols(); }
+    void aLongStallEndingPressedKeysOnce()
+    {
+        QFETCH(int, protocol);
+        Bench bench(protocol);
+        MoxController* const mox = bench.model.moxController();
+        QSignalSpy modes(mox, &MoxController::pttModeChanged);
+        QSignalSpy walks(mox, &MoxController::moxStateChanged);
+        for (bool pressed : {true, false, true, false, true}) { bench.frame(pressed); }
+        QThread::msleep(kStallMs);
+        QTRY_VERIFY(bench.model.isTransmitting());
+        Bench::settle();
+        QCOMPARE(keyings(modes), 1);
+        QCOMPARE(walks.size(), 1);
+        QVERIFY(bench.model.isTransmitting());
+        bench.frame(false);
+        QTRY_VERIFY(!bench.model.isTransmitting());
+    }
+
+    void aReleaseInAStallWhileTransmittingUnkeys_data() { protocols(); }
+    void aReleaseInAStallWhileTransmittingUnkeys()
+    {
+        QFETCH(int, protocol);
+        Bench bench(protocol);
+        MoxController* const mox = bench.model.moxController();
+        bench.frame(true);
+        QTRY_VERIFY(bench.model.isTransmitting());
+        Bench::settle();
+        QSignalSpy modes(mox, &MoxController::pttModeChanged);
+        for (bool pressed : {false, true, false}) { bench.frame(pressed); }
+        QThread::msleep(kStallMs);
+        // At once: with the first events after the stall.
+        QCoreApplication::processEvents();
+        QVERIFY(!mox->isMicPttHeld());
+        QCOMPARE(mox->pttMode(), PttMode::None);
+        QTRY_VERIFY(!bench.model.isTransmitting());
+        Bench::settle();
+        QCOMPARE(keyings(modes), 0);
+        QVERIFY(!bench.model.isTransmitting());
+    }
+
+    void aReleaseAndNewPressInAStallStaysKeyed_data() { protocols(); }
+    void aReleaseAndNewPressInAStallStaysKeyed()
+    {
+        QFETCH(int, protocol);
+        Bench bench(protocol);
+        MoxController* const mox = bench.model.moxController();
+        bench.frame(true);
+        QTRY_VERIFY(bench.model.isTransmitting());
+        Bench::settle();
+        QSignalSpy modes(mox, &MoxController::pttModeChanged);
+        QSignalSpy walks(mox, &MoxController::moxStateChanged);
+        bench.frame(false);
+        bench.frame(true);
+        QThread::msleep(kStallMs);
+        Bench::settle();
+        QCOMPARE(modes.size(), 0);
+        QCOMPARE(walks.size(), 0);
+        QVERIFY(bench.model.isTransmitting());
+        bench.frame(false);
+        QTRY_VERIFY(!bench.model.isTransmitting());
+    }
+};
+
+QTEST_MAIN(TestRadioPttStall)
+#include "tst_radio_ptt_stall.moc"

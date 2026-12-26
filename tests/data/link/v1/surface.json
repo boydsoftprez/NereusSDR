@@ -671,6 +671,11 @@
         },
         {
             "kind": "i64",
+            "name": "pulsedTuneVersion",
+            "value": 1
+        },
+        {
+            "kind": "i64",
             "name": "outputPinsVersion",
             "value": 1
         },
@@ -10652,6 +10657,36 @@
                     "kind": "utf8",
                     "name": "limitTunePowerByBandJson",
                     "ordinal": 121
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "bool",
+                    "name": "pulsedTune",
+                    "ordinal": 122
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "pulsedTuneRate",
+                    "ordinal": 123
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "pulsedTuneOnPercent",
+                    "ordinal": 124
+                },
+                {
+                    "direction": "bidirectional",
+                    "kind": "i64",
+                    "name": "pulsedTuneRampMs",
+                    "ordinal": 125
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "bool",
+                    "name": "tunePulsing",
+                    "ordinal": 126
                 }
             ]
         },

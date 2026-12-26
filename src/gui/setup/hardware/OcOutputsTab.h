@@ -210,6 +210,7 @@ private:
     // Running (connected and streaming) or stopped: the gateware holds the
     // outputs low while the radio is stopped (Orion.v:920-923 [@8e86a61]).
     void applyDxRunning();
+    void applyDxNameToolTip(int column);
     // Shown on an Anvelina PRO III only (the model, not the board: the
     // Anvelina's board is OrionMKII).
     void applyDxVisibility();

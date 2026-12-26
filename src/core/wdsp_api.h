@@ -18,6 +18,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - SetTXAPostGenPulse* declarations (6 functions) for pulsed
+//                 TUNE. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -1181,6 +1183,24 @@ void SetTXAPostGenToneMag(int channel, double mag);
 // From Thetis wdsp/gen.c:808-813 [v2.10.3.13] — txa[ch].gen1.p->tone.freq + calc_tone()
 // Signed Hz; caller provides sign per DSP mode (LSB/CWL/DIGL → negative).
 void SetTXAPostGenToneFreq(int channel, double freq);
+
+// ---------------------------------------------------------------------------
+// TX PostGen (gen1): pulsed tone, mode 6, for pulsed TUNE (gen.c)
+// Callsite: Thetis console.cs:30210-30235 [v2.10.3.15] SetupTunePulse.
+// ---------------------------------------------------------------------------
+
+// Amplitude (linear) while the pulse is on. third_party/wdsp/src/gen.c:930
+void SetTXAPostGenPulseMag(int channel, double mag);
+// Pulses per second. third_party/wdsp/src/gen.c:941
+void SetTXAPostGenPulseFreq(int channel, double freq);
+// Full-on part of each period (0..1), ramps not included. gen.c:953
+void SetTXAPostGenPulseDutyCycle(int channel, double dc);
+// Tone frequency (Hz, signed). third_party/wdsp/src/gen.c:965
+void SetTXAPostGenPulseToneFreq(int channel, double freq);
+// Ramp length (seconds), each of the two. third_party/wdsp/src/gen.c:976
+void SetTXAPostGenPulseTransition(int channel, double transtime);
+// 0 = I only, 1 = I and Q. third_party/wdsp/src/gen.c:988
+void SetTXAPostGenPulseIQout(int channel, int IQout);
 
 // ---------------------------------------------------------------------------
 // TX PostGen (gen1) — Two-tone IMD test (gen.c)

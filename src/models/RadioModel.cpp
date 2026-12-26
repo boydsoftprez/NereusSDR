@@ -20,6 +20,14 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - Pulsed TUNE (Thetis SetupTunePulse): the option when TUNE
+//                 starts, and SWR protection on the pulse's readings alone.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - wireRadioStatusForwards: a main thread that is held collects
+//                 one posted event per kind, not one per packet, from the
+//                 PureSignal feedback, PA readings and radio PTT. Wideband
+//                 frames waiting for a held thread stop at about 2 s.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - The Anvelina's DX outputs sent (dxOutputsByte), a remote
 //                window's band ticks for them, and the AMP button
 //                (requestOutputAmp). J.J. Boyd (KG4VCF), AI-assisted via
@@ -2201,6 +2209,7 @@ mw0lge@grange-lane.co.uk
 #include "core/WdspEngine.h"
 #include "core/RxChannel.h"
 #include "core/DspControlThread.h"
+#include "core/EventBacklog.h"
 // Remote Daemon R2 Task 12: per-slice S-meter pump, constructed below only
 // for Role::Local.
 #include "core/meters/SliceMeterPump.h"
@@ -8591,9 +8600,10 @@ QString RadioModel::powerLimitUnavailableReason(bool tune) const
             return IStationLink::powerLimitsUnavailableReason();
         }
     }
-    // The calibration raises the Tune limit band by band and puts each one
-    // back when it ends (PaGainCalibrationService), so a change made in
-    // between would be lost.
+    // The calibration lifts only the Tune limit in use, never the limits
+    // stored for the bands, and the transmit band has its own in use again
+    // when it ends (PaGainCalibrationService). A change made in between would
+    // put a limit in use on the band being keyed, under the power it needs.
     if (tune && (paGainCalibrationStatus().isActive()
                  || (m_paGainCalService && m_paGainCalService->holdsTuneSettings()))) {
         return QStringLiteral(
@@ -8667,6 +8677,33 @@ void RadioModel::setStationPowerLimitsVersion(int version)
         m_transmitModel.clearStationPowerLimits();
     }
     emit powerLimitAvailabilityChanged();
+}
+
+// ── Pulsed TUNE for a window (pulsedTuneVersion 1) ───────────────────────
+
+QString RadioModel::pulsedTuneUnavailableReason() const
+{
+    if (m_role != Role::Remote) {
+        return {};
+    }
+    if (m_station == nullptr || m_stationPulsedTuneVersion < 0) {
+        return QStringLiteral("Connect to a Core to set pulsed TUNE.");
+    }
+    return m_stationPulsedTuneVersion < 1 ? IStationLink::pulsedTuneUnavailableReason()
+                                          : QString();
+}
+
+void RadioModel::setStationPulsedTuneVersion(int version)
+{
+    if (m_role != Role::Remote || m_stationPulsedTuneVersion == version) {
+        return;
+    }
+    m_stationPulsedTuneVersion = version;
+    if (version < 1) {
+        // Nothing of the last Core's stays on the TUNE button.
+        m_transmitModel.setTunePulsing(false);
+    }
+    emit pulsedTuneAvailabilityChanged();
 }
 
 // ── The AMP button (outputPinsVersion 1) ─────────────────────────────────
@@ -11714,6 +11751,8 @@ void RadioModel::applyStationCapabilities(const NereusSDR::StationCapabilities& 
     setStationPaGainCalibrationVersion(caps.paGainCalibrationVersion);
     // The RF Power and Tune limits for each band.
     setStationPowerLimitsVersion(caps.powerLimitsVersion);
+    // Pulsed TUNE.
+    setStationPulsedTuneVersion(caps.pulsedTuneVersion);
     setStationRadeAutoEnabled(caps.radeStatusVersion >= 3);
     // Parity Task 30: whether the Core applies TX Display's settings.
     setStationTxDisplayVersion(caps.txDisplayVersion);
@@ -25312,26 +25351,6 @@ void RadioModel::wireConnectionSignals(int wdspInSize)
             m_receiverManager, &ReceiverManager::endIqBatch,
             Qt::DirectConnection);
 
-    // Phase 3M-4 bench-fix 2026-05-23 (J.J. Boyd KG4VCF): source-first
-    // PS pairing.  RadioConnection emits psPairedIqDataReceived once per
-    // packet that carries both PS DDCs (P2RadioConnection.cpp deinterleave
-    // loop + future P1RadioConnection EP6 deinterleave).  Both buffers
-    // are extracted in the same xrouter-equivalent pass, mirroring Thetis
-    // sync.c:53-58 [v2.10.3.15] InboundBlock(id=1) where pscc() takes two
-    // pointers that reference per-stream buffers from the same call.
-    //
-    // QVector<float> is NOT auto-metatyped (no Q_DECLARE_METATYPE), and
-    // the connection lives on the worker thread while PsccPump lives on
-    // main — so we go through a main-thread lambda for the same reason
-    // the iqDataReceived path does.
-    connect(m_connection, &RadioConnection::psPairedIqDataReceived,
-            this, [this](int psFbDdc, const QVector<float>& psFbSamples,
-                         int txMonDdc, const QVector<float>& txMonSamples) {
-        if (m_psccPump) {
-            m_psccPump->onPsPairedIqData(psFbDdc, psFbSamples,
-                                         txMonDdc, txMonSamples);
-        }
-    });
     connectSsbModFeedback();
 
     // Protocol 2 codec injection remains live for ReceiverManager's
@@ -25535,30 +25554,7 @@ void RadioModel::wireConnectionSignals(int wdspInSize)
 
     wireFrameAndMeterForwards();
 
-    // Phase 3P-H Task 4: PA telemetry → RadioStatus.
-    // Apply per-board scaling (console.cs computeAlexFwdPower / computeRefPower
-    // / convertToVolts / convertToAmps [@501e3f5]) and push the physical
-    // values into the RadioStatus model owned by RadioModel. Any UI bound to
-    // RadioStatus signals (Diagnostics → Radio Status page, S-meter PA tile)
-    // refreshes automatically.
-    //
-    // P1 full-parity §3.4 (2026-05-02): the FWD reading is routed through
-    // CalibrationController::calibratedFwdPowerWatts() inside
-    // handlePaTelemetry — see that method for the inline cite.
-    connect(m_connection, &RadioConnection::paTelemetryUpdated,
-            this, [this](quint16 fwdRaw, quint16 revRaw, quint16 exciterRaw,
-                         quint16 userAdc0Raw, quint16 userAdc1Raw,
-                         quint16 supplyRaw) {
-        handlePaTelemetry(fwdRaw, revRaw, exciterRaw,
-                          userAdc0Raw, userAdc1Raw, supplyRaw);
-    });
-
-    // R-R3-32 (parity Task 6): the connection's PA drain and supply volts
-    // are PA readings too (paReadings()).
-    connect(m_connection, &RadioConnection::userAdc0Changed,
-            this, [this](float) { emit paReadingsChanged(); });
-    connect(m_connection, &RadioConnection::supplyVoltsChanged,
-            this, [this](float) { emit paReadingsChanged(); });
+    wireRadioStatusForwards();
 
     // Error handling
     connect(m_connection, &RadioConnection::errorOccurred,
@@ -25586,22 +25582,6 @@ void RadioModel::wireConnectionSignals(int wdspInSize)
 
     // ReceiverManager → RadioConnection (hardware updates)
     wireReceiverManagerHardwarePushes();
-
-    // H.5: P1/P2 status-frame mic_ptt → MoxController PTT-source dispatch.
-    // Source: Thetis console.cs:25426 [v2.10.3.13] PollPTT:
-    //   bool mic_ptt = (dotdashptt & 0x01) != 0; // PTT from radio
-    // P1 bit-source: networkproto1.c:329 [v2.10.3.13] ControlBytesIn[0] & 0x1
-    // P2 bit-source: network.c:689 [v2.10.3.13] ReadBufp[0] & 0x1
-    //
-    // m_connection lives on the connection thread; m_moxController lives on the
-    // main thread.  Qt::AutoConnection would queue across threads automatically,
-    // but explicit QueuedConnection documents the intent and is always correct
-    // for cross-thread slot dispatch.
-    if (m_moxController) {
-        connect(m_connection, &RadioConnection::micPttFromRadio,
-                m_moxController, &MoxController::onMicPttFromRadio,
-                Qt::QueuedConnection);
-    }
 
     // CW transmit (R-CW-07, R-CW-10): the keyer's key status in and its
     // wire state out, pushed once now.
@@ -26012,12 +25992,23 @@ void RadioModel::handlePaTelemetry(quint16 fwdRaw, quint16 revRaw,
     const bool inTx = m_forceTxForTest
                        || (m_moxController
                             && m_moxController->state() == MoxState::Tx);
-    m_radioStatus.setForwardPower(inTx ? fwdWCal : 0.0);
-    m_radioStatus.setReflectedPower(inTx ? revWCal : 0.0);
-    // P2RadioConnection::processHighPriorityStatus delivers both readings per
-    // packet. P1RadioConnection::serviceStatusTick can publish latched
-    // power on a supply-only update, so its sample age is unknown.
-    m_radioStatus.setPowerSampleObserved(inTx && m_lastRadioInfo.protocol == ProtocolVersion::Protocol2);
+    // Pulsed TUNE: the powers and SWR come from the readings taken with the
+    // pulse on. Those from the gaps leave them as they were.
+    const bool pulseReading = !inTx || !m_pulsedTuneGate.active()
+        || m_pulsedTuneGate.accept(fwdW, revW, m_paTelemetryNowNsForTest
+               ? *m_paTelemetryNowNsForTest
+               : static_cast<qint64>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                     std::chrono::steady_clock::now().time_since_epoch()).count()));
+    if (pulseReading) {
+        m_paMeasuredForwardWatts = inTx ? fwdW : 0.0;
+        m_paMeasuredReflectedWatts = inTx ? revW : 0.0;
+        m_radioStatus.setForwardPower(inTx ? fwdWCal : 0.0);
+        m_radioStatus.setReflectedPower(inTx ? revWCal : 0.0);
+        // P2RadioConnection::processHighPriorityStatus delivers both readings
+        // per packet. P1RadioConnection::serviceStatusTick can publish latched
+        // power on a supply-only update, so its sample age is unknown.
+        m_radioStatus.setPowerSampleObserved(inTx && m_lastRadioInfo.protocol == ProtocolVersion::Protocol2);
+    }
     // HL2 reuses the exciter_power C&C bytes for the FPGA temperature
     // ADC, so the same wire bytes mean different things across the
     // family.  Suppress setExciterPowerMw on HL2 so PaValuesPage /
@@ -26030,8 +26021,10 @@ void RadioModel::handlePaTelemetry(quint16 fwdRaw, quint16 revRaw,
         // Inline tags preserved verbatim from upstream:
         //   console.cs:26004  case HPSDRModel.ANAN_G2E: //N1GP G2E added
         //   console.cs:26010  case HPSDRModel.REDPITAYA: //DH1KLM
-        m_radioStatus.setExciterPowerMw(
-            inTx ? static_cast<int>(scaleExciterPowerMw(model, exciterRaw)) : 0);
+        if (pulseReading) {
+            m_radioStatus.setExciterPowerMw(
+                inTx ? static_cast<int>(scaleExciterPowerMw(model, exciterRaw)) : 0);
+        }
     } else if (!inTx) {
         m_radioStatus.setExciterPowerMw(0);
     }
@@ -26080,7 +26073,9 @@ void RadioModel::handlePaTelemetry(quint16 fwdRaw, quint16 revRaw,
     // where the release (moxChanging) runs.
     const bool swrPollKeyed = m_forceTxForTest
         || (inTx && m_moxController && m_moxController->isMox());
-    if (!swrPollKeyed) {
+    // The protection sees a pulsed TUNE as it sees a steady one: a gap would
+    // read as a perfect match and start its count of high readings over.
+    if (!swrPollKeyed || !pulseReading) {
         return;
     }
     const float oldSwrProtect = m_transmitModel.swrProtectFactor();
@@ -29596,6 +29591,119 @@ void RadioModel::wireFrameAndMeterForwards()
     }, Qt::DirectConnection);
 }
 
+// Part of wireConnectionSignals; separate so a test can install exactly the
+// production wiring.
+void RadioModel::wireRadioStatusForwards()
+{
+    // Phase 3M-4 bench-fix 2026-05-23 (J.J. Boyd KG4VCF): source-first
+    // PS pairing.  RadioConnection emits psPairedIqDataReceived once per
+    // packet that carries both PS DDCs (P2RadioConnection.cpp deinterleave
+    // loop + future P1RadioConnection EP6 deinterleave).  Both buffers
+    // are extracted in the same xrouter-equivalent pass, mirroring Thetis
+    // sync.c:53-58 [v2.10.3.15] InboundBlock(id=1) where pscc() takes two
+    // pointers that reference per-stream buffers from the same call.
+    //
+    // QVector<float> is NOT auto-metatyped (no Q_DECLARE_METATYPE), and
+    // the connection lives on the worker thread while PsccPump lives on
+    // main — so we go through a main-thread lambda for the same reason
+    // the iqDataReceived path does.
+    //
+    // 2026-12-25: through an EventBacklog, as are the two below. One posted
+    // event per packet has no limit when the main thread is held.
+    struct PsPair {
+        int psFbDdc{0};
+        QVector<float> psFbSamples;
+        int txMonDdc{0};
+        QVector<float> txMonSamples;
+    };
+    // Over 2 s of Protocol 2 feedback packets.
+    constexpr std::size_t kPsPairsHeld = 4096;
+    const auto psPairs = makeEventBacklog<PsPair>(this, kPsPairsHeld,
+                                                  [this](const PsPair& pair) {
+        if (m_psccPump) {
+            m_psccPump->onPsPairedIqData(pair.psFbDdc, pair.psFbSamples,
+                                         pair.txMonDdc, pair.txMonSamples);
+        }
+    });
+    connect(m_connection, &RadioConnection::psPairedIqDataReceived,
+            this, [psPairs](int psFbDdc, const QVector<float>& psFbSamples,
+                            int txMonDdc, const QVector<float>& txMonSamples) {
+        // Connection thread: shares both buffers, takes no lock.
+        psPairs->push({psFbDdc, psFbSamples, txMonDdc, txMonSamples});
+    }, Qt::DirectConnection);
+
+    // Phase 3P-H Task 4: PA telemetry → RadioStatus.
+    // Apply per-board scaling (console.cs computeAlexFwdPower / computeRefPower
+    // / convertToVolts / convertToAmps [@501e3f5]) and push the physical
+    // values into the RadioStatus model owned by RadioModel. Any UI bound to
+    // RadioStatus signals (Diagnostics → Radio Status page, S-meter PA tile)
+    // refreshes automatically.
+    //
+    // P1 full-parity §3.4 (2026-05-02): the FWD reading is routed through
+    // CalibrationController::calibratedFwdPowerWatts() inside
+    // handlePaTelemetry — see that method for the inline cite.
+    struct PaTelemetry {
+        quint16 fwdRaw{0}, revRaw{0}, exciterRaw{0};
+        quint16 userAdc0Raw{0}, userAdc1Raw{0}, supplyRaw{0};
+    };
+    // About 1 s of the status frames a keyed radio sends, one per ms.
+    constexpr std::size_t kStatusFramesHeld = 1024;
+    const auto telemetry = makeEventBacklog<PaTelemetry>(this, kStatusFramesHeld,
+                                                         [this](const PaTelemetry& t) {
+        handlePaTelemetry(t.fwdRaw, t.revRaw, t.exciterRaw,
+                          t.userAdc0Raw, t.userAdc1Raw, t.supplyRaw);
+    });
+    connect(m_connection, &RadioConnection::paTelemetryUpdated,
+            this, [telemetry](quint16 fwdRaw, quint16 revRaw, quint16 exciterRaw,
+                              quint16 userAdc0Raw, quint16 userAdc1Raw,
+                              quint16 supplyRaw) {
+        // Connection thread: copies six numbers, takes no lock.
+        telemetry->push({fwdRaw, revRaw, exciterRaw,
+                         userAdc0Raw, userAdc1Raw, supplyRaw});
+    }, Qt::DirectConnection);
+
+    // R-R3-32 (parity Task 6): the connection's PA drain and supply volts
+    // are PA readings too (paReadings()).
+    // 2026-12-25: a sagging supply passes the 0.05 V step on many status
+    // frames, so only the newest value waits.
+    const auto paVolts = makeLatestValue<float>(this, [this](float) { emit paReadingsChanged(); });
+    connect(m_connection, &RadioConnection::userAdc0Changed,
+            this, [paVolts](float volts) { paVolts->push(volts); }, Qt::DirectConnection);
+    connect(m_connection, &RadioConnection::supplyVoltsChanged,
+            this, [paVolts](float volts) { paVolts->push(volts); }, Qt::DirectConnection);
+
+    // H.5: P1/P2 status-frame mic_ptt → MoxController PTT-source dispatch.
+    // Source: Thetis console.cs:25426 [v2.10.3.13] PollPTT:
+    //   bool mic_ptt = (dotdashptt & 0x01) != 0; // PTT from radio
+    // P1 bit-source: networkproto1.c:329 [v2.10.3.13] ControlBytesIn[0] & 0x1
+    // P2 bit-source: network.c:689 [v2.10.3.13] ReadBufp[0] & 0x1
+    //
+    // m_connection lives on the connection thread; m_moxController lives on the
+    // main thread.  Qt::AutoConnection would queue across threads automatically,
+    // but explicit QueuedConnection documents the intent and is always correct
+    // for cross-thread slot dispatch.
+    if (m_moxController) {
+        // After a stall only the newest level counts: a press and a release
+        // that both happened in it key nothing, and a level that is the
+        // same again changes nothing (JJ, 2026-12-25). A shorter wait hands
+        // over every level, so a quick tap still keys. The limit is above
+        // the 200 ms between an idle radio's status frames (kStatusIntervalIdleMs,
+        // P1RadioConnection.h), so past it the radio has always reported
+        // again and the newest level is a current one.
+        constexpr std::chrono::milliseconds kMicPttReplayLimit{250};
+        MoxController* const mox = m_moxController;
+        const auto micPtt = makeLevelBacklog(mox, kStatusFramesHeld, kMicPttReplayLimit,
+                                             [mox](bool pressed) {
+            mox->onMicPttFromRadio(pressed);
+        }, Qt::QueuedConnection);
+        connect(m_connection, &RadioConnection::micPttFromRadio, mox,
+                [micPtt](bool pressed) {
+            // Connection thread: takes no lock.
+            micPtt->push(pressed);
+        }, Qt::DirectConnection);
+    }
+}
+
 void RadioModel::connectSsbModFeedback()
 {
     // SSB Mod Monitor's PA FB: the same feedback samples PureSignal corrects
@@ -30970,9 +31078,76 @@ void RadioModel::wireWidebandConnection()
             {widebandEpoch, generation, geometry->generation}, *rate);
         if (source != previous) { emit widebandSourceChanged(adc); }
     });
+    // 2026-12-25: each hop keeps at most about 2 s of frames per ADC (the
+    // radio sends one each 70 ms, m_wbUpdateRate). With the reader held, the
+    // oldest frames drop instead of piling up.
+    constexpr std::size_t kWidebandFramesHeld = 30;
+    using Geometry = decltype(m_widebandFftEngines[0]->geometry());
+    struct Capture {
+        quint64 captureGeneration{0};
+        Geometry geometry;
+        QVector<float> samples;
+        qint64 producedAtNs{0};
+    };
+    struct Spectrum {
+        quint64 captureGeneration{0};
+        Geometry geometry;
+        qint64 producedAtNs{0};
+        QVector<float> bins;
+    };
+    std::array<std::shared_ptr<FrameBacklog<Capture>>, 2> captures;
+    for (int adcIdx = 0; adcIdx < int(captures.size()); ++adcIdx) {
+        if (!captureEpochs[adcIdx]) { continue; }
+        // Serialize publication with model teardown and configuration.
+        // Retained tokens are safe after the P2 QObject is destroyed.
+        const auto spectra = makeFrameBacklog<Spectrum>(this, kWidebandFramesHeld,
+            [this, widebandEpoch, adcIdx,
+             captureEpoch = captureEpochs[adcIdx]](const Spectrum& spectrum) {
+            const Geometry& geometry = spectrum.geometry;
+            if (widebandEpoch != m_widebandConnectionEpoch.load(std::memory_order_acquire)
+                || spectrum.captureGeneration != captureEpoch->load(std::memory_order_acquire)
+                || geometry != m_widebandFftEngines[adcIdx]->geometry()
+                || !widebandAdcRateHz(adcIdx)) {
+                return;
+            }
+            const auto previous = m_widebandSpectrumCache.source(adcIdx);
+            const auto source = m_widebandSpectrumCache.configureSource(adcIdx,
+                {widebandEpoch, spectrum.captureGeneration, geometry->generation},
+                geometry->adcRateHz);
+            if (!source) {
+                return;
+            }
+            if (source != previous) {
+                emit widebandSourceChanged(adcIdx);
+            }
+            const WidebandSpectrumFrame frame{*source, spectrum.producedAtNs, spectrum.bins};
+            if (widebandSourceDescriptor(adcIdx) != source
+                || !m_widebandSpectrumCache.publish(frame)) {
+                return;
+            }
+            emit widebandSpectrumAvailable(adcIdx, source->sourceGeneration);
+            if (widebandSourceDescriptor(adcIdx) == source) {
+                emit widebandSpectrumReady(adcIdx, frame.rawDbBins);
+            }
+        });
+        captures[adcIdx] = makeFrameBacklog<Capture>(
+            &m_widebandDispatchContext, kWidebandFramesHeld,
+            [this, widebandEpoch, adcIdx, captureEpoch = captureEpochs[adcIdx],
+             spectra](const Capture& capture) {
+            if (widebandEpoch != m_widebandConnectionEpoch.load(std::memory_order_acquire)
+                || capture.captureGeneration != captureEpoch->load(std::memory_order_acquire)
+                || capture.geometry != m_widebandFftEngines[adcIdx]->geometry()) {
+                return;
+            }
+            QVector<float> bins;
+            m_widebandFftEngines[adcIdx]->computeFft(capture.samples, bins);
+            spectra->push({capture.captureGeneration, capture.geometry,
+                           capture.producedAtNs, bins}, kWidebandFramesHeld);
+        });
+    }
     connect(p2, &P2RadioConnection::widebandFrameReadyForGeneration,
             &m_widebandDispatchContext,
-            [this, widebandEpoch, captureEpochs](int adcIdx,
+            [this, widebandEpoch, captureEpochs, captures](int adcIdx,
                 quint64 captureGeneration, const QVector<float>& samples,
                 qint64 producedAtNs) {
         if (widebandEpoch != m_widebandConnectionEpoch.load(std::memory_order_acquire)
@@ -30990,48 +31165,8 @@ void RadioModel::wireWidebandConnection()
             || producedAtNs < geometry->configuredAtNs) {
             return;
         }
-        QMetaObject::invokeMethod(&m_widebandDispatchContext,
-            [this, widebandEpoch, adcIdx, captureGeneration,
-             captureEpoch = captureEpochs[adcIdx], geometry, samples, producedAtNs]() {
-            if (widebandEpoch != m_widebandConnectionEpoch.load(std::memory_order_acquire)
-                || captureGeneration != captureEpoch->load(std::memory_order_acquire)
-                || geometry != m_widebandFftEngines[adcIdx]->geometry()) {
-                return;
-            }
-            QVector<float> bins;
-            m_widebandFftEngines[adcIdx]->computeFft(samples, bins);
-            // Serialize publication with model teardown and configuration.
-            // Retained tokens are safe after the P2 QObject is destroyed.
-            QMetaObject::invokeMethod(this,
-                [this, widebandEpoch, adcIdx, captureGeneration, captureEpoch,
-                 geometry, producedAtNs, bins = std::move(bins)]() {
-                if (widebandEpoch != m_widebandConnectionEpoch.load(std::memory_order_acquire)
-                    || captureGeneration != captureEpoch->load(std::memory_order_acquire)
-                    || geometry != m_widebandFftEngines[adcIdx]->geometry()
-                    || !widebandAdcRateHz(adcIdx)) {
-                    return;
-                }
-                const auto previous = m_widebandSpectrumCache.source(adcIdx);
-                const auto source = m_widebandSpectrumCache.configureSource(adcIdx,
-                    {widebandEpoch, captureGeneration, geometry->generation},
-                    geometry->adcRateHz);
-                if (!source) {
-                    return;
-                }
-                if (source != previous) {
-                    emit widebandSourceChanged(adcIdx);
-                }
-                const WidebandSpectrumFrame frame{*source, producedAtNs, std::move(bins)};
-                if (widebandSourceDescriptor(adcIdx) != source
-                    || !m_widebandSpectrumCache.publish(frame)) {
-                    return;
-                }
-                emit widebandSpectrumAvailable(adcIdx, source->sourceGeneration);
-                if (widebandSourceDescriptor(adcIdx) == source) {
-                    emit widebandSpectrumReady(adcIdx, frame.rawDbBins);
-                }
-            }, Qt::AutoConnection);
-        }, Qt::AutoConnection);
+        captures[adcIdx]->push({captureGeneration, geometry, samples, producedAtNs},
+                               kWidebandFramesHeld);
     }, Qt::DirectConnection);
 }
 
@@ -32703,6 +32838,7 @@ void RadioModel::teardownConnection()
     // [v2.10.3.13]) at session end.
     m_pendingTuneOff = false;
     m_isTuning       = false;
+    endTunePulsing();
     // Task 7: the manual key TUN set is cleared with the session's TUN state
     // (completeTuneOff will not run for it now).
     if (m_moxController) {
@@ -34509,6 +34645,46 @@ bool RadioModel::endTuneIfRequest(quint64 tag, quint64 expectedAcceptedGeneratio
     return true;
 }
 
+// The calibration reads the power of a steady carrier; Thetis's runs without
+// chkTUN, on a sine of its own (CalibratePAGain, console.cs:10241
+// [v2.10.3.15]), so its pulse option never reaches it either.
+bool RadioModel::tuneShouldPulse() const
+{
+    return m_transmitModel.pulsedTune() && m_transmitModel.pulsedTuneTiming().fits()
+        && !(m_paGainCalService && m_paGainCalService->holdsTuneSettings());
+}
+
+// From Thetis console.cs:30069-30093 [v2.10.3.15] (chkTUN_CheckedChanged:
+// _tune_pulse_enabled picks SetupTunePulse or the steady tone). Departure:
+// Thetis pulses even when the pulse does not fit its period and the pulses
+// run together; ours is then steady, as Setup says.
+void RadioModel::startTuneTone(double signedFreqHz, double magnitude)
+{
+    const bool pulse = tuneShouldPulse();
+    if (m_txChannel) {
+        if (pulse) {
+            m_txChannel->setTunePulse(signedFreqHz, magnitude, m_transmitModel.pulsedTuneRate(),
+                                      m_transmitModel.pulsedTuneOnPercent() / 100.0,
+                                      m_transmitModel.pulsedTuneRampMs() / 1000.0);
+        } else {
+            m_txChannel->setTuneTone(true, signedFreqHz, magnitude);
+        }
+    }
+    if (pulse) {
+        m_pulsedTuneGate.start(m_transmitModel.pulsedTuneRate(),
+                               m_lastRadioInfo.protocol == ProtocolVersion::Protocol2);
+    } else {
+        m_pulsedTuneGate.stop();
+    }
+    m_transmitModel.setTunePulsing(pulse);
+}
+
+void RadioModel::endTunePulsing()
+{
+    m_pulsedTuneGate.stop();
+    m_transmitModel.setTunePulsing(false);
+}
+
 void RadioModel::setTune(bool on, const KeyerIdentity& keyer)
 {
     const KeyerIdentity requester = keyer;
@@ -34534,7 +34710,7 @@ void RadioModel::setTune(bool on)
     //
     // 3M-1a scope: all side-effects listed in pre-code review §3.2/§3.3 except:
     //   - 2-TONE pre-stop (3M-3a)
-    //   - _tune_pulse_enabled path (3M-3a)
+    //   - _tune_pulse_enabled path (added since: startTuneTone)
     //   - SetPowerUsingTargetDBM full dBm-target logic (3M-3a)
     //   - ATU async tune, NetworkIO.SetUserOut*, Apollo auto-tune (deferred)
     //   - UI BackColor changes (H.3 territory)
@@ -34666,6 +34842,16 @@ void RadioModel::setTune(bool on)
             // does (console.cs:46724-46747 [v2.10.3.15]).
             applyDriveSliderPower();
             if (!lifetime || !tuneCycleCurrent(serial)) { return; }
+            // Pressed again before the last TUNE had wound down: a new TUNE,
+            // so it takes the pulse option as it is now.
+            if (pendingOff && (tuneShouldPulse() || m_transmitModel.tunePulsing())) {
+                const bool levelInTone = m_hardwareProfile.model == HPSDRModel::HERMESLITE
+                    && m_transmitModel.tuneDrivePowerSource() == DrivePowerSource::TuneSlider;
+                startTuneTone(signedTuneToneHz(m_savedTxDspMode, m_tunePitchHz),
+                              levelInTone ? m_transmitModel.txPostGenToneMag()
+                                          : TxChannel::kMaxToneMag);
+                if (!lifetime || !tuneCycleCurrent(serial)) { return; }
+            }
             if (pendingOff || !m_moxController->isMox()) { m_moxController->setTune(true, requester); }
             return;
         }
@@ -34767,10 +34953,10 @@ void RadioModel::setTune(bool on)
         //       if (chkTUN.Checked) radio.GetDSPTX(0).TXPostGenRun = 1;
         //       Audio.RadioVolume = ...;
         //   }
-        if (m_txChannel) {
-            m_txChannel->setTuneTone(true, signedFreq, TxChannel::kMaxToneMag);
-            if (!lifetime || !tuneCycleCurrent(serial)) { return; }
-        }
+        // Pulsed TUNE takes this place when its option is on
+        // (console.cs:30069-30093 [v2.10.3.15]).
+        startTuneTone(signedFreq, TxChannel::kMaxToneMag);
+        if (!lifetime || !tuneCycleCurrent(serial)) { return; }
 
         // ── CW→LSB/USB TX DSP MODE SWAP ────────────────────────────────────────
         // D6 (R-CW-30): only the TX channel's mode changes; the slice stays
@@ -34930,6 +35116,7 @@ void RadioModel::setTune(bool on)
                     && m_txChannel) {
                     m_txChannel->setTuneTone(false, signedFreq,
                                              TxChannel::kMaxToneMag);
+                    endTunePulsing();
                     if (!lifetime || !tuneCycleCurrent(serial)) { return; }
                 }
             }
@@ -36143,6 +36330,9 @@ void RadioModel::completeTuneOff()
         m_txChannel->setTuneTone(false, 0.0, 0.0);
         if (!lifetime || !tuneCycleCurrent(serial)) { return; }
     }
+    // From Thetis console.cs:30156 [v2.10.3.15]: _tune_pulse_on = false;
+    endTunePulsing();
+    if (!lifetime || !tuneCycleCurrent(serial)) { return; }
 
     // ── RESTORE TX DSP MODE if swapped ─────────────────────────────────────
     // D6: the TX channel goes back to the slice's CW mode; the slice never

@@ -7,6 +7,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25: pulsedTuneVersion.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25: paGainCalibrationVersion.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25: powerLimitsVersion.
@@ -740,6 +742,9 @@ QList<MirrorUpdate> StationCapabilities::toUpdates() const
     if (hfAutoControlVersion > 0) {
         updates.append(intEntry("hfAutoControlVersion", hfAutoControlVersion));
     }
+    if (pulsedTuneVersion > 0) {
+        updates.append(intEntry("pulsedTuneVersion", pulsedTuneVersion));
+    }
     if (outputPinsVersion > 0) {
         updates.append(intEntry("outputPinsVersion", outputPinsVersion));
     }
@@ -776,6 +781,7 @@ StationCapabilities StationCapabilities::fromUpdates(const QList<MirrorUpdate>& 
     int powerLimitsEntries = 0;
     int waveNodeUsbEntries = 0;
     int hfAutoControlEntries = 0;
+    int pulsedTuneEntries = 0;
     int outputPinsEntries = 0;
     int nnrLoadWarningEntries = 0;
     int usbBcdEntries = 0;
@@ -927,6 +933,15 @@ StationCapabilities StationCapabilities::fromUpdates(const QList<MirrorUpdate>& 
                 && u.value.typeId() == QMetaType::LongLong) {
                 const qlonglong version = u.value.toLongLong();
                 caps.paGainCalibrationVersion = version > 0 && version <= 65535
+                    ? static_cast<int>(version) : 0;
+            }
+        } else if (u.name == "pulsedTuneVersion") {
+            // Pulsed TUNE: one entry, an Int64 of 1 or more.
+            if (++pulsedTuneEntries == 1 && u.ordinal == 0
+                && u.kind == MirrorWireKind::Int64
+                && u.value.typeId() == QMetaType::LongLong) {
+                const qlonglong version = u.value.toLongLong();
+                caps.pulsedTuneVersion = version > 0 && version <= 65535
                     ? static_cast<int>(version) : 0;
             }
         } else if (u.name == "powerLimitsVersion") {

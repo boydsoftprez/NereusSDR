@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25: Pulsed TUNE on the Core (pulsedTuneVersion 1).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25: PA gain calibration run by the Core for this window.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25: Power limits for each band, set on the Core.
@@ -1164,6 +1166,9 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
     // The RF Power and Tune sliders and Setup > Transmit > Power show and
     // set the Core's limit for each band (powerLimitsVersion 1).
     m_declaredFeatures.insert(QByteArrayLiteral("powerLimits"), 1);
+    // Setup > Transmit > Power sets the Core's pulsed TUNE, and the TUNE
+    // button shows it (pulsedTuneVersion 1).
+    m_declaredFeatures.insert(QByteArrayLiteral("pulsedTune"), 1);
     // Setup > OC Outputs sets the Core's Anvelina outputs by band and shows
     // their lamps, and AMP switches its amp pins (outputPinsVersion 1).
     m_declaredFeatures.insert(QByteArrayLiteral("outputPins"), 1);
@@ -2544,6 +2549,7 @@ void StationClient::attachTransport(SessionTransport* transport, const QString& 
     m_capabilities.wattMeterCorrectionVersion = 0;
     m_capabilities.paGainCalibrationVersion = 0;
     m_capabilities.powerLimitsVersion = 0;
+    m_capabilities.pulsedTuneVersion = 0;
     m_capabilities.outputPinsVersion = 0;
     if (m_radioModel) {
         m_radioModel->setStationRadeAutoEnabled(false);
@@ -2788,6 +2794,7 @@ void StationClient::endSession(const QString& reason, bool attemptReconnect,
     m_capabilities.wattMeterCorrectionVersion = 0;
     m_capabilities.paGainCalibrationVersion = 0;
     m_capabilities.powerLimitsVersion = 0;
+    m_capabilities.pulsedTuneVersion = 0;
     m_capabilities.outputPinsVersion = 0;
     if (m_radioModel) {
         m_radioModel->setStationRadeAutoEnabled(false);
@@ -3015,6 +3022,7 @@ void StationClient::endSession(const QString& reason, bool attemptReconnect,
         m_radioModel->clearStationLevelCal();
         m_radioModel->clearStationPaGainCalibration();
         m_radioModel->setStationPowerLimitsVersion(-1);
+        m_radioModel->setStationPulsedTuneVersion(-1);
         m_radioModel->clearStationRadioSpeaker();
         m_radioModel->clearStationCoreSpeaker();
         for (SliceModel* slice : m_radioModel->slices()) {

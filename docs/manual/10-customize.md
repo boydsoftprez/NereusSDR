@@ -168,6 +168,15 @@ and enter a name in **Tab group**. Give related applets the same name to
 show them together. Clear a name to return to the default group. Choose
 **Apply**, then switch tabs and check that the meters stay visible.
 
+To hold one panel at a set width, dock it at the top or bottom, drag it to
+the width you want, and choose **Keep this width** from the panel's options
+menu or its header's right-click menu. When the window changes size, the
+other panels in that strip take up the change. The width is saved with your
+workspace. Clear the tick to drag the panel to another width. The choice is
+grayed out, with the reason, for a panel at the left or right, one that is
+not docked, on a Blank Canvas, for the only panel in a strip, and when every
+other panel there already keeps its width.
+
 ### Put TX applet rows or a large frequency readout in a container
 
 **Available** also lists the TX applet's rows as separate items: **TX

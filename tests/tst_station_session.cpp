@@ -1555,7 +1555,8 @@ void TstStationSession::remoteWindowSeesNoSchemaSkewFromTheCurrentCore()
                                                  QByteArrayLiteral("apfShape"),
                                                  QByteArrayLiteral("paGainCalibration"),
                                                  QByteArrayLiteral("powerLimits"),
-                                                 QByteArrayLiteral("outputPins")};
+                                                 QByteArrayLiteral("outputPins"),
+                                                 QByteArrayLiteral("pulsedTune")};
     QSet<QByteArray> arrivedGatedFeatures;
     bool sawTransmitSchema = false;
     for (const QByteArray& wire : peer->received()) {

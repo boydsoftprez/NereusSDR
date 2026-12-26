@@ -1,6 +1,8 @@
 // 2026-09-27: validate transmit-region writes and shared confirmations.
 // J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // Modification history (NereusSDR):
+//   2026-12-25: Pulsed TUNE (pulsedTuneVersion 1).
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25: PA gain calibration for a device, and every way it ends.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25: Power limits for each band (powerLimitsVersion 1).
@@ -1946,6 +1948,12 @@ constexpr PeerOnlyProperty kPeerOnlyProperties[] = {
     // Each band's RF Power and Tune limit (powerLimitsVersion 1).
     {"TransmitModel", "transmit", false, "limitPowerByBandJson", "powerLimits"},
     {"TransmitModel", "transmit", false, "limitTunePowerByBandJson", "powerLimits"},
+    // Pulsed TUNE (pulsedTuneVersion 1).
+    {"TransmitModel", "transmit", false, "pulsedTune", "pulsedTune"},
+    {"TransmitModel", "transmit", false, "pulsedTuneRate", "pulsedTune"},
+    {"TransmitModel", "transmit", false, "pulsedTuneOnPercent", "pulsedTune"},
+    {"TransmitModel", "transmit", false, "pulsedTuneRampMs", "pulsedTune"},
+    {"TransmitModel", "transmit", false, "tunePulsing", "pulsedTune"},
     // Why the receive low-pass on chain 0's input is held, and the slice
     // holding it (rxFilterLowPassVersion 1, shared-input filters ruling (d)).
     {"RadioModel", "radio", false, "rxFilter0LowPassReason", "rxFilterLowPass"},
@@ -2215,10 +2223,15 @@ constexpr const char* kCwSettingsFeature = "cwSettings";
 constexpr const char* kCwSettingsWriteReason =
     "Update this app to change the CW settings on this Core.";
 
-bool isCwSettingsProperty(const QByteArray& name)
+// Pulsed TUNE: the same, from a peer that did not declare pulsedTune 1.
+constexpr const char* kPulsedTuneFeature = "pulsedTune";
+constexpr const char* kPulsedTuneWriteReason =
+    "Update this app to change pulsed TUNE on this Core.";
+
+bool isPropertyOfFeature(const QByteArray& name, const char* feature)
 {
     for (const PeerOnlyProperty& entry : kPeerOnlyProperties) {
-        if (name == entry.property && qstrcmp(entry.feature, kCwSettingsFeature) == 0) {
+        if (name == entry.property && qstrcmp(entry.feature, feature) == 0) {
             return true;
         }
     }
@@ -9694,9 +9707,14 @@ QList<SessionPropertyResult> StationServer::applyPropertyWrite(
             refusals.insert(update.name, QString::fromLatin1(kRadioSpeakerWriteReason));
             continue;
         }
-        if (transmitObjectWrite && isCwSettingsProperty(update.name)
+        if (transmitObjectWrite && isPropertyOfFeature(update.name, kCwSettingsFeature)
             && !peerGetsFeatureProperties(transport, QByteArray(kCwSettingsFeature))) {
             refusals.insert(update.name, QString::fromLatin1(kCwSettingsWriteReason));
+            continue;
+        }
+        if (transmitObjectWrite && isPropertyOfFeature(update.name, kPulsedTuneFeature)
+            && !peerGetsFeatureProperties(transport, QByteArray(kPulsedTuneFeature))) {
+            refusals.insert(update.name, QString::fromLatin1(kPulsedTuneWriteReason));
             continue;
         }
         if (radioWrite && isCoreSpeakerProperty(update.name) && !peerGetsCoreSpeaker(transport)) {
@@ -16270,6 +16288,8 @@ StationCapabilities StationServer::buildCapabilitiesFor(SessionTransport* transp
                 peerGetsFeatureProperties(transport, QByteArrayLiteral("paGainCalibration")) ? 1 : 0;
             caps.powerLimitsVersion =
                 peerGetsFeatureProperties(transport, QByteArrayLiteral("powerLimits")) ? 1 : 0;
+            caps.pulsedTuneVersion =
+                peerGetsFeatureProperties(transport, QByteArrayLiteral("pulsedTune")) ? 1 : 0;
             caps.outputPinsVersion =
                 peerGetsFeatureProperties(transport, QByteArrayLiteral("outputPins")) ? 1 : 0;
             caps.rxMeterStampsVersion =
