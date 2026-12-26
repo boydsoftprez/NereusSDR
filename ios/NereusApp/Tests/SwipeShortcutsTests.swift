@@ -336,8 +336,11 @@ struct SwipeShortcutsTests {
     /// Asked of the app's own elements, which VoiceOver reads. A UI test
     /// cannot ask: its tree keeps what is hidden, a whole hidden tab too, and
     /// a group's frame there grows with anything drawn in it.
-    @Test("REGRESSION: on its side, the band's button column is its buttons alone to VoiceOver, and an open panel hides them")
-    func buttonColumnIsItsButtonsAndHidesUnderAPanel() async throws {
+    /// The iPad's layouts are hosted here at an iPad's size; a panel opens
+    /// over its band only by a swipe set to it.
+    @Test("REGRESSION: the band's button column is its buttons alone to VoiceOver, and an open panel hides them",
+          arguments: ColumnShape.allCases)
+    func buttonColumnIsItsButtonsAndHidesUnderAPanel(_ shape: ColumnShape) async throws {
         guard UIDevice.current.userInterfaceIdiom == .phone else { return }
         let accessibility = SetupTypedEntryTests.applicationAccessibility()
         SetupTypedEntryTests.setApplicationAccessibility(true)
@@ -347,7 +350,9 @@ struct SwipeShortcutsTests {
         #expect(await settle { model.main.slices.entries.count == 2 })
         model.main.band.endpointId = 1
         model.main.band.receive(.context(try #require(BandFlagShotTests.context())))
-        let (window, _) = try host(SwipeHost(model: model), size: CGSize(width: 874, height: 402))
+        let (window, _) = try host(
+            SwipeHost(model: model).environment(\.horizontalSizeClass, shape == .phone ? .compact : .regular),
+            size: shape.size)
         defer {
             window.isHidden = true
             window.rootViewController = nil
@@ -370,6 +375,16 @@ struct SwipeShortcutsTests {
         }
         #expect(column.insetBy(dx: -1, dy: -1).contains(buttons), "\(column), its buttons \(buttons)")
         #expect(column.width < buttons.width + 10, "\(column), its buttons \(buttons)")
+        guard shape == .phone else {
+            let swipes = model.swipes
+            #expect(await settle { !swipes.blocked })
+            #expect(swipes.begin(.leftEdge))
+            swipes.move(200)
+            #expect(swipes.end(distance: 200, predicted: 200))
+            #expect(await settle { reads("rxPanelDrawer") && !ids.contains(where: reads) }, "in reach under the RX panel")
+            await model.disconnect()
+            return
+        }
         for panel in ["txPanel", "rxPanel"] {
             try await tap(panel)
             #expect(await settle { reads(panel + "Drawer") && !ids.contains(where: reads) }, "in reach under \(panel)")
@@ -377,46 +392,6 @@ struct SwipeShortcutsTests {
             #expect(await settle { !reads(panel + "Drawer") && ids.allSatisfy(reads) }, "not back after \(panel)")
         }
         await model.disconnect()
-    }
-
-    /// Diagnostic branch only.
-    @Test("DIAGNOSTIC: what VoiceOver has of the column, each way")
-    func columnVariantsForVoiceOver() async throws {
-        let accessibility = SetupTypedEntryTests.applicationAccessibility()
-        SetupTypedEntryTests.setApplicationAccessibility(true)
-        defer { SetupTypedEntryTests.setApplicationAccessibility(accessibility) }
-        var out = ""
-        for variant in ["A", "C", "D", "E", "G", "K"] {
-            ColumnVariant.name = variant
-            let (model, station) = try await connected(additions: [.remoteTx, .roundtable])
-            try await MainScreenShotTests.fill(station)
-            _ = await settle { model.main.slices.entries.count == 2 }
-            model.main.band.endpointId = 1
-            model.main.band.receive(.context(try #require(BandFlagShotTests.context())))
-            let (window, _) = try host(SwipeHost(model: model), size: CGSize(width: 874, height: 402))
-            _ = try await ShotWait.requireBandLaidOut(model.main.band, in: window)
-            let ids = ["fold", "rx", "tnf", "band", "antenna", "display", "vax", "attenuator"].map { "bandColumn.\($0)" }
-            func note(_ state: String) async {
-                try? await Task.sleep(for: .seconds(1.5))
-                let column = SetupTypedEntryTests.element("bandColumn", in: window)
-                out += "\(variant) \(state): bandColumn read \(Self.voiceOverReads("bandColumn", in: window)),"
-                    + " frame \(column?.accessibilityFrame ?? .null), hides its own \(column?.accessibilityElementsHidden ?? false),"
-                    + " buttons read \(ids.filter { Self.voiceOverReads($0, in: window) }.count) of 8\n"
-            }
-            await note("closed")
-            for panel in ["txPanel", "rxPanel"] {
-                _ = await element(panel, in: window)?.accessibilityActivate()
-                await note(panel)
-                _ = await element(panel, in: window)?.accessibilityActivate()
-                await note(panel + " closed again")
-            }
-            window.isHidden = true
-            window.rootViewController = nil
-            await model.disconnect()
-        }
-        ColumnVariant.name = "A"
-        let folder = try #require(ProcessInfo.processInfo.environment["NEREUS_MODES_SHOTS"])
-        try out.write(toFile: folder + "/column-voiceover.txt", atomically: true, encoding: .utf8)
     }
 
     @Test("PTT at the band's left foot is under a panel from the left and beside one from the right")
@@ -597,6 +572,19 @@ struct SwipeShortcutsTests {
         await ShotWait.laidOut(window)
         try await Task.sleep(for: .milliseconds(300))
         try write(name, window)
+    }
+}
+
+/// Where the band has its button column: an iPhone on its side, and an iPad.
+enum ColumnShape: CaseIterable, Sendable {
+    case phone, padOnItsSide, padUpright
+
+    var size: CGSize {
+        switch self {
+        case .phone: CGSize(width: 874, height: 402)
+        case .padOnItsSide: CGSize(width: 1376, height: 1032)
+        case .padUpright: CGSize(width: 1032, height: 1376)
+        }
     }
 }
 

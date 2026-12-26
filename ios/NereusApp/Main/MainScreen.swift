@@ -500,7 +500,6 @@ struct MainScreen: View {
                                      app.phoneNavigation?.followDisplayPan(pan)
                                  }, pttHold: pttHold, underPanel: panelUp)
                     .environment(\.displayPeek, $displayPeek)
-                    .modifier(OuterVariant(underPanel: panelUp))
                 }
             }
             // With the column, Display is its pill, never the drop sheet. Under PTT,
@@ -1724,20 +1723,6 @@ extension View {
             accessibilityHidden(true, isEnabled: hidden)
         } else {
             self
-        }
-    }
-}
-
-/// Diagnostic branch only.
-private struct OuterVariant: ViewModifier {
-    let underPanel: Bool
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if ColumnVariant.name == "E" {
-            content.hiddenUnderPanel(underPanel)
-        } else {
-            content
         }
     }
 }

@@ -82,7 +82,7 @@ permissions:
 
 concurrency:
   # A run of only some tests goes beside a full run, not in place of it.
-  group: ios-${{ github.ref }}${{ inputs.ipad_tests && '-ipad' || inputs.pictures_only && '-pictures' || inputs.unit_tests_and && '-unit' || '' }}
+  group: ios-${{ github.ref }}${{ inputs.ipad_tests && '-ipad' || inputs.pictures_only && '-pictures' || inputs.unit_suites && '-suites' || inputs.unit_tests_and && '-unit' || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -299,7 +299,7 @@ jobs:
         # first, on the simulator sim-settle just booted, where the switch is
         # off, and it must pass: a cancel, or a name that matches no suite,
         # also ends in TEST EXECUTE SUCCEEDED, so the step counts the passes.
-        if: ${{ false }}
+        if: ${{ matrix.part == 1 && !inputs.pictures_only && !inputs.ipad_tests }}
         timeout-minutes: 10
         shell: bash
         run: |

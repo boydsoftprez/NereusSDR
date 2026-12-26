@@ -276,46 +276,6 @@ final class ReleaseTourUITests: XCTestCase {
         }
     }
 
-    /// Diagnostic branch only: the column's tree, drawn each way.
-    @MainActor
-    func testColumnTrees() throws {
-        var out = ""
-        func say(_ line: String) {
-            out += line + "\n"
-            print("COLTREE " + line)
-        }
-        for variant in ["D", "A"] {
-            let app = launch("current", variant: variant)
-            XCUIDevice.shared.orientation = .landscapeLeft
-            wait(1.5)
-            for state in ["closed", "txPanel"] {
-                if state == "txPanel" {
-                    txPanel(app)
-                }
-                let column = item(app, "bandColumn")
-                let there = column.waitForExistence(timeout: 10)
-                say("== \(variant) \(state): bandColumn exists \(there), frame \(there ? column.frame : .null)")
-                let button = app.buttons["bandColumn.band"]
-                say("   BAND exists \(button.exists), hittable \(button.exists && button.isHittable)")
-                say("   reason in the tree \(app.staticTexts["Needs a newer Core"].exists)")
-                if there {
-                    for line in column.debugDescription.split(separator: "\n") {
-                        say("   | " + line)
-                    }
-                }
-                if variant == "A" || variant == "C" || variant == "E" {
-                    for line in app.debugDescription.split(separator: "\n") {
-                        say("   app| " + line)
-                    }
-                }
-            }
-            shoot("column-" + variant)
-        }
-        if let folder = ProcessInfo.processInfo.environment["NEREUS_MODES_SHOTS"] {
-            try out.write(toFile: folder + "/column-trees.txt", atomically: true, encoding: .utf8)
-        }
-    }
-
     @MainActor
     func testAmpOnARadioWithoutOutputPins() throws {
         let app = launch("noPins")
@@ -432,8 +392,7 @@ final class ReleaseTourUITests: XCTestCase {
     // MARK: Going places
 
     @MainActor
-    private func launch(_ state: String, keyed: Bool = false, textSize: String? = nil,
-                        variant: String? = nil) -> XCUIApplication {
+    private func launch(_ state: String, keyed: Bool = false, textSize: String? = nil) -> XCUIApplication {
         XCUIDevice.shared.orientation = pad ? .landscapeLeft : .portrait
         let app = XCUIApplication()
         app.launchArguments = ["-NereusShowBand", "-NereusFlagsOnBand"] + (keyed ? ["-NereusKeyedFixture"] : [])
@@ -444,7 +403,6 @@ final class ReleaseTourUITests: XCTestCase {
         app.launchEnvironment["NEREUS_UITEST_CATALOGUE"] = root
             .appendingPathComponent("tests/data/link/v1/sessions/catalog-anan-g2.json").path
         app.launchEnvironment["NEREUS_UITEST_TOUR"] = state
-        app.launchEnvironment["NEREUS_COLUMN_VARIANT"] = variant
         app.launchEnvironment["NEREUS_UITEST_TOUR_SETUP"] = root.appendingPathComponent("resources/setup").path
         app.launchFresh()
         return app
