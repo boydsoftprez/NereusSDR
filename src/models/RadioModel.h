@@ -12,7 +12,7 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
-//   2026-12-26 - stationOnAirRefusalChanged, so a page closed on the air
+//   2026-12-26 - stationOnAirLockChanged, so a page closed on the air
 //                 opens again when TUNE ends. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code.
 //   2026-12-25 - paMeasuredForwardWatts, paMeasuredReflectedWatts; driveTxBand
@@ -7211,7 +7211,7 @@ signals:
     void coreOnAirChanged(bool onAir);
     // stationOnAirRefusal() changed. It counts more than isCoreOnAir() and
     // holds longer: until the relays settle, and until TUNE's own ending.
-    void stationOnAirRefusalChanged(bool refused);
+    void stationOnAirLockChanged(bool refused);
     void autoAgcAcquisitionChanged(quint64 epoch);
     // R-R3-49: the Core's transmit band (Thetis _tx_band, m_txBand) changed
     // or became known or unknown. It holds while keyed, so paOnAirBandIndex
@@ -10833,8 +10833,8 @@ private:
     bool m_coreOnAir{false};
     void updateCoreOnAir();
     // stationOnAirRefusal() as last announced. Each thing it counts calls this.
-    bool m_stationOnAirRefused{false};
-    void updateStationOnAirRefusal();
+    bool m_stationOnAirLocked{false};
+    void updateStationOnAirLock();
     // The Radio Status page's PTT source (RadioStatus::activePttSource):
     // in a local window from this model's key, in a remote window from the
     // Core's mirrored `txState`, both through pttSourceForKey.

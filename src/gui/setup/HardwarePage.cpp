@@ -264,7 +264,7 @@ HardwarePage::HardwarePage(RadioModel* model, QWidget* parent)
                 this, [this](bool) { applyTransmitHardwareGates(); });
         // The gate's other half, which holds a little longer: until the
         // relays have settled after MOX drops, and until TUNE's own ending.
-        connect(m_model, &RadioModel::stationOnAirRefusalChanged,
+        connect(m_model, &RadioModel::stationOnAirLockChanged,
                 this, [this](bool) { applyTransmitHardwareGates(); });
     }
     applyTransmitHardwareGates();

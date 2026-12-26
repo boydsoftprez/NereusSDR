@@ -23,7 +23,7 @@
 //   2026-12-26 - AMP's reason names the Setup tab this radio has, and
 //                 amModulationEnded. J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
-//   2026-12-26 - stationOnAirRefusalChanged: every input of that refusal
+//   2026-12-26 - stationOnAirLockChanged: every input of that refusal
 //                 leads to a new look. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code.
 //   2026-12-25 - The window at the radio answers a PA gain calibration's
@@ -4199,14 +4199,14 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     // Everything stationOnAirRefusal counts, m_isTuning aside: that one is
     // announced where it is written.
     connect(m_twoToneController, &TwoToneController::twoToneActiveChanged, this,
-            [this](bool) { updateStationOnAirRefusal(); });
+            [this](bool) { updateStationOnAirLock(); });
     connect(&m_transmitModel, &TransmitModel::moxChanged, this,
-            [this](bool) { updateStationOnAirRefusal(); });
+            [this](bool) { updateStationOnAirLock(); });
     connect(&m_transmitModel, &TransmitModel::tuneChanged, this,
-            [this](bool) { updateStationOnAirRefusal(); });
+            [this](bool) { updateStationOnAirLock(); });
     if (m_moxController) {
         connect(m_moxController, &MoxController::stateChanged, this,
-                [this](MoxState) { updateStationOnAirRefusal(); });
+                [this](MoxState) { updateStationOnAirLock(); });
     }
     // Group B fix wave: held work is released when the on-air rule clears
     // (see releaseHeldOnAirWork): two-tone's end here, MOX's return to
@@ -10846,12 +10846,12 @@ void RadioModel::updateCoreOnAir()
     }
 }
 
-void RadioModel::updateStationOnAirRefusal()
+void RadioModel::updateStationOnAirLock()
 {
     const bool now = stationOnAirRefusal(nullptr);
-    if (now != m_stationOnAirRefused) {
-        m_stationOnAirRefused = now;
-        emit stationOnAirRefusalChanged(now);
+    if (now != m_stationOnAirLocked) {
+        m_stationOnAirLocked = now;
+        emit stationOnAirLockChanged(now);
     }
 }
 
@@ -32940,7 +32940,7 @@ void RadioModel::teardownConnection()
     // [v2.10.3.13]) at session end.
     m_pendingTuneOff = false;
     m_isTuning       = false;
-    updateStationOnAirRefusal();
+    updateStationOnAirLock();
     endTunePulsing();
     // Task 7: the manual key TUN set is cleared with the session's TUN state
     // (completeTuneOff will not run for it now).
@@ -35028,7 +35028,7 @@ void RadioModel::setTune(bool on)
         // in 3M-1a (no subscriber reads m_isTuning during TUN-on setup), but
         // matches Thetis ordering for future maintainers reading side-by-side.
         m_isTuning = true;
-        updateStationOnAirRefusal();
+        updateStationOnAirLock();
 
         // #202 deep-fix: propagate TUNE state to TransmitModel so its
         // m_tune flag (read by SetPowerUsingTargetDBM at TransmitModel.cpp:935-945)
@@ -36622,7 +36622,7 @@ void RadioModel::completeTuneOff()
         if (!lifetime || !tuneCycleCurrent(serial)) { return; }
     }
     // Group B fix wave: TUNE's end clears the on-air rule last.
-    updateStationOnAirRefusal();
+    updateStationOnAirLock();
     releaseHeldOnAirWork();
 }
 

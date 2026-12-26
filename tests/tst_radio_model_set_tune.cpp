@@ -296,7 +296,7 @@ private slots:
             if (box->title().contains(QStringLiteral("TX OC Pins per Band"))) { txPins = box; }
         }
         QVERIFY(txPins && txPins->isEnabled());
-        QSignalSpy refusal(&model, &RadioModel::stationOnAirRefusalChanged);
+        QSignalSpy refusal(&model, &RadioModel::stationOnAirLockChanged);
 
         model.setTune(true);
         QVERIFY(model.isTune());
