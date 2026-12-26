@@ -36,6 +36,10 @@
 // readings too far apart, and almost no power (no drive, an open relay, or
 // every reading in a gap, which look the same) go steady.
 //
+// The caller decides whether that is worth it: with nothing for the protection
+// to do, it goes on pulsing. The judging goes on too, and shouldGoSteady is
+// always the latest verdict.
+//
 // =================================================================
 // Modification history (NereusSDR):
 //   2026-12-25 - Written for NereusSDR by J.J. Boyd (KG4VCF), AI-assisted
@@ -43,6 +47,10 @@
 //   2026-12-25 - Going steady, the least time at full power, Protocol 1's
 //                powers as they come, lost readings. J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - The verdict is the latest one, for a caller that goes on
+//                pulsing; mostPulseWatts; no power goes by a count of
+//                readings, and a break in them is no verdict. J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "core/NereusCoreExport.h"
@@ -87,7 +95,13 @@ public:
     void readingsLost();
 
     // The last few pulses gave no readings to believe.
-    bool shouldGoSteady() const { return m_goSteady; }
+    bool shouldGoSteady() const;
+    // No power so far may only be a drive that was down: count again.
+    void countNoPowerAgain() { m_noPowerReadings = 0; }
+    // The most the forward power of a pulse may have been, watts: the highest
+    // reading of this TUNE. Readings that may be averages have that undone, as
+    // if over many pulses, which is the most an average can hide.
+    double mostPulseWatts() const;
     // The carrier goes steady at the next pulse. Picks readings until it has.
     void carrierGoesSteady(qint64 nowNs);
 
@@ -96,8 +110,10 @@ private:
     bool holdsSteady(double forwardW, double reflectedW, qint64 nowNs);
     bool reflectedMayBeFromTheRamp(double forwardW, double reflectedW, qint64 nowNs);
     bool take(double forwardW, double reflectedW, qint64 nowNs);
-    void judge(double forwardW, bool taken, qint64 nowNs);
+    void judge(double forwardW, bool taken, qint64 breakNs, qint64 nowNs);
     void startWindow(qint64 nowNs);
+    void windowLost();
+    void restartClocks();
 
     bool m_active = false;
     bool m_paired = true;
@@ -127,11 +143,17 @@ private:
 
     // The window being judged.
     bool m_goSteady = false;
+    bool m_tooFewReadings = false;   // that was why
+    double m_mostForward = 0.0;
+    double m_averageLevel = 1.0;     // of the pulses, in volts, as part of full
     double m_gapPart = 0.0;          // of the period, with no power
     double m_rampPart = 0.0;
     int m_windowPulses = 0;
     qint64 m_windowStartNs = -1;     // -1 until there is power
-    qint64 m_noPowerSinceNs = -1;
+    int m_noPowerReadings = 0;       // since the last power, spread out in time
+    qint64 m_noPowerCountedNs = 0;   // the last of them
+    qint64 m_lastReadingNs = -1;
+    qint64 m_longestBreakNs = 0;     // between two readings in the window
     int m_windowReadings = 0;
     int m_windowTaken = 0;
     int m_windowLow = 0;
