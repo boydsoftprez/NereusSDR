@@ -1113,6 +1113,7 @@ set(CORE_SOURCES
     src/core/RadioLinkStats.cpp
     src/core/TciProtocol.cpp
     src/core/EventBacklog.cpp
+    src/core/ProgramStopWatch.cpp
     src/core/TciSendQueue.cpp
     src/core/TciVfoCoalescer.cpp
     src/core/TciUpdateGap.cpp
