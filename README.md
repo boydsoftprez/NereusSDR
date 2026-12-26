@@ -7,7 +7,7 @@ Windows and Linux, with a native iPhone and iPad app. Keep the radio and its
 signal processing at your station, and operate from the console that suits
 you: a local desktop, another computer, or your phone or tablet.
 
-[Website](https://nereussdr.com/) · [Downloads](https://github.com/boydsoftprez/NereusSDR/releases) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/m35ERjwRe) · [Release notes](CHANGELOG.md)
+[Website](https://nereussdr.com/) · [Downloads](https://github.com/boydsoftprez/NereusSDR/releases) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/xGGQedbFjB) · [Release notes](CHANGELOG.md)
 
 [![CI](https://github.com/boydsoftprez/NereusSDR/actions/workflows/ci.yml/badge.svg)](https://github.com/boydsoftprez/NereusSDR/actions/workflows/ci.yml)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
@@ -31,7 +31,7 @@ you: a local desktop, another computer, or your phone or tablet.
 | Arrange receivers, displays, applets and meters | [Receivers and panadapters](https://nereussdr.com/manual/04-slices.html) and [workspace and meters](https://nereussdr.com/manual/10-customize.html) |
 | Check audio and station meters | [Audio Chain and RX EQ](docs/manual/09-tools.md#trace-audio-levels-on-the-desktop), [WaveNode](docs/manual/09-tools.md#compare-radio-and-wavenode-readings) and [HF-Auto](docs/manual/09-tools.md#try-the-hf-auto-meter-on-the-desktop) |
 | Set up transmit audio | [Transmit setup](https://nereussdr.com/manual/05-transmit.html) and [EQ/CFC editing](https://nereussdr.com/guides/tx-eq-cfc.html) |
-| Get help or share your station | [Discord](https://discord.gg/m35ERjwRe), [troubleshooting](https://nereussdr.com/manual/11-troubleshooting.html) and [GitHub Issues](https://github.com/boydsoftprez/NereusSDR/issues) |
+| Get help or share your station | [Discord](https://discord.gg/xGGQedbFjB), [troubleshooting](https://nereussdr.com/manual/11-troubleshooting.html) and [GitHub Issues](https://github.com/boydsoftprez/NereusSDR/issues) |
 
 The [user guide](https://nereussdr.com/manual/) brings the operating instructions
 together, from the first connection to shared stations, digital modes and

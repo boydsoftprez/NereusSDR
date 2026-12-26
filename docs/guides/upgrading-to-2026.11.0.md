@@ -176,7 +176,7 @@ including anything that surprised you.
 ## Reporting
 
 Report problems on [GitHub](https://github.com/boydsoftprez/NereusSDR/issues)
-or on [Discord](https://discord.gg/m35ERjwRe). Include the installed version,
+or on [Discord](https://discord.gg/xGGQedbFjB). Include the installed version,
 operating system, radio model and firmware, and whether you use a local or
 remote Core.
 
