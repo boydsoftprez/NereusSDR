@@ -717,11 +717,16 @@ bool MoxController::interceptKey()
         return false;
     }
     if (lifetime) {
-        TxRefusal refusal = TxRefusals::changingHands();
-        refusal.text = stoppedCalibrationText();
-        reportRefusal(refusal.text, refusal, /*quiet=*/false);
+        reportStoppedCalibration();
     }
     return true;
+}
+
+void MoxController::reportStoppedCalibration()
+{
+    TxRefusal refusal = TxRefusals::changingHands();
+    refusal.text = stoppedCalibrationText();
+    reportRefusal(refusal.text, refusal, /*quiet=*/false);
 }
 
 bool MoxController::interceptPressDuringTune(quint8 heldBit)

@@ -67,6 +67,9 @@
 //   2026-10-06 : CAT review, by J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                Claude Code. A start refused for power off while a cycle is
 //                live stops it (setup.cs:11063-11071 [v2.10.3.15]).
+//   2026-12-26 : A start pressed while a PA gain calibration runs ends the
+//                calibration and transmits nothing, by J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code. NereusSDR-original.
 // =================================================================
 
 // no-port-check: NereusSDR-original file; Thetis-derived activation flow
@@ -297,6 +300,15 @@ void TwoToneController::setActive(bool on)
         const QPointer<TwoToneController> lifetime(this);
         const bool admitted = m_moxController->admitKey(requester);
         if (!lifetime || !admitted) { return; }
+        // PA gain calibration: this press ends a running one and does
+        // nothing else, as a MOX or TUNE press does. Asked before the stages
+        // below turn the calibration's TUNE off: by the time they key, the
+        // calibration is over and nothing would stop the key.
+        if (m_moxController->interceptKey()) {
+            // The button the press turned on goes back.
+            if (lifetime) { emit twoToneActiveChanged(m_active); }
+            return;
+        }
         if (m_active || m_activationInFlight) {
             const bool previous = m_keyingMox;
             m_keyingMox = true;
@@ -526,6 +538,13 @@ void TwoToneController::onTuneReleaseSettleElapsed()
     // Task 7 follow-up, item 6: TUN pressed on again inside the wait is
     // turned off again (Stage 2a); two-tone never keys with TUN on.
     if (m_tuneActive && m_tuneActive() && m_tuneOff) {
+        // PA gain calibration: that TUNE is a calibration's. The two-tone
+        // still waiting ends it and is given up, as a press now would be.
+        if (m_moxController && m_moxController->interceptKey()) {
+            if (lifetime && cycleCurrent(serial)) { abandonUnkeyedStart(); }
+            return;
+        }
+        if (!lifetime || !cycleCurrent(serial)) { return; }
         m_tuneOff();
         if (!lifetime || !cycleCurrent(serial)) { return; }
         m_tuneReleaseSerial = m_cycleSerial;

@@ -64,6 +64,7 @@ public:
     bool hasHeldTxForTest() const { return m_heldSession != 0; }
 private:
     bool idle() const;
+    bool endsCalibration(quint64 sessionId, int sliceId);
     bool targetValid() const;
     void retire(bool releaseOwned);
     bool inReleaseWalk() const;

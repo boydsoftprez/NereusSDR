@@ -1,9 +1,11 @@
 // no-port-check: NereusSDR-original. Task 48 desktop hosting seam; no radio opened.
 #include "UnusedLoopbackPort.h"
+#include "FakePaGainCalibrationHost.h"
 #include "gui/DesktopStationController.h"
 
 #include "core/AppSettings.h"
 #include "core/MoxController.h"
+#include "core/PaGainCalibrationService.h"
 #include "core/SliceOwnership.h"
 #include "core/StepAttenuatorController.h"
 #include "core/safety/TransmitHolder.h"
@@ -205,6 +207,89 @@ private slots:
         controller.requestMox(false);
         controller.requestTune(false);
         QVERIFY(holder->isHeldBy(peer.deviceId));
+        controller.stop();
+    }
+
+    // Another device calibrates PA gain. MOX, TUNE or 2-Tone here asks, takes
+    // transmit and so ends the calibration; that press keys nothing.
+    void takingFromACalibrationKeysNothing_data()
+    {
+        QTest::addColumn<int>("key");
+        using Key = DesktopStationController::Key;
+        QTest::newRow("MOX") << int(Key::Mox);
+        QTest::newRow("TUNE") << int(Key::Tune);
+        QTest::newRow("2-Tone") << int(Key::TwoTone);
+    }
+    void takingFromACalibrationKeysNothing()
+    {
+        if (!QSslSocket::supportsSsl()) {
+            QSKIP("Qt reports no working TLS backend.");
+        }
+        QFETCH(int, key);
+        using Key = DesktopStationController::Key;
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        AppSettings settings(directory.filePath(QStringLiteral("station.settings")));
+        RadioModel model;
+        model.moxController()->setMoxCheck({});
+        model.moxController()->setTimerIntervals(0, 0, 0, 0, 0, 0);
+        model.addSlice();
+        DesktopStationController controller(&model, optionsFor(settings, directory.path()));
+        QVERIFY(controller.start(true));
+        StationServer* const server = controller.server();
+        QVERIFY(server != nullptr);
+        QObject peerSession;
+        DeviceSessionRegistry::Entry peer;
+        peer.deviceId = QByteArray("token:desktop-test");
+        peer.kind = DeviceSessionRegistry::Kind::Token;
+        peer.name = QStringLiteral("Phone");
+        peer.shortName = QStringLiteral("Phone");
+        peer.deviceKind = QStringLiteral("phone");
+        QCOMPARE(server->deviceSessions()->admit(peer, &peerSession).admission,
+                 DeviceSessionRegistry::Admission::Admitted);
+        TransmitHolder* const holder = server->transmitHolder();
+        TransmitHolder::KeyRequest request;
+        request.deviceId = peer.deviceId;
+        QCOMPARE(holder->askKey(request).verdict, KeyingVerdict::Admit);
+
+        PaGainCalTest::FakePaHost fake;
+        PaGainCalibrationService* const calibration = model.paGainCalibrationService();
+        calibration->setHostForTest(&fake);
+        KeyerIdentity phone;
+        phone.deviceId = peer.deviceId;
+        QCOMPARE(calibration->startFor(phone, {Band::Band40m}), QString());
+        QVERIFY(calibration->holdsTuneSettings());
+
+        QSignalSpy accepted(model.moxController(), &MoxController::requestAccepted);
+        QStringList said;
+        connect(model.moxController(), &MoxController::moxRefused, &controller,
+                [&said](const TxRefusal& refusal) { said.append(refusal.text); });
+        const auto press = [&] {
+            return key == int(Key::Mox)  ? controller.requestMox(true)
+                 : key == int(Key::Tune) ? controller.requestTune(true)
+                                         : controller.requestTwoTone(true);
+        };
+        const auto asked = press();
+        QCOMPARE(asked.state, DesktopStationController::RequestState::Ask);
+        QVERIFY(calibration->isActive());
+        QCOMPARE(controller.confirmTake(*asked.question).state,
+                 DesktopStationController::RequestState::Pending);
+        QTRY_VERIFY(holder->isHeldBy(SliceOwnership::stationDevice()));
+        QTRY_VERIFY(!calibration->isActive());
+        QTRY_COMPARE(said, QStringList{MoxController::stoppedCalibrationText()});
+        QTest::qWait(600);
+        QVERIFY(!model.mox());
+        QVERIFY(!model.isTune());
+        QCOMPARE(accepted.count(), 0);
+
+        // The next press is an ordinary one: no question, no calibration.
+        QCOMPARE(press().state, DesktopStationController::RequestState::Pending);
+        QCOMPARE(said.count(MoxController::stoppedCalibrationText()), 1);
+        controller.requestMox(false);
+        controller.requestTune(false);
+        controller.requestTwoTone(false);
+        QTRY_VERIFY(!model.mox());
+        calibration->setHostForTest(nullptr);
         controller.stop();
     }
 

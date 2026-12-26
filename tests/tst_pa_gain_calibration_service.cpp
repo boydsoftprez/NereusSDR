@@ -25,7 +25,12 @@
 #include "core/PaTelemetryScaling.h"
 #include "core/PureSignal.h"
 #include "core/RadioConnection.h"
+#include "core/SliceOwnership.h"
+#include "core/TwoToneController.h"
+#include "core/TxChannel.h"
 #include "core/TxSliceArbiter.h"
+#include "core/cat/CatTxCoordinator.h"
+#include "core/session/PureSignalSessionFacade.h"
 #include "core/safety/BandPlanGuard.h"
 #include "models/Band.h"
 #include "models/RadioModel.h"
@@ -583,6 +588,154 @@ private slots:
             press(false);
             QTRY_VERIFY(!mox->isMox());
         }
+    }
+
+    // 2-Tone turns an ordinary TUNE off, waits 300 ms and keys. Pressed over
+    // a calibration it ends the calibration and never keys, whatever moment
+    // it lands in and wherever it comes from. CAT's TX and TUNE, which the
+    // carrier used to refuse, end it too.
+    void twoToneOnlyStopsTheRun_data()
+    {
+        QTest::addColumn<QString>("from");
+        QTest::addColumn<QString>("moment");
+        for (const char* from : {"button", "PureSignal", "CAT two-tone", "CAT TUNE", "CAT TX"}) {
+            for (const char* moment : {"carrier on", "between steps", "restoring", "at a prompt"}) {
+                QTest::addRow("%s, %s", from, moment)
+                    << QString::fromLatin1(from) << QString::fromLatin1(moment);
+            }
+        }
+    }
+    void twoToneOnlyStopsTheRun()
+    {
+        QFETCH(QString, from);
+        QFETCH(QString, moment);
+        TxChannel channel(1);
+        Fixture f;
+        f.model.injectTxChannelForTest(&channel);
+        TwoToneController* tones = f.model.twoToneController();
+        tones->setTxChannel(&channel);
+        tones->setPowerOn(true);
+        MoxController* mox = f.model.moxController();
+        const double before = f.slice()->frequency();
+        const int sliceId = f.slice()->sliceIndex();
+        f.model.sliceOwnership()->setOwner(sliceId, SliceOwnership::stationDevice());
+        CatTxCoordinator cat(f.model);
+        // The PureSignal window's own 2-Tone button.
+        PureSignal pureSignal(nullptr, &channel, nullptr, nullptr, nullptr, tones);
+        pureSignal.setTimersEnabled(false);
+        PureSignalSessionFacade window(&f.model, &pureSignal);
+
+        PaGainCalibrationRun::Timings timings = slowTimings();
+        timings.pauseMs = 600000;
+        PaGainCalibrationService* s = f.service();
+        s->setTimingsForTest(timings);
+        QCOMPARE(s->start({Band::Band40m}), QString());
+        if (moment != QLatin1String("at a prompt")) {
+            s->go();
+            pump();
+            QVERIFY(f.model.isTune());
+            QVERIFY(mox->isMox());
+        }
+        if (moment == QLatin1String("between steps")) {
+            quint16 raw = 0;
+            while (raw < 4095 && scaleFwdPowerWatts(HPSDRModel::ANVELINAPRO3, raw) < 10.0) {
+                ++raw;
+            }
+            for (int i = 0; i < 40 && f.model.isTune(); ++i) {
+                f.model.handlePaTelemetryForTest(raw, 0, 0, 0, 0, 0);
+                QTest::qWait(20);
+            }
+            QVERIFY(!f.model.isTune());
+            QTRY_VERIFY(!mox->isMox());
+            QCOMPARE(s->run().state(), State::StepsKeying);
+        } else if (moment == QLatin1String("restoring")) {
+            f.model.setTuneOffSettleMsForTest(100);
+            s->stop();
+            QVERIFY(!s->isActive());
+            QVERIFY(s->holdsTuneSettings());
+        }
+
+        QStringList said;
+        QObject::connect(mox, &MoxController::moxRefused, &f.model,
+                         [&said](const TxRefusal& refusal) { said.append(refusal.text); });
+        QSignalSpy lit(tones, &TwoToneController::twoToneActiveChanged);
+        QSignalSpy answered(&window, &PureSignalSessionFacade::actionResult);
+        f.conn->mox.clear();
+        const auto press = [&](bool on) {
+            if (from == QLatin1String("button")) {
+                f.model.setTwoTone(on);
+            } else if (from == QLatin1String("PureSignal")) {
+                QVERIFY(window.requestAction(
+                            Ps3Action::SetTwoTone, QVariantMap{{QStringLiteral("enabled"), on}}) != 0);
+                pump();
+            } else {
+                const CatTransmitKind kind = from == QLatin1String("CAT TX") ? CatTransmitKind::Ptt
+                    : from == QLatin1String("CAT TUNE") ? CatTransmitKind::Tune
+                                                        : CatTransmitKind::TwoTone;
+                if (on) {
+                    (void)cat.requestTransmit(1, sliceId, kind, [] {});
+                } else {
+                    cat.releaseTransmit(1, kind);
+                }
+            }
+        };
+        press(true);
+        // Past the 300 ms and 200 ms waits: not one key reaches the radio.
+        QTest::qWait(900);
+        QVERIFY(!f.conn->mox.contains(true));
+        QVERIFY(!s->run().isActive());
+        QCOMPARE(said, QStringList{MoxController::stoppedCalibrationText()});
+        QVERIFY(!tones->isActive());
+        QVERIFY(!tones->isActivationInFlight());
+        if (!from.startsWith(QLatin1String("CAT"))) {
+            // The lit buttons go back to off.
+            QCOMPARE(lit.count(), 1);
+            QCOMPARE(lit.at(0).at(0).toBool(), false);
+        }
+        if (from == QLatin1String("PureSignal")) {
+            QVERIFY(!answered.isEmpty());
+            QCOMPARE(answered.last().at(2).toString(), MoxController::stoppedCalibrationText());
+        }
+        QVERIFY(!mox->isMox());
+        QVERIFY(!f.model.isTune());
+        QVERIFY(!tones->isActive());
+        QVERIFY(!s->holdsTuneSettings());
+        QCOMPARE(f.slice()->frequency(), before);
+
+        // The next press works as always.
+        press(true);
+        QTRY_VERIFY(mox->isMox());
+        QTRY_VERIFY(f.conn->mox.contains(true));
+        press(false);
+        QTRY_VERIFY(!mox->isMox());
+        QTRY_VERIFY(!tones->isActive() && !tones->isActivationInFlight());
+        QTRY_VERIFY(!f.model.isTune());
+        f.model.injectTxChannelForTest(nullptr);
+        tones->setTxChannel(nullptr);
+    }
+
+    // Over an ordinary TUNE, 2-Tone still turns TUNE off, waits and keys.
+    void twoToneOverAnOrdinaryTuneStillKeys()
+    {
+        TxChannel channel(1);
+        Fixture f;
+        f.model.injectTxChannelForTest(&channel);
+        TwoToneController* tones = f.model.twoToneController();
+        tones->setTxChannel(&channel);
+        tones->setPowerOn(true);
+        QVERIFY(!f.service()->isActive());
+        f.model.setTune(true);
+        pump();
+        QVERIFY(f.model.isTune());
+        f.model.setTwoTone(true);
+        QVERIFY(tones->isActivationInFlight());
+        QTRY_VERIFY(tones->isActive());
+        QVERIFY(!f.model.isTune());
+        QVERIFY(f.model.moxController()->isMox());
+        f.model.setTwoTone(false);
+        QTRY_VERIFY(!tones->isActive());
+        f.model.injectTxChannelForTest(nullptr);
+        tones->setTxChannel(nullptr);
     }
 
     // Any Stop All TX (the button, a protection, the watchdog) ends the run.
