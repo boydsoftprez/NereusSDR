@@ -28,6 +28,8 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QStyleOptionComboBox>
+#include <QStylePainter>
 #include <QSignalBlocker>
 #include <QVBoxLayout>
 #include <cmath>
@@ -219,6 +221,69 @@ void guards(QWidget* parent, RadioModel* model, AudioTools* tools)
 
 // Both native views use the same external measurement pair. This preset
 // supplies geometry only: no radio binding, smoothing or history.
+// The meter face without the white paper around its rounded corners.
+QPixmap crossNeedleArt()
+{
+    // The corner of the face printed in the 1104 x 928 picture.
+    constexpr double kCornerPx = 62;
+    const QPixmap printed(QStringLiteral(":/meters/cross-needle.png"));
+    if (printed.isNull()) { return printed; }
+    QPixmap face(printed.size());
+    face.fill(Qt::transparent);
+    QPainter p(&face);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(Qt::NoPen);
+    p.setBrush(QBrush(printed));
+    p.drawRoundedRect(QRectF(printed.rect()), kCornerPx, kCornerPx);
+    return face;
+}
+
+// The meters found. Where the whole name does not fit, the box shows the
+// serial number, which tells two meters apart; the list has the whole names.
+class WaveNodeBox final : public QComboBox {
+public:
+    using QComboBox::QComboBox;
+
+    static QString fitted(const QString& name, const QFontMetrics& metrics, int width)
+    {
+        const auto fits = [&](const QString& text) { return metrics.horizontalAdvance(text) <= width; };
+        if (fits(name)) { return name; }
+        QString serial = name;
+        const QString prefix = QStringLiteral("WaveNode ");
+        if (serial.startsWith(prefix)) { serial.remove(0, prefix.size()); }
+        serial = serial.section(QStringLiteral(" · "), 0, 0);
+        return metrics.elidedText(serial, Qt::ElideRight, width);
+    }
+
+private:
+    void paintEvent(QPaintEvent* event) override
+    {
+        if (currentIndex() < 0) {
+            QComboBox::paintEvent(event);
+            return;
+        }
+        QStylePainter p(this);
+        QStyleOptionComboBox option;
+        initStyleOption(&option);
+        p.drawComplexControl(QStyle::CC_ComboBox, option);
+        constexpr int kTextPad = 2;   // the style's own, each side of the text
+        const int room = style()->subControlRect(QStyle::CC_ComboBox, &option,
+                                                 QStyle::SC_ComboBoxEditField, this).width() - 2 * kTextPad;
+        option.currentText = fitted(currentText(), fontMetrics(), room);
+        p.drawControl(QStyle::CE_ComboBoxLabel, option);
+    }
+};
+
+// Keeps each reading ("REF 8.0 W") on one line: only the wide gaps between
+// readings may break.
+QString unbrokenReadings(const QString& text)
+{
+    const QString gap = QStringLiteral("   ");
+    QStringList readings = text.split(gap);
+    for (QString& reading : readings) { reading.replace(QLatin1Char(' '), QChar(QChar::Nbsp)); }
+    return readings.join(gap);
+}
+
 class BridgeFace final : public QWidget {
 public:
     explicit BridgeFace(QWidget* parent) : QWidget(parent)
@@ -268,7 +333,7 @@ private:
     static constexpr int kForwardW = 30;
     static constexpr int kReflectedW = 6;
     static constexpr int kGlassBottom = 736;
-    const QPixmap m_art{QStringLiteral(":/meters/cross-needle.png")};
+    const QPixmap m_art{crossNeedleArt()};
     CrossNeedleItem m_cross;
     double m_forward = -1;
     double m_reflected = -1;
@@ -352,7 +417,7 @@ QWidget* bridge(QWidget* owner, QPointer<RadioModel> model, bool live, bool comp
     auto* panel = new QWidget(owner);
     auto* layout = new QVBoxLayout(panel);
     auto* header = new QHBoxLayout();
-    auto* devices = new QComboBox(panel);
+    auto* devices = new WaveNodeBox(panel);
     devices->setPlaceholderText(Q::tr("No WaveNode"));
     auto* sensor = new QSpinBox(panel);
     sensor->setRange(1, 4);
@@ -445,18 +510,20 @@ QWidget* bridge(QWidget* owner, QPointer<RadioModel> model, bool live, bool comp
         const QString swr = s >= 1 ? QString::number(s, 'f', 2) : Q::tr("unavailable");
         face->setMeasurement(f, r);
         unchecked->setVisible(usb);
-        reading->setText(source.isEmpty() ? Q::tr("Waiting for a WaveNode") :
+        const bool readings = !source.isEmpty() && !(usb && !note.isEmpty()) && f >= 0 && r >= 0;
+        const QString words = source.isEmpty() ? Q::tr("Waiting for a WaveNode") :
             usb && !note.isEmpty() ? note :
             usb && (f < 0 || r < 0) ? Q::tr("USB · no reading") :
             usb ? Q::tr("USB · live   FWD %1 W   Peak %2 W   REF %3 W   SWR %4").arg(f, 0, 'f', 1)
                 .arg(peak, 0, 'f', 1).arg(r, 0, 'f', 1).arg(swr) :
             f < 0 || r < 0 ? Q::tr("MMIO · missing or stale forward / reflected power") :
             Q::tr("MMIO · live   FWD %1 W   REF %2 W   SWR %3").arg(f, 0, 'f', 1).arg(r, 0, 'f', 1)
-                .arg(swr));
+                .arg(swr);
+        reading->setText(readings ? unbrokenReadings(words) : words);
         if (auto* meter = model->mainPowerMeter()) {
             const auto report = devices->currentIndex() < 0 ? QString()
                 : Q::tr("WaveNode · %1 · %2 · %3")
-                    .arg(devices->currentText(), sensor->text(), reading->text());
+                    .arg(devices->currentText(), sensor->text(), words);
             meter->setWaveNodeReport(panel, report);
         }
     });

@@ -374,6 +374,16 @@ private slots:
         const auto glass = [&] { return face->grab(QRect(0, 0, 360, 195)).toImage(); };
         feed(0, 0);
         const QImage zero = glass();
+        // Outside its rounded corners the face shows the panel behind it.
+        const QPalette before = face->palette();
+        QPalette black = before;
+        black.setColor(QPalette::Window, Qt::black);
+        face->setPalette(black);
+        const QImage onBlack = glass();
+        const int artLeft = qRound((360 - 260 * 1104.0 / 928.0) / 2);
+        QCOMPARE(onBlack.pixelColor(QPoint(artLeft + 2, 2) * onBlack.devicePixelRatio()), QColor(Qt::black));
+        QVERIFY(onBlack.pixelColor(QPoint(180, 3) * onBlack.devicePixelRatio()) != QColor(Qt::black));
+        face->setPalette(before);
         feed(15, 0);
         const QImage forwardOnly = glass();
         QVERIFY(forwardOnly != zero);
@@ -384,7 +394,10 @@ private slots:
         feed(1500, 300);
         QCOMPARE(face->accessibleName(), QStringLiteral("Watts ×100"));
         QVERIFY(glass() == both);
-        QVERIFY(reading->text().contains("FWD 1500.0 W   REF 300.0 W   SWR unavailable"));
+        // Only the wide gaps may break over two lines, never a reading.
+        QVERIFY(reading->text().contains(QStringLiteral(
+            "FWD\u00A01500.0\u00A0W   REF\u00A0300.0\u00A0W   SWR\u00A0unavailable")));
+        QVERIFY(model.mainPowerMeter()->waveNodeReport().contains("FWD 1500.0 W   REF 300.0 W"));
         feed(30, 6);
         QCOMPARE(face->accessibleName(), QStringLiteral("Watts ×1"));
         feed(30.1, 6);
