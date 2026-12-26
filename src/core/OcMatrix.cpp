@@ -302,6 +302,22 @@ bool OcMatrix::ampInUse(bool dxOutputs) const
     return false;
 }
 
+quint8 OcMatrix::dxAmpBits() const
+{
+    QReadLocker locker(&m_lock);
+    int bits = 0;
+    for (int group = 0; group < int(PinGroup::Count); ++group) {
+        for (int pin = kPinCount; pin < kAllPinCount; ++pin) {
+            for (int tx = 0; tx < 2; ++tx) {
+                if (m_ampPins[group][pin][tx] || m_heldAmpPins[group][pin][tx]) {
+                    bits |= 1 << (pin - kPinCount + 1);
+                }
+            }
+        }
+    }
+    return quint8(bits);
+}
+
 bool OcMatrix::ampOn() const
 {
     QReadLocker locker(&m_lock);

@@ -564,6 +564,7 @@ void OcOutputsTab::syncDxFromModel()
             applyDxNameToolTip(column);
         }
     }
+    applyDxRunning();
 }
 
 void OcOutputsTab::setDxOutputsAvailable(bool available, const QString& reason)
@@ -611,12 +612,22 @@ void OcOutputsTab::applyDxRunning()
             button->setToolTip(switchable ? QString() : closed);
         }
     }
+    // An output on by hand with an amp tick is off at the radio for the hold,
+    // while its box keeps the choice.
+    bool heldOff = false;
+    if (m_model != nullptr && m_ocMatrix != nullptr && !followsBand && !m_dxHeldReason.isEmpty()) {
+        const quint8 ampBits = m_ocMatrix->dxAmpBits();
+        for (int column = 0; column < kDxOutputs; ++column) {
+            heldOff = heldOff || ((ampBits & (1 << (column + 1))) != 0
+                                  && m_model->anvelinaDxOutputs().outputOn(dxOutputAt(column)));
+        }
+    }
     if (m_dxReason != nullptr) {
-        m_dxReason->setText(!running
+        m_dxReason->setText(running && heldOff ? m_dxHeldReason : !running
             ? tr("The radio holds these outputs off while it is stopped. "
                  "Your choices are kept and come back when it runs.")
             : tr("Tick the bands for each output below, beside pins P1 to P7."));
-        m_dxReason->setVisible(m_dxAvailable && (!running || followsBand));
+        m_dxReason->setVisible(m_dxAvailable && (!running || followsBand || heldOff));
     }
 }
 
