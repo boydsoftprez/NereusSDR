@@ -343,6 +343,9 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - **Sliders, drop-downs, check boxes, round choices and number boxes you cannot
   use** are gray everywhere in the app, words and arrows too. Many looked the
   same as live ones.
+- **The bottom bar no longer draws "You control" over the mode** in a small
+  window. When everything does not fit, the lesser readings fold into the
+  bar's **…** mark, as they were meant to. Point at it to see which.
 - **Fixed:** text that was cut off or ran under something else: the peak
   percentages in the **AM Mod Monitor**, the name of a panel in a top or
   bottom strip, and the link speeds beside the profile badge at the top of a

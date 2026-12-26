@@ -19,7 +19,7 @@ desktop. A headless Core does not need it.
 
 Do not infer that a radio is connected merely because the application opened. The spectrum and radio status indicators should update after connection.
 
-**The radio at ... did not answer, so its model is not known.** You added it by address with the model on **Auto-detect**, and it has not answered yet. Check that it is on and that the address is right, then connect again, or edit the entry and choose its model. **Waiting for the radio** in the title bar means auto-connect is still looking for a radio that is starting up; press **Stop waiting** to end it.
+**The radio at ... did not answer, so its model is not known.** You added it by address with the model on **Auto-detect**, and it has not answered yet. Check that it is on and that the address is right, then connect again, or edit the entry and choose its model. **Waiting for radio** in the title bar means auto-connect is still looking for a radio that is starting up; press **Stop waiting** to end it.
 
 ## The desktop could not take ownership of this Core profile
 

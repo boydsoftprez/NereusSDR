@@ -14517,7 +14517,7 @@ void appendReleaseWindowScenes(QVector<Scene>& scenes)
                     return;
                 }
                 const bool startup = name == QStringLiteral("toast-startup-wait");
-                if (startup) { segment->setStartupWaitText(QStringLiteral("Waiting for the radio")); }
+                if (startup) { segment->setStartupWaitText(QStringLiteral("Waiting for radio")); }
                 shootToast<StatusToast>(c, name,
                     QStringLiteral("the window's words and button, raised in its order; no radio is looked for"),
                     [&] {

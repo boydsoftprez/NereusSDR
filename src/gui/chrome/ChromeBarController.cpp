@@ -5,7 +5,18 @@
 
 #include <QWidget>
 
+#include <algorithm>
+
 namespace NereusSDR {
+
+namespace {
+/// What the bar's layout gives a widget at the least: a fixed or minimum
+/// width counts even where the size hint is narrower (the CAT and TCI tiles).
+int layoutWidth(const QWidget* widget, int px)
+{
+    return std::max(px, widget->minimumWidth());
+}
+} // namespace
 
 ChromeBarController::ChromeBarController(QObject* parent)
     : QObject(parent)
@@ -35,7 +46,7 @@ void ChromeBarController::addItem(QWidget* widget, QWidget* separator,
         // cannot silently drop it. See setNaturalWidth.
         r.separatorOverhead = separator->sizeHint().width() + ChromeFoldPlan::kGapPx;
     }
-    r.naturalWidth = widget->sizeHint().width() + r.separatorOverhead;
+    r.naturalWidth = layoutWidth(widget, widget->sizeHint().width()) + r.separatorOverhead;
     m_indexByWidget.insert(widget, m_items.size());
     m_items.append(r);
     // A new item invalidates the last decision.
@@ -70,13 +81,22 @@ void ChromeBarController::setNaturalWidth(QWidget* widget, int px)
     // change. The fold plan then undercounted the bar and could pick a rung
     // that still overflowed near a boundary, which is the stale-width class
     // this controller exists to remove. Found by Codex on PR #316.
-    const int updated = px + r.separatorOverhead;
+    const int updated = layoutWidth(widget, px) + r.separatorOverhead;
     if (r.naturalWidth == updated) {
         return;
     }
     r.naturalWidth = updated;
     // Content width moved, so the previous decision no longer applies.
     m_foldedThrough = -1;
+}
+
+void ChromeBarController::remeasure(const QWidget* except)
+{
+    for (const Registered& r : std::as_const(m_items)) {
+        if (r.widget != except) {
+            setNaturalWidth(r.widget, r.widget->sizeHint().width());
+        }
+    }
 }
 
 void ChromeBarController::setItemAvailable(QWidget* widget, bool available)

@@ -161,13 +161,13 @@ private slots:
         QCOMPARE(bar.volumeStacked(), stackedBefore);
 
         segment->setState(ConnectionState::Disconnected);
-        segment->setStartupWaitText(QStringLiteral("Waiting for the radio"));
+        segment->setStartupWaitText(QStringLiteral("Waiting for radio"));
         QTRY_VERIFY(!badgeOver());
         QTRY_COMPARE(segment->coveredFrom(), -1);
         segment->grab();
         const QFontMetrics metrics(WorkspacePreview::readableFont(
             QFont(QStringLiteral("SF Mono"), 10, QFont::DemiBold), segment), segment);
-        QVERIFY(segment->textRightForTest() >= 25 + metrics.horizontalAdvance(QStringLiteral("Waiting for the radio")));
+        QVERIFY(segment->textRightForTest() >= 25 + metrics.horizontalAdvance(QStringLiteral("Waiting for radio")));
     }
 
     void fullVolumeFitsBothReadoutFormsAfterReapplication() {

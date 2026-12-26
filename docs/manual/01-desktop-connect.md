@@ -219,7 +219,7 @@ it saves the last radio's launch choice; in a dedicated remote window it saves
 the selected Core target's choice on this computer. It does not start a Core
 service or change another computer's startup policy.
 
-A radio on this computer that is still starting up gets more time. If auto-connect gets no answer, NereusSDR keeps looking for 60 seconds. The title bar reads **Waiting for the radio**, and a notice has **Stop waiting**. **Stop waiting**, **Cancel retry** in **Connections**, **Disconnect** or connecting to something else ends the wait. If another radio answers at the saved address, the wait ends at once with a message.
+A radio on this computer that is still starting up gets more time. If auto-connect gets no answer, NereusSDR keeps looking for 60 seconds. The title bar reads **Waiting for radio**, and a notice has **Stop waiting**. **Stop waiting**, **Cancel retry** in **Connections**, **Disconnect** or connecting to something else ends the wait. If another radio answers at the saved address, the wait ends at once with a message.
 
 If the toggle is disabled, connect/save the target first and reopen the page;
 the reason distinguishes a missing saved radio from a missing Core target.
