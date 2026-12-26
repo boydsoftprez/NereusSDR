@@ -144,6 +144,9 @@
 
 ### Panadapter and containers
 
+- The **Display** panel shows the whole name and value of every row at its
+  usual width. The numbers beside Ref Level and Dyn Range and the name Color
+  Scheme were cut off.
 - A **Filter Display** in its own container updates by itself. It used to
   wait for the mouse to move over it. It also fills the height of its
   container and follows a resize.
