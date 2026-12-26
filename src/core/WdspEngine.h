@@ -251,6 +251,8 @@ class TestDspControlTransmit;
 class TestStopTransmitNow;
 // Remote transmit hold then cut: the RF hold test opens a real TX channel.
 class TestTxRfHold;
+// Pulsed TUNE: the envelope test opens a real TX channel.
+class TestTunePulseEnvelope;
 // Several-devices fix wave 2: the confirm-step test drives a Protocol 1
 // rate change, which needs an initialized engine with RX channels.
 class TstConfirmStep;
@@ -1205,6 +1207,8 @@ private:
     friend class ::TestStopTransmitNow;
     // Remote transmit hold then cut: same friendship for the RF hold test.
     friend class ::TestTxRfHold;
+    // Pulsed TUNE: same friendship for the envelope test.
+    friend class ::TestTunePulseEnvelope;
     // Several-devices fix wave 2: same friendship for the confirm-step
     // test's Protocol 1 rate change (the synchronous init would open the
     // PureSignal feedback channel too, which the test does not need).

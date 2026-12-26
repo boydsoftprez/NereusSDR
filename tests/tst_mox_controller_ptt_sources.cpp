@@ -27,6 +27,9 @@
 // =================================================================
 
 // Modification history (NereusSDR):
+//   2026-12-25: A PTT pass does not use the controller after a subscriber
+//               deleted it. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//               Claude Code.
 //   2026-10-26: CW transmit, the serial PTT line through the source API
 //               keys only in Semi; QSK keys from no source (PollPTT,
 //               console.cs:25470, 25473 and 25519-25524 [v2.10.3.15]).
@@ -36,7 +39,13 @@
 // no-port-check: NereusSDR-original test file, no upstream Thetis port.
 
 #include <QtTest/QtTest>
+#include <QScopeGuard>
 #include <QSignalSpy>
+
+#include <array>
+#include <cstddef>
+#include <cstring>
+#include <memory>
 
 #include "core/CwTypes.h"
 #include "core/MoxController.h"
@@ -1044,6 +1053,89 @@ private slots:
         QVERIFY(ctrl.setAudioCheckBlocked(false));
         micFrames(ctrl, false);
         QVERIFY(!ctrl.isMox());
+    }
+
+    // ── A subscriber deletes the controller during the pass ─────────────────
+
+    void deletedDuringThePass_isNotUsedAgain_data()
+    {
+        QTest::addColumn<int>("source");
+        QTest::addColumn<int>("how");
+        const std::array<const char*, 8> sources{"tci", "cat", "cw", "mic",
+                                                 "vox", "mox button", "space", "x2"};
+        const std::array<const char*, 4> hows{"accepted", "refused", "released", "inhibited"};
+        for (int source = 0; source < int(sources.size()); ++source) {
+            for (int how = 0; how < int(hows.size()); ++how) {
+                QTest::addRow("%s %s", sources[source], hows[how]) << source << how;
+            }
+        }
+    }
+
+    void deletedDuringThePass_isNotUsedAgain()
+    {
+        // The controller lives in memory this test owns. Once it is
+        // destroyed the memory is filled, so a later read finds every PTT
+        // source held and a later write is seen.
+        QFETCH(int, source);
+        QFETCH(int, how);
+        constexpr int kRefused = 1;
+        constexpr int kReleased = 2;
+        constexpr int kInhibited = 3;
+        constexpr unsigned char kFill = 0x01;
+        alignas(MoxController) std::array<std::byte, sizeof(MoxController)> memory;
+        auto* ctrl = std::construct_at(reinterpret_cast<MoxController*>(memory.data()));
+        makeSync(*ctrl);
+        bool destroyed = false;
+        const auto destroy = [&] {
+            if (!destroyed) {
+                destroyed = true;
+                std::destroy_at(ctrl);
+                std::memset(memory.data(), kFill, memory.size());
+            }
+        };
+        const auto destroyAtEnd = qScopeGuard(destroy);
+        const auto press = [&](bool on) {
+            switch (source) {
+            case 0: ctrl->onTciPtt(on); break;
+            case 1: ctrl->onCatPtt(on); break;
+            case 2: ctrl->onCwPtt(on); break;
+            case 3: ctrl->onMicPttFromRadio(on); break;
+            case 4: ctrl->onVoxActive(on); break;
+            case 5: ctrl->onMoxButton(on); break;
+            case 6: ctrl->onSpacePtt(on); break;
+            default: ctrl->onX2Ptt(on); break;
+            }
+        };
+        ctrl->onModeChanged(source == 2 ? DSPMode::CWU : DSPMode::USB);
+        ctrl->setCwModeActive(source == 2);
+        ctrl->setCwBreakInMode(CwBreakInMode::Semi);
+
+        const bool keyDown = how != kReleased && how != kInhibited;
+        QObject receiver;
+        if (how == kRefused) {
+            ctrl->setMoxCheck([] {
+                return safety::BandPlanGuard::MoxCheckResult{false, QStringLiteral("refused")};
+            });
+            connect(ctrl, &MoxController::moxRejected, &receiver, destroy);
+        } else {
+            connect(ctrl, &MoxController::requestAccepted, &receiver,
+                    [&](const KeyerIdentity&, quint64, bool on) {
+                        if (on == keyDown) { destroy(); }
+                    });
+        }
+        press(true);
+        if (!keyDown) {
+            QVERIFY(ctrl->isMox());
+            if (how == kReleased) {
+                press(false);
+            } else {
+                ctrl->setTxInhibited(true);
+            }
+        }
+        QVERIFY(destroyed);
+        for (std::byte b : memory) {
+            QCOMPARE(int(b), int(kFill));
+        }
     }
 };
 

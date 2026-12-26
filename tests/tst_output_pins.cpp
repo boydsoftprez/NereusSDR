@@ -1,0 +1,810 @@
+// no-port-check: test-only. NereusSDR-original.
+//
+// =================================================================
+// tests/tst_output_pins.cpp  (NereusSDR)
+// =================================================================
+//
+// Setup > Hardware > OC Outputs: the Anvelina PRO III's DX OUT 7 to 10
+// switched by hand or following the band, and the amp pins with the AMP
+// button beside TUNE, in this window, in a remote one and against an older
+// Core. The bytes themselves are tst_output_pin_wire's.
+// A mock radio and loopback only, no RF.
+//
+// =================================================================
+// Modification history (NereusSDR):
+//   2026-12-25 - Written for NereusSDR by J.J. Boyd (KG4VCF), AI-assisted
+//                via Anthropic Claude Code.
+// =================================================================
+
+#include <QtTest/QtTest>
+
+#include <QCheckBox>
+#include <QDir>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPainter>
+#include <QPushButton>
+#include <QRadioButton>
+#include <QScrollArea>
+#include <QStackedWidget>
+#include <QTabWidget>
+#include <QTemporaryDir>
+#include <QToolTip>
+
+#include <memory>
+
+#include "OperatorWording.h"
+#include "core/AnvelinaDxOutputs.h"
+#include "core/AppSettings.h"
+#include "core/HardwareProfile.h"
+#include "core/MoxController.h"
+#include "core/OcMatrix.h"
+#include "core/TxChannel.h"
+#include "core/accessories/AlexAntennaFacade.h"
+#include "core/security/ClientDeviceIdentity.h"
+#include "core/security/DeviceStore.h"
+#include "core/session/IStationLink.h"
+#include "core/session/StationClient.h"
+#include "core/session/StationServer.h"
+#include "core/settings/SettingsProxy.h"
+#include "fakes/LoopbackTransport.h"
+#include "fakes/UpgradedCoreToken.h"
+#include "gui/SetupDialog.h"
+#include "gui/applets/TxApplet.h"
+#include "gui/applets/TxKeyingSection.h"
+#include "gui/containers/ContainerWidget.h"
+#include "gui/setup/HardwarePage.h"
+#include "gui/setup/hardware/OcAmpPins.h"
+#include "gui/setup/hardware/OcOutputsHfTab.h"
+#include "gui/setup/hardware/OcOutputsSwlTab.h"
+#include "gui/setup/hardware/OcOutputsTab.h"
+#include "gui/styles/AppTheme.h"
+#include "gui/styles/WorkspacePreview.h"
+#include "models/Band.h"
+#include "models/RadioModel.h"
+
+using namespace NereusSDR;
+using NereusSDR::Test::LoopbackTransport;
+
+namespace {
+
+const QString kMac = QStringLiteral("AA:BB:CC:DD:EE:21");
+constexpr int kOut7 = OcMatrix::kPinCount;
+constexpr int kOut10 = kOut7 + 3;
+
+QString hw(const QString& rest)
+{
+    return QStringLiteral("hardware/%1/%2").arg(kMac, rest);
+}
+
+RadioInfo anvelina()
+{
+    RadioInfo info;
+    info.macAddress = kMac;
+    info.name = QStringLiteral("Bench Anvelina");
+    info.boardType = HPSDRHW::OrionMKII;
+    return info;
+}
+
+// A running Anvelina PRO III (or another radio) with its own OC table.
+struct Bench {
+    TxChannel txChannel{1};
+    RadioModel model;
+
+    explicit Bench(HPSDRModel radio = HPSDRModel::ANVELINAPRO3)
+    {
+        model.setBoardForTest(HPSDRHW::OrionMKII);
+        model.setHpsdrModelForTest(radio);
+        model.setLastRadioInfoForTest(anvelina());
+        model.setConnectionStateForTest(ConnectionState::Connected);
+        model.addSlice(QStringLiteral("pan-0"));
+        model.wireTransmitChainForTest(&txChannel);
+        model.moxController()->setMoxCheck({});
+        model.ocMatrixMutable().setMacAddress(kMac);
+        model.ocMatrixMutable().load();
+        model.anvelinaDxOutputsMutable().setMacAddress(kMac);
+        model.anvelinaDxOutputsMutable().load();
+    }
+    ~Bench() { model.injectTxChannelForTest(nullptr); }
+    void key(bool on) { model.moxController()->setMox(on); }
+};
+
+// What a client from before the feature declares, and so what an older Core
+// answers.
+QByteArray withoutOutputPins(const QByteArray& wire)
+{
+    QJsonObject message = QJsonDocument::fromJson(wire).object();
+    QJsonObject features = message.value(QStringLiteral("features")).toObject();
+    if (!features.contains(QStringLiteral("outputPins"))) { return wire; }
+    features.remove(QStringLiteral("outputPins"));
+    message.insert(QStringLiteral("features"), features);
+    return QJsonDocument(message).toJson(QJsonDocument::Compact);
+}
+
+// `coreUsesProcessSettings`: the Core reads what its server stored; the
+// window then has no page of its own. Otherwise the window's pages read the
+// Core's settings through the proxy.
+struct Session {
+    Session(const QString& securityDir, QObject* parent, bool coreUsesProcessSettings)
+        : ownSettings(settingsDir.filePath(QStringLiteral("NereusSDR.settings")))
+        , settings(coreUsesProcessSettings ? AppSettings::instance() : ownSettings)
+    {
+        settings.setValue(QStringLiteral("SettingsSchemaVersion"), QStringLiteral("7"));
+        settings.setValue(QLatin1String(AppSettings::kDaemonProfileSeededKey), QStringLiteral("True"));
+        server = std::make_unique<StationServer>(
+            &core.model, settings, NereusSDR::Test::seedUpgradedCoreToken(securityDir));
+        client = std::make_unique<StationClient>(&window, &proxy);
+        coreEnd = new LoopbackTransport(QStringLiteral("station-end"), parent);
+        windowEnd = new LoopbackTransport(QStringLiteral("client-end"), parent);
+        coreEnd->linkTo(windowEnd);
+    }
+    ~Session()
+    {
+        AppSettings::instance().setRemoteBackend(nullptr);
+        client.reset();
+        server.reset();
+    }
+    bool connect()
+    {
+        QSignalSpy completed(client.get(), &StationClient::handshakeComplete);
+        client->startSession(windowEnd, server->token());
+        server->acceptTransport(coreEnd);
+        return completed.wait(30000) || completed.count() == 1;
+    }
+    // A Core that allows remote transmit, and a window it has paired, which
+    // so has transmit permission.
+    bool connectWithTransmit()
+    {
+        server->setRemoteTransmitAllowed(true);
+        core.model.moxController()->setMoxCheck({});
+        const auto key = ClientDeviceIdentity::forThisProfile();
+        PairedDevice device;
+        device.id = key->fingerprint();
+        device.publicKeySpki = key->publicKeySpki();
+        device.name = QStringLiteral("Shack PC");
+        device.kind = QStringLiteral("computer");
+        // An earlier test in this run may have paired it already.
+        if (!server->deviceStore()->find(device.id) && !server->deviceStore()->add(device)) {
+            return false;
+        }
+        client->setDeviceIdentity(key, device.name, QStringLiteral("Window"));
+        QString pin = server->certificateFingerprint();
+        pin.remove(QLatin1Char(':'));
+        windowEnd->setPeerCertificateSha256(QByteArray::fromHex(pin.toLatin1()));
+        client->startSession(windowEnd, QString(), QString(),
+                             server->stationIdentity().fingerprint());
+        server->acceptTransport(coreEnd);
+        return QTest::qWaitFor([this] {
+            return client->isHandshakeComplete() && client->capabilities().txPermitted;
+        }, 30000);
+    }
+    // The window's Hardware page, reading the Core's settings.
+    bool connectWithPages()
+    {
+        AppSettings::instance().setRemoteBackend(&proxy);
+        const bool connected = connect() && proxy.ready();
+        window.alexAntennaFacade()->setWindowAvailability(true, {});
+        return connected;
+    }
+
+    Bench core;
+    QTemporaryDir settingsDir;
+    AppSettings ownSettings;
+    AppSettings& settings;
+    std::unique_ptr<StationServer> server;
+    RadioModel window{RadioModel::Role::Remote};
+    SettingsProxy proxy;
+    std::unique_ptr<StationClient> client;
+    LoopbackTransport* coreEnd = nullptr;
+    LoopbackTransport* windowEnd = nullptr;
+};
+
+QCheckBox* tick(QWidget* root, const QString& tip)
+{
+    for (QCheckBox* box : root->findChildren<QCheckBox*>()) {
+        if (box->toolTip() == tip) { return box; }
+    }
+    return nullptr;
+}
+
+// Keeps every window of a capture off the screen, popups included.
+class KeepOffScreen final : public QObject {
+public:
+    KeepOffScreen() { qApp->installEventFilter(this); }
+    ~KeepOffScreen() override { qApp->removeEventFilter(this); }
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        if (event->type() == QEvent::Polish) {
+            if (auto* widget = qobject_cast<QWidget*>(watched); widget && widget->isWindow()) {
+                widget->setAttribute(Qt::WA_DontShowOnScreen, true);
+            }
+        }
+        return false;
+    }
+};
+
+} // namespace
+
+class TstOutputPins : public QObject {
+    Q_OBJECT
+
+private slots:
+    void initTestCase()
+    {
+        QVERIFY(m_securityDir.isValid());
+        AppSettings::setProfileOverride(QStringLiteral("output-pins-%1")
+                                            .arg(QCoreApplication::applicationPid()));
+    }
+    void init()
+    {
+        AppSettings::instance().setRemoteBackend(nullptr);
+        AppSettings::instance().clear();
+        AppSettings::instance().setValue(QStringLiteral("SettingsSchemaVersion"), QStringLiteral("7"));
+    }
+    void cleanupTestCase()
+    {
+        const QString path = AppSettings::instance().filePath();
+        QFile::remove(path);
+        QFile::remove(path + QStringLiteral(".bak"));
+    }
+
+    // Switch by hand is how it starts; the choice changes nothing saved.
+    void theChoiceKeepsEveryTickAndSwitch()
+    {
+        Bench b;
+        HardwarePage page(&b.model);
+        page.onCurrentRadioChanged(anvelina());
+        auto* tab = page.findChild<OcOutputsTab*>();
+        QVERIFY(tab->dxByHandForTest()->isChecked());
+        QVERIFY(tab->dxCheckboxForTest(8)->isEnabled());
+        QVERIFY(!tab->dxReasonVisibleForTest());
+        QCheckBox* rx = tick(&page, QStringLiteral("RX DX OUT 7, band 20m"));
+        QVERIFY(rx && rx->isHidden());
+        tab->dxCheckboxForTest(8)->click();
+
+        b.model.anvelinaDxOutputsMutable().setLabel(7, QStringLiteral("Linear"));
+        tab->dxFollowBandForTest()->click();
+        QVERIFY(b.model.ocMatrix().dxFollowsBand());
+        QVERIFY(!rx->isHidden());
+        QCOMPARE(rx->toolTip(), QStringLiteral("RX DX OUT 7 (Linear), band 20m"));
+        QVERIFY(!rx->isChecked());
+        for (int out = 7; out <= 10; ++out) {
+            QVERIFY(!tab->dxCheckboxForTest(out)->isEnabled());
+            QVERIFY(OperatorWording::isPlain(tab->dxCheckboxForTest(out)->toolTip()));
+            QVERIFY(tab->dxNameFieldForTest(out)->isEnabled());
+        }
+        QVERIFY(tab->dxReasonVisibleForTest());
+        rx->click();
+        QVERIFY(b.model.ocMatrix().pinEnabled(Band::Band20m, kOut7, false));
+
+        tab->dxByHandForTest()->click();
+        QVERIFY(rx->isHidden());
+        QVERIFY(b.model.anvelinaDxOutputs().outputOn(8));
+        QVERIFY(b.model.ocMatrix().pinEnabled(Band::Band20m, kOut7, false));
+
+        // And both are there after a restart.
+        OcMatrix again;
+        again.setMacAddress(kMac);
+        tab->dxFollowBandForTest()->click();
+        again.load();
+        QVERIFY(again.dxFollowsBand());
+        QVERIFY(again.pinEnabled(Band::Band20m, kOut7, false));
+    }
+
+    // A name longer than its box shows its start, and the tooltip has it all.
+    void aLongOutputNameShowsItsStart()
+    {
+        Bench b;
+        HardwarePage page(&b.model);
+        page.onCurrentRadioChanged(anvelina());
+        auto* tab = page.findChild<OcOutputsTab*>();
+        QLineEdit* name = tab->dxNameFieldForTest(8);
+        const QString whole = QStringLiteral("Six metre preamplifier relay");
+        for (QRadioButton* choice : {tab->dxByHandForTest(), tab->dxFollowBandForTest()}) {
+            b.model.anvelinaDxOutputsMutable().setLabel(8, QString());
+            choice->click();
+            b.model.anvelinaDxOutputsMutable().setLabel(8, whole);
+            QCOMPARE(name->text(), whole);
+            QCOMPARE(name->cursorPosition(), 0);
+            QCOMPARE(name->toolTip().section(QLatin1Char('\n'), 0, 0), whole);
+        }
+        // Editing keeps its place at the end, and leaving shows the start.
+        page.show();
+        page.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&page));
+        for (QWidget* w = name; w != &page; w = w->parentWidget()) {
+            if (auto* stack = qobject_cast<QStackedWidget*>(w->parentWidget())) {
+                stack->setCurrentWidget(w);
+            }
+        }
+        name->setFocus();
+        QTRY_VERIFY(name->hasFocus());
+        QTest::keyClick(name, Qt::Key_End);
+        QTest::keyClicks(name, QStringLiteral(" 2"));
+        QCOMPARE(name->cursorPosition(), whole.size() + 2);
+        tab->dxNameFieldForTest(9)->setFocus();
+        QCOMPARE(name->cursorPosition(), 0);
+        QCOMPARE(b.model.anvelinaDxOutputs().label(8), whole + QStringLiteral(" 2"));
+        QVERIFY(name->toolTip().startsWith(whole + QStringLiteral(" 2\n")));
+    }
+
+    void anotherRadioHasNoneOfIt()
+    {
+        Bench b(HPSDRModel::ANAN_G2);
+        b.model.ocMatrixMutable().setDxFollowsBand(true);
+        HardwarePage page(&b.model);
+        page.onCurrentRadioChanged(anvelina());
+        auto* tab = page.findChild<OcOutputsTab*>();
+        QVERIFY(!tab->dxGroupVisibleForTest());
+        QVERIFY(tick(&page, QStringLiteral("RX DX OUT 7, band 20m"))->isHidden());
+        QVERIFY(tick(&page, QStringLiteral("RX DX OUT 7, SWL band 49m"))->isHidden());
+    }
+
+    void theLampsShowWhatIsSent()
+    {
+        Bench b;
+        b.model.ocMatrixMutable().setDxFollowsBand(true);
+        HardwarePage page(&b.model);
+        page.onCurrentRadioChanged(anvelina());
+        OcOutputsHfTab* hf = page.findChild<OcOutputsTab*>()->hfTabForTest();
+        QVERIFY(!hf->livePinLitForTest(kOut7));
+        b.model.reportBandOutputsForTest(0x01, int(Band::Band20m), false);
+        b.model.reportDxOutputsForTest(0x12);
+        QVERIFY(hf->livePinLitForTest(kOut7));
+        QVERIFY(!hf->livePinLitForTest(kOut7 + 1));
+        QVERIFY(hf->livePinLitForTest(kOut10));
+        b.model.setConnectionStateForTest(ConnectionState::Disconnected);
+        QVERIFY(!hf->livePinLitForTest(kOut7));
+    }
+
+    // It can switch an amplifier, so it waits as the TX pins do.
+    void theChoiceWaitsWhileOnTheAir()
+    {
+        Bench b;
+        HardwarePage page(&b.model);
+        page.onCurrentRadioChanged(anvelina());
+        auto* tab = page.findChild<OcOutputsTab*>();
+        QTRY_VERIFY(tab->dxFollowBandForTest()->isEnabled());
+        b.key(true);
+        QTRY_VERIFY(!tab->dxFollowBandForTest()->isEnabled());
+        QCOMPARE(tab->dxFollowBandForTest()->toolTip(), RadioModel::onAirReason());
+        b.key(false);
+        QTRY_VERIFY(tab->dxFollowBandForTest()->isEnabled());
+    }
+
+    void aRemoteWindowsTicksReachTheCore()
+    {
+        Session s(m_securityDir.path(), this, /*coreUsesProcessSettings=*/true);
+        QVERIFY(s.connectWithTransmit());
+        QCOMPARE(s.client->capabilities().outputPinsVersion, 1);
+        const OcMatrix& oc = s.core.model.ocMatrix();
+        s.proxy.setValue(hw(QStringLiteral("oc/dx/followBand")), QStringLiteral("True"));
+        s.proxy.setValue(hw(QStringLiteral("oc/dx/tx/20m/out10")), QStringLiteral("True"));
+        s.proxy.setValue(hw(QStringLiteral("oc/dx/actions/out10/action")), QStringLiteral("tune"));
+        s.proxy.setValue(hw(QStringLiteral("oc/rx/31m/pin7")), QStringLiteral("True"));
+        QTRY_VERIFY(oc.dxFollowsBand() && oc.pinEnabled(Band::Band20m, kOut10, true));
+        QTRY_COMPARE(int(oc.maskFor(Band::Band31m, /*tx=*/false)), 0x40);
+        QTRY_COMPARE(oc.pinAction(kOut10), OcMatrix::TXPinAction::Tune);
+        // The lamps come back.
+        s.core.model.reportDxOutputsForTest(0x10);
+        QTRY_COMPARE(s.window.dxOutputsByte(), 0x10);
+
+        // On the air a transmit tick and the choice wait; a hand switch and
+        // an action are taken, as before.
+        s.core.key(true);
+        QTRY_VERIFY(s.window.isCoreOnAir());
+        QSignalSpy refused(&s.proxy, &SettingsProxy::valueRejected);
+        s.proxy.setValue(hw(QStringLiteral("oc/dx/tx/20m/out10")), QStringLiteral("False"));
+        QTRY_COMPARE(refused.count(), 1);
+        s.proxy.setValue(hw(QStringLiteral("oc/dx/followBand")), QStringLiteral("False"));
+        QTRY_COMPARE(refused.count(), 2);
+        QVERIFY(oc.dxFollowsBand());
+        QVERIFY(StationServer::isTransmitSettingKeyTakenOnAir(
+            hw(QStringLiteral("oc/dx/actions/out7/action"))));
+        QVERIFY(!StationServer::isTransmitSettingKeyAcceptedOffAir(
+            hw(QStringLiteral("oc/dx/out7/enabled"))));
+        s.core.key(false);
+        QTRY_VERIFY(!s.window.isCoreOnAir());
+    }
+
+    void aRemoteWindowShowsTheCores()
+    {
+        Session s(m_securityDir.path(), this, /*coreUsesProcessSettings=*/false);
+        s.settings.setValue(hw(QStringLiteral("oc/dx/followBand")), QStringLiteral("True"));
+        s.settings.setValue(hw(QStringLiteral("oc/dx/rx/20m/out7")), QStringLiteral("True"));
+        QVERIFY(s.connectWithPages());
+        HardwarePage page(&s.window);
+        page.setTransmitSettingsPermittedAt(8, true, QString());
+        auto* tab = page.findChild<OcOutputsTab*>();
+        QTRY_VERIFY(tab->dxFollowBandForTest()->isChecked());
+        QVERIFY(tab->dxFollowBandForTest()->isEnabled());
+        QCheckBox* rx = tick(&page, QStringLiteral("RX DX OUT 7, band 20m"));
+        QTRY_VERIFY(!rx->isHidden() && rx->isChecked());
+        rx->click();
+        QTRY_COMPARE(s.settings.value(hw(QStringLiteral("oc/dx/rx/20m/out7"))).toString(),
+                     QStringLiteral("False"));
+        tab->dxByHandForTest()->click();
+        QTRY_COMPARE(s.settings.value(hw(QStringLiteral("oc/dx/followBand"))).toString(),
+                     QStringLiteral("False"));
+    }
+
+    void anOlderCoreLeavesTheChoiceDisabledWithTheReason()
+    {
+        Session s(m_securityDir.path(), this, /*coreUsesProcessSettings=*/false);
+        s.coreEnd->setRewritesIncoming(withoutOutputPins);
+        QVERIFY(s.connectWithPages());
+        QCOMPARE(s.client->capabilities().outputPinsVersion, 0);
+        HardwarePage page(&s.window);
+        page.setTransmitSettingsPermittedAt(8, true, QString());
+        auto* tab = page.findChild<OcOutputsTab*>();
+        const QString reason = IStationLink::outputPinsUnavailableReason();
+        QVERIFY(OperatorWording::isPlain(reason));
+        for (QRadioButton* choice : {tab->dxByHandForTest(), tab->dxFollowBandForTest()}) {
+            QVERIFY(!choice->isEnabled());
+            QCOMPARE(choice->toolTip(), reason);
+        }
+        QVERIFY(tab->dxByHandForTest()->isChecked());
+    }
+
+    void ampStartsClosedAndOpensWithATick()
+    {
+        Bench b;
+        TxApplet applet(&b.model);
+        QPushButton* const amp = applet.ampButton();
+        QVERIFY(amp && !amp->isHidden());
+        QVERIFY(!amp->isEnabled() && !amp->isChecked());
+        QCOMPARE(amp->toolTip(), b.model.outputAmpUnavailableReason());
+        QVERIFY(OperatorWording::isPlain(amp->toolTip()));
+
+        HardwarePage page(&b.model);
+        page.onCurrentRadioChanged(anvelina());
+        OcAmpPins* const pins = page.findChild<OcOutputsTab*>()->hfTabForTest()->ampPins();
+        QVERIFY(pins->boxForTest(kOut7, true)->isHidden());
+        pins->boxForTest(1, true)->click();
+        QVERIFY(b.model.ocMatrix().ampPin(OcMatrix::PinGroup::Hf, 1, true));
+        QVERIFY(amp->isEnabled() && !amp->isChecked());
+        QVERIFY(OperatorWording::isPlain(amp->toolTip()));
+        amp->click();
+        QVERIFY(amp->isChecked() && b.model.ocMatrix().ampOn());
+
+        // A second row in a container shows and works the same button.
+        QWidget host;
+        TxKeyingSection* const copy = applet.createKeyingSection(&host);
+        QVERIFY(copy->ampButton()->isChecked() && copy->ampButton()->isEnabled());
+        copy->ampButton()->click();
+        QVERIFY(!amp->isChecked());
+        amp->click();
+
+        // Unticking the last pin turns it off and closes it.
+        pins->boxForTest(1, true)->click();
+        QVERIFY(!amp->isEnabled() && !amp->isChecked());
+        QVERIFY(!b.model.ocMatrix().ampOn());
+
+        // A tick on DX OUT 7 counts only while it follows the band.
+        b.model.ocMatrixMutable().setAmpPin(OcMatrix::PinGroup::Hf, kOut7, true, true);
+        QVERIFY(!amp->isEnabled());
+        b.model.ocMatrixMutable().setDxFollowsBand(true);
+        QVERIFY(amp->isEnabled());
+        QVERIFY(!pins->boxForTest(kOut7, true)->isHidden());
+    }
+
+    // Every word on the row, "PULSING..." the longest, at the narrowest docked
+    // width. 8 is the border, the padding and a pixel each side.
+    void theRowsWordsFitBesideAmp()
+    {
+        Bench b;
+        TxApplet applet(&b.model);
+        applet.resize(ContainerWidget::kMinContainerWidth, applet.sizeHint().height());
+        applet.show();
+        b.model.setTune(true);
+        b.model.transmitModel().setTunePulsing(true);
+        auto* const row = applet.findChild<TxKeyingSection*>();
+        QTRY_COMPARE(row->tuneButton()->text(), QStringLiteral("PULSING..."));
+        row->tuneButton()->ensurePolished();
+        const QFontMetrics font = row->tuneButton()->fontMetrics();
+        if (font.horizontalAdvance(QLatin1Char('i')) == font.horizontalAdvance(QLatin1Char('W'))) {
+            b.model.setTune(false);
+            QSKIP("No real font here: every letter is a placeholder box of one width.");
+        }
+        for (QPushButton* button : {row->tuneButton(), row->ampButton(), row->moxButton()}) {
+            button->ensurePolished();
+            const int words = button->fontMetrics().horizontalAdvance(button->text());
+            QVERIFY2(words + 8 <= button->width(),
+                     qPrintable(QStringLiteral("%1: %2 of %3").arg(button->text()).arg(words)
+                                    .arg(button->width())));
+        }
+        b.model.setTune(false);
+    }
+
+    // Nothing on the air moves it: not the press, not TUNE, not two-tone.
+    void ampIsLockedWhileOnTheAir()
+    {
+        Bench b;
+        b.model.ocMatrixMutable().setAmpPin(OcMatrix::PinGroup::Hf, 1, true, true);
+        TxApplet applet(&b.model);
+        QPushButton* const amp = applet.ampButton();
+        for (const bool on : {false, true}) {
+            // Once the relays have settled after the last TUNE.
+            if (on) { QTRY_COMPARE(b.model.requestOutputAmp(true), QString()); }
+            b.key(true);
+            QTRY_VERIFY(!amp->isEnabled());
+            QCOMPARE(amp->toolTip(), RadioModel::onAirReason());
+            QCOMPARE(b.model.requestOutputAmp(!on), RadioModel::onAirReason());
+            QCOMPARE(b.model.outputAmpOn(), on);
+            b.key(false);
+            QTRY_VERIFY(amp->isEnabled());
+            QCOMPARE(amp->isChecked(), on);
+
+            b.model.setTune(true);
+            QTRY_VERIFY(!amp->isEnabled());
+            QCOMPARE(b.model.outputAmpOn(), on);
+            // What a crash during TUNE leaves on the disk.
+            OcMatrix after;
+            after.setMacAddress(kMac);
+            after.load();
+            QCOMPARE(after.ampOn(), on);
+            b.model.setTune(false);
+            QTRY_VERIFY(amp->isEnabled());
+            QCOMPARE(b.model.outputAmpOn(), on);
+        }
+    }
+
+    void ampSurvivesARestartAndAReconnect()
+    {
+        AppSettings& settings = AppSettings::instance();
+        {
+            Bench b;
+            b.model.ocMatrixMutable().setAmpPin(OcMatrix::PinGroup::Swl, 6, false, true);
+            QCOMPARE(b.model.requestOutputAmp(true), QString());
+            // Another radio's AMP is its own.
+            b.model.ocMatrixMutable().setMacAddress(QStringLiteral("AA:BB:CC:DD:EE:22"));
+            b.model.ocMatrixMutable().load();
+            QVERIFY(!b.model.outputAmpOn() && !b.model.outputAmpInUse());
+        }
+        QCOMPARE(settings.value(hw(QStringLiteral("oc/amp/on"))).toString(), QStringLiteral("True"));
+        Bench again;
+        QVERIFY(again.model.outputAmpOn());
+        QVERIFY(again.model.ocMatrix().ampPin(OcMatrix::PinGroup::Swl, 6, false));
+        // An Anvelina whose only amp pin is a DX output keeps it while its
+        // model is not known.
+        OcMatrix& oc = again.model.ocMatrixMutable();
+        oc.setDxFollowsBand(true);
+        oc.setAmpPin(OcMatrix::PinGroup::Hf, kOut7, true, true);
+        oc.setAmpPin(OcMatrix::PinGroup::Swl, 6, false, false);
+        again.model.setHpsdrModelForTest(HPSDRModel::ANAN_G2);
+        oc.load();
+        QVERIFY(oc.ampOn());
+        QVERIFY(!again.model.outputAmpInUse());
+    }
+
+    void aRemoteWindowWorksTheCoresAmp()
+    {
+        Session s(m_securityDir.path(), this, /*coreUsesProcessSettings=*/true);
+        QVERIFY(s.connectWithTransmit());
+        TxApplet applet(&s.window);
+        applet.setTransmitPermitted(true, QString());
+        QPushButton* const amp = applet.ampButton();
+        QVERIFY(!amp->isEnabled());
+        s.proxy.setValue(hw(QStringLiteral("oc/amp/tx/hf/pin2")), QStringLiteral("True"));
+        QTRY_VERIFY(s.window.outputAmpInUse());
+        QVERIFY(amp->isEnabled());
+        amp->click();
+        QTRY_VERIFY(s.core.model.outputAmpOn());
+        QTRY_VERIFY(amp->isChecked());
+
+        // Its setting is not a window's to write.
+        QSignalSpy refused(&s.proxy, &SettingsProxy::valueRejected);
+        s.proxy.setValue(hw(QStringLiteral("oc/amp/on")), QStringLiteral("False"));
+        QTRY_COMPARE(refused.count(), 1);
+        QVERIFY(s.core.model.outputAmpOn());
+
+        // On the air the Core refuses the press and a transmit tick.
+        s.core.key(true);
+        QTRY_VERIFY(!amp->isEnabled());
+        QSignalSpy told(&s.window, &RadioModel::outputAmpRefused);
+        QVERIFY(s.window.stationLink()->requestOutputAmp(false).sent);
+        s.proxy.setValue(hw(QStringLiteral("oc/amp/tx/hf/pin3")), QStringLiteral("True"));
+        QTRY_COMPARE(refused.count(), 2);
+        QVERIFY(s.core.model.outputAmpOn());
+        s.core.key(false);
+        // The Core refuses a press until the relays have settled.
+        QTRY_VERIFY(s.core.model.moxController()->state() == MoxState::Rx);
+        QTRY_VERIFY(amp->isEnabled());
+        // The radio keeps transmit after its own key until a device takes it
+        // (ruling 8.1), so the press is refused with that, as tune power's
+        // is, and the button keeps showing the Core's state.
+        told.clear();
+        amp->click();
+        QTRY_COMPARE(told.count(), 1);
+        QVERIFY(OperatorWording::isPlain(told.first().at(0).toString()));
+        QVERIFY(s.core.model.outputAmpOn() && amp->isChecked());
+        // As the panel does once the operator has seen who holds it.
+        const qint64 shown = qint64(s.server->transmitHolder()->epoch());
+        QVERIFY(s.client->requestTakeTransmit(true, shown, false) != 0);
+        QTRY_VERIFY(s.server->transmitHolder()->isHeldBy(
+            ClientDeviceIdentity::forThisProfile()->fingerprint()));
+        amp->click();
+        QTRY_VERIFY(!s.core.model.outputAmpOn());
+        QTRY_VERIFY(!amp->isChecked());
+    }
+
+    // A device that may not transmit may not switch an amplifier's pins.
+    void aWindowWithoutTransmitIsRefused()
+    {
+        Session s(m_securityDir.path(), this, /*coreUsesProcessSettings=*/true);
+        s.core.model.ocMatrixMutable().setAmpPin(OcMatrix::PinGroup::Hf, 1, true, true);
+        s.core.model.setReceiveOnlyStationPolicy(true);
+        QVERIFY(s.connect());
+        QTRY_VERIFY(s.window.outputAmpInUse());
+        QSignalSpy told(&s.window, &RadioModel::outputAmpRefused);
+        QCOMPARE(s.window.requestOutputAmp(true), QString());
+        QTRY_COMPARE(told.count(), 1);
+        QVERIFY(OperatorWording::isPlain(told.first().at(0).toString()));
+        QVERIFY(!s.core.model.outputAmpOn());
+
+        TxApplet applet(&s.window);
+        applet.setTransmitPermitted(false, QStringLiteral("Another device has transmit."));
+        QVERIFY(!applet.ampButton()->isEnabled());
+        QCOMPARE(applet.ampButton()->toolTip(), QStringLiteral("Another device has transmit."));
+    }
+
+    void anOlderCoreLeavesAmpDisabledWithTheReason()
+    {
+        Session s(m_securityDir.path(), this, /*coreUsesProcessSettings=*/false);
+        s.coreEnd->setRewritesIncoming(withoutOutputPins);
+        QVERIFY(s.connectWithPages());
+        const QString reason = IStationLink::outputAmpUnavailableReason();
+        QVERIFY(OperatorWording::isPlain(reason));
+        TxApplet applet(&s.window);
+        applet.setTransmitPermitted(true, QString());
+        QVERIFY(!applet.ampButton()->isEnabled());
+        QCOMPARE(applet.ampButton()->toolTip(), reason);
+        HardwarePage page(&s.window);
+        page.setTransmitSettingsPermittedAt(8, true, QString());
+        OcAmpPins* const pins = page.findChild<OcOutputsTab*>()->hfTabForTest()->ampPins();
+        QVERIFY(!pins->boxForTest(0, false)->isEnabled());
+        QCOMPARE(pins->boxForTest(0, false)->toolTip(), reason);
+    }
+
+    // Pictures for a design review, in the black workspace look.
+    void captures()
+    {
+        const QString dir = qEnvironmentVariable("NEREUS_GEAR_CAPTURE_DIR");
+        if (dir.isEmpty()) { QSKIP("set NEREUS_GEAR_CAPTURE_DIR to save pictures"); }
+        QVERIFY(QDir().mkpath(dir));
+        const KeepOffScreen offScreen;
+        WorkspacePreview::setEnabledForTest(true);
+        applyWorkspacePalette(*qApp);
+        const auto save = [&dir](QWidget& w, const QString& name) {
+            QTest::qWait(150);
+            return w.grab().save(QDir(dir).filePath(name + QStringLiteral(".png")));
+        };
+        const auto shoot = [&](RadioModel& model, const QString& name, bool whole) {
+            SetupDialog dialog(&model);
+            dialog.setStationSettingsAvailable(true, QString());
+            dialog.selectPage(QStringLiteral("Hardware Config"));
+            auto* tab = dialog.findChild<OcOutputsTab*>();
+            QVERIFY(tab);
+            dialog.findChild<HardwarePage*>()->onCurrentRadioChanged(anvelina());
+            for (QWidget* w = tab; w; w = w->parentWidget()) {
+                if (auto* tabs = qobject_cast<QTabWidget*>(w->parentWidget()
+                                                              ? w->parentWidget()->parentWidget()
+                                                              : nullptr)) {
+                    tabs->setCurrentWidget(w);
+                }
+            }
+            dialog.show();
+            QVERIFY(save(dialog, name));
+            if (!whole) { return; }
+            tab->resize(dialog.width(), tab->sizeHint().height());
+            auto* sub = tab->findChild<QTabWidget*>();
+            // The whole of each page, taller than the dialog.
+            for (QWidget* inner : {static_cast<QWidget*>(tab->hfTabForTest()),
+                                   static_cast<QWidget*>(tab->swlTabForTest())}) {
+                const bool swl = inner == tab->swlTabForTest();
+                if (sub) { sub->setCurrentIndex(swl ? 1 : 0); }
+                QTest::qWait(50);
+                inner->setMinimumHeight(inner->sizeHint().height());
+                QVERIFY(save(*inner, name + (swl ? QStringLiteral("--swl") : QStringLiteral("--hf"))));
+            }
+        };
+        Bench b;
+        AnvelinaDxOutputs& dx = b.model.anvelinaDxOutputsMutable();
+        dx.setLabel(7, QStringLiteral("Linear"));
+        dx.setLabel(8, QStringLiteral("Six metre preamplifier relay"));
+        dx.setOutputOn(8, true);
+        shoot(b.model, QStringLiteral("anvelina-by-hand"), true);
+        OcMatrix& oc = b.model.ocMatrixMutable();
+        oc.setDxFollowsBand(true);
+        oc.setPin(Band::Band20m, kOut7, false, true);
+        oc.setPin(Band::Band20m, kOut7, true, true);
+        oc.setPin(Band::Band40m, kOut10, true, true);
+        oc.setPinAction(kOut10, OcMatrix::TXPinAction::Tune);
+        b.model.reportBandOutputsForTest(0x05, int(Band::Band20m), false);
+        b.model.reportDxOutputsForTest(0x12);
+        shoot(b.model, QStringLiteral("anvelina-follow-band"), true);
+        b.model.setConnectionStateForTest(ConnectionState::Disconnected);
+        shoot(b.model, QStringLiteral("anvelina-follow-band-stopped"), false);
+        b.model.setConnectionStateForTest(ConnectionState::Connected);
+        b.key(true);
+        QTest::qWait(100);
+        shoot(b.model, QStringLiteral("anvelina-follow-band-on-air"), false);
+        b.key(false);
+        // AMP on the transmit panel: closed, off, on, on the air.
+        // At the usual and the narrowest docked width, with the reason the
+        // button is closed as the tooltip shows it, and the row alone as
+        // narrow as a free-form container goes.
+        const auto panel = [&](RadioModel& model, const QString& name) {
+            TxApplet applet(&model);
+            applet.setTransmitPermitted(true, QString());
+            applet.show();
+            for (const int width : {340, ContainerWidget::kMinContainerWidth}) {
+                applet.resize(width, applet.sizeHint().height());
+                QVERIFY(save(applet, QStringLiteral("%1-%2px").arg(name).arg(width)));
+            }
+            QWidget host;
+            TxKeyingSection* const row = applet.createKeyingSection(&host);
+            row->resize(ContainerWidget::kFreeMinContainerWidth, row->sizeHint().height());
+            host.resize(row->size());
+            host.show();
+            QVERIFY(save(host, name + QStringLiteral("-row-free-form-120px")));
+            if (applet.ampButton()->isEnabled()) { return; }
+            applet.resize(340, applet.sizeHint().height());
+            QPushButton* const amp = applet.ampButton();
+            QToolTip::showText(amp->mapToGlobal(QPoint(0, amp->height())), amp->toolTip(), amp);
+            QTest::qWait(400);
+            QWidget* tip = nullptr;
+            for (QWidget* w : QApplication::topLevelWidgets()) {
+                if (w->inherits("QTipLabel")) { tip = w; }
+            }
+            QVERIFY(tip);
+            const QPoint at = amp->mapTo(&applet, QPoint(0, amp->height() + 4));
+            QPixmap shot(qMax(applet.width(), at.x() + tip->width() + 4), applet.height());
+            shot.fill(Qt::black);
+            QPainter painter(&shot);
+            painter.drawPixmap(0, 0, applet.grab());
+            painter.drawPixmap(at, tip->grab());
+            painter.end();
+            QVERIFY(shot.save(QDir(dir).filePath(name + QStringLiteral("-reason.png"))));
+            QToolTip::hideText();
+        };
+        panel(b.model, QStringLiteral("amp-no-pin"));
+        oc.setAmpPin(OcMatrix::PinGroup::Hf, 1, true, true);
+        oc.setAmpPin(OcMatrix::PinGroup::Hf, kOut7, true, true);
+        panel(b.model, QStringLiteral("amp-off"));
+        QCOMPARE(b.model.requestOutputAmp(true), QString());
+        panel(b.model, QStringLiteral("amp-on"));
+        shoot(b.model, QStringLiteral("amp-pins-ticked"), true);
+        b.key(true);
+        QTest::qWait(100);
+        panel(b.model, QStringLiteral("amp-on-air"));
+        shoot(b.model, QStringLiteral("amp-pins-on-air"), true);
+        b.key(false);
+        // Pulsed TUNE, the longest word on the row, beside AMP on.
+        QTRY_VERIFY(b.model.moxController()->state() == MoxState::Rx);
+        b.model.setTune(true);
+        b.model.transmitModel().setTunePulsing(true);
+        QTest::qWait(100);
+        panel(b.model, QStringLiteral("amp-tune-pulsing"));
+        b.model.transmitModel().setTunePulsing(false);
+        b.model.setTune(false);
+        Bench other(HPSDRModel::ANAN_G2);
+        shoot(other.model, QStringLiteral("other-radio"), true);
+        Session older(m_securityDir.path(), this, false);
+        older.coreEnd->setRewritesIncoming(withoutOutputPins);
+        QVERIFY(older.connectWithPages());
+        shoot(older.window, QStringLiteral("anvelina-older-core"), true);
+        panel(older.window, QStringLiteral("amp-older-core"));
+        WorkspacePreview::setEnabledForTest(false);
+    }
+
+private:
+    QTemporaryDir m_securityDir;
+};
+
+QTEST_MAIN(TstOutputPins)
+#include "tst_output_pins.moc"

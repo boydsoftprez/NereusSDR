@@ -46,8 +46,25 @@ for bug reports and feature requests that need tracking.
   Standard or Premium, and ANF has its own settings on every receiver.
 - **Shape the CW peak filter.** Choose its type, bandwidth and gain, and
   switch break-in, keyer speed and more from a key or controller.
-- **Set up your PA.** Calibrate PA gain into a dummy load, or correct the
-  watts shown band by band.
+- **Set up your PA.** Calibrate PA gain into a dummy load (not yet run on a
+  real radio), correct the watts shown band by band, and cap the power on
+  each band.
+- **Accessories.** Work a Palstar HF-Auto's buttons (not yet tried on a real
+  tuner), and key with a foot switch on a CAT serial port.
+- **WaveNode over USB.** Read a WaveNode meter directly. Not yet tried on a
+  real meter, and the watts are not checked.
+- **Amplifiers and outputs.** An **AMP** button switches your amplifier's
+  output pin in and out, and an Anvelina PRO III's DX OUT 7 to 10 can follow
+  the band. Not yet tried on a radio. Ticks on the OC Outputs **SWL** tab now
+  switch, so check them first if equipment is wired to those pins.
+- **Small comforts.** Tune one digit with the wheel, hold a docked panel's
+  width, and watch each transmit audio stage.
+- **iPhone and iPad.** Power limits and **AMP** come to the phone with the
+  app's next build. Not yet tried on a real phone or radio.
+<!-- LAST PASS: pulsed tune -->
+- **Hear your transmit audio first.** **TX Audio Check** plays your processed
+  audio without keying the radio, and the CFC window shows your live
+  spectrum. Not yet tried on a real radio or by ear.
 - **Transmit audio controls that reach the air.** The VAX **TX** slider sets
   your level, and the **DEXP** noise gate lowers background noise. Read the
   [upgrade checklist](docs/guides/upgrading-to-2026.12.3.md) before you
@@ -57,7 +74,7 @@ for bug reports and feature requests that need tracking.
 - **Diversity.** **Auto null broadband noise** finds the phase and gain that
   cancel broadband noise, on radios with two synchronized antenna inputs.
 
-Thanks to Joe Torrey (WD5Y), Simo (IU3QEZ), Yurij (EU2AV) and Sigi (DH1KLM).
+Thanks to Joe Torrey (WD5Y), Simo (IU3QEZ), Yuri (EU2AV) and Sigi (DH1KLM).
 
 ## What's new in 2026.12.2
 

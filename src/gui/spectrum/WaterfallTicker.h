@@ -99,6 +99,11 @@ public:
 
     qint64 updatePeriodNs() const { return m_periodNs.load(); }
 
+    // How many ticks may wait for a held main thread: about 2 s of rows.
+    static constexpr qint64 kTickWaitNs = 2'000'000'000;
+    static constexpr std::size_t kMaxTicksHeld = kTickWaitNs / kMinPeriodNs;
+    std::size_t ticksHeld() const { return std::size_t(kTickWaitNs / updatePeriodNs()); }
+
 public slots:
     // Reschedule the timer.  Called from any thread; the internal
     // QMetaObject::invokeMethod hop ensures the start() lands on the

@@ -1436,6 +1436,8 @@ private slots:
     // R-R3-21: Radio > Antenna Setup. Setup > Hardware Config on its
     // Antenna / ALEX tab (the page's first tab when the radio has no ALEX).
     void openAntennaSetup();
+    // Setup > Hardware Config > OC Outputs (a right-click on AMP).
+    void openOcOutputsSetup();
     // R-R3-21: the Diversity dialog, shared by Tools > Diversity, DSP >
     // Diversity and the VFO flag's right-click Diversity entry.
     void openDiversityDialog();

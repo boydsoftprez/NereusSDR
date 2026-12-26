@@ -11,6 +11,7 @@
 #include <QtTest/QtTest>
 #include <QCoreApplication>
 #include <QDate>
+#include <QElapsedTimer>
 #include <QObject>
 #include <QScopeGuard>
 
@@ -24,11 +25,14 @@
 #include "core/PaTelemetryScaling.h"
 #include "core/PureSignal.h"
 #include "core/RadioConnection.h"
+#include "core/TxSliceArbiter.h"
 #include "core/safety/BandPlanGuard.h"
 #include "models/Band.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
+
+#include <utility>
 
 using namespace NereusSDR;
 
@@ -169,6 +173,19 @@ void finishTwentyMeters(Fixture& f, PaGainCalibrationService* s)
     QCOMPARE(s->run().results().at(0).status, PaGainCalibrationRun::BandStatus::Complete);
 }
 
+// A slice on 15 m beside the transmit slice.
+int addSecondSlice(Fixture& f)
+{
+    const int id = f.model.addSlice();
+    if (SliceModel* slice = f.model.sliceById(id)) {
+        slice->setFrequency(21200000.0);
+        slice->setDspMode(DSPMode::USB);
+        pump();
+        return id;
+    }
+    return -1;
+}
+
 } // namespace
 
 class TestPaGainCalibrationService : public QObject {
@@ -307,7 +324,9 @@ private slots:
         s->go();
         pump();
         QVERIFY(f.model.isTune());
-        QCOMPARE(tx.limitTunePowerForBand(Band::Band40m), 100);
+        // The run lifts the limit in use, never the operator's own.
+        QCOMPARE(tx.tunePowerLimit(), 100);
+        QCOMPARE(tx.limitTunePowerForBand(Band::Band40m), 50);
         s->stop();
         QTRY_VERIFY(!f.model.isTune());
 
@@ -714,6 +733,241 @@ private slots:
         pump();
         QVERIFY(f.model.isTune());
         QCOMPARE(f.slice()->frequency(), 5365500.0);
+        s->stop();
+    }
+
+    // Stop All TX, or the transmit slice moving, while TUNE is keying: the
+    // run is over, and Go keys nothing.
+    void endedInsideTheKeyDown_data()
+    {
+        QTest::addColumn<bool>("moveSlice");
+        QTest::addColumn<bool>("bandFinished");
+        QTest::newRow("slice moved, no finished band") << true << false;
+        QTest::newRow("slice moved, a finished band") << true << true;
+        QTest::newRow("Stop All TX, no finished band") << false << false;
+        QTest::newRow("Stop All TX, a finished band") << false << true;
+    }
+    void endedInsideTheKeyDown()
+    {
+        QFETCH(bool, moveSlice);
+        QFETCH(bool, bandFinished);
+        Fixture f;
+        TransmitModel& tx = f.model.transmitModel();
+        SliceModel* slice = f.slice();
+        const double before = slice->frequency();
+        const int other = addSecondSlice(f);
+        QVERIFY(other >= 0);
+        QCOMPARE(f.slice(), slice);
+        tx.setTuneDrivePowerSource(DrivePowerSource::DriveSlider);
+        tx.setTunePowerForBand(Band::Band17m, 30);
+        PaGainCalibrationService* s = f.service();
+        if (bandFinished) {
+            finishTwentyMeters(f, s);
+        } else {
+            QCOMPARE(s->start({Band::Band17m}), QString());
+        }
+        QTRY_VERIFY(!f.model.isTune());
+
+        bool armed = true;
+        QObject::connect(&tx, &TransmitModel::tuneChanged, &f.model, [&](bool on) {
+            if (!on || !std::exchange(armed, false)) {
+                return;
+            }
+            if (moveSlice) {
+                QVERIFY(f.model.txSliceArbiter()->requestHandoff(other));
+            } else {
+                f.model.stopAllTx(QStringLiteral("Stopped at the bench."));
+            }
+        });
+        s->go();
+        QVERIFY(!armed);
+        const State ended = bandFinished ? State::AskKeep : State::Done;
+        QCOMPARE(s->run().state(), ended);
+        QVERIFY(!s->run().message().contains(QStringLiteral("press Go")));
+        QTRY_VERIFY(!f.model.isTune());
+        QTRY_VERIFY(!f.model.moxController()->isMox());
+        QTRY_COMPARE(slice->frequency(), before);
+        QTRY_COMPARE(tx.tuneDrivePowerSource(), DrivePowerSource::DriveSlider);
+        QCOMPARE(tx.tunePowerForBand(Band::Band17m), 30);
+
+        f.conn->mox.clear();
+        s->go();
+        pump();
+        QCOMPARE(s->run().state(), ended);
+        QVERIFY(!f.model.isTune());
+        QVERIFY(!f.conn->mox.contains(true));
+    }
+
+    // Another window changes the calibration profile's gain or the tune
+    // power's source while the run waits: the next Go still keys at the
+    // run's own drive.
+    void everyKeyDownSetsTheDriveAgain_data()
+    {
+        QTest::addColumn<bool>("editGain");
+        QTest::newRow("gain changed") << true;
+        QTest::newRow("power source changed") << false;
+    }
+    void everyKeyDownSetsTheDriveAgain()
+    {
+        QFETCH(bool, editGain);
+        Fixture f;
+        TransmitModel& tx = f.model.transmitModel();
+        PaGainCalibrationService* s = f.service();
+        QCOMPARE(s->start({Band::Band20m}), QString());
+        // A refused Go: the band has its start gain, and the run waits.
+        f.model.moxController()->setMoxCheck([]() {
+            return safety::BandPlanGuard::MoxCheckResult{false, QStringLiteral("Out of band.")};
+        });
+        s->go();
+        pump();
+        QCOMPARE(s->run().state(), State::AwaitSteps);
+        f.model.moxController()->setMoxCheck({});
+
+        const HPSDRModel model = HPSDRModel::ANVELINAPRO3;
+        PaProfile reference(QStringLiteral("reference"), HPSDRModel::FIRST, false);
+        reference.setGainForBand(Band::Band20m, 49.0f);
+        const double expected = tx.computeAudioVolume(reference, Band::Band20m, 10, model);
+        if (editGain) {
+            PaProfile edited = *f.bank()->activeProfile();
+            edited.setGainForBand(Band::Band20m, 45.0f);
+            QVERIFY(f.bank()->saveProfile(f.bank()->activeProfileName(), edited));
+        } else {
+            tx.setTuneDrivePowerSource(DrivePowerSource::DriveSlider);
+        }
+
+        double keyed = -1.0;
+        QObject::connect(&tx, &TransmitModel::audioVolumeChanged, &f.model,
+                         [&](double volume) { keyed = volume; });
+        s->go();
+        pump();
+        QVERIFY(f.model.isTune());
+        QCOMPARE(tx.tuneDrivePowerSource(), DrivePowerSource::TuneSlider);
+        const double drive = tx.computeAudioVolume(*f.bank()->activeProfile(), Band::Band20m,
+                                                   tx.tunePowerForBand(Band::Band20m), model);
+        QVERIFY2(std::abs(drive - expected) < 1e-4,
+                 qPrintable(QStringLiteral("%1 against %2").arg(drive).arg(expected)));
+        if (keyed >= 0.0) {
+            QVERIFY2(std::abs(keyed - expected) < 1e-4,
+                     qPrintable(QStringLiteral("%1 against %2").arg(keyed).arg(expected)));
+        }
+        s->stop();
+    }
+
+    // The operator locks the transmit slice during the run: it still goes
+    // back to its frequency, and stays locked.
+    void aSliceLockedDuringTheRunGoesBack()
+    {
+        Fixture f;
+        SliceModel* slice = f.slice();
+        const double before = slice->frequency();
+        PaGainCalibrationService* s = f.service();
+        QCOMPARE(s->start({Band::Band40m}), QString());
+        s->go();
+        pump();
+        QVERIFY(f.model.isTune());
+        slice->setLocked(true);
+        s->stop();
+        QTRY_COMPARE(slice->frequency(), before);
+        QVERIFY(slice->locked());
+    }
+
+    // Transmit is on another slice and band when the radio is put back:
+    // that band keeps its own Tune limit, and no stored limit has changed.
+    void theTransmitBandInUseKeepsItsOwnTuneLimit()
+    {
+        Fixture f;
+        TransmitModel& tx = f.model.transmitModel();
+        QCOMPARE(f.model.requestPowerLimit(true, Band::Band20m, 60), QString());
+        QCOMPARE(f.model.requestPowerLimit(true, Band::Band40m, 5), QString());
+        QCOMPARE(f.model.requestPowerLimit(true, Band::Band15m, 33), QString());
+        const int other = addSecondSlice(f);
+        QVERIFY(other >= 0);
+        PaGainCalibrationService* s = f.service();
+        QCOMPARE(s->start({Band::Band40m}), QString());
+        QVERIFY(f.model.txSliceArbiter()->requestHandoff(other));
+        QTRY_COMPARE(tx.tunePowerLimit(), 33);
+        s->stopFor(QStringLiteral("Stopped: Shack MacBook took the transmitter."));
+        QVERIFY(!s->holdsTuneSettings());
+        QCOMPARE(tx.tunePowerLimit(), 33);
+        QCOMPARE(tx.limitTunePowerForBand(Band::Band20m), 60);
+        QCOMPARE(tx.limitTunePowerForBand(Band::Band40m), 5);
+        QCOMPARE(tx.limitTunePowerForBand(Band::Band15m), 33);
+    }
+
+    // The link of the device that started the run drops out, for a moment or
+    // for longer: its transmit is held silent, so the missing power says
+    // nothing about the PA and the drive is never raised for it.
+    void aHeldRemoteTransmitEndsTheRunWithItsOwnReason_data()
+    {
+        QTest::addColumn<bool>("brief");
+        QTest::newRow("held") << false;
+        QTest::newRow("held between two meter checks") << true;
+    }
+    void aHeldRemoteTransmitEndsTheRunWithItsOwnReason()
+    {
+        QFETCH(bool, brief);
+        Fixture f;
+        PaGainCalibrationService* s = f.service();
+        PaGainCalibrationRun::Timings timings = slowTimings();
+        timings.capMs = 60;
+        s->setTimingsForTest(timings);
+        QCOMPARE(s->start({Band::Band20m}), QString());
+        f.conn->mox.clear();
+        s->go();
+        QVERIFY(f.model.isTune());
+        f.model.setRemoteRfHold(TxChannel::RfHold::Link, true);
+        if (brief) {
+            f.model.setRemoteRfHold(TxChannel::RfHold::Link, false);
+        }
+        QElapsedTimer waited;
+        waited.start();
+        while (s->run().isActive() && waited.elapsed() < 3000) {
+            f.model.handlePaTelemetryForTest(0, 0, 0, 0, 0, 0);
+            QTest::qWait(5);
+        }
+        QVERIFY(!s->run().isActive());
+        QVERIFY2(s->run().message().contains(QStringLiteral("connection")),
+                 qPrintable(s->run().message()));
+        QTRY_VERIFY(!f.model.isTune());
+        QCOMPARE(f.conn->mox.count(true), 1);
+    }
+
+    // The run judges SWR from the power as measured, as SWR protection does,
+    // not from the forward power corrected by the watt meter's table.
+    void swrIsWorkedOutBeforeTheMeterCorrection()
+    {
+        Fixture f;
+        const auto rawFor = [](double watts) {
+            quint16 raw = 0;
+            while (raw < 4095 && scaleFwdPowerWatts(HPSDRModel::ANVELINAPRO3, raw) < watts) {
+                ++raw;
+            }
+            return raw;
+        };
+        const quint16 forward = rawFor(8.0);
+        const quint16 reflected = 300;
+        CalibrationController& meter = f.model.calibrationControllerMutable();
+        meter.setPaCalProfile(PaCalProfile::defaults(PaCalBoardClass::Anan100));
+        f.model.handlePaTelemetryForTest(forward, reflected, 0, 0, 0, 0);
+        const double swr = PaGainCalibrationRun::swrFrom(
+            f.model.radioStatus().forwardPowerWatts(),
+            f.model.radioStatus().reflectedPowerWatts());
+        QVERIFY2(swr > 1.05 && swr < 2.0, qPrintable(QString::number(swr)));
+        // The meter now shows twice the measured forward power.
+        PaCalProfile doubled = PaCalProfile::defaults(PaCalBoardClass::Anan100);
+        for (float& watts : doubled.watts) {
+            watts /= 2.0f;
+        }
+        meter.setPaCalProfile(doubled);
+
+        PaGainCalibrationService* s = f.service();
+        QCOMPARE(s->start({Band::Band20m}), QString());
+        s->go();
+        pump();
+        f.model.handlePaTelemetryForTest(forward, reflected, 0, 0, 0, 0);
+        QTRY_VERIFY(s->run().liveForwardWatts() > 15.0);
+        QVERIFY2(std::abs(s->run().liveSwr() - swr) < 0.001,
+                 qPrintable(QStringLiteral("%1 against %2").arg(s->run().liveSwr()).arg(swr)));
         s->stop();
     }
 };

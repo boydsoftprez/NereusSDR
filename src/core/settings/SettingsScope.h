@@ -124,6 +124,11 @@ bool isCoreOwnedIdentitySettingsKey(QStringView key);
 // Hidden, MuteList, MentionsSeenMs), which change only through the
 // roundtable.* verbs.
 bool isCoreOwnedRoundtableSettingsKey(QStringView key);
+
+/// hardware/<mac>/oc/amp/on, the AMP button: a window switches it with
+/// setOutputAmp, so the Core can refuse it on the air and for a device
+/// without transmit.
+bool isCoreOwnedAmpSettingsKey(QStringView key);
 // The reason a raw write or remove of a model-owned key is refused, in the
 // operator's words.
 QString modelOwnedSettingsRefusal(QStringView key);

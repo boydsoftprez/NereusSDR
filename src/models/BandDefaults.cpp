@@ -34,6 +34,8 @@
 //                 AI-assisted via Anthropic Claude Code.
 //   2026-11-05 - bandMiddleHz, for the band stack.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - outputPinBandFromFrequency, for the output pins.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 //=================================================================
@@ -141,6 +143,19 @@ Band bandGridBandFromFrequency(double hz)
     //   if (freq >= low && freq <= high) - the first row that holds it.
     for (const SwlRange& range : kSwlRanges) {
         if (hz >= range.lowHz && hz <= range.highHz) { return range.band; }
+    }
+    return Band::GEN;
+}
+
+Band outputPinBandFromFrequency(double hz)
+{
+    const Band band = bandFromFrequency(hz);
+    if (band != Band::GEN) { return band; }
+    // From Thetis clsBandStackManager.cs:1007 [v2.10.3.15], which
+    // console.cs:29101 BandByFreq hands to Penny.cs UpdateExtCtrl:
+    //   (frequency >= item.low && frequency < item.high)
+    for (const SwlRange& range : kSwlRanges) {
+        if (hz >= range.lowHz && hz < range.highHz) { return range.band; }
     }
     return Band::GEN;
 }

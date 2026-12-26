@@ -67,6 +67,8 @@ warren@wpratt.com
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - setTunePulse: pulsed TUNE (Thetis console.cs SetupTunePulse).
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-04 — Acknowledge PS3 calibration reset before AutoAtt changes,
 //                 with causal TX status and cancellation drain. J.J. Boyd
 //                 (KG4VCF), with OpenAI Codex assistance.
@@ -822,6 +824,15 @@ public:
     void setTuneTone(bool on,
                      double freqHz   = 0.0,
                      double magnitude = kMaxToneMag);
+
+    // Pulsed TUNE: the gen1 pulse generator in place of the steady tone, with
+    // the same TXA mode and bandpass. `onFraction` is the full-on part of
+    // each period; the two ramps of `rampSeconds` come on top of it. End it
+    // with setTuneTone(false). setPostGenToneMag sets its magnitude too.
+    //
+    // From Thetis console.cs:30210-30235 [v2.10.3.15] SetupTunePulse.
+    void setTunePulse(double freqHz, double magnitude, int pulsesPerSecond,
+                      double onFraction, double rampSeconds);
 
     // ── TX I/Q production loop (3M-1a G.1) ──────────────────────────────────
     //

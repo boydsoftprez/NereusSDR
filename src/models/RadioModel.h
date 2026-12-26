@@ -12,6 +12,15 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - paMeasuredForwardWatts, paMeasuredReflectedWatts; driveTxBand
+//                 is public. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
+//   2026-12-25 - Pulsed TUNE (Thetis SetupTunePulse): the option when TUNE
+//                 starts, and SWR protection on the pulse's readings alone.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - The Anvelina's DX outputs sent (dxOutputsByte), and the AMP
+//                button (requestOutputAmp, outputAmpOn). J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - Power limits for each band: requestPowerLimit and why not.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - The PA gain calibration ends with Stop All TX and with any
@@ -1113,6 +1122,7 @@
 #include "core/StationNetwork.h"  // StationBind (R-R3-22 station listeners)
 #include "core/StationAccessoryAdmission.h"
 #include "core/SkuUiProfile.h"  // issue #257 — setLastBandForTest passes the SKU into refreshAntennasFromAlex
+#include "core/safety/PulsedTuneSampleGate.h"
 #include "core/safety/SwrProtectionController.h"
 #include "core/safety/TxInhibitMonitor.h"
 #include "core/safety/BandPlanGuard.h"
@@ -1148,6 +1158,7 @@ class QTimer;   // Core speaker's delay readout (native audio plan Task 21)
 #include <algorithm>  // std::clamp (used by computeWireDriveForTest)
 #include "core/session/RemoteMicSource.h"
 #include <atomic>     // AM Mod Monitor flags
+#include <chrono>     // the PTT levels' clock
 #include <array>      // std::array (HL2 temp averaging ring)
 #include <functional> // R-R3-21 DSP > Options apply observer (test seam)
 #include <vector>
@@ -1461,6 +1472,17 @@ class NEREUS_CORE_EXPORT RadioModel : public QObject, public RotorCommandSink {
     // window only, and only to a peer that declared paGainCalibration.
     // Declared last so every earlier property keeps its wire ordinal.
     Q_PROPERTY(QString paGainCalibration READ paGainCalibration NOTIFY paGainCalStateChanged)
+    // The Anvelina PRO III's DX byte the Core's connection last sent (bit 1
+    // DX OUT 7 to bit 4 DX OUT 10), or -1 with none (outputPinsVersion 1).
+    // Core to window only, and only to a peer that declared outputPins.
+    // Declared last so every earlier property keeps its wire ordinal.
+    Q_PROPERTY(int dxOutputsByte READ dxOutputsByte NOTIFY bandOutputsChanged)
+    // The AMP button (OcMatrix::ampOn) and whether any output pin is ticked
+    // for an amplifier (outputPinsVersion 1). Core to window only, and only
+    // to a peer that declared outputPins. Declared last so every earlier
+    // property keeps its wire ordinal.
+    Q_PROPERTY(bool outputAmpInUse READ outputAmpInUse NOTIFY outputAmpChanged)
+    Q_PROPERTY(bool outputAmpOn READ outputAmpOn NOTIFY outputAmpChanged)
 
 
 public:
@@ -2489,6 +2511,11 @@ public:
     // Test seam: the production HL2 options -> connection push, for a test
     // that injects a connection.
     void wireHl2OptionsForTest() { connectHl2OptionsToConnection(); }
+
+    // The Anvelina's DX outputs (see the Q_PROPERTY).
+    int dxOutputsByte() const noexcept { return m_dxOutputsByte; }
+    // Test seam: stands in for the connection's report (local role).
+    void reportDxOutputsForTest(int bits) { setDxOutputsByte(bits); }
 
     // The Alex-1 low-pass filter bits the Core's connection selected (see
     // the Q_PROPERTY), or -1 before any.
@@ -5121,6 +5148,18 @@ public:
     /// are taken while the radio is on the air, as the local controls are;
     /// otherwise they wait for it to stop, as before.
     bool setTunePowerForTxBandForStation(int watts, QString* reason, bool takenOnAir = false);
+    // The AMP button: lets the output pins ticked for an amplifier in Setup >
+    // OC Outputs switch (OcMatrix::ampOn). The operator's own choice, saved
+    // for the radio: nothing else turns it on, and only unticking the last
+    // amp pin turns it off, as in Thetis. It never keys and changes no
+    // drive. requestOutputAmp switches it, here or on the Core; it returns
+    // why not, or empty. A refusal the Core sends later arrives as
+    // outputAmpRefused.
+    bool outputAmpInUse() const { return m_outputAmpInUse; }
+    bool outputAmpOn() const { return m_outputAmpOn; }
+    QString requestOutputAmp(bool on);
+    // Why it cannot be switched now; empty when it can.
+    QString outputAmpUnavailableReason() const;
     // Power limits: the most the RF Power slider (`tune` false) or the Tune
     // slider (`tune` true) can send on each band, 0 to 100, 100 off. They
     // only lower power. Read them with TransmitModel::limitPowerForBand and
@@ -5137,6 +5176,11 @@ public:
     QString setPowerLimitForStation(bool tune, Band band, int watts, bool takenOnAir);
     // Remote window: the Core's powerLimitsVersion; -1 with no Core.
     void setStationPowerLimitsVersion(int version);
+    // Why this window cannot set pulsed TUNE; empty when it can. The settings
+    // are TransmitModel's pulsedTune properties.
+    QString pulsedTuneUnavailableReason() const;
+    // Remote window: the Core's pulsedTuneVersion; -1 with no Core.
+    void setStationPulsedTuneVersion(int version);
     // R-R3-49 (parity Task 3, transmitSettingsVersion 3): a window's TX
     // profile combos and Setup > Audio > TX Profile. Select applies the
     // profile as the local combo does; save stores the Core's current
@@ -5417,6 +5461,13 @@ public:
     void closePaGainCalibrationForTest();
     // A count that changes on every PA telemetry sample, transmitting or not.
     quint64 paTelemetrySampleCount() const { return m_paTelemetrySamples; }
+    // The latest forward and reflected watts before the operator's watt meter
+    // corrections, the pair SWR protection reads; 0 while not transmitting.
+    double paMeasuredForwardWatts() const { return m_paMeasuredForwardWatts; }
+    double paMeasuredReflectedWatts() const { return m_paMeasuredReflectedWatts; }
+    // m_txBand once known, else transmitSliceBand(): the band the drive math
+    // reads and saves PWR to (Thetis _tx_band).
+    Band driveTxBand() const;
     // Zero beat, Thetis btnZeroBeat_Click (console.cs:36095-36182
     // [v2.10.3.15]) on one slice (-1: the active slice). Available always
     // locally, in a remote window when its Core offers zeroBeat. Empty when
@@ -5477,10 +5528,16 @@ signals:
     void paGainCalibrationAvailabilityChanged();
     // powerLimitUnavailableReason() may have changed.
     void powerLimitAvailabilityChanged();
+    // pulsedTuneUnavailableReason() may have changed.
+    void pulsedTuneAvailabilityChanged();
     // Remote window: the Core answered the last limit request this window
     // sent; and it refused one, with its reason.
     void powerLimitRequestsAnswered();
     void powerLimitRefused(const QString& reason);
+    /// The AMP button, its amp pins or whether it can be switched changed.
+    void outputAmpChanged();
+    /// Remote window: the Core did not switch it.
+    void outputAmpRefused(const QString& reason);
     // Remote window: the Core refused a start this window sent.
     void levelCalibrationRefused(const QString& reason);
     // Remote window: the Core refused a zero beat this window sent.
@@ -5842,6 +5899,12 @@ public:
     // The production frame tick and meter hook, for a test that injects a
     // connection.
     void wireFrameAndMeterForwardsForTest() { wireFrameAndMeterForwards(); }
+    // pttClock: a clock the test sets, for how long a PTT level has waited.
+    void wireRadioStatusForwardsForTest(
+        std::chrono::steady_clock::time_point (*pttClock)() = &std::chrono::steady_clock::now)
+    {
+        wireRadioStatusForwards(pttClock);
+    }
     void injectConnectionForTest(RadioConnection* conn) {
         m_connection = conn;
         syncTransmitCutTargets();
@@ -7745,9 +7808,6 @@ private:
     // loads the new band's stored power into PWR. `initializing` is the
     // connect-time call after the per-band store loads. Local role only.
     void applyTransmitBand(Band band, bool initializing);
-    // m_txBand once known, else transmitSliceBand(): the band the drive math
-    // reads and saves PWR to (Thetis _tx_band).
-    Band driveTxBand() const;
     // The first-MOX audioVolume seed: PWR's drive, pushed once the TxChannel
     // exists so the first key is not silent (txSetup in connectToRadio).
     void seedInitialAudioVolume();
@@ -7829,6 +7889,12 @@ private:
     // main thread only what something there needs. Part of
     // wireConnectionSignals.
     void wireFrameAndMeterForwards();
+    // What the connection reports once per packet or status frame and the
+    // main thread acts on: the PureSignal feedback pair, the PA readings and
+    // the radio's PTT level. Part of wireConnectionSignals.
+    // pttClock times the waiting PTT levels (LevelBacklog::Clock).
+    void wireRadioStatusForwards(
+        std::chrono::steady_clock::time_point (*pttClock)() = &std::chrono::steady_clock::now);
     /// Wire one slice's property changes to its OWN WDSP channel and to the
     /// radio. Call for every slice, not just the active one: this used to
     /// read m_activeSlice and run once, leaving 65 per-slice DSP handlers
@@ -8065,6 +8131,10 @@ private:
     void connectHl2OptionsToConnection();
     void onBandOutputsComposed(quint8 ocByte, int band, bool keyed);
     void onAlexLpfBitsComposed(quint8 bits);
+    void setDxOutputsByte(int bits);
+    // Reads the two properties again from the OC table (local role), and
+    // turns the button off once no pin is ticked for an amplifier.
+    void syncOutputAmp();
     void resetBandOutputs();
 
     // Issue #177 — deferred completion of the TUN-off path.
@@ -8083,6 +8153,14 @@ private:
     // chained off MoxController::rxReady, so the same total ~130 ms gap
     // separates the user's click from gen1 going off.
     void completeTuneOff();
+    // Pulsed TUNE. Whether a TUNE starting now pulses: the option is on, its
+    // pulse fits (else Setup's line says TUNE is steady), and no PA gain
+    // calibration holds the tune settings: that reads a steady carrier.
+    // The one place that decides it.
+    bool tuneShouldPulse() const;
+    // Puts the tone for this TUNE on, steady or pulsed.
+    void startTuneTone(double signedFreqHz, double magnitude);
+    void endTunePulsing();
 
     // Task 7 fix wave, I2: pushes TX inhibit (TxInhibitMonitor) and the PA
     // trip (paTripped()) into MoxController, whose gates refuse every key
@@ -8973,6 +9051,8 @@ private:
     // SwrProtectionController and TxInhibitMonitor are QObject children
     // (parent=this); BandPlanGuard is a plain value class.
     safety::SwrProtectionController m_swrProt{this};
+    // Picks the PA readings a pulsed TUNE took with its pulse on.
+    safety::PulsedTuneSampleGate m_pulsedTuneGate;
     safety::TxInhibitMonitor        m_txInhibit{this};
     safety::BandPlanGuard           m_bandPlan;
 
@@ -9622,6 +9702,12 @@ private:
     int m_hl2NoPinsSliceId{-1};
     // alexLpfBits(): -1 until the connection (or the Core) reports one.
     int m_alexLpfBits{-1};
+    // dxOutputsByte(): -1 until the connection (or the Core) reports one.
+    int m_dxOutputsByte{-1};
+    // outputAmpInUse() and outputAmpOn(): the OC table's, or the Core's.
+    bool m_outputAmpInUse{false};
+    bool m_outputAmpOn{false};
+    QSet<quint32> m_outputAmpCommandIds;
     // Level Cal: the Core's run (local role), created on first use.
     class LevelCalibrationService* levelCalibrationService();
     class LevelCalibrationService* m_levelCalService{nullptr};
@@ -9636,6 +9722,8 @@ private:
     int m_stationPaGainCalVersion{-1};
     // The Core's powerLimitsVersion; -1 until a Core has said.
     int m_stationPowerLimitsVersion{-1};
+    // The Core's pulsedTuneVersion; -1 until a Core has said.
+    int m_stationPulsedTuneVersion{-1};
     QSet<quint32> m_powerLimitCommandIds;
     bool m_stationPaGainCalMine{false};
     quint32 m_paGainCalStartCommandId{0};
@@ -10642,6 +10730,8 @@ private:
     // The watt meter correction the last raw reading was announced with.
     double m_paRawWattCorrection{1.0};
     quint64 m_paTelemetrySamples{0};
+    double m_paMeasuredForwardWatts{0.0};
+    double m_paMeasuredReflectedWatts{0.0};
     int m_stationDspAssetVersion{0};
     qint64 m_dspOptionsLastApplyMs{0};
     bool m_stationRadioChangeUnderway{false};

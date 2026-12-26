@@ -9,6 +9,7 @@
 //   2026-12-25: startPaGainCalibration and paGainCalibration.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25: setPowerLimit.
+//   2026-12-25: setOutputAmp.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-07  Simo / IU3QEZ       Zero beat: the zeroBeat verb
 //                                    (zeroBeatVersion 1), a slice verb.
@@ -1338,6 +1339,9 @@ const QList<CommandVerbSpec>& SessionCommandDispatcher::verbSpecs()
         // Power limits: one band's RF Power or Tune limit.
         {"setPowerLimit", {arg("slider", kUtf8), arg("band", kUtf8), arg("watts", kInt)},
          "powerLimitsVersion", 1, kRadioIdentitySessionProtocolMinor},
+        // The AMP button: the output pins ticked for an amplifier.
+        {"setOutputAmp", {arg("on", kBool)}, "outputPinsVersion", 1,
+         kRadioIdentitySessionProtocolMinor},
         // Zero beat: Thetis's zero beat on one slice, run by the Core.
         {"zeroBeat", {arg("sliceId", kInt)}, "zeroBeatVersion", 1,
          kRadioIdentitySessionProtocolMinor},
@@ -2087,6 +2091,8 @@ void SessionCommandDispatcher::dispatch(const SessionMessage& invoke)
         handlePaGainCalibration(invoke);
     } else if (invoke.commandVerb == "setPowerLimit") {
         handleSetPowerLimit(invoke);
+    } else if (invoke.commandVerb == "setOutputAmp") {
+        handleSetOutputAmp(invoke);
     } else if (invoke.commandVerb == "zeroBeat") {
         handleZeroBeat(invoke);
     } else if (invoke.commandVerb == "dsp.filterResponse") {
@@ -4926,6 +4932,27 @@ void SessionCommandDispatcher::handleSetPowerLimit(const SessionMessage& invoke)
     if (reason.isEmpty()) {
         m_radioModel->requestSettingsSave();
     }
+    emitResult(verb, invoke.commandId, reason.isEmpty(), reason, {});
+}
+
+// The AMP button (outputPinsVersion 1): the output pins ticked for an
+// amplifier may switch, or not. Refused while the radio is on the air and
+// with no pin ticked; StationServer has asked for transmit permission. It
+// changes no drive and keys nothing.
+void SessionCommandDispatcher::handleSetOutputAmp(const SessionMessage& invoke)
+{
+    const QByteArray& verb = invoke.commandVerb;
+    QVariant on;
+    if (!hasExactlyArguments(invoke.arguments, { "on" })
+        || !findArgument(invoke.arguments, "on", &on) || on.typeId() != QMetaType::Bool) {
+        emitResult(verb, invoke.commandId, false,
+                   QStringLiteral("The Core could not read this request."), {});
+        return;
+    }
+    if (refusedForTheHolder(verb, invoke.commandId)) {
+        return;
+    }
+    const QString reason = m_radioModel->requestOutputAmp(on.toBool());
     emitResult(verb, invoke.commandId, reason.isEmpty(), reason, {});
 }
 

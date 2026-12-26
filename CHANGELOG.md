@@ -2,18 +2,46 @@
 
 ## [Unreleased]
 
+Update the desktop and Core together. See the
+[upgrade checklist](https://github.com/boydsoftprez/NereusSDR/blob/v2026.12.3/docs/guides/upgrading-to-2026.12.3.md)
+before your first transmission. The phone app updates separately through
+[TestFlight](https://testflight.apple.com/join/61K3p3xn).
+
+**Check your SWL tab.** Output pins ticked on the **SWL** tab of **Setup >
+Hardware Config > OC Outputs** now switch on the shortwave bands. If an
+amplifier or a filter is wired to them, check those ticks before you use it. A
+Hermes Lite 2 with the **N2ADR** filter on now switches pin 7 on shortwave
+receive.
+
+**Not yet tried on real hardware.** PA Gain Calibration has run only against a
+simulated radio. The HF-Auto buttons have not been tried on a real tuner, or
+the serial port foot switch on a real port. Pulsed tune has not been keyed
+into a dummy load or an antenna. **AMP**, DX OUT 7 to 10 following the band,
+the shortwave output pins, the frozen window fix, the rule for old PTT presses
+and the new controls on the phone have not been tried on a radio either. TX
+Audio Check has not been tried on a real radio or by ear, nor the CFC spectrum
+on a radio.
+
 ### WDSP 2.2.0
 
 - Choose Voice Standard, Voice Premium, CW Standard or CW Premium in NNR.
   Each receiver remembers one choice for CWU and CWL and one for other modes.
   Voice Standard remains the default. Existing choices and voice model files carry over.
-- With a synchronized diversity pair running, the station desktop or the
-  paired desktop controlling the slice can use **Auto null broadband noise**
+- With a synchronized diversity pair running, the desktop that runs the radio
+  or the paired desktop controlling the slice can use **Auto null broadband noise**
   in Tools → Diversity. The dialog shows acquisition and lock status.
   Switch it off to resume the saved manual phase and gain. The ANAN-G2E
   has a single ADC and cannot run this mode.
 - The PureSignal applet and bench show when low TX peaks are holding up
   recalibration. The existing correction stays applied.
+- **NNR on 64-bit Arm Linux**, including a Raspberry Pi, runs the models with
+  tuned code that takes less processor time than WDSP's own and produces the
+  same audio. In our tests a Raspberry Pi 4 kept up with Voice Premium on one
+  receiver. CW Premium has very little headroom there.
+- **Fixed:** shutting down the DSP, or PureSignal's correction with it, could
+  touch a part that had never started or had already stopped. A damaged filter
+  cache is now thrown away instead of half loaded. Thanks to Joe Torrey
+  (WD5Y).
 
 ### Receive
 
@@ -42,33 +70,53 @@
   Thanks to Simo (IU3QEZ).
 - **Fixed:** the peak filter could turn unstable when its center was below
   about 507 Hz. Thanks to Simo (IU3QEZ).
+- **Fixed:** in CW, the **Filter passband** pane and **Filter Display** drew
+  the passband one CW pitch away from the signal you heard. Both are now drawn
+  around your dial frequency, as on the panadapter. Thanks to Simo (IU3QEZ).
+- **Fixed:** with Extended View on, when **B** switched to a narrower band the
+  old display width could briefly bypass the Alex filter. Thanks to Sigi
+  (DH1KLM).
 
 ### Transmit
 
 - **TX Audio Check now plays your processed audio**, so you can hear your
   equalizer, CFC and compressor without transmitting. It is in the parametric
   view of the TX equalizer. It plays at the monitor volume on the monitor's
-  output, whether or not **MON** is on. Transmit is blocked while it runs, and
-  a key pressed during it tells you how to turn it off. It needs VOX off, and
-  it stops when you close the window or disconnect. Thanks to Joe Torrey
-  (WD5Y).
+  output, whether or not **MON** is on, so use headphones. It never keys the
+  radio. Transmit is blocked while it runs, so what you are listening to cannot
+  go on the air, and a key pressed during it tells you how to turn it off. A
+  microphone button still held when you turn it off then keys. It needs VOX
+  off, stops when you close the window or disconnect, and works only on the
+  computer that runs the radio. It has not been tried on a real radio or by
+  ear. Thanks to Joe Torrey (WD5Y).
 - **The CFC window can show your live transmit spectrum** behind both curves,
   with peak hold and a floor, as the TX equalizer does. It works from a remote
-  window too, once its Core is updated. Thanks to Joe Torrey (WD5Y).
+  window too, once its Core is updated. It has not been tried on a radio.
+  Thanks to Joe Torrey (WD5Y).
 - **Watt Meter Correction by Band** in **Setup > PA > Watt Meter** sets what
   the watts shown are multiplied by on each band, 160 to 6 m, from 0.50 to
   2.00. The Anvelina PRO III reads high on the low bands and now starts with
   0.91 on 160 m, 0.92 on 80 m and 0.96 on 40 m; every other radio starts with
-  1.00. The method and the values are Yurij's (EU2AV). SWR and the power you
+  1.00. The method and the values are Yuri's (EU2AV). SWR and the power you
   transmit do not change. If you had already changed the calibration points on
   that page, every band stays at 1.00 until you change it or press **Reset to
   defaults**.
-- **Limit the power on each band.** Right-click the **RF Power** or **Tune**
-  slider and choose **Limit** to set the most it can send on the band you are
-  on. A red mark on the slider shows where the limit is. **Setup > Transmit >
+- **Limit the power on each band.** Right-click the **RF Power** or **Tune
+  Pwr** slider and choose **Limit** to set the most it can send on the band you
+  are on. A red mark on the slider shows where the limit is. **Setup > Transmit >
   Power** lists both limits for every band. A limit only lowers power, and
   every band starts with none. A remote window sets the Core's limits; an
   older Core needs an update first.
+<!-- LAST PASS: pulsed tune -->
+
+- **Pulsed tune.** Turn it on in Setup > Transmit > Power and **TUNE** sends
+  short pulses instead of a steady carrier, which keeps the average power, and
+  the heat, down while you adjust an amplifier or a tuner. The power in each
+  pulse is your tune power, under the same limit for the band. Choose the
+  pulses per second, the on time and the ramp; Setup says whether they fit, and
+  TUNE stays steady when they do not. The button reads **PULSING...** while it
+  runs. It starts off. PA Gain Calibration always uses a steady carrier. A
+  remote window sets it once its Core is updated.
 - The **TX** gain slider on the VAX panel now sets the level of the audio you
   transmit from VAX. It did nothing before. If yours was saved below 100%,
   you will see less drive after this update. Raise the slider to get it
@@ -88,13 +136,15 @@
   on a band keys the 10 W to 90 W steps, starting low, and the second keys Max
   Power. Each step has its own power limit, and the run unkeys and stops on
   high SWR, too much power, no power, or power that disappears. The results go
-  into a new profile, never the one you started from. Thanks to Simo (IU3QEZ).
+  into a new profile, never the one you started from. **It has not yet been run
+  on a real radio.** Thanks to Simo (IU3QEZ).
 - Run **PA Gain Calibration** from a remote window that may transmit. The Core
   does the work and stops, unkeys and puts everything back if that window goes
   away, loses permission, or another device takes transmit. It needs an
   updated Core. Pressing MOX, TUNE, PTT or a key also ends the run without
   transmitting. Before it starts, it names the antenna port that needs the
-  dummy load.
+  dummy load. Esc stops it from any NereusSDR window. While it runs, the
+  **Tune Pwr** number is the power in use.
 - **Copy Bands** on the same page copies the bands you choose from another PA
   profile into the active one. Thanks to Simo (IU3QEZ).
 - The old **Auto-Calibrate** box on that page is gone. While ticked, it saved
@@ -143,6 +193,26 @@
   what it is before it connects, from the Connect button or by itself at
   startup. Radios saved this way before are put right the same way. If the
   radio does not answer, a message says so. Thanks to Joe Torrey (WD5Y).
+- **DX OUT 7 to 10 can follow the band** on an Anvelina PRO III. In **Setup >
+  Hardware Config > OC Outputs** choose **Follow the band**, then tick the
+  bands each output is on for, separately for receive and transmit, beside
+  pins 1 to 7. They start as **Switch by hand**, as before, and changing the
+  choice keeps your switches and your ticks. A remote window needs an updated
+  Core. Thanks to Joe Torrey (WD5Y) and Yurij (EU2AV).
+- **AMP**, a new button beside **TUNE** on the transmit panel, decides whether
+  the output pins you use to key an amplifier may switch. Tick those pins
+  under **Amp pins** in **Setup > Hardware Config > OC Outputs**, for receive
+  and transmit. Until you tick one, the button is grayed out and nothing
+  changes. It starts off, and only you turn it on: TUNE never changes it. It
+  waits while you transmit. It works on amplifiers keyed from an
+  open-collector pin, not from the PTT output jack or the network. A remote
+  window needs an updated Core. Thanks to Joe Torrey (WD5Y).
+- **Fixed:** output pins ticked on the **SWL** tab of **Setup > Hardware
+  Config > OC Outputs** now switch on the shortwave bands, 120 m to 11 m. They
+  did nothing before. If an amplifier or a filter is wired to these pins,
+  check the ticks on the SWL tab before you use it. On a Hermes Lite 2 with
+  the N2ADR filter board, the board's broadcast filter (pin 7) now comes on
+  for shortwave reception.
 - If your radio is still starting up when NereusSDR opens, auto-connect
   keeps trying for 60 seconds and says it is waiting. It used to give up
   after one try. **Stop waiting**, **Disconnect** or connecting to something
@@ -151,6 +221,11 @@
   reports, instead of the name of its board. A radio you added by address
   and the same radio found on the network are one row, with your name and
   settings. Thanks to Joe Torrey (WD5Y).
+- **Fixed:** the window no longer freezes for good after the computer was slow
+  while the TCI server was on.
+- If the window freezes for more than a quarter of a second, a press of the
+  radio's own PTT that is already over no longer keys. After a long pause, the
+  waterfall jumps over the missed time instead of replaying it.
 
 ### Panadapter and containers
 
@@ -186,6 +261,12 @@
 - A **slider you cannot use** has a gray handle, like other grayed out
   controls. It looked the same as a live one.
 - A **drop-down you cannot use** is gray too, everywhere in the app.
+- **Fixed:** a panel docked in the workspace could resize its neighbors and
+  scramble their meters. Thanks to Joe Torrey (WD5Y).
+- **Fixed:** a signal just above S9 could read **S9+0**. It now reads **S9**.
+  Thanks to Joe Torrey (WD5Y).
+- The waterfall takes less processor time to color each line. It looks the
+  same. Thanks to Joe Torrey (WD5Y).
 
 ### Meters and tuners
 

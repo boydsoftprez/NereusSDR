@@ -315,6 +315,7 @@
 #include "gui/setup/hardware/Hl2OptionsTab.h"
 #include "gui/setup/TransmitSetupPages.h"
 #include "gui/setup/hardware/AntennaAlexAntennaControlTab.h"
+#include "gui/setup/hardware/OcAmpPins.h"
 #include "core/accessories/AlexAntennaFacade.h"
 #include "models/TransmitModel.h"
 #include "gui/widgets/MeterSlider.h"
@@ -3124,11 +3125,16 @@ private slots:
             }
             return nullptr;
         };
-        for (const QString& title : {QStringLiteral("External PA control")}) {
-            QGroupBox* box = group(title);
-            QVERIFY2(box != nullptr, qPrintable(title));
-            QVERIFY2(!box->isEnabled(), qPrintable(title));
-            QCOMPARE(box->toolTip(), transmitReason);
+        // The amp pins wait for a Core that takes them (outputPinsVersion 1),
+        // which this window's does not; tst_output_pins covers one that does.
+        const QList<OcAmpPins*> ampPins = hardware->findChildren<OcAmpPins*>();
+        QCOMPARE(ampPins.size(), 2);
+        for (OcAmpPins* pins : ampPins) {
+            for (const bool tx : {false, true}) {
+                QVERIFY(!pins->boxForTest(0, tx)->isEnabled());
+                QCOMPARE(pins->boxForTest(0, tx)->toolTip(),
+                         IStationLink::outputAmpUnavailableReason());
+            }
         }
         // Parity Task 13: the OC transmit pins, pin actions and transmit
         // calibration follow whether the Core takes them
@@ -3301,7 +3307,6 @@ private slots:
             {"FM", "FM transmit group", named("fmTxGroup")},
             {"Hardware Config", "antenna conflict policy", named("antennaConflictPolicyGroup")},
             {"Hardware Config", "OC hot switching", named("ocAllowHotSwitching")},
-            {"Hardware Config", "OC external PA", named("ocExternalPaGroup")},
             {"Hardware Config", "OC VHF tab", tab("VHF")},
         };
         if (!hl2) {

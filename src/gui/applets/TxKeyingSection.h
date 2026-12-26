@@ -14,6 +14,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - AMP, beside TUNE: the output pins ticked for an amplifier
+//                 (RadioModel::requestOutputAmp). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-11-16 - VOICE, the third button in the TUNE / MOX row (the voice
 //                 keyer, recording plan Task 12; VoiceButton drives it).
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -126,6 +129,9 @@ public:
     explicit TxKeyingSection(QWidget* parent, int rowSpacing, const QMargins& outerMargins);
 
     QPushButton* tuneButton() const { return m_tuneBtn; }
+    // AMP: lets the output pins ticked for an amplifier switch. The applet
+    // shows its state and its reason (TxApplet::syncAmpButtons).
+    QPushButton* ampButton() const { return m_ampBtn; }
     QPushButton* moxButton() const { return m_moxBtn; }
     // Recording plan Task 12: VOICE, the voice keyer's button, after MOX.
     // VoiceButton gives it its look and its box.
@@ -164,6 +170,7 @@ private:
     SectionParts m_parts{this};
 
     QPushButton* m_tuneBtn = nullptr;
+    QPushButton* m_ampBtn = nullptr;
     QPushButton* m_moxBtn = nullptr;
     QPushButton* m_voiceBtn = nullptr;
     QLabel*      m_holderLabel = nullptr;

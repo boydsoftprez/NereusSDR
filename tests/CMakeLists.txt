@@ -684,6 +684,9 @@ if(TARGET wdsp_static)
         fakes/P1FakeRadio.cpp
         fakes/ConnectableRadioModel.cpp
         EXTRA_LABELS core REALTIME)
+    # Pulsed TUNE on a real TX channel: the pulse's rate, on time and ramp,
+    # nothing after it stops, and an unchanged steady TUNE. No wall clock.
+    nereus_add_test(tst_tune_pulse_envelope EXTRA_LABELS core)
     if(NOT WIN32)
         # R-R3-41: linux_port.c's thread-start hook fires once per channel
         # worker and flush thread, on that thread, with its kind and channel.
@@ -2847,6 +2850,16 @@ target_compile_definitions(tst_usb_bcd_output PRIVATE NEREUS_BUILD_TESTS)
 nereus_add_test(tst_anvelina_dx_outputs)
 target_compile_definitions(tst_anvelina_dx_outputs PRIVATE NEREUS_BUILD_TESTS)
 
+# ── The output pins on the wire: unchanged bytes for every radio while the
+# Anvelina band outputs and the AMP button are off, and their masks when on.
+nereus_add_test(tst_output_pin_wire)
+target_compile_definitions(tst_output_pin_wire PRIVATE NEREUS_BUILD_TESTS)
+# And their Setup page, a remote window and an older Core.
+nereus_add_test(tst_output_pins
+    fakes/LoopbackTransport.cpp
+    EXTRA_LABELS core session gui)
+target_compile_definitions(tst_output_pins PRIVATE NEREUS_BUILD_TESTS)
+
 # ── Phase 3P-D Task 2: OC Outputs HF sub-sub-tab UI + matrix wiring ──────────
 # Smoke-tests construction, RX/TX pin sync (matrix→UI via changed()), reset
 # flow, GEN band row disabled state, and default TXPinAction (MoxTuneTwoTone).
@@ -4228,6 +4241,13 @@ nereus_add_test(tst_pa_gain_calibration_station
 # menu, Setup's rows, a remote window, an older Core, and the PA gain
 # calibration that puts them back. A mock radio and loopback only, no RF.
 nereus_add_test(tst_power_limits
+    fakes/LoopbackTransport.cpp
+    EXTRA_LABELS core session gui)
+
+# Pulsed TUNE: SWR protection on simulated readings, the option, the PA gain
+# calibration's steady carrier, Setup's rows, the TUNE button, a remote window
+# and an older Core. A mock radio and loopback only, no RF.
+nereus_add_test(tst_pulsed_tune
     fakes/LoopbackTransport.cpp
     EXTRA_LABELS core session gui)
 
@@ -8805,6 +8825,13 @@ nereus_add_test(tst_tci_multislice_surface)
 # so once Sub-Epic I gave ReceiverManager more than one stream, a TCI client on
 # iq_start:0 was fed consecutive blocks from unrelated DDCs under one header.
 nereus_add_test(tst_legacy_iq_tap_is_stream_zero)
+
+# 2026-12-25: a held main thread collects a bounded number of posted events.
+nereus_add_test(tst_event_backlog)
+nereus_add_test(tst_radio_status_backlog)
+target_compile_definitions(tst_radio_status_backlog PRIVATE NEREUS_BUILD_TESTS)
+nereus_add_test(tst_radio_ptt_stall)
+target_compile_definitions(tst_radio_ptt_stall PRIVATE NEREUS_BUILD_TESTS)
 
 # Bench report 2026-07-30: TUNE with PureSignal active blanked the whole bottom
 # bar for six seconds. QStatusBar::showMessage hides every non-permanent widget

@@ -105,6 +105,7 @@ class QSlider;
 class QComboBox;
 class QSpinBox;
 class QDoubleSpinBox;
+class QFormLayout;
 class QCheckBox;
 class QLabel;
 class QPushButton;
@@ -157,6 +158,12 @@ private:
     // Open while the radio, or the Core, takes a limit; otherwise disabled
     // with the reason.
     void applyPowerLimitsGate();
+    // Pulsed TUNE, in the Tune group: the option, its three numbers and the
+    // line that says whether the pulse fits.
+    void buildPulsedTuneRows(QFormLayout* form);
+    void refreshPulsedTune();
+    // Grayed with the reason on an older Core; the numbers while it is off.
+    void applyPulsedTuneGate();
     void buildTuneGroup();          // Issue #175 Task 8: grpPATune (Tune source + meter + fixed-mode pwr)
     void buildSwrProtectionGroup();
     void buildExternalTxInhibitGroup();
@@ -220,6 +227,11 @@ private:
     // Section: Power limits. One pair for each band in kPerBandStateBands.
     QVector<QSpinBox*> m_rfPowerLimitSpins;
     QVector<QSpinBox*> m_tuneLimitSpins;
+    QCheckBox* m_chkPulsedTune{nullptr};
+    QSpinBox*  m_pulsedTuneRate{nullptr};
+    QSpinBox*  m_pulsedTuneOnPercent{nullptr};
+    QSpinBox*  m_pulsedTuneRampMs{nullptr};
+    QLabel*    m_pulsedTuneInfo{nullptr};
 
     // Section: SWR Protection (Task 9)
     // grpSWRProtectionControl per setup.designer.cs:5793-5924 [v2.10.3.13]

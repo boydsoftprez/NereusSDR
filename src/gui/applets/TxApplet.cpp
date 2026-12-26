@@ -12,6 +12,12 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - The Tune slider's number during a PA gain calibration is the
+//                 power the run uses; the TUNE button says when TUNE pulses.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - AMP, beside TUNE: the output pins ticked for an amplifier
+//                 (RadioModel::requestOutputAmp). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - Power limits for each band: a Limit menu on the RF Power and
 //                 Tune sliders, their red marks and their numbers.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -436,6 +442,7 @@
 #include "core/audio/CompositeTxMicRouter.h"
 #include "core/MicProfileManager.h"
 #include "core/MoxController.h"
+#include "core/PaGainCalibrationStatus.h"
 #include "core/PureSignal.h"
 #include "models/MainPowerMeter.h"
 #include "gui/applets/AccessoryReadouts.h"
@@ -781,6 +788,13 @@ void TxApplet::wireControls()
 
     wirePowerSection(m_powerSection);
     wireKeyingSection(m_keyingSection);
+    // AMP follows the table, the connection and the air.
+    connect(m_model, &RadioModel::outputAmpChanged, this, &TxApplet::syncAmpButtons);
+    connect(m_model, &RadioModel::coreOnAirChanged, this, &TxApplet::syncAmpButtons);
+    connect(m_model, &RadioModel::connectionStateChanged, this, &TxApplet::syncAmpButtons);
+    connect(m_model, &RadioModel::stationLinkStateChanged, this, &TxApplet::syncAmpButtons);
+    connect(m_model, &RadioModel::currentRadioChanged, this, &TxApplet::syncAmpButtons);
+    syncAmpButtons();
 
     // The slider TUNE or the two-tone test is not using is grayed; Thetis
     // reruns setupTuneDriveSlider on each source change and on TUN and 2TONE
@@ -794,11 +808,35 @@ void TxApplet::wireControls()
     connect(&tx, &TransmitModel::twoToneActiveChanged,
             this, [this](bool) { applyDriveSourceGate(); });
 
+    // A pulsed TUNE says so on every copy of the TUNE button.
+    connect(&tx, &TransmitModel::tunePulsingChanged, this, [this](bool) {
+        for (TxKeyingSection* s : allKeyingSections()) {
+            if (s->tuneButton()) {
+                s->tuneButton()->setText(tuneButtonText(s->tuneButton()->isChecked()));
+            }
+        }
+    });
+
     // The transmit band's power limits, wherever they were set.
     connect(&tx, &TransmitModel::limitPowerByBandJsonChanged,
             this, &TxApplet::refreshPowerLimits);
     connect(&tx, &TransmitModel::limitTunePowerByBandJsonChanged,
             this, &TxApplet::refreshPowerLimits);
+    // From its first step to its last, a PA gain calibration sets the tune
+    // power itself, past the band's limit: the slider's number shows that.
+    // The run reports every meter sample, so only the change repaints.
+    const auto followCalibration = [this] {
+        using State = PaGainCalibrationStatus::State;
+        const State state = m_model->paGainCalibrationStatus().state;
+        const bool sets = state == State::StepsKeying || state == State::AwaitFull
+            || state == State::FullKeying;
+        if (sets != m_calibrationSetsTunePower) {
+            m_calibrationSetsTunePower = sets;
+            refreshPowerLimits();
+        }
+    };
+    connect(m_model, &RadioModel::paGainCalStateChanged, this, followCalibration);
+    followCalibration();
 
     // ── K.2: MOX button tooltip override ← SliceModel::dspModeChanged ─────────
     // Phase 3M-1b K.2: update MOX button tooltip when DSP mode changes.
@@ -1073,7 +1111,7 @@ void TxApplet::syncRemoteIndicators()
             if (s->tuneButton()) {
                 QSignalBlocker b(s->tuneButton());
                 s->tuneButton()->setChecked(tuning);
-                s->tuneButton()->setText(tuning ? QStringLiteral("TUNING...") : QStringLiteral("TUNE"));
+                s->tuneButton()->setText(tuneButtonText(tuning));
             }
         }
     }
@@ -1220,7 +1258,7 @@ void TxApplet::syncFromModel()
 
             QSignalBlocker bt(s->tuneButton());
             s->tuneButton()->setChecked(isManual);
-            s->tuneButton()->setText(isManual ? QStringLiteral("TUNING...") : QStringLiteral("TUNE"));
+            s->tuneButton()->setText(tuneButtonText(isManual));
         }
     }
 
@@ -1304,6 +1342,14 @@ void TxApplet::refreshTransmitSliceChoicesIn(TxKeyingSection* s)
     }
 }
 
+// "PULSING..." while TUNE sends pulses (its option on, and the pulse fits).
+QString TxApplet::tuneButtonText(bool tuning) const
+{
+    if (!tuning) { return QStringLiteral("TUNE"); }
+    return m_model && m_model->transmitModel().tunePulsing() ? QStringLiteral("PULSING...")
+                                                             : QStringLiteral("TUNING...");
+}
+
 void TxApplet::syncDesktopKeyState()
 {
     if (!m_model || !m_model->moxController()) { return; }
@@ -1318,7 +1364,7 @@ void TxApplet::syncDesktopKeyState()
         const QSignalBlocker tuneBlock(s->tuneButton());
         s->moxButton()->setChecked(moxOn);
         s->tuneButton()->setChecked(tuning);
-        s->tuneButton()->setText(tuning ? QStringLiteral("TUNING...") : QStringLiteral("TUNE"));
+        s->tuneButton()->setText(tuneButtonText(tuning));
     }
 }
 
@@ -1456,7 +1502,8 @@ void TxApplet::updatePowerSliderLabels()
         const TransmitModel& tx = m_model->transmitModel();
         // Off while TUNE or the two-tone test drives a fixed power.
         if (tx.powerSliderLimitEnabled()) { rfLimit = tx.limitPowerForBand(txBand()); }
-        tuneLimit = tx.limitTunePowerForBand(txBand());
+        // A PA gain calibration keys past the band's Tune limit.
+        if (!m_calibrationSetsTunePower) { tuneLimit = tx.limitTunePowerForBand(txBand()); }
     }
     for (TxPowerSection* s : allPowerSections()) {
         s->setPowerLimits(rfLimit, tuneLimit);
@@ -1484,6 +1531,9 @@ QString TxApplet::powerLimitText(bool tune, int limit) const
 QString TxApplet::powerLimitTooltip(bool tune) const
 {
     if (!m_model) { return {}; }
+    if (tune && m_calibrationSetsTunePower) {
+        return QStringLiteral("\n\n") + m_model->powerLimitUnavailableReason(true);
+    }
     const TransmitModel& tx = m_model->transmitModel();
     const Band band = txBand();
     const int limit = tune ? tx.limitTunePowerForBand(band) : tx.limitPowerForBand(band);
@@ -2004,6 +2054,35 @@ QPushButton* TxApplet::tuneButton() const
     return m_keyingSection ? m_keyingSection->tuneButton() : nullptr;
 }
 
+QPushButton* TxApplet::ampButton() const
+{
+    return m_keyingSection ? m_keyingSection->ampButton() : nullptr;
+}
+
+void TxApplet::syncAmpButtons()
+{
+    if (!m_model) { return; }
+    // Transmit permission first, as TUNE and MOX beside it.
+    const QString reason = m_transmitPermitted ? m_model->outputAmpUnavailableReason()
+                                               : m_transmitPermissionReason;
+    const BoardCapabilities& caps = m_model->boardCapabilities();
+    const bool hasPins = caps.ocOutputCount > 0 || caps.hasIoBoardHl2;
+    for (TxKeyingSection* s : allKeyingSections()) {
+        QPushButton* const amp = s->ampButton();
+        // The state that holds, not the press: a window waits for its Core.
+        amp->setChecked(m_model->outputAmpOn());
+        amp->setEnabled(reason.isEmpty());
+        const QString words = !reason.isEmpty() ? reason
+            : tr("Let the output pins ticked for an amplifier in Setup switch. "
+                 "This works on amplifiers keyed from an open-collector pin, "
+                 "not from the PTT output jack or the network. "
+                 "Right-click to choose the pins.");
+        amp->setToolTip(words);
+        amp->setAccessibleDescription(words);
+        s->parts().setDynamicVisible(QStringLiteral("amp"), hasPins);
+    }
+}
+
 QPushButton* TxApplet::takeTransmitButton() const
 {
     return m_keyingSection ? m_keyingSection->takeTransmitButton() : nullptr;
@@ -2411,6 +2490,7 @@ void TxApplet::setTransmitPermitted(bool permitted, const QString& unavailableRe
     for (TxProcessingSection* s : allProcessingSections()) {
         apply(s->twoToneButton());
     }
+    syncAmpButtons();
     // Task 16: the receive-only lock back on top (checkpoint join).
     applyCwLock();
     applyReceiveOnlyLock();
@@ -3951,6 +4031,19 @@ void TxApplet::wireKeyingSection(TxKeyingSection* s)
         m_updatingFromModel = false;
     });
 
+    // ── AMP → RadioModel::requestOutputAmp ──────────────────────────────────
+    // clicked, not toggled: only a press asks. The button then shows the
+    // state that holds (syncAmpButtons).
+    connectRow(s, s->ampButton(), &QPushButton::clicked, [this](bool on) {
+        const QString reason = m_model->requestOutputAmp(on);
+        syncAmpButtons();
+        if (!reason.isEmpty()) { emit ampRefused(reason); }
+    });
+    // From Thetis console.cs:46243-46246 [v2.10.3.15] chkExternalPA_MouseDown:
+    // a right-click shows Setup's OC tab.
+    connectRow(s, s->ampButton(), &QPushButton::customContextMenuRequested,
+               [this](const QPoint&) { emit outputPinsSetupRequested(); });
+
     // ── MOX button → RadioModel::setMoxFromButton(bool) ─────────────────────
     // B.5 setter: drives state machine through RX→TX or TX→RX transitions.
     // From Thetis console.cs:29311-29678 [v2.10.3.13] chkMOX_CheckedChanged2.
@@ -4030,9 +4123,7 @@ void TxApplet::wireKeyingSection(TxKeyingSection* s)
             QSignalBlocker b(s->tuneButton());
             m_updatingFromModel = true;
             s->tuneButton()->setChecked(isManual);
-            s->tuneButton()->setText(isManual
-                ? QStringLiteral("TUNING...")
-                : QStringLiteral("TUNE"));
+            s->tuneButton()->setText(tuneButtonText(isManual));
             m_updatingFromModel = false;
         });
     }

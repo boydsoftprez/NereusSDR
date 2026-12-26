@@ -923,10 +923,10 @@ private slots:
         registerTxSectionContent(registry, &applet);
 
         const QVector<ContentProperty> properties = registry.declaredProperties(QStringLiteral("tx.keying"));
-        // The slice indicators keep their key and their place; TUNE, MOX,
-        // VOICE (recording plan Task 12), the five button colours
-        // (2026-12-05) and the order follow.
-        QCOMPARE(properties.size(), 10);
+        // The slice indicators keep their key and their place; TUNE, AMP
+        // (2026-12-25), MOX, VOICE (recording plan Task 12), the five button
+        // colours (2026-12-05) and the order follow.
+        QCOMPARE(properties.size(), 11);
         QCOMPARE(properties.last().kind, ContentProperty::Kind::Order);
         QCOMPARE(properties.at(0).key, QStringLiteral("hideSliceIndicators"));
         QCOMPARE(properties.at(0).label, QStringLiteral("Hide slice indicators"));
@@ -1173,12 +1173,12 @@ private slots:
         QVERIFY(swapped);
         QVERIFY(lineIndex(swapped, swapped->moxButton()) < lineIndex(swapped, swapped->tuneButton()));
         QVERIFY(swapped->moxButton()->geometry().x() < swapped->tuneButton()->geometry().x());
-        // Each keeps its stretch.
+        // Each keeps its stretch: 4 for MOX, 5 for TUNE, the longer word.
         QBoxLayout* line = qobject_cast<QBoxLayout*>(
             swapped->layout()->itemAt(columnIndex(swapped, swapped->moxButton()))->layout());
         QVERIFY(line);
-        QCOMPARE(line->stretch(lineIndex(swapped, swapped->moxButton())), 1);
-        QCOMPARE(line->stretch(lineIndex(swapped, swapped->tuneButton())), 1);
+        QCOMPARE(line->stretch(lineIndex(swapped, swapped->moxButton())), 4);
+        QCOMPARE(line->stretch(lineIndex(swapped, swapped->tuneButton())), 5);
 
         // The letters above the buttons, the holder line and Take transmit
         // with them.
@@ -1313,18 +1313,18 @@ private slots:
         down->click();
         QCOMPARE(edited.count(), 1);
         QCOMPARE(qvariant_cast<ContentEntry>(edited.last().at(0)).config.value(QStringLiteral("order")),
-                 QJsonValue(QJsonArray{"mox", "tune", "voice", "sliceIndicators"}));
-        QCOMPARE(list->item(0)->text(), QStringLiteral("MOX button"));
+                 QJsonValue(QJsonArray{"amp", "tune", "mox", "voice", "sliceIndicators"}));
+        QCOMPARE(list->item(0)->text(), QStringLiteral("AMP button"));
         QCOMPARE(list->currentRow(), 1);
 
         // The slice indicators move above the whole line.
-        list->setCurrentRow(3);
+        list->setCurrentRow(4);
         up->click();
         QCOMPARE(qvariant_cast<ContentEntry>(edited.last().at(0)).config.value(QStringLiteral("order")),
-                 QJsonValue(QJsonArray{"sliceIndicators", "mox", "tune", "voice"}));
+                 QJsonValue(QJsonArray{"sliceIndicators", "amp", "tune", "mox", "voice"}));
         down->click();
         QCOMPARE(qvariant_cast<ContentEntry>(edited.last().at(0)).config.value(QStringLiteral("order")),
-                 QJsonValue(QJsonArray{"mox", "tune", "voice", "sliceIndicators"}));
+                 QJsonValue(QJsonArray{"amp", "tune", "mox", "voice", "sliceIndicators"}));
         list->setCurrentRow(0);
         down->click();
         QVERIFY(!qvariant_cast<ContentEntry>(edited.last().at(0)).config.contains(QStringLiteral("order")));
