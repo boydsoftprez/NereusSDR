@@ -1509,7 +1509,7 @@ const QList<ReasonSource>& reasonSources()
         // number of watts, an SWR or a band.
         {"src/core/PaGainCalibrationRun.cpp", {},
          {"%1, target %2 W, gain", "[fwd/rev W@ms"}, 20,
-         {QStringLiteral("wattsText(fwd), wattsText(maxPower)"),
+         {QStringLiteral("wattsText(fwd), wattsText(overPower)"),
           QStringLiteral("wattsText(fwd), wattsText(stepLimit)"),
           QStringLiteral("targetWatts()"),
           QStringLiteral("wattsText(fwd), wattsText(rev)"),
