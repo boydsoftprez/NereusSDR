@@ -207,8 +207,8 @@ public:
     /// and may still be reading what waited (HeldLoopWatch, unless a test
     /// sets its own). A device's tx.key, TUNE, two-tone or tuner tune on read
     /// then waits kOldPressMs at a time until it has caught up. Its release
-    /// or off, read behind it, ends it (keyEnded) with nothing keyed; a press
-    /// still held keys then. A program's key goes at once, as before.
+    /// or off, read behind it, ends it (keyEnded) with nothing keyed, and so
+    /// does any stop of the transmitter; a press still held keys then. A program's key goes at once, as before.
     void setOldPressCheck(std::function<bool()> mayBeOld) { m_mayBeOld = std::move(mayBeOld); }
     static constexpr int kOldPressMs = 50;
 
@@ -270,6 +270,10 @@ private:
     /// answered or will be.
     bool handleOldPress(const Command& command, Reply& reply);
     void onOldPressTimer();
+    bool pressMayBeOld() const;
+    /// A stop: what waits (for the Core to catch up, or for its microphone)
+    /// never keys, nor what is read later in this hold-up.
+    void dropWaitingKeys();
     void answerOldPress(const QByteArray& deviceId, const Result& result);
     /// Fix wave C1: tx.key in a mode that transmits the operator's voice.
     bool keyNeedsMicrophone(const Command& command) const;
@@ -342,7 +346,7 @@ private:
     struct Waiting {
         Command command;
         QList<Reply> replies;
-        quint64 generation{0};
+        quint64 generation{0};   // 0: a stop dropped it
     };
     QHash<QByteArray, Waiting> m_waiting;
     // Presses that may be old, one per device, until the Core has caught up.
@@ -352,6 +356,7 @@ private:
     };
     QHash<QByteArray, OldPress> m_oldPresses;
     QTimer m_oldPressTimer;
+    bool m_stoppedWhileOld{false};
     std::function<bool()> m_mayBeOld;
     quint64 m_waitGeneration{0};
     MicUplink m_mic;

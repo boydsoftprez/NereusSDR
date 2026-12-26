@@ -57,6 +57,8 @@ public:
 };
 
 
+static ProgramStopWatch::Time g_now{std::chrono::hours(1)};
+static ProgramStopWatch::Time testNow() { return g_now; }
 static void pumpCat() { for (int i = 0; i < 5; ++i) { QCoreApplication::processEvents(); } }
 class TstCatTxOwnership : public QObject {
     Q_OBJECT
@@ -318,6 +320,43 @@ private slots:
         pumpCat(); QVERIFY(!model.moxController()->isMox());
         tx.releasePtt(1); model.moxController()->onVoxActive(false); pumpCat();
         QVERIFY(!model.moxController()->isMox());
+    }
+    // A CAT TX sent while the last over is still ending waits for receive. If
+    // the whole program stopped meanwhile, it never keys, wherever the
+    // release was when the program went on, and no stop is reported.
+    void aStopOfTheProgramDropsATxHeldForReceive_data()
+    {
+        QTest::addColumn<int>("state"); QTest::addColumn<bool>("stopped");
+        for (const bool stopped : {true, false}) {
+            const char* const what = stopped ? "stopped" : "not stopped";
+            QTest::addRow("releasing, %s", what) << int(MoxState::TxToRxInFlight) << stopped;
+            QTest::addRow("ptt_out, %s", what) << int(MoxState::TxToRxFlush) << stopped;
+        }
+    }
+    void aStopOfTheProgramDropsATxHeldForReceive()
+    {
+        QFETCH(int, state); QFETCH(bool, stopped);
+        CatMockConnection conn; conn.setSendClockForTest(&testNow); conn.noteSending();
+        RadioModel model; setup(model, conn);
+        CatTxCoordinator tx(model);
+        MoxController* const mox = model.moxController();
+        const bool flush = state == int(MoxState::TxToRxFlush);
+        mox->setTimerIntervals(0, 0, 0, flush ? 0 : 300, flush ? 300 : 0, 0);
+        QVERIFY(tx.requestPtt(1, 0)); QTRY_COMPARE(mox->state(), MoxState::Tx);
+        tx.releasePtt(1); QTRY_COMPARE(int(mox->state()), state);
+        int replays = 0;
+        QVERIFY(tx.requestTransmit(1, 0, CatTransmitKind::Ptt, [&] { ++replays; tx.requestPtt(1, 0); }));
+        QVERIFY(tx.hasHeldTxForTest());
+        QSignalSpy stops(&model, &RadioModel::transmitStopped);
+        if (stopped) { g_now += std::chrono::milliseconds(2050); conn.noteSending(); QVERIFY(conn.transmitCut()); }
+        QTRY_VERIFY(!conn.transmitCut());
+        if (stopped) {
+            QVERIFY(!tx.hasHeldTxForTest());
+            QTRY_COMPARE(mox->state(), MoxState::Rx); QTest::qWait(50);
+        } else { QTRY_VERIFY(mox->isMox()); }
+        QCOMPARE(replays, stopped ? 0 : 1); QCOMPARE(mox->isMox(), !stopped);
+        QCOMPARE(stops.count(), 0);
+        tx.cancelAll();
     }
     void startupDoesNotKeyOrCreateSlice()
     {

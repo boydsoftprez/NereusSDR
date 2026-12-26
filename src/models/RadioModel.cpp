@@ -34667,6 +34667,9 @@ void RadioModel::onTransmitCutAfterSendGap()
     const bool tunerWaits = m_tgxlAutotuneInProgress && !m_isTuning;
     if (!anythingKeyed() && !transmitReleaseInProgress() && !tunerWaits
         && !(m_paGainCalService && m_paGainCalService->isActive())) {
+        // The end of a release (ptt_out, or receive before the CAT TX held
+        // for it runs) reads as unkeyed here.
+        emit sendGapWhileUnkeyed();
         QMetaObject::invokeMethod(m_connection, &RadioConnection::clearTransmitCut,
                                   Qt::QueuedConnection);
         return;
@@ -34697,6 +34700,9 @@ void RadioModel::catchUpTransmitCut(const QString& stopText)
     // report the stop twice. Anything else still keyed is stopped.
     if (anythingKeyed() || !transmitReleaseInProgress()) {
         stopAllTx(stopText);
+    } else {
+        // But what waits for the end of that release must not key then.
+        emit stopAllTxRequested();
     }
     // CW transmit (early re-review): the CWX sender is stopped and its key
     // bits released before the cut can clear. The connection keeps the key

@@ -19,6 +19,9 @@
 // 2026-12-26 - A request while this computer calibrates PA gain ends the
 //              calibration and transmits nothing. J.J. Boyd (KG4VCF),
 //              AI-assisted via Anthropic Claude Code.
+// 2026-12-26 - A TX held for the end of a release is dropped when the whole
+//              program had stopped. J.J. Boyd (KG4VCF), AI-assisted via
+//              Anthropic Claude Code.
 #include "CatTxCoordinator.h"
 #include "core/LogCategories.h"
 #include "core/PaGainCalibrationService.h"
@@ -73,6 +76,7 @@ CatTxCoordinator::CatTxCoordinator(RadioModel& model) : QObject(&model), m_model
     // phase (TxToRxFlush) or at Rx before the replay runs; it still drops
     // a held TX.
     connect(&model, &RadioModel::stopAllTxRequested, this, [this] { dropHeld("Stop All TX"); });
+    connect(&model, &RadioModel::sendGapWhileUnkeyed, this, [this] { dropHeld("the program had stopped"); });
     connect(model.moxController(), &MoxController::requestAccepted, this,
         [this](const KeyerIdentity& requester, quint64 generation, bool requestedOn) {
             // Another keyer took transmit while a TX was held: it keeps it.

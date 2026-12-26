@@ -158,6 +158,27 @@ RemoteKeying::RemoteKeying(RadioModel* model, TransmitHolder* holder, QObject* p
     m_oldPressTimer.setSingleShot(true);
     m_oldPressTimer.setInterval(kOldPressMs);
     connect(&m_oldPressTimer, &QTimer::timeout, this, &RemoteKeying::onOldPressTimer);
+    if (m_model != nullptr) {
+        // A key that waits never keys after a stop: Stop All TX and every
+        // stop that goes through it (the time-out, a lost link, the
+        // watchdog), also with nothing keyed; the emergency stop; and a
+        // radio that is gone. Not the stops a change of holder makes when
+        // the last holder's key is slow to come off: the waiting key may be
+        // the new holder's.
+        connect(m_model, &RadioModel::stopAllTxRequested, this, [this]() {
+            if (!m_holder || !m_holder->isStoppingForTransfer()) { dropWaitingKeys(); }
+        });
+        connect(m_model, &RadioModel::transmitStopBegan, this, [this]() {
+            // During a transfer this is the unkey gate's, or follows a
+            // stopAllTxRequested that has said whose stop it is.
+            if (!m_holder || m_holder->state() != TransmitHolder::State::Transferring) {
+                dropWaitingKeys();
+            }
+        });
+        connect(m_model, &RadioModel::connectionStateChanged, this, [this](ConnectionState state) {
+            if (state != ConnectionState::Connected) { dropWaitingKeys(); }
+        });
+    }
     if (m_model != nullptr && m_model->moxController() != nullptr) {
         connect(m_model->moxController(), &MoxController::stateChanged, this,
                 [this](MoxState) { publishKeyedBy(); });
@@ -494,13 +515,36 @@ bool RemoteKeying::handleOldPress(const Command& command, Reply& reply)
         return false;
     }
     if (!starts || command.trigger == kProgramTrigger || moxKeyedFor(command.deviceId)
-        || !(m_mayBeOld ? m_mayBeOld() : HeldLoopWatch::programPressMayBeOld())) {
+        || !pressMayBeOld()) {
         return false;
     }
-    // A press that ends a PA gain calibration ends it, however old.
+    if (m_stoppedWhileOld) {
+        // Made before the Core caught up, so perhaps before the stop.
+        const Result result = refused(TxRefusals::keyEnded());
+        remember(command, result);
+        reply(result);
+        return true;
+    }
+    // A press that ends a PA gain calibration ends it, however old, and
+    // here rather than through the key: taking transmit for the key ends the
+    // run first, and the press then keys. At the run's keep question a press
+    // ends nothing, and waits as any other.
     const PaGainCalibrationService* const calibration = m_model->paGainCalibrationServiceOrNull();
-    if (calibration != nullptr && calibration->isActive()) {
-        return false;
+    if (calibration != nullptr && calibration->holdsTuneSettings()) {
+        if (!(m_sessionGate ? m_sessionGate(command) : TxRefusal{}).isEmpty()
+            || !m_holder->keyRefusalFor(command.deviceId).isEmpty()) {
+            return false;   // may not key: refused as ever, ending nothing
+        }
+        const QPointer<RemoteKeying> self(this);
+        MoxController* const mox = m_model->moxController();
+        if (mox->interceptKey()) {
+            if (self) {
+                const Result result = refused(mox->lastRefusal());
+                remember(command, result);
+                reply(result);
+            }
+            return true;
+        }
     }
     OldPress press;
     press.command = command;
@@ -512,14 +556,21 @@ bool RemoteKeying::handleOldPress(const Command& command, Reply& reply)
 
 void RemoteKeying::onOldPressTimer()
 {
-    if (m_mayBeOld ? m_mayBeOld() : HeldLoopWatch::programPressMayBeOld()) {
+    if (pressMayBeOld()) {
         // Still catching up: a release may be waiting behind this.
         m_oldPressTimer.start();
         return;
     }
+    m_stoppedWhileOld = false;
     const QPointer<RemoteKeying> self(this);
-    const QHash<QByteArray, OldPress> held = std::exchange(m_oldPresses, {});
-    for (const OldPress& press : held) {
+    // One at a time: what one of them sets off (a session that ends, a
+    // stop) still finds the others here.
+    const QList<QByteArray> devices = m_oldPresses.keys();
+    for (const QByteArray& deviceId : devices) {
+        if (!m_oldPresses.contains(deviceId)) {
+            continue;
+        }
+        const OldPress press = m_oldPresses.take(deviceId);
         const QList<Reply> replies = press.replies;
         handle(press.command, [replies](const Result& result) {
             for (const Reply& reply : replies) {
@@ -532,6 +583,63 @@ void RemoteKeying::onOldPressTimer()
             return;
         }
     }
+}
+
+bool RemoteKeying::pressMayBeOld() const
+{
+    return m_mayBeOld ? m_mayBeOld() : HeldLoopWatch::programPressMayBeOld();
+}
+
+void RemoteKeying::dropWaitingKeys()
+{
+    // One read later in the same hold-up may be from before the stop too.
+    m_stoppedWhileOld = pressMayBeOld();
+    if (m_stoppedWhileOld) {
+        m_oldPressTimer.start();
+    } else {
+        m_oldPressTimer.stop();
+    }
+    // Those that wait for their microphone.
+    for (auto it = m_waiting.begin(); it != m_waiting.end(); ++it) {
+        if (it->generation != 0) {
+            it->generation = 0;   // its microphone's answer finds nothing
+            qCInfo(lcDsp) << "Key from" << it.key().toHex().constData()
+                          << "not run: transmit was stopped while it waited for its microphone";
+            QMetaObject::invokeMethod(this, [this, deviceId = it.key()]() {
+                const auto waiting = m_waiting.constFind(deviceId);
+                if (waiting != m_waiting.cend() && waiting->generation == 0) {
+                    finishWait(deviceId, refused(TxRefusals::keyEnded()));
+                }
+            }, Qt::QueuedConnection);
+        }
+    }
+    const QHash<QByteArray, OldPress> dropped = std::exchange(m_oldPresses, {});
+    if (dropped.isEmpty()) {
+        return;
+    }
+    const Result result = refused(TxRefusals::keyEnded());
+    for (const OldPress& press : dropped) {
+        qCInfo(lcDsp) << "Key from" << press.command.deviceId.toHex().constData()
+                      << "not run: transmit was stopped while it waited";
+        remember(press.command, result);
+    }
+    // Answered once the stop is done.
+    QMetaObject::invokeMethod(this, [this, dropped, result]() {
+        const QPointer<RemoteKeying> self(this);
+        for (const OldPress& press : dropped) {
+            for (const Reply& reply : press.replies) {
+                if (!self || !m_sessions.contains(press.command.session)) {
+                    break;
+                }
+                if (reply) {
+                    reply(result);
+                }
+            }
+            if (!self) {
+                return;
+            }
+        }
+    }, Qt::QueuedConnection);
 }
 
 void RemoteKeying::answerOldPress(const QByteArray& deviceId, const Result& result)
