@@ -3,17 +3,18 @@
 
 import Combine
 import Foundation
+import NereusLink
 import NereusMirror
+import NereusModels
 import os
 
 /// Setup > PA > Watt Meter's "Watt Meter Correction by Band" (link document
 /// section 8, `wattMeterCorrectionVersion` 1): the watts shown on a band are
 /// multiplied by its number, 0.50 to 2.00, which the Core keeps under
 /// `hardware/<mac>/paCalibration/bandCorrection/<band>`. A band with no
-/// number of its own has the radio's starting one while the Core's
-/// `StartingValues` is not `False`; the Core does not say what that number
-/// is, so the band reads "Default" and takes a typed number. With
-/// `StartingValues` `False` it is 1.00.
+/// number of its own has the radio's starting one, from the Core's catalogue
+/// (`board.wattMeterStartingValues`), while its `StartingValues` is not
+/// `False`; then it is 1.00.
 @MainActor
 final class WattMeterCorrectionModel: ObservableObject {
     /// One band: the name of its key, as the Core writes it and the page shows it.
@@ -34,8 +35,6 @@ final class WattMeterCorrectionModel: ObservableObject {
         + "and so does the power you transmit."
     static let howTo = "To set a band, put 1.00 in its box and transmit into a dummy load. Divide your wattmeter's watts "
         + "by the watts shown in NereusSDR and enter the result."
-    static let defaultText = "Default"
-    static let defaultNote = "Default is the number this radio starts with on that band. Tap it to enter your own."
     static let resetLabel = "Reset to defaults"
     static let resetHint = "Puts back the numbers this radio starts with."
     static let olderCoreText =
@@ -44,8 +43,8 @@ final class WattMeterCorrectionModel: ObservableObject {
 
     /// Each band's own number, by its key's name; a band left out has none.
     @Published private(set) var numbers: [String: Double] = [:]
-    /// A band without a number of its own has the radio's starting one, else 1.00.
-    @Published private(set) var startingValues = true
+    /// What a band without a number of its own has; empty is 1.00 on each.
+    @Published private(set) var starting: [String: Double] = [:]
     /// Why the numbers cannot change; nil when they can.
     @Published private(set) var reason: String?
     /// The Core's words for a number it did not take.
@@ -53,18 +52,21 @@ final class WattMeterCorrectionModel: ObservableObject {
 
     private let store: MirrorStore
     private let settings: SettingsProxyClient
+    private let catalogFeed: CatalogFeed
     private let outcomeOwner = ControlOutcomeOwner()
     private var radio: String?
     private var rebuildQueued = false
     private var watches: Set<AnyCancellable> = []
     private static let logger = Logger(subsystem: "NereusSDR", category: "setup.wattmeter")
 
-    init(store: MirrorStore, settings: SettingsProxyClient) {
+    init(store: MirrorStore, settings: SettingsProxyClient, catalogFeed: CatalogFeed) {
         self.store = store
         self.settings = settings
+        self.catalogFeed = catalogFeed
         store.$capabilities.sink { [weak self] _ in self?.queueRebuild() }.store(in: &watches)
         store.$isSnapshotComplete.sink { [weak self] _ in self?.queueRebuild() }.store(in: &watches)
         store.$isStale.sink { [weak self] _ in self?.queueRebuild() }.store(in: &watches)
+        catalogFeed.$catalog.sink { [weak self] _ in self?.queueRebuild() }.store(in: &watches)
         settings.$values.sink { [weak self] _ in self?.queueRebuild() }.store(in: &watches)
         settings.$currentSnapshotIdentity.sink { [weak self] _ in self?.queueRebuild() }.store(in: &watches)
         rebuild()
@@ -72,15 +74,11 @@ final class WattMeterCorrectionModel: ObservableObject {
 
     // MARK: Shown
 
-    /// The band's number as the page shows it, or nil for the radio's own
-    /// starting one, which the Core does not send. An older Core corrects
-    /// nothing, so its bands read 1.00.
-    func shown(_ band: String) -> Double? {
-        numbers[band] ?? (startingValues ? nil : Self.noCorrection)
+    /// The number in use on the band. An older Core corrects nothing, so its
+    /// bands read 1.00.
+    func shown(_ band: String) -> Double {
+        numbers[band] ?? starting[band] ?? Self.noCorrection
     }
-
-    /// Some band shows ``defaultText``, so the page says what it means.
-    var showsDefault: Bool { Self.bands.contains { shown($0) == nil } }
 
     // MARK: Changing
 
@@ -106,7 +104,7 @@ final class WattMeterCorrectionModel: ObservableObject {
     }
 
     /// Reset to defaults: no band keeps a number of its own, and each has
-    /// the one the radio starts with.
+    /// the one the radio starts with. A number the Core keeps shows its words.
     func reset() {
         guard reason == nil, let starting = self.key(Self.startingValuesName) else {
             return
@@ -114,12 +112,18 @@ final class WattMeterCorrectionModel: ObservableObject {
         problem = nil
         let taken = Self.bands.filter { numbers[$0] != nil }.compactMap { self.key($0) }
         let settings = settings
+        guard let snapshot = settings.currentSnapshotIdentity else {
+            return
+        }
         let edit = outcomeOwner.begin(Self.startingValuesName)
         Task { [weak self] in
+            // All of them, so one refusal keeps only its own band's number.
             for key in taken {
-                await settings.remove(key)
+                let outcome = await settings.removeBound(key, expectedSnapshotIdentity: snapshot,
+                                                         authority: CommandSendPermit())
+                self?.receive(outcome, band: Self.startingValuesName, edit: edit)
             }
-            guard settings.value(starting) != "True" else {
+            guard settings.isCurrent(snapshot), settings.value(starting) != "True" else {
                 return
             }
             let outcome = await settings.write(starting, "True")
@@ -181,13 +185,20 @@ final class WattMeterCorrectionModel: ObservableObject {
             }
         }
         set(\.numbers, numbers)
-        set(\.startingValues, offered && key(Self.startingValuesName).flatMap { settings.value($0) } != "False")
+        let board = catalogFeed.catalog?.board
+        let starts = offered && key(Self.startingValuesName).flatMap { settings.value($0) } != "False"
+        set(\.starting, starts ? board?.wattMeterStartingValues ?? [:] : [:])
         if !store.isSnapshotComplete || store.isStale || settings.currentSnapshotIdentity == nil {
             set(\.reason, SetupControlDispatcher.notConnectedReason)
         } else if !offered {
             set(\.reason, Self.olderCoreText)
+        } else if mac == nil {
+            set(\.reason, Self.noRadioText)
+        } else if starts, board?.wattMeterStartingValues == nil {
+            // The numbers in use come with the catalogue.
+            set(\.reason, board == nil ? SetupControlDispatcher.notConnectedReason : Self.olderCoreText)
         } else {
-            set(\.reason, mac == nil ? Self.noRadioText : nil)
+            set(\.reason, nil)
         }
     }
 
