@@ -56,8 +56,9 @@ for bug reports and feature requests that need tracking.
   real meter, and the watts are not checked.
 - **Amplifiers and outputs.** An **AMP** button switches your amplifier's
   output pin in and out, and an Anvelina PRO III's DX OUT 7 to 10 can follow
-  the band. Not yet tried on a radio. Ticks on the OC Outputs **SWL** tab now
-  switch, so check them first if equipment is wired to those pins.
+  the band. Not yet tried on a radio. Ticks on the OC Outputs
+  **SWL** tab now switch, and **Penny Ext Control enabled** now turns the pins
+  off when unticked, so check both first if equipment is wired to those pins.
 - **Small comforts.** Tune one digit with the wheel, hold a docked panel's
   width, and watch each transmit audio stage.
 - **iPhone and iPad.** Power limits and **AMP** come to the phone with the
@@ -76,7 +77,13 @@ for bug reports and feature requests that need tracking.
 - **Diversity.** **Auto null broadband noise** finds the phase and gain that
   cancel broadband noise, on radios with two synchronized antenna inputs.
 
-Thanks to Joe Torrey (WD5Y), Simo (IU3QEZ), Yuri (EU2AV) and Sigi (DH1KLM).
+Much of this release starts with two people. Simo (IU3QEZ) brought PA gain
+calibration, the CW peak filter controls, the new controller and CAT actions and
+a fix for the CW passband display. Joe Torrey (WD5Y) brought the VAX transmit
+level and noise gate fixes, the DX outputs that follow the band, the **AMP**
+button, pulsed tune, hearing your processed audio, the stage lights, the serial
+port foot switch and tuning a digit with the wheel, and much else. Thanks also
+to Yuri (EU2AV) and Sigi (DH1KLM).
 
 ## What's new in 2026.12.2
 
