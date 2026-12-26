@@ -60,6 +60,7 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - **Reconnecting by itself after a lost link** has been tried only against a
   simulated radio, and not with a computer that sleeps or a pulled cable. The
   same goes for **transmit ending after a stop of 1 second or more**.
+- **The fix for a slow unkey on Windows** has not been tried on a radio.
 - **The new controls on the iPhone and iPad** have not been tried on a real
   phone or radio.
 - **macOS and Linux:** the new screens had been tried only on Windows.
@@ -224,6 +225,10 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - **Stop All TX** pressed just after **2-Tone**, while it was still turning
   **TUNE** or **MOX** off, left the 2-Tone button lit with nothing on the air.
   The button now goes off.
+- **Fixed:** a voice key pressed on another device, while the Core was still
+  waiting for that device's microphone, could key the radio after **Stop All
+  TX**, the time-out or a lost radio. The stop now wins. The device shows **The
+  Core already stopped this transmission. Key again to transmit.**
 - **Fixed on Windows:** when the computer was very short of processor time,
   letting go of transmit could take seconds to reach the radio, and **Stop All
   TX** too, while the receive picture kept running. The radio and an amplifier
@@ -322,6 +327,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
   VOX back on if you use it.
 - **Fixed:** a **TUNE** started on the Tuner Genius itself while its link was
   down no longer makes the radio key when the link comes back.
+- **Fixed:** after a connection try that timed out, the radio could be left
+  running and then show as in use. NereusSDR now stops it.
 - The radio lists show the **model you chose**, or the one the radio
   reports, instead of the name of its board. A radio you added by address
   and the same radio found on the network are one row, with your name and
@@ -333,8 +340,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
   longer keys the radio. This goes for the radio's own PTT, a
   foot switch on a serial port, MIDI and USB controller buttons and pedals,
   deck keys, a front panel, the space bar and the transmit hot keys, and for
-  **MOX** or **TUNE** pressed on another device while the Core was held up. If you
-  are still holding it, it keys, and letting go always unkeys at once. A **MOX**,
+  **MOX**, **TUNE**, **2-TONE** or PTT pressed on another device while the Core was
+  held up. If you are still holding it, it keys, and letting go always unkeys at once. A **MOX**,
   **TUNE**, **2-TONE** or **VOX** key pressed during the freeze can turn
   transmit off but never on, and so can a click on a button in the window that
   transmits. A click, key, PTT or front panel press from during the

@@ -95,7 +95,7 @@ This rule has not been tried on a radio.
 If the whole program or the computer stops or sleeps for 1 second or more while
 you transmit, that transmission is over, whatever keyed it. The radio stays on
 receive when the program goes on. Let go and press again to transmit, and turn
-**VOX** back on if you use it. A shorter stop changes nothing. This has been
+**VOX** back on if you use it. A shorter stop does not end it. This has been
 tried only against a simulated radio.
 
 ## Set drive and read the meters

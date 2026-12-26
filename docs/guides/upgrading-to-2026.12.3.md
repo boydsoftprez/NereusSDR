@@ -142,6 +142,11 @@ All of these start off.
 
 - The window no longer stays frozen after the computer was slow while the TCI
   server was on.
+- After a lost link, for example after the computer slept or a cable came
+  loose, a window finds its Protocol 2 radio again and reconnects by itself.
+  It comes back on receive with **VOX** off. **Cancel retry** in
+  **Connections** ends the wait. See
+  [recover a lost connection](../manual/01-desktop-connect.md#recover-a-lost-connection).
 - On Windows, when the computer was very short of processor time, letting go of
   transmit, or **Stop All TX**, could take seconds to reach the radio. Both now
   go out ahead of received data.
@@ -257,6 +262,10 @@ test.
 - **Waiting for a radio that is starting up**, and asking a typed-in radio
   what it is, have been tried only against a simulated radio, and not against
   a Protocol 2 one.
+- **Reconnecting by itself after a lost link** has been tried only against a
+  simulated radio, and not with a computer that sleeps or a pulled cable. The
+  same goes for **transmit ending after a stop of 1 second or more**.
+- **The fix for a slow unkey on Windows** has not been tried on a radio.
 - **The new controls on the iPhone and iPad** have not been tried on a real
   phone or radio.
 - **macOS and Linux:** the new screens had been tried only on Windows.
