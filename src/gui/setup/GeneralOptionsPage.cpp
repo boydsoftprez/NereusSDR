@@ -254,6 +254,7 @@ GeneralOptionsPage::GeneralOptionsPage(RadioModel* model, QWidget* parent)
             refreshPreventDifferentBandAvailability();
         };
         connect(model, &RadioModel::coreOnAirChanged, this, refresh);
+        connect(model, &RadioModel::stationOnAirRefusalChanged, this, refresh);
         connect(model, &RadioModel::stationLinkStateChanged, this, refresh);
         connect(model, &RadioModel::transmittingChanged, this, refresh);
         connect(&model->transmitModel(), &TransmitModel::moxChanged, this, refresh);

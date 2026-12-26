@@ -7,6 +7,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - The transmit pins open again when TUNE ends. J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-26 - The TX pin actions and Penny Ext Control wait on the air as
 //                the transmit pins do. J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
@@ -136,7 +138,6 @@
 #include "core/accessories/AlexAntennaFacade.h"
 #include "core/BoardCapabilities.h"
 #include "core/HardwareProfile.h"
-#include "core/MoxController.h"
 #include "core/RadioDiscovery.h"
 #include "core/session/IStationLink.h"
 #include "models/RadioModel.h"
@@ -261,13 +262,9 @@ HardwarePage::HardwarePage(RadioModel* model, QWidget* parent)
     if (m_model) {
         connect(m_model, &RadioModel::coreOnAirChanged,
                 this, [this](bool) { applyTransmitHardwareGates(); });
-        // The same rule as RadioModel::stationOnAirRefusal, which holds a
-        // little longer: until the relays have settled after MOX drops.
-        if (MoxController* mox = m_model->moxController()) {
-            connect(mox, &MoxController::stateChanged,
-                    this, [this](MoxState) { applyTransmitHardwareGates(); });
-        }
-        connect(&m_model->transmitModel(), &TransmitModel::twoToneActiveChanged,
+        // The gate's other half, which holds a little longer: until the
+        // relays have settled after MOX drops, and until TUNE's own ending.
+        connect(m_model, &RadioModel::stationOnAirRefusalChanged,
                 this, [this](bool) { applyTransmitHardwareGates(); });
     }
     applyTransmitHardwareGates();

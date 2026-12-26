@@ -534,6 +534,11 @@ void TstRemoteOcCal::remoteHardwarePageFollowsTheGates()
     s.unkeyCore();
     QTRY_VERIFY(!s.window.isCoreOnAir());
     QTRY_VERIFY(txPins->isEnabled());
+    // And after the Core's TUNE.
+    s.core->transmitModel().setTune(true);
+    QTRY_VERIFY(!txPins->isEnabled());
+    s.core->transmitModel().setTune(false);
+    QTRY_VERIFY(txPins->isEnabled());
     QVERIFY(reset->isEnabled() && swlReset->isEnabled() && swlTx->isEnabled());
     page.setTransmitSettingsPermitted(true, QString());
     QVERIFY(userDigOut->isEnabled());

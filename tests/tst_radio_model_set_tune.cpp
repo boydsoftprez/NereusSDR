@@ -90,6 +90,9 @@
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
+#include "gui/setup/HardwarePage.h"
+
+#include <QGroupBox>
 
 using namespace NereusSDR;
 
@@ -278,6 +281,35 @@ class TestRadioModelSetTune : public QObject {
     void clearSettings() { AppSettings::instance().clear(); }
 
 private slots:
+    // TUNE's own flag clears last, after the key: a page closed on the air
+    // hears of it and opens again.
+    void theOutputPinsOpenAgainWhenTuneEnds()
+    {
+        clearSettings();
+        RadioModel model;
+        MockConnection* conn = nullptr;
+        setupModel(model, conn);
+        model.setHpsdrModelForTest(HPSDRModel::ANAN_G2);
+        HardwarePage page(&model);
+        QGroupBox* txPins = nullptr;
+        for (QGroupBox* box : page.findChildren<QGroupBox*>()) {
+            if (box->title().contains(QStringLiteral("TX OC Pins per Band"))) { txPins = box; }
+        }
+        QVERIFY(txPins && txPins->isEnabled());
+        QSignalSpy refusal(&model, &RadioModel::stationOnAirRefusalChanged);
+
+        model.setTune(true);
+        QVERIFY(model.isTune());
+        QVERIFY(!txPins->isEnabled());
+
+        model.setTune(false);
+        QTRY_VERIFY(!model.stationOnAirRefusal(nullptr));
+        QVERIFY(txPins->isEnabled());
+        QCOMPARE(txPins->toolTip(), QString());
+        QCOMPARE(refusal.size(), 2);
+        QCOMPARE(refusal.last().first().toBool(), false);
+    }
+
     void delayedConnectSeedKeepsTuneCompensation_data()
     {
         tuningFrequencyUpdatesKeepCarrierOnDial_data();
