@@ -330,11 +330,11 @@ jobs:
 
       - name: Take the release's pictures on an iPad simulator
         # The same screens at an iPad's size. The iPhone simulator goes
-        # first: this runner has no memory for two. One test class that
-        # waits for what it looks at needs less quiet than the whole suite,
-        # so the wait after the boot is short.
+        # first: this runner has no memory for two. The wait after the boot
+        # is sim-settle's own: cut to five minutes, the runner was still at
+        # a load of 405 and the test app hung before its first test.
         if: ${{ !cancelled() && matrix.part == 1 && steps.app-tests.outcome != 'skipped' }}
-        timeout-minutes: 35
+        timeout-minutes: 70
         shell: bash
         run: |
           xcrun simctl shutdown all || true
@@ -352,7 +352,7 @@ jobs:
             xcrun simctl list devices available
             exit 1
           fi
-          SIM_SETTLE_TIMEOUT=300 ios/scripts/sim-settle.sh "$ipad"
+          ios/scripts/sim-settle.sh "$ipad"
           result="$RUNNER_TEMP/ipad.xcresult"
           xcodebuild -project ios/NereusSDR.xcodeproj -scheme NereusSDR \
             -destination "platform=iOS Simulator,name=$ipad" \
