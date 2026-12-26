@@ -464,7 +464,13 @@ private:
 
     /// Load a profile's values into every spinbox.  Sets m_updatingFromProfile
     /// across the population so the cell setters do not re-fire onXxxChanged.
-    void loadProfileIntoUi(const PaProfile& profile);
+    /// With `keepTyped`, a number being typed stays; its cell is read again
+    /// when the typing ends.
+    void loadProfileIntoUi(const PaProfile& profile, bool keepTyped = false);
+    /// The active profile was saved by something else, such as a calibration.
+    void showSavedProfile();
+    /// The page's own save, which showSavedProfile leaves alone.
+    void saveOwnEdit(const QString& name, const PaProfile& profile);
 
     /// Compute whether the active profile diverges from canonical
     /// defaultPaGainsForBand for its connected model, and show / hide the
@@ -479,6 +485,7 @@ private:
 
     /// Connect a freshly-built spinbox/checkbox to its handler. Wraps
     /// connect() so we can apply m_updatingFromProfile suppression uniformly.
+    void followTypingEnd(QDoubleSpinBox* spin);
     void wireGainSpin(QDoubleSpinBox* spin, Band band);
     void wireAdjustSpin(QDoubleSpinBox* spin, Band band, int step);
     void wireMaxPowerSpin(QDoubleSpinBox* spin, Band band);
@@ -526,6 +533,9 @@ private:
     /// Re-entry guard set during loadProfileIntoUi so spinbox setValue calls
     /// do not re-fire the user-edit handlers.
     bool m_updatingFromProfile{false};
+    bool m_savingOwnEdit{false};
+    /// loadProfileIntoUi passed over a number being typed.
+    bool m_typedCellBehind{false};
 
     // ── Phase 8 of #167: per-SKU informational warning labels ────────────
     // Each is constructed at PaGainByBandPage build time; visibility is

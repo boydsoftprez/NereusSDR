@@ -11,6 +11,13 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - PA Gain: the table follows a profile saved elsewhere, such
+//                 as by a finished calibration, and leaves a number being
+//                 typed alone. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
+//   2026-12-26 - Watt Meter: no empty calibration box before the radio's
+//                 table arrives. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-12-25 - PA gain calibration: the window at the radio can answer
 //                 "Keep or Revert?" for a remote starter, and opening the
 //                 page scrolls to a waiting question. Copy Bands copies
@@ -315,8 +322,10 @@
 #include <QKeySequence>
 #include <QInputDialog>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QScopedValueRollback>
 #include <QScrollArea>
 #include <QShowEvent>
 #include <QSignalBlocker>
@@ -423,6 +432,13 @@ QDoubleSpinBox* buildSpin(double minimum, double maximum, double step,
     spin->setDecimals(decimals);
     spin->setKeyboardTracking(false);  // emit valueChanged on commit, not on every keystroke
     return spin;
+}
+
+// The operator has typed in `spin` and not entered it yet.
+bool isBeingTyped(const QDoubleSpinBox* spin)
+{
+    const auto* edit = spin->findChild<QLineEdit*>();
+    return spin->hasFocus() && edit != nullptr && edit->isModified();
 }
 
 // Max W and Use Max are kept in the profile, but nothing reads them when the
@@ -905,11 +921,16 @@ PaGainByBandPage::PaGainByBandPage(RadioModel* model, QWidget* parent)
     // R-R3-46 / R-R3-49 (remote-window parity Task 6): a profile's values
     // saved elsewhere (another window, the Core, or the Core handing back
     // its own after a refused change) reach the editor.
-    connect(m_paProfileManager, &PaProfileManager::profileDataChanged, this, [this]() {
-        if (const PaProfile* active = m_paProfileManager->activeProfile()) {
-            loadProfileIntoUi(*active);
-        }
-    });
+    connect(m_paProfileManager, &PaProfileManager::profileDataChanged,
+            this, &PaGainByBandPage::showSavedProfile);
+    // Saved in this process by something other than this page: a calibration,
+    // or another device's edit this Core took.
+    connect(m_paProfileManager, &PaProfileManager::profileSaved, this,
+            [this](const QString& name) {
+                if (!m_savingOwnEdit && name == m_paProfileManager->activeProfileName()) {
+                    showSavedProfile();
+                }
+            });
     // In a remote window the editor starts closed until SetupDialog pushes
     // the version 6 gate.
     if (!model->ownsLocalDsp()) {
@@ -1258,22 +1279,43 @@ void PaGainByBandPage::rebuildProfileCombo()
     }
 }
 
-void PaGainByBandPage::loadProfileIntoUi(const PaProfile& profile)
+void PaGainByBandPage::showSavedProfile()
+{
+    if (const PaProfile* active = m_paProfileManager->activeProfile()) {
+        loadProfileIntoUi(*active, /*keepTyped=*/true);
+    }
+}
+
+void PaGainByBandPage::saveOwnEdit(const QString& name, const PaProfile& profile)
+{
+    const QScopedValueRollback<bool> own(m_savingOwnEdit, true);
+    m_paProfileManager->saveProfile(name, profile);
+}
+
+void PaGainByBandPage::loadProfileIntoUi(const PaProfile& profile, bool keepTyped)
 {
     m_updatingFromProfile = true;
+    m_typedCellBehind = false;
+    const auto show = [this, keepTyped](QDoubleSpinBox* spin, double value) {
+        if (keepTyped && isBeingTyped(spin)) {
+            m_typedCellBehind = true;
+            return;
+        }
+        spin->setValue(value);
+    };
 
     for (int n = 0; n < kPaBandCount; ++n) {
         const Band band = static_cast<Band>(n);
         if (m_gainSpins[n]) {
-            m_gainSpins[n]->setValue(profile.getGainForBand(band, /*driveValue=*/-1));
+            show(m_gainSpins[n], profile.getGainForBand(band, /*driveValue=*/-1));
         }
         for (int step = 0; step < kColAdjustCount; ++step) {
             if (m_adjustSpins[n][step]) {
-                m_adjustSpins[n][step]->setValue(profile.getAdjust(band, step));
+                show(m_adjustSpins[n][step], profile.getAdjust(band, step));
             }
         }
         if (m_maxPowerSpins[n]) {
-            m_maxPowerSpins[n]->setValue(profile.getMaxPower(band));
+            show(m_maxPowerSpins[n], profile.getMaxPower(band));
         }
         if (m_useMaxPowerChecks[n]) {
             m_useMaxPowerChecks[n]->setChecked(profile.getMaxPowerUse(band));
@@ -1394,7 +1436,7 @@ void PaGainByBandPage::onNewProfile()
     // Seed from the connected HPSDRModel — same Thetis precedent
     // (HardwareSpecific.Model is the connected model in setup.cs:22991).
     PaProfile p(name, m_connectedModel, /*isFactoryDefault=*/false);
-    m_paProfileManager->saveProfile(name, p);
+    saveOwnEdit(name, p);
     m_paProfileManager->setActiveProfile(name);
 }
 
@@ -1435,7 +1477,7 @@ void PaGainByBandPage::onCopyProfile()
     // (HPSDRModel::FIRST sentinel) then deep-copy the source data over.
     PaProfile copy(name, HPSDRModel::FIRST, /*isFactoryDefault=*/false);
     copy.copySettings(*active);
-    m_paProfileManager->saveProfile(name, copy);
+    saveOwnEdit(name, copy);
     m_paProfileManager->setActiveProfile(name);
 }
 
@@ -1536,7 +1578,7 @@ void PaGainByBandPage::onResetDefaults()
     // setup.cs:24027-24046 [v2.10.3.13]) then save back through the manager.
     PaProfile reset = *active;
     reset.resetGainDefaultsForModel(active->model());
-    m_paProfileManager->saveProfile(active->name(), reset);
+    saveOwnEdit(active->name(), reset);
     loadProfileIntoUi(reset);
 }
 
@@ -1682,7 +1724,7 @@ void PaGainByBandPage::onCopyBands()
             merged.copyBandFrom(*source, b);
         }
     }
-    m_paProfileManager->saveProfile(activeName, merged);
+    saveOwnEdit(activeName, merged);
     loadProfileIntoUi(merged);
     warnIfProfileDiverged();
 }
@@ -1696,7 +1738,7 @@ void PaGainByBandPage::onGainChanged(Band band, double value)
 
     PaProfile mutated = *active;
     mutated.setGainForBand(band, static_cast<float>(value));
-    m_paProfileManager->saveProfile(active->name(), mutated);
+    saveOwnEdit(active->name(), mutated);
     warnIfProfileDiverged();
     applyEditOnAir(band, /*adjust=*/false, -1);
 }
@@ -1710,7 +1752,7 @@ void PaGainByBandPage::onAdjustChanged(Band band, int step, double value)
 
     PaProfile mutated = *active;
     mutated.setAdjust(band, step, static_cast<float>(value));
-    m_paProfileManager->saveProfile(active->name(), mutated);
+    saveOwnEdit(active->name(), mutated);
     // From Thetis setup.cs:24210-24222 [v2.10.3.15] nudAdjustGain_ValueChanged:
     //   if (console.MOX) ... console.PWR = nNumber + 10; // set drive to the value we are adjusting
     applyEditOnAir(band, /*adjust=*/true, step);
@@ -1741,7 +1783,7 @@ void PaGainByBandPage::onMaxPowerChanged(Band band, double watts)
 
     PaProfile mutated = *active;
     mutated.setMaxPower(band, static_cast<float>(watts));
-    m_paProfileManager->saveProfile(active->name(), mutated);
+    saveOwnEdit(active->name(), mutated);
 }
 
 void PaGainByBandPage::onUseMaxPowerToggled(Band band, bool use)
@@ -1753,7 +1795,7 @@ void PaGainByBandPage::onUseMaxPowerToggled(Band band, bool use)
 
     PaProfile mutated = *active;
     mutated.setMaxPowerUse(band, use);
-    m_paProfileManager->saveProfile(active->name(), mutated);
+    saveOwnEdit(active->name(), mutated);
 }
 
 // ---------------------------------------------------------------------------
@@ -2231,12 +2273,23 @@ QCheckBox* PaGainByBandPage::calibrationBandCheckForTest(Band b) const
 
 // ── Wiring helpers ───────────────────────────────────────────────────────────
 
+void PaGainByBandPage::followTypingEnd(QDoubleSpinBox* spin)
+{
+    // After valueChanged, so an entered number is saved before the table is
+    // read again.
+    connect(spin, &QDoubleSpinBox::editingFinished, this, [this, spin] {
+        if (auto* edit = spin->findChild<QLineEdit*>()) { edit->setModified(false); }
+        if (m_typedCellBehind) { showSavedProfile(); }
+    });
+}
+
 void PaGainByBandPage::wireGainSpin(QDoubleSpinBox* spin, Band band)
 {
     if (!spin) { return; }
     connect(spin,
             QOverload<double>::of(&QDoubleSpinBox::valueChanged),
             this, [this, band](double v) { onGainChanged(band, v); });
+    followTypingEnd(spin);
 }
 
 void PaGainByBandPage::wireAdjustSpin(QDoubleSpinBox* spin, Band band, int step)
@@ -2245,6 +2298,7 @@ void PaGainByBandPage::wireAdjustSpin(QDoubleSpinBox* spin, Band band, int step)
     connect(spin,
             QOverload<double>::of(&QDoubleSpinBox::valueChanged),
             this, [this, band, step](double v) { onAdjustChanged(band, step, v); });
+    followTypingEnd(spin);
 }
 
 void PaGainByBandPage::wireMaxPowerSpin(QDoubleSpinBox* spin, Band band)
@@ -2579,8 +2633,12 @@ void PaWattMeterPage::applyCapabilityVisibility(const BoardCapabilities& caps)
     // controller swaps board classes. We additionally hide it when the
     // connected board reports no PA support — this is the live cal-spinbox
     // editor and there is nothing to calibrate without an integrated PA.
+    // Without a table yet the group has no rows; populate() shows it when
+    // the table arrives.
     if (m_paCalGroup) {
-        m_paCalGroup->setVisible(caps.hasPaProfile);
+        const bool hasTable = model() && model()->calibrationControllerMutable().paCalProfile().boardClass
+            != PaCalBoardClass::None;
+        m_paCalGroup->setVisible(caps.hasPaProfile && hasTable);
     }
     if (m_correctionGroup) {
         m_correctionGroup->setVisible(caps.hasPaProfile);

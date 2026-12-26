@@ -109,6 +109,7 @@ private slots:
     void combo_populates_from_profile_manager();
     void selecting_profile_loads_gain_spinbox_values();
     void editing_gain_spinbox_saves_into_profile_manager();
+    void a_profile_saved_elsewhere_shows_and_leaves_a_typed_number();
     void editing_adjust_spinbox_saves_into_profile_manager();
     void editing_max_power_spinbox_saves_into_profile_manager();
     void toggling_use_max_power_checkbox_saves_into_profile_manager();
@@ -229,6 +230,53 @@ void TstPaGainByBandPageEditor::editing_gain_spinbox_saves_into_profile_manager(
     QVERIFY2(active != nullptr, "Active profile must be set after load()");
     QCOMPARE(active->getGainForBand(Band::Band80m, /*driveValue=*/-1),
              49.0f);
+}
+
+// A finished calibration saves the active profile without going through the
+// page: the table shows what is in use. A number being typed stays until it
+// is entered, and saves over nothing else.
+void TstPaGainByBandPageEditor::a_profile_saved_elsewhere_shows_and_leaves_a_typed_number()
+{
+    RadioModel model;
+    primeModelWithProfiles(model);
+    PaGainByBandPage page(&model);
+    PaProfileManager* const bank = model.paProfileManager();
+    const QString name = bank->activeProfileName();
+    QDoubleSpinBox* const gain80 = page.gainSpinForTest(Band::Band80m);
+    QDoubleSpinBox* const gain20 = page.gainSpinForTest(Band::Band20m);
+    QDoubleSpinBox* const adjust20 = page.adjustSpinForTest(Band::Band20m, 4);
+
+    PaProfile calibrated = *bank->activeProfile();
+    calibrated.setGainForBand(Band::Band20m, 47.3f);
+    calibrated.setAdjust(Band::Band20m, 4, 1.2f);
+    QSignalSpy saved(bank, &PaProfileManager::profileSaved);
+    QVERIFY(bank->saveProfile(name, calibrated));
+    QCOMPARE(gain20->value(), 47.3);
+    QCOMPARE(adjust20->value(), 1.2);
+    QCOMPARE(saved.size(), 1);   // showing it saves nothing
+
+    page.show();
+    page.activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(&page));
+    gain80->setFocus();
+    gain80->selectAll();
+    QTest::keyClicks(gain80, QStringLiteral("45"));
+    calibrated.setGainForBand(Band::Band80m, 46.6f);
+    calibrated.setGainForBand(Band::Band20m, 48.4f);
+    QVERIFY(bank->saveProfile(name, calibrated));
+    QCOMPARE(gain20->value(), 48.4);
+    QCOMPARE(gain80->text(), QStringLiteral("45"));
+
+    QTest::keyClick(gain80, Qt::Key_Return);
+    QCOMPARE(gain80->value(), 45.0);
+    QCOMPARE(bank->activeProfile()->getGainForBand(Band::Band80m, -1), 45.0f);
+    QCOMPARE(bank->activeProfile()->getGainForBand(Band::Band20m, -1), 48.4f);
+    QCOMPARE(saved.size(), 3);
+
+    // Entered, though the box still has the focus: it follows again.
+    calibrated.setGainForBand(Band::Band80m, 46.6f);
+    QVERIFY(bank->saveProfile(name, calibrated));
+    QCOMPARE(gain80->value(), 46.6);
 }
 
 // ---------------------------------------------------------------------------
