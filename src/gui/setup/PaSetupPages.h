@@ -206,6 +206,7 @@
 #include "models/Band.h"
 #include "gui/NereusGuiExport.h"
 
+#include <QPointer>
 #include <QList>
 #include <QString>
 #include <QVector>
@@ -534,6 +535,9 @@ private:
     /// do not re-fire the user-edit handlers.
     bool m_updatingFromProfile{false};
     bool m_savingOwnEdit{false};
+    /// The radio, while it lives: closing the program with this page open
+    /// hides the page after the radio is gone.
+    QPointer<RadioModel> m_liveRadio;
     /// loadProfileIntoUi passed over a number being typed.
     bool m_typedCellBehind{false};
 

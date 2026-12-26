@@ -628,6 +628,7 @@ PaGainByBandPage::PaGainByBandPage(RadioModel* model, QWidget* parent)
     warningRow->setSpacing(6);
 
     m_warningIcon = new QLabel(this);
+    m_warningIcon->setObjectName(QStringLiteral("paProfileWarningIcon"));
     m_warningIcon->setPixmap(style()->standardIcon(QStyle::SP_MessageBoxWarning)
                                  .pixmap(20, 20));
     m_warningIcon->setVisible(false);
@@ -921,6 +922,7 @@ PaGainByBandPage::PaGainByBandPage(RadioModel* model, QWidget* parent)
     // R-R3-46 / R-R3-49 (remote-window parity Task 6): a profile's values
     // saved elsewhere (another window, the Core, or the Core handing back
     // its own after a refused change) reach the editor.
+    m_liveRadio = model;
     connect(m_paProfileManager, &PaProfileManager::profileDataChanged,
             this, &PaGainByBandPage::showSavedProfile);
     // Saved in this process by something other than this page: a calibration,
@@ -2251,7 +2253,7 @@ void PaGainByBandPage::showEvent(QShowEvent* event)
 void PaGainByBandPage::hideEvent(QHideEvent* event)
 {
     SetupPage::hideEvent(event);
-    RadioModel* radio = model();
+    RadioModel* radio = m_liveRadio;
     // Only the run this window started: another device's goes on.
     if (radio && radio->paGainCalibrationMine()
         && radio->paGainCalibrationStatus().state != CalState::AskKeep) {

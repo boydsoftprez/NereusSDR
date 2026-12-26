@@ -110,6 +110,7 @@ private slots:
     void selecting_profile_loads_gain_spinbox_values();
     void editing_gain_spinbox_saves_into_profile_manager();
     void a_profile_saved_elsewhere_shows_and_leaves_a_typed_number();
+    void the_page_may_outlive_the_radio();
     void editing_adjust_spinbox_saves_into_profile_manager();
     void editing_max_power_spinbox_saves_into_profile_manager();
     void toggling_use_max_power_checkbox_saves_into_profile_manager();
@@ -277,6 +278,19 @@ void TstPaGainByBandPageEditor::a_profile_saved_elsewhere_shows_and_leaves_a_typ
     calibrated.setGainForBand(Band::Band80m, 46.6f);
     QVERIFY(bank->saveProfile(name, calibrated));
     QCOMPARE(gain80->value(), 46.6);
+}
+
+// Closing the program with this page open hides it after the radio is gone.
+void TstPaGainByBandPageEditor::the_page_may_outlive_the_radio()
+{
+    auto model = std::make_unique<RadioModel>();
+    primeModelWithProfiles(*model);
+    PaGainByBandPage page(model.get());
+    page.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&page));
+    model.reset();
+    page.hide();
+    QVERIFY(!page.isVisible());
 }
 
 // ---------------------------------------------------------------------------
