@@ -253,6 +253,24 @@ final class ReleaseTourUITests: XCTestCase {
         }
     }
 
+    /// The band's button column is its buttons alone to VoiceOver, not the
+    /// reasons drawn beside it.
+    @MainActor
+    func testBandButtonColumn() throws {
+        let app = launch("current")
+        if !pad {
+            XCUIDevice.shared.orientation = .landscapeLeft
+            wait(1.5)
+        }
+        let column = item(app, "bandColumn")
+        XCTAssertTrue(column.waitForExistence(timeout: 10))
+        let buttons = ["fold", "rx", "tnf", "band", "antenna", "display", "vax", "attenuator"]
+            .map { app.buttons["bandColumn.\($0)"].frame }.reduce(CGRect.null) { $0.union($1) }
+        XCTAssertTrue(column.frame.insetBy(dx: -1, dy: -1).contains(buttons), "\(column.frame), its buttons \(buttons)")
+        XCTAssertLessThan(column.frame.width, buttons.width + 10)
+        shoot("band-button-column")
+    }
+
     @MainActor
     func testAmpOnARadioWithoutOutputPins() throws {
         let app = launch("noPins")
