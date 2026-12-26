@@ -13,6 +13,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - The power reading settles by itself on the radio's value.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-12-25 - Power limits: a red mark on each slider and a right-click menu.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-25 - The row's parts (SectionParts), which a container copy
@@ -186,6 +189,12 @@ public:
     // a model swap without a jump.
     double smoothedForwardPowerW() const { return m_fwdPowerSmoothedW; }
     void setSmoothedForwardPowerW(double watts) { m_fwdPowerSmoothedW = watts; }
+    // A new forward reading from the radio: one step of the smoothing.
+    void takeForwardReading(double watts);
+    // Every display tick, with the radio's present reading. It is announced
+    // only when it changes, so once it has been still for a moment the
+    // smoothing goes on from here until the row shows it, 0 W too.
+    void settleForwardReading(double watts);
 
     // The row's parts, which a container copy hides and orders
     // (SectionParts::apply).  The applet's own row never applies a config.
@@ -209,6 +218,7 @@ private:
     QLabel*  m_tunePwrValue = nullptr;
 
     double m_fwdPowerSmoothedW = 0.0;
+    int m_ticksSinceReading = 0;
     HPSDRModel m_powerSliderModel = HPSDRModel::FIRST;
 };
 

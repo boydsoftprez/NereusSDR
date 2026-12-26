@@ -3047,12 +3047,13 @@ void TxApplet::wirePowerSection(TxPowerSection* s)
     //       the visible digits stable even when RadioStatus::powerChanged
     //       fires twice per hardware sample (documented in
     //       RadioModel.cpp:572).  Without this throttle the digit
-    //       characters update too fast to read.
+    //       characters update too fast to read.  powerChanged comes only
+    //       with a new number, so the timer also finishes the smoothing
+    //       when the reading stands still (settleForwardReading).
     connectRow(s, &m_model->radioStatus(), &RadioStatus::powerChanged,
             [this, s](double fwdW, double /*revW*/, double /*swr*/) {
         if (!m_model->mainPowerMeter()->onAmplifier()) {
-            constexpr double kAlpha = 0.30;
-            s->setSmoothedForwardPowerW(kAlpha * fwdW + (1.0 - kAlpha) * s->smoothedForwardPowerW());
+            s->takeForwardReading(fwdW);
         }
     });
     // One refresh for every power row: refreshPowerReadouts walks the
@@ -3060,8 +3061,15 @@ void TxApplet::wirePowerSection(TxPowerSection* s)
     if (s == m_powerSection) {
         auto* fwdGaugeRefreshTimer = new QTimer(this);
         fwdGaugeRefreshTimer->setInterval(50);   // 20 Hz UI refresh
-        connect(fwdGaugeRefreshTimer, &QTimer::timeout,
-                this, &TxApplet::refreshPowerReadouts);
+        connect(fwdGaugeRefreshTimer, &QTimer::timeout, this, [this] {
+            if (m_model->isTransmitting() && !m_model->mainPowerMeter()->onAmplifier()) {
+                const double watts = m_model->radioStatus().forwardPowerWatts();
+                for (TxPowerSection* row : allPowerSections()) {
+                    row->settleForwardReading(watts);
+                }
+            }
+            refreshPowerReadouts();
+        });
         fwdGaugeRefreshTimer->start();
     }
 

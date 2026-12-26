@@ -8,6 +8,8 @@
 #include "core/HpsdrModel.h"
 #include "models/MainPowerMeter.h"
 
+#include <cmath>
+
 #include <QContextMenuEvent>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -30,6 +32,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - The power reading settles by itself on the radio's value.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-12-25 - Power limits: a red mark on each slider and a right-click menu.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-14 - Avoid repainting blank power and SWR bars on receive.
@@ -259,6 +264,32 @@ void TxPowerSection::rescaleFwdGaugeForModel(HPSDRModel model,
                      {2.0 * limit / 3.0, fmt(2.0 * limit / 3.0)},
                      {static_cast<double>(limit), fmt(limit)}, {top, fmt(top)}};
     m_fwdPowerGauge->setReading(reading, QStringLiteral("Power"));
+}
+
+void TxPowerSection::takeForwardReading(double watts)
+{
+    constexpr double kAlpha = 0.30;
+    m_fwdPowerSmoothedW = kAlpha * watts + (1.0 - kAlpha) * m_fwdPowerSmoothedW;
+    m_ticksSinceReading = 0;
+}
+
+void TxPowerSection::settleForwardReading(double watts)
+{
+    // Ticks are 50 ms. A radio whose reading moves is never still this long,
+    // so its smoothing stays as it was.
+    constexpr int kStillTicks = 4;
+    // Less than the gauge's last digit, a tenth of a watt on a small radio.
+    constexpr double kSettledW = 0.02;
+    if (m_ticksSinceReading < kStillTicks) {
+        ++m_ticksSinceReading;
+        return;
+    }
+    if (std::abs(watts - m_fwdPowerSmoothedW) < kSettledW) {
+        m_fwdPowerSmoothedW = watts;
+        return;
+    }
+    takeForwardReading(watts);
+    m_ticksSinceReading = kStillTicks;
 }
 
 void TxPowerSection::refreshPowerReadouts(const MainPowerMeter* meter,
