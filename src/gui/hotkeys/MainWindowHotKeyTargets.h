@@ -16,6 +16,9 @@
 //   2026-11-16 - J.J. Boyd (KG4VCF), recording plan Task 13: voice messages and
 //                F1 to F8 (runVoiceMessage). AI-assisted via Anthropic Claude Code.
 // no-port-check: NereusSDR-original.
+// Independently implemented from Thetis interface: this header only declares
+// what the hot keys do in the window; the ported step sizes and break-in
+// switching, and their licences, are in MainWindowHotKeyTargets.cpp.
 // What hot keys do in the real window: the same entry points the on-screen
 // controls use, so local, hosting and remote windows behave as those do.
 #pragma once
