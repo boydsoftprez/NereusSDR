@@ -500,7 +500,8 @@ void GuiConnectionController::refresh()
     QList<ConnectionTargetRow> rows;
     rows.append({QStringLiteral("local"), ConnectionTargetKind::LocalRadio,
         tr("This computer's Core"), tr("Choose a local radio"), tr("This computer"),
-        model->ownsLocalDsp() ? tr("Selected") : tr("Available"), !model->ownsLocalDsp(), false, false});
+        model->ownsLocalDsp() ? tr("Selected") : tr("Available"), !model->ownsLocalDsp(), false, false,
+        /*pairable=*/false, /*connectedAs=*/QString()});
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     for (auto it = radios.cbegin(); it != radios.cend(); ++it) {
         const RadioInfo& radio = it.value();
@@ -571,7 +572,8 @@ void GuiConnectionController::refresh()
         rows.append({QStringLiteral("current"), ConnectionTargetKind::SavedCore,
             tr("Current Core (not saved)"), m_remoteControls ? m_remoteControls->radioText() : QString(),
             endpointText(current.connection), m_remoteControls ? m_remoteControls->statusText() : QString(),
-            m_remoteControls && m_remoteControls->canConnect(), m_storeLoaded, false});
+            m_remoteControls && m_remoteControls->canConnect(), m_storeLoaded, false,
+            /*pairable=*/false, /*connectedAs=*/QString()});
     }
     m_selector->setTargets(rows);
     if (m_remoteControls) {
@@ -633,7 +635,7 @@ ConnectionTargetRow GuiConnectionController::savedCoreRow(const SavedCoreTarget&
             !isReadyToConnect(target.connection) ? tr("Needs setup")
                 : paired                         ? tr("Paired")
                                                  : tr("Disconnected"),
-            true, storeLoaded, storeLoaded};
+            true, storeLoaded, storeLoaded, /*pairable=*/false, /*connectedAs=*/QString()};
 }
 
 QString GuiConnectionController::savedCoreDetails(const SavedCoreTarget& target)
@@ -678,7 +680,7 @@ ConnectionTargetRow GuiConnectionController::lanCoreRow(const StationLanEndpoint
             : advertised.radio == StationLanRadio::Waiting ? tr("Waiting for a radio")
             : tr("%1 (advertised offline)").arg(advertised.radioName.isEmpty() ? tr("Radio") : advertised.radioName),
         endpointText(endpoint.url()), QString(),
-        matches.size() < 2, false, false};
+        matches.size() < 2, false, false, /*pairable=*/false, /*connectedAs=*/QString()};
     // Part C fix wave (R2-M1): a saved Core found by its identity that now
     // announces itself unclaimed has forgotten this computer (a console
     // reset, or this computer was removed): Connect would only be refused
