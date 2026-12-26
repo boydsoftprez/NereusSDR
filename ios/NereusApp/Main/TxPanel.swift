@@ -284,7 +284,7 @@ struct TxPanel: View {
     private var keyControls: some View {
         grid(columns: textSize.isAccessibilitySize ? 2 : 5) {
             // One key at a time: TUNE waits while PTT is keyed, MOX while TUNE is on.
-            PanelButton(label: transmit.ptt.tuning && transmit.tunePulsing ? PulsedTune.pulsingLabel : "TUNE",
+            PanelButton(label: PulsedTune.tuneLabel(tuning: transmit.ptt.tuning, pulsing: transmit.tunePulsing),
                         lit: transmit.ptt.tuning, style: .red,
                         disabled: !keys || transmit.ptt.pttKeyed || transmit.ptt.twoTone
                             || transmit.ptt.tunerTuning

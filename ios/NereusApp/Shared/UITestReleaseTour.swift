@@ -198,7 +198,8 @@ enum UITestReleaseTour: String, Sendable {
                         .init(ordinal: 123, name: "pulsedTuneRate", value: .i64(10)),
                         .init(ordinal: 124, name: "pulsedTuneOnPercent", value: .i64(25)),
                         .init(ordinal: 125, name: "pulsedTuneRampMs", value: .i64(9)),
-                        .init(ordinal: 126, name: "tunePulsing", value: .bool(false))]
+                        .init(ordinal: 126, name: "tunePulsing", value: .bool(false)),
+                        .init(ordinal: 127, name: "pulsedTuneMinOnMs", value: .i64(8))]
         }
         return .init(key: "transmit", className: "TransmitModel", properties: entries)
     }

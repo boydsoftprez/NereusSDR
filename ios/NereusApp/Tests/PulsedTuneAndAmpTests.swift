@@ -17,11 +17,24 @@ struct PulsedTuneAndAmpTests {
     @Test("the line says what one pulse takes and whether it fits; one that just fills its time fits")
     func fit() {
         let start = PulsedTune()
-        #expect(start.fits)
+        #expect(start.steadyReason == nil)
         #expect(start.figures == "One pulse takes 43.00 ms (25.00 ms on, 18 ms of ramps) of the 100.00 ms it has.")
-        #expect(PulsedTune(on: true, rate: 10, onPercent: 82, rampMs: 9).fits)
-        #expect(!PulsedTune(on: true, rate: 10, onPercent: 83, rampMs: 9).fits)
-        #expect(!PulsedTune(on: true, rate: 50, onPercent: 25, rampMs: 9).fits)
+        #expect(PulsedTune(on: true, rate: 10, onPercent: 82, rampMs: 9).steadyReason == nil)
+        #expect(PulsedTune(on: true, rate: 10, onPercent: 83, rampMs: 9).steadyReason == PulsedTune.doesNotFitText)
+        #expect(PulsedTune(on: true, rate: 50, onPercent: 25, rampMs: 9).steadyReason == PulsedTune.doesNotFitText)
+    }
+
+    @Test("an on time under what the radio needs to read its SWR says so, with the radio's own number")
+    func tooShort() {
+        let words = "The on time is too short. This radio needs 8 ms to read the SWR, so TUNE sends a steady carrier."
+        #expect(PulsedTune(on: true, rate: 10, onPercent: 7, minOnMs: 8).steadyReason == words)
+        #expect(PulsedTune(on: true, rate: 10, onPercent: 8, minOnMs: 8).steadyReason == nil)
+        #expect(PulsedTune(on: true, rate: 10, onPercent: 4, minOnMs: 4).steadyReason == nil)
+        // 1000 / 15 x 12 % is a hair under 8 ms as the Core counts it.
+        #expect(PulsedTune(on: true, rate: 15, onPercent: 12, minOnMs: 8).steadyReason == words)
+        // Not fitting comes first, as on the desktop; no radio asks for nothing.
+        #expect(PulsedTune(on: true, rate: 50, onPercent: 30, minOnMs: 8).steadyReason == PulsedTune.doesNotFitText)
+        #expect(PulsedTune(on: true, rate: 10, onPercent: 1).steadyReason == nil)
     }
 
     @Test("the option and its numbers follow the Core, are held to their ranges and are written one by one")
@@ -48,8 +61,17 @@ struct PulsedTuneAndAmpTests {
         #expect(await written(station, "pulsedTuneRampMs") == .i64(12))
         await station.deliver(.delta(.init(key: "transmit", properties: [
             .init(ordinal: 126, name: "tunePulsing", value: .bool(true)),
+            .init(ordinal: 127, name: "pulsedTuneMinOnMs", value: .i64(8)),
         ])))
-        #expect(await settle { transmit.tunePulsing })
+        #expect(await settle { transmit.tunePulsing && transmit.pulsedTune.minOnMs == 8 })
+        #expect(PulsedTune.tuneLabel(tuning: true, pulsing: transmit.tunePulsing) == "PULSING...")
+        #expect(PulsedTune.tuneLabel(tuning: false, pulsing: transmit.tunePulsing) == "TUNE")
+        // The Core turns this TUNE steady while it is on.
+        await station.deliver(.delta(.init(key: "transmit", properties: [
+            .init(ordinal: 126, name: "tunePulsing", value: .bool(false)),
+        ])))
+        #expect(await settle { !transmit.tunePulsing })
+        #expect(PulsedTune.tuneLabel(tuning: true, pulsing: transmit.tunePulsing) == "TUNE")
         await model.disconnect()
     }
 

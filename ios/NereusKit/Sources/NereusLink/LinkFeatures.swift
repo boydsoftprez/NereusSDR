@@ -294,7 +294,7 @@
 /// `pulsedTune` 1: Setup shows and sets the Core's pulsed TUNE option, and
 /// TUNE says when it pulses. The Core then sends `pulsedTuneVersion` and
 /// `transmit`'s `pulsedTune`, `pulsedTuneRate`, `pulsedTuneOnPercent`,
-/// `pulsedTuneRampMs` and `tunePulsing`.
+/// `pulsedTuneRampMs`, `tunePulsing` and `pulsedTuneMinOnMs`.
 ///
 /// `outputPins` 1: the TX panel's AMP button lets the output pins ticked for
 /// an amplifier switch (`setOutputAmp`). The Core then sends

@@ -159,7 +159,14 @@ final class ReleaseTourUITests: XCTestCase {
         onTime.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -145, dy: 0)).tap()
         XCTAssertTrue(item(app, "valuePad").waitForExistence(timeout: 5), "a tap on the number opened no pad")
         shoot("setup-pulsed-tune-typing")
-        app.buttons["valuePadCancel"].tap()
+        // A twentieth of 100 ms is less than this radio's 8 ms.
+        item(app, "valuePad").buttons["5"].tap()
+        app.buttons["valuePadEnter"].tap()
+        XCTAssertTrue(waitUntil { (onTime.value as? String)?.hasPrefix("5") == true && fit.label.contains("too short") },
+                      "the on time stayed at \(onTime.value ?? "nothing")")
+        show(fit, app, "why TUNE is steady")
+        XCTAssertTrue(fit.label.contains("This radio needs 8 ms to read the SWR, so TUNE sends a steady carrier."), fit.label)
+        shoot("setup-pulsed-tune-too-short")
         // Two 80 ms ramps are longer than the tenth of a second a pulse has.
         let ramp = item(app, "pulsedTune.pulsedTuneRampMs")
         show(ramp, app, "Ramp")

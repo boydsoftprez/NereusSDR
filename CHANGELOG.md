@@ -323,8 +323,9 @@ an updated Core. With an older one they stay in place, grayed out, and say why.
   slider shows where the limit is. **Setup > Transmit > Power** lists both
   limits for every band.
 - **Pulsed tune** is in **Setup > Transmit > Power**, in the Tune group, with
-  its pulses per second, on time and ramp. The app's **TUNE** button reads
-  **PULSING...** while it sends pulses.
+  its pulses per second, on time and ramp, and whether TUNE will pulse with
+  them on your radio. The app's **TUNE** button reads **PULSING...** while it
+  sends pulses, and **TUNE** again if the Core turns that TUNE steady.
 - **AMP** beside **TUNE** on the TX panel lets the output pins you ticked for
   an amplifier switch, or not. You tick the pins in NereusSDR on a computer.
   It works on amplifiers keyed from an open-collector pin.
