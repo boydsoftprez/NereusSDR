@@ -29,7 +29,9 @@
 # interop jobs and part 1. Run this by hand from the Actions tab for the
 # full run on main before a release, or with pictures_only for the
 # release's pictures alone: one runner builds the app and takes them on an
-# iPhone, then on an iPad, with no other test. J.J. Boyd's rule, 2026-11-06
+# iPhone, then on an iPad, with no other test. ipad_tests runs the UI tests
+# that need an iPad and skip themselves on part 2's iPhone, which no other
+# run does: one runner, only those tests. J.J. Boyd's rule, 2026-11-06
 # (docs/development/fast-test-loop.md).
 name: iOS
 
@@ -40,6 +42,10 @@ on:
         description: Only take the release's pictures, on an iPhone and an iPad (one runner)
         type: boolean
         default: false
+      ipad_tests:
+        description: Only run the UI tests that need an iPad (one runner). "all", or names such as IPadUITests/testTwoPansFromThePanSheet with spaces between
+        type: string
+        default: ''
   pull_request:
     # ready_for_review is what starts the jobs when a draft is marked ready.
     # Naming any types replaces the default three, so they are listed.
@@ -64,8 +70,9 @@ permissions:
   contents: read
 
 concurrency:
-  # The pictures alone run beside a full run, not in place of it.
-  group: ios-${{ github.ref }}${{ inputs.pictures_only && '-pictures' || '' }}
+  # The pictures or the iPad's tests alone run beside a full run, not in
+  # place of it.
+  group: ios-${{ github.ref }}${{ inputs.ipad_tests && '-ipad' || inputs.pictures_only && '-pictures' || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -92,9 +99,10 @@ jobs:
         shell: bash
         env:
           PICTURES_ONLY: ${{ inputs.pictures_only }}
+          IPAD_TESTS: ${{ inputs.ipad_tests }}
         run: |
           parts='[1,2]'
-          if [ "$PICTURES_ONLY" = true ]; then
+          if [ "$PICTURES_ONLY" = true ] || [ -n "$IPAD_TESTS" ]; then
             parts='[1]'
           fi
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
@@ -112,7 +120,7 @@ jobs:
           echo "parts=$parts" >> "$GITHUB_OUTPUT"
 
   package:
-    if: ${{ !github.event.pull_request.draft && !inputs.pictures_only }}
+    if: ${{ !github.event.pull_request.draft && !inputs.pictures_only && !inputs.ipad_tests }}
     runs-on: macos-26
     name: NereusKit package tests
     steps:
@@ -127,7 +135,7 @@ jobs:
         run: ios/scripts/swift-test.sh
 
   interop:
-    if: ${{ !github.event.pull_request.draft && !inputs.pictures_only }}
+    if: ${{ !github.event.pull_request.draft && !inputs.pictures_only && !inputs.ipad_tests }}
     runs-on: macos-26
     name: Media and pairing interop with the Core
     env:
@@ -249,7 +257,7 @@ jobs:
 
       - name: Build for devices
         # Unsigned: CI holds no signing identity. Once, in part 1.
-        if: ${{ matrix.part == 1 && !inputs.pictures_only }}
+        if: ${{ matrix.part == 1 && !inputs.pictures_only && !inputs.ipad_tests }}
         run: |
           xcodebuild -project ios/NereusSDR.xcodeproj -scheme NereusSDR \
             -destination 'generic/platform=iOS' \
@@ -267,6 +275,7 @@ jobs:
         # A simulator's first boot keeps this runner busy for a quarter of
         # an hour. Tests run through it were three to five times as slow,
         # and waits in them ran out of time.
+        if: ${{ !inputs.ipad_tests }}
         run: ios/scripts/sim-settle.sh 'iPhone 17'
 
       - name: Test the scroll view identifiers in a process of their own
@@ -279,7 +288,7 @@ jobs:
         # first, on the simulator sim-settle just booted, where the switch is
         # off, and it must pass: a cancel, or a name that matches no suite,
         # also ends in TEST EXECUTE SUCCEEDED, so the step counts the passes.
-        if: ${{ matrix.part == 1 && !inputs.pictures_only }}
+        if: ${{ matrix.part == 1 && !inputs.pictures_only && !inputs.ipad_tests }}
         timeout-minutes: 10
         shell: bash
         run: |
@@ -306,7 +315,7 @@ jobs:
         # ScrollViewIdentifierTests, which ran alone above: in a process
         # where an earlier suite has turned accessibility on, it can only
         # cancel itself.
-        if: ${{ success() || steps.scroll-view-identifiers.outcome == 'failure' }}
+        if: ${{ !inputs.ipad_tests && (success() || steps.scroll-view-identifiers.outcome == 'failure') }}
         # Part 1's tests take about 40 minutes and part 2's up to two hours.
         # On 2026-12-26 one of part 1's never ended, and with no limit here it
         # held the runner for three hours and took the iPad pictures with it.
@@ -362,15 +371,53 @@ jobs:
             exit 1
           fi
 
-      - name: Take the release's pictures on an iPad simulator
-        # The same screens at an iPad's size. The iPhone simulator goes
+      - name: Test on an iPad simulator
+        # The release's pictures at an iPad's size, or with ipad_tests the UI
+        # tests that need an iPad and nothing else. The iPhone simulator goes
         # first: this runner has no memory for two. The wait after the boot
         # is sim-settle's own: cut to five minutes, the runner was still at
         # a load of 405 and the test app hung before its first test.
-        if: ${{ !cancelled() && matrix.part == 1 && steps.app-tests.outcome != 'skipped' }}
-        timeout-minutes: 70
+        if: ${{ !cancelled() && matrix.part == 1 && (steps.app-tests.outcome != 'skipped' || (success() && inputs.ipad_tests)) }}
+        timeout-minutes: ${{ inputs.ipad_tests && 120 || 70 }}
         shell: bash
+        env:
+          IPAD_TESTS: ${{ inputs.ipad_tests }}
+          # Every UI test that skips itself on an iPhone. Part 2's log names
+          # them; add a new one here.
+          ALL_IPAD_TESTS: >-
+            BandStackUITests/testIPadAppletBesideTheBandMenu
+            BandStackUITests/testIPadAppletMenuOpensTheSetupPage
+            BandStackUITests/testIPadAppletOnAnOlderCore
+            BandStackUITests/testIPadAppletUprightUnderTheSMeter
+            BandStackUITests/testIPadSwitchShowsMarkersAndATapGoesThere
+            DisplayPillUITests/testFingerOnAPanReachesItsTouchDownRecognizer
+            DisplayPillUITests/testHoldOnEmptyBandOpensTheBandMenuOnEachIPadPan
+            DisplayPillUITests/testStillHoldMakesItsPanTheOneLastTouched
+            IPadUITests/testBandColumnMenusKeepClearOfThePtt
+            IPadUITests/testMeterMenuFromItsButtonAndPressAndHold
+            IPadUITests/testSecondPansSetupDefaultsChoosesPanTwo
+            IPadUITests/testTwoPansFromThePanSheet
+            IPadUITests/testUprightFrontPanelAndOnItsSideTheColumn
+            RoundtableIPadUITests/testATagViewsInTheColumnAndTheSameTagReturns
+            RoundtableIPadUITests/testTheAppletSitsSecondAndFitsTheColumn
+            RoundtableIPadUITests/testTheFirstRunIsACenteredFormSheet
+            RoundtableIPadUITests/testTheFlagLineScrollsTheColumnToTheApplet
+            RoundtableIPadUITests/testWidenAndTheTabBarSwipeWidenAndNarrow
+            RoundtableIPadUITests/testWithTheColumnHiddenTheLineOpensThePanel
+            RoundtableIPadUITests/testWithTheColumnHiddenTheLineOpensThePhoneSheet
+            SetupSplitUITests/testFullScreenShowsTheListBesideThePage
+            SetupSplitUITests/testSetupLinkFromElsewhereOpensItsPageOnTheRight
+            TxPanelUITests/testIPadColumnPinnedSettingsAndBack
         run: |
+          case "$IPAD_TESTS" in
+            '') names=(ReleaseTourUITests) ;;
+            all) read -ra names <<< "$ALL_IPAD_TESTS" ;;
+            *) read -ra names <<< "$IPAD_TESTS" ;;
+          esac
+          selection=()
+          for name in "${names[@]}"; do
+            selection+=("-only-testing:NereusSDRUITests/$name")
+          done
           xcrun simctl shutdown all || true
           ipad=$(xcrun simctl list devices available -j | python3 -c '
           import json, re, sys
@@ -382,7 +429,7 @@ jobs:
                       found.append(([int(part) for part in version.group(1).split("-")], device["name"]))
           print(max(found)[1] if found else "")')
           if [ -z "$ipad" ]; then
-            echo "::error title=iPad pictures::This runner image has no iPad Pro 13-inch simulator"
+            echo "::error title=iPad tests::This runner image has no iPad Pro 13-inch simulator"
             xcrun simctl list devices available
             exit 1
           fi
@@ -391,13 +438,13 @@ jobs:
           xcodebuild -project ios/NereusSDR.xcodeproj -scheme NereusSDR \
             -destination "platform=iOS Simulator,name=$ipad" \
             -resultBundlePath "$result" \
-            -only-testing:NereusSDRUITests/ReleaseTourUITests \
+            "${selection[@]}" \
             test-without-building
           count=$(xcrun xcresulttool get test-results summary --path "$result" |
             python3 -c 'import json, sys; print(json.load(sys.stdin).get("passedTests", 0))')
-          echo "The iPad passed $count picture tests"
+          echo "The iPad passed $count tests"
           if [ "$count" -eq 0 ]; then
-            echo "::error title=iPad pictures::No picture test ran on the iPad"
+            echo "::error title=iPad tests::No test ran and passed on the iPad"
             exit 1
           fi
 
