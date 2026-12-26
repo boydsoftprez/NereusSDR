@@ -15,6 +15,14 @@
 - The PureSignal applet and bench show when low TX peaks are holding up
   recalibration. The existing correction stays applied.
 
+### Controllers and shortcuts
+
+- **More actions** for keys, MIDI, knobs and decks: each band and mode, NR1 to
+  NR4, NB1, NB2, SNB, AGC, squelch, binaural, balance, CTUN and 100 kHz steps.
+  None has a default key.
+- **Search the action lists** on the MIDI, Knobs and front panel pages: open a
+  list and type part of a name.
+
 ## [2026.12.2] - 2026-12-19
 
 Update the desktop and Core together. See the

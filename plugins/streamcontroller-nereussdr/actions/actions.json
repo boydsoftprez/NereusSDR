@@ -1,66 +1,779 @@
 [
-  {"id": "tune.up", "name": "Tune up one step", "group": "Tuning", "gesture": "turn", "transmits": false},
-  {"id": "tune.down", "name": "Tune down one step", "group": "Tuning", "gesture": "turn", "transmits": false},
-  {"id": "tune.up10", "name": "Tune up ten steps", "group": "Tuning", "gesture": "turn", "transmits": false},
-  {"id": "tune.down10", "name": "Tune down ten steps", "group": "Tuning", "gesture": "turn", "transmits": false},
-  {"id": "step.larger", "name": "Tune step larger", "group": "Tuning", "gesture": "press", "transmits": false},
-  {"id": "step.smaller", "name": "Tune step smaller", "group": "Tuning", "gesture": "press", "transmits": false},
-  {"id": "slice.lock", "name": "Lock", "group": "Tuning", "gesture": "press", "transmits": false},
-  {"id": "tune.goto", "name": "Go to frequency", "group": "Tuning", "gesture": "press", "transmits": false},
-  {"id": "tune.zerobeat", "name": "Zero beat", "group": "Tuning", "gesture": "press", "transmits": false},
-  {"id": "slice.next", "name": "Next slice", "group": "Tuning", "gesture": "press", "transmits": false},
-  {"id": "filter.next", "name": "Filter next", "group": "Filter", "gesture": "press", "transmits": false},
-  {"id": "filter.previous", "name": "Filter previous", "group": "Filter", "gesture": "press", "transmits": false},
-  {"id": "volume.up", "name": "Volume up", "group": "Audio", "gesture": "turn", "transmits": false},
-  {"id": "volume.down", "name": "Volume down", "group": "Audio", "gesture": "turn", "transmits": false},
-  {"id": "mute", "name": "Mute", "group": "Audio", "gesture": "press", "transmits": false},
-  {"id": "bandstack.next", "name": "Band stack next", "group": "Band and mode", "gesture": "press", "transmits": false},
-  {"id": "bandstack.previous", "name": "Band stack previous", "group": "Band and mode", "gesture": "press", "transmits": false},
-  {"id": "band.next", "name": "Next band", "group": "Band and mode", "gesture": "press", "transmits": false},
-  {"id": "band.previous", "name": "Previous band", "group": "Band and mode", "gesture": "press", "transmits": false},
-  {"id": "bandstack.add", "name": "Add band stack entry", "group": "Band and mode", "gesture": "press", "transmits": false},
-  {"id": "bandstack.panel", "name": "Open band stack panel", "group": "Band and mode", "gesture": "press", "transmits": false},
-  {"id": "mode.next", "name": "Mode next", "group": "Band and mode", "gesture": "press", "transmits": false},
-  {"id": "mode.previous", "name": "Mode previous", "group": "Band and mode", "gesture": "press", "transmits": false},
-  {"id": "zoom.in", "name": "Zoom in", "group": "Display", "gesture": "press", "transmits": false},
-  {"id": "zoom.out", "name": "Zoom out", "group": "Display", "gesture": "press", "transmits": false},
-  {"id": "nr.toggle", "name": "Noise reduction", "group": "DSP", "gesture": "press", "transmits": false},
-  {"id": "nb.toggle", "name": "Noise blanker", "group": "DSP", "gesture": "press", "transmits": false},
-  {"id": "anf.toggle", "name": "Auto notch", "group": "DSP", "gesture": "press", "transmits": false},
-  {"id": "rit.toggle", "name": "RIT on or off", "group": "DSP", "gesture": "press", "transmits": false},
-  {"id": "xit.toggle", "name": "XIT on or off", "group": "DSP", "gesture": "press", "transmits": false},
-  {"id": "tx.hold", "name": "Hold to talk", "group": "Transmit", "gesture": "hold", "transmits": true},
-  {"id": "tx.mox", "name": "MOX", "group": "Transmit", "gesture": "press", "transmits": true},
-  {"id": "tx.tune", "name": "TUNE", "group": "Transmit", "gesture": "press", "transmits": true},
-  {"id": "tx.twotone", "name": "Two-tone", "group": "Transmit", "gesture": "press", "transmits": true},
-  {"id": "vox.toggle", "name": "VOX on or off", "group": "Transmit", "gesture": "press", "transmits": true},
-  {"id": "cw.msg1", "name": "CW message 1", "group": "CW", "gesture": "press", "transmits": true},
-  {"id": "cw.msg2", "name": "CW message 2", "group": "CW", "gesture": "press", "transmits": true},
-  {"id": "cw.msg3", "name": "CW message 3", "group": "CW", "gesture": "press", "transmits": true},
-  {"id": "cw.msg4", "name": "CW message 4", "group": "CW", "gesture": "press", "transmits": true},
-  {"id": "cw.msg5", "name": "CW message 5", "group": "CW", "gesture": "press", "transmits": true},
-  {"id": "cw.msg6", "name": "CW message 6", "group": "CW", "gesture": "press", "transmits": true},
-  {"id": "cw.msg7", "name": "CW message 7", "group": "CW", "gesture": "press", "transmits": true},
-  {"id": "cw.msg8", "name": "CW message 8", "group": "CW", "gesture": "press", "transmits": true},
-  {"id": "cw.stop", "name": "Stop CW message", "group": "CW", "gesture": "press", "transmits": false},
-  {"id": "cw.dot", "name": "CW dot", "group": "CW", "gesture": "hold", "transmits": true},
-  {"id": "cw.dash", "name": "CW dash", "group": "CW", "gesture": "hold", "transmits": true},
-  {"id": "cw.straight", "name": "CW straight key", "group": "CW", "gesture": "hold", "transmits": true},
-  {"id": "voice.msg1", "name": "Voice message 1", "group": "Voice", "gesture": "press", "transmits": true},
-  {"id": "voice.msg2", "name": "Voice message 2", "group": "Voice", "gesture": "press", "transmits": true},
-  {"id": "voice.msg3", "name": "Voice message 3", "group": "Voice", "gesture": "press", "transmits": true},
-  {"id": "voice.msg4", "name": "Voice message 4", "group": "Voice", "gesture": "press", "transmits": true},
-  {"id": "voice.msg5", "name": "Voice message 5", "group": "Voice", "gesture": "press", "transmits": true},
-  {"id": "voice.msg6", "name": "Voice message 6", "group": "Voice", "gesture": "press", "transmits": true},
-  {"id": "voice.msg7", "name": "Voice message 7", "group": "Voice", "gesture": "press", "transmits": true},
-  {"id": "voice.msg8", "name": "Voice message 8", "group": "Voice", "gesture": "press", "transmits": true},
-  {"id": "voice.stop", "name": "Stop voice message", "group": "Voice", "gesture": "press", "transmits": false},
-  {"id": "msg.1", "name": "Message 1", "group": "Messages", "gesture": "press", "transmits": true},
-  {"id": "msg.2", "name": "Message 2", "group": "Messages", "gesture": "press", "transmits": true},
-  {"id": "msg.3", "name": "Message 3", "group": "Messages", "gesture": "press", "transmits": true},
-  {"id": "msg.4", "name": "Message 4", "group": "Messages", "gesture": "press", "transmits": true},
-  {"id": "msg.5", "name": "Message 5", "group": "Messages", "gesture": "press", "transmits": true},
-  {"id": "msg.6", "name": "Message 6", "group": "Messages", "gesture": "press", "transmits": true},
-  {"id": "msg.7", "name": "Message 7", "group": "Messages", "gesture": "press", "transmits": true},
-  {"id": "msg.8", "name": "Message 8", "group": "Messages", "gesture": "press", "transmits": true}
+    {
+        "gesture": "turn",
+        "group": "Tuning",
+        "id": "tune.up",
+        "name": "Tune up one step",
+        "transmits": false
+    },
+    {
+        "gesture": "turn",
+        "group": "Tuning",
+        "id": "tune.down",
+        "name": "Tune down one step",
+        "transmits": false
+    },
+    {
+        "gesture": "turn",
+        "group": "Tuning",
+        "id": "tune.up10",
+        "name": "Tune up ten steps",
+        "transmits": false
+    },
+    {
+        "gesture": "turn",
+        "group": "Tuning",
+        "id": "tune.down10",
+        "name": "Tune down ten steps",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Tuning",
+        "id": "tune.up100k",
+        "name": "Tune up 100 kHz",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Tuning",
+        "id": "tune.down100k",
+        "name": "Tune down 100 kHz",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Tuning",
+        "id": "step.larger",
+        "name": "Tune step larger",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Tuning",
+        "id": "step.smaller",
+        "name": "Tune step smaller",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Tuning",
+        "id": "slice.lock",
+        "name": "Lock",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Tuning",
+        "id": "tune.goto",
+        "name": "Go to frequency",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Tuning",
+        "id": "tune.zerobeat",
+        "name": "Zero beat",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Tuning",
+        "id": "ctun.toggle",
+        "name": "CTUN on or off",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Tuning",
+        "id": "slice.next",
+        "name": "Next slice",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Filter",
+        "id": "filter.next",
+        "name": "Filter next",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Filter",
+        "id": "filter.previous",
+        "name": "Filter previous",
+        "transmits": false
+    },
+    {
+        "gesture": "turn",
+        "group": "Audio",
+        "id": "volume.up",
+        "name": "Volume up",
+        "transmits": false
+    },
+    {
+        "gesture": "turn",
+        "group": "Audio",
+        "id": "volume.down",
+        "name": "Volume down",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Audio",
+        "id": "mute",
+        "name": "Mute",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Audio",
+        "id": "binaural.toggle",
+        "name": "Binaural",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Audio",
+        "id": "balance.right",
+        "name": "Balance right",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Audio",
+        "id": "balance.left",
+        "name": "Balance left",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Band and mode",
+        "id": "bandstack.next",
+        "name": "Band stack next",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Band and mode",
+        "id": "bandstack.previous",
+        "name": "Band stack previous",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Band and mode",
+        "id": "band.next",
+        "name": "Next band",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Band and mode",
+        "id": "band.previous",
+        "name": "Previous band",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Band and mode",
+        "id": "band.160m",
+        "name": "Band 160 m",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Band and mode",
+        "id": "band.80m",
+        "name": "Band 80 m",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Band and mode",
+        "id": "band.60m",
+        "name": "Band 60 m",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Band and mode",
+        "id": "band.40m",
+        "name": "Band 40 m",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Band and mode",
+        "id": "band.30m",
+        "name": "Band 30 m",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Band and mode",
+        "id": "band.20m",
+        "name": "Band 20 m",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Band and mode",
+        "id": "band.17m",
+        "name": "Band 17 m",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Band and mode",
+        "id": "band.15m",
+        "name": "Band 15 m",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Band and mode",
+        "id": "band.12m",
+        "name": "Band 12 m",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Band and mode",
+        "id": "band.10m",
+        "name": "Band 10 m",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Band and mode",
+        "id": "band.6m",
+        "name": "Band 6 m",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Band and mode",
+        "id": "band.2m",
+        "name": "Band 2 m",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Band and mode",
+        "id": "bandstack.add",
+        "name": "Add band stack entry",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Band and mode",
+        "id": "bandstack.panel",
+        "name": "Open band stack panel",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Band and mode",
+        "id": "mode.next",
+        "name": "Mode next",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Band and mode",
+        "id": "mode.previous",
+        "name": "Mode previous",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Band and mode",
+        "id": "mode.lsb",
+        "name": "Mode LSB",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Band and mode",
+        "id": "mode.usb",
+        "name": "Mode USB",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Band and mode",
+        "id": "mode.am",
+        "name": "Mode AM",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Band and mode",
+        "id": "mode.sam",
+        "name": "Mode SAM",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Band and mode",
+        "id": "mode.dsb",
+        "name": "Mode DSB",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Band and mode",
+        "id": "mode.fm",
+        "name": "Mode FM",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Band and mode",
+        "id": "mode.digu",
+        "name": "Mode DIGU",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Band and mode",
+        "id": "mode.digl",
+        "name": "Mode DIGL",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Band and mode",
+        "id": "mode.drm",
+        "name": "Mode DRM",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Band and mode",
+        "id": "mode.cwl",
+        "name": "Mode CWL",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Band and mode",
+        "id": "mode.cwu",
+        "name": "Mode CWU",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Display",
+        "id": "zoom.in",
+        "name": "Zoom in",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Display",
+        "id": "zoom.out",
+        "name": "Zoom out",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "DSP",
+        "id": "nr.toggle",
+        "name": "Noise reduction",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "DSP",
+        "id": "nb.toggle",
+        "name": "Noise blanker",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "DSP",
+        "id": "anf.toggle",
+        "name": "Auto notch",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "DSP",
+        "id": "nr1.toggle",
+        "name": "Noise reduction NR1",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "DSP",
+        "id": "nr2.toggle",
+        "name": "Noise reduction NR2",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "DSP",
+        "id": "nr3.toggle",
+        "name": "Noise reduction NR3",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "DSP",
+        "id": "nr4.toggle",
+        "name": "Noise reduction NR4",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "DSP",
+        "id": "nb1.toggle",
+        "name": "Noise blanker NB1",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "DSP",
+        "id": "nb2.toggle",
+        "name": "Noise blanker NB2",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "DSP",
+        "id": "snb.toggle",
+        "name": "Spectral noise blanker",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "DSP",
+        "id": "agc.auto",
+        "name": "AGC threshold automatic",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "DSP",
+        "id": "agc.fixed",
+        "name": "AGC fixed",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "DSP",
+        "id": "agc.long",
+        "name": "AGC long",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "DSP",
+        "id": "agc.slow",
+        "name": "AGC slow",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "DSP",
+        "id": "agc.medium",
+        "name": "AGC medium",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "DSP",
+        "id": "agc.fast",
+        "name": "AGC fast",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "DSP",
+        "id": "agc.threshold.up",
+        "name": "AGC threshold up",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "DSP",
+        "id": "agc.threshold.down",
+        "name": "AGC threshold down",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "DSP",
+        "id": "squelch.toggle",
+        "name": "Squelch on or off",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "DSP",
+        "id": "squelch.up",
+        "name": "Squelch up",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "DSP",
+        "id": "squelch.down",
+        "name": "Squelch down",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "DSP",
+        "id": "rit.toggle",
+        "name": "RIT on or off",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "DSP",
+        "id": "xit.toggle",
+        "name": "XIT on or off",
+        "transmits": false
+    },
+    {
+        "gesture": "hold",
+        "group": "Transmit",
+        "id": "tx.hold",
+        "name": "Hold to talk",
+        "transmits": true
+    },
+    {
+        "gesture": "press",
+        "group": "Transmit",
+        "id": "tx.mox",
+        "name": "MOX",
+        "transmits": true
+    },
+    {
+        "gesture": "press",
+        "group": "Transmit",
+        "id": "tx.tune",
+        "name": "TUNE",
+        "transmits": true
+    },
+    {
+        "gesture": "press",
+        "group": "Transmit",
+        "id": "tx.twotone",
+        "name": "Two-tone",
+        "transmits": true
+    },
+    {
+        "gesture": "press",
+        "group": "Transmit",
+        "id": "vox.toggle",
+        "name": "VOX on or off",
+        "transmits": true
+    },
+    {
+        "gesture": "press",
+        "group": "CW",
+        "id": "cw.msg1",
+        "name": "CW message 1",
+        "transmits": true
+    },
+    {
+        "gesture": "press",
+        "group": "CW",
+        "id": "cw.msg2",
+        "name": "CW message 2",
+        "transmits": true
+    },
+    {
+        "gesture": "press",
+        "group": "CW",
+        "id": "cw.msg3",
+        "name": "CW message 3",
+        "transmits": true
+    },
+    {
+        "gesture": "press",
+        "group": "CW",
+        "id": "cw.msg4",
+        "name": "CW message 4",
+        "transmits": true
+    },
+    {
+        "gesture": "press",
+        "group": "CW",
+        "id": "cw.msg5",
+        "name": "CW message 5",
+        "transmits": true
+    },
+    {
+        "gesture": "press",
+        "group": "CW",
+        "id": "cw.msg6",
+        "name": "CW message 6",
+        "transmits": true
+    },
+    {
+        "gesture": "press",
+        "group": "CW",
+        "id": "cw.msg7",
+        "name": "CW message 7",
+        "transmits": true
+    },
+    {
+        "gesture": "press",
+        "group": "CW",
+        "id": "cw.msg8",
+        "name": "CW message 8",
+        "transmits": true
+    },
+    {
+        "gesture": "press",
+        "group": "CW",
+        "id": "cw.stop",
+        "name": "Stop CW message",
+        "transmits": false
+    },
+    {
+        "gesture": "hold",
+        "group": "CW",
+        "id": "cw.dot",
+        "name": "CW dot",
+        "transmits": true
+    },
+    {
+        "gesture": "hold",
+        "group": "CW",
+        "id": "cw.dash",
+        "name": "CW dash",
+        "transmits": true
+    },
+    {
+        "gesture": "hold",
+        "group": "CW",
+        "id": "cw.straight",
+        "name": "CW straight key",
+        "transmits": true
+    },
+    {
+        "gesture": "press",
+        "group": "Voice",
+        "id": "voice.msg1",
+        "name": "Voice message 1",
+        "transmits": true
+    },
+    {
+        "gesture": "press",
+        "group": "Voice",
+        "id": "voice.msg2",
+        "name": "Voice message 2",
+        "transmits": true
+    },
+    {
+        "gesture": "press",
+        "group": "Voice",
+        "id": "voice.msg3",
+        "name": "Voice message 3",
+        "transmits": true
+    },
+    {
+        "gesture": "press",
+        "group": "Voice",
+        "id": "voice.msg4",
+        "name": "Voice message 4",
+        "transmits": true
+    },
+    {
+        "gesture": "press",
+        "group": "Voice",
+        "id": "voice.msg5",
+        "name": "Voice message 5",
+        "transmits": true
+    },
+    {
+        "gesture": "press",
+        "group": "Voice",
+        "id": "voice.msg6",
+        "name": "Voice message 6",
+        "transmits": true
+    },
+    {
+        "gesture": "press",
+        "group": "Voice",
+        "id": "voice.msg7",
+        "name": "Voice message 7",
+        "transmits": true
+    },
+    {
+        "gesture": "press",
+        "group": "Voice",
+        "id": "voice.msg8",
+        "name": "Voice message 8",
+        "transmits": true
+    },
+    {
+        "gesture": "press",
+        "group": "Voice",
+        "id": "voice.stop",
+        "name": "Stop voice message",
+        "transmits": false
+    },
+    {
+        "gesture": "press",
+        "group": "Messages",
+        "id": "msg.1",
+        "name": "Message 1",
+        "transmits": true
+    },
+    {
+        "gesture": "press",
+        "group": "Messages",
+        "id": "msg.2",
+        "name": "Message 2",
+        "transmits": true
+    },
+    {
+        "gesture": "press",
+        "group": "Messages",
+        "id": "msg.3",
+        "name": "Message 3",
+        "transmits": true
+    },
+    {
+        "gesture": "press",
+        "group": "Messages",
+        "id": "msg.4",
+        "name": "Message 4",
+        "transmits": true
+    },
+    {
+        "gesture": "press",
+        "group": "Messages",
+        "id": "msg.5",
+        "name": "Message 5",
+        "transmits": true
+    },
+    {
+        "gesture": "press",
+        "group": "Messages",
+        "id": "msg.6",
+        "name": "Message 6",
+        "transmits": true
+    },
+    {
+        "gesture": "press",
+        "group": "Messages",
+        "id": "msg.7",
+        "name": "Message 7",
+        "transmits": true
+    },
+    {
+        "gesture": "press",
+        "group": "Messages",
+        "id": "msg.8",
+        "name": "Message 8",
+        "transmits": true
+    }
 ]

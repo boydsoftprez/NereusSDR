@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Modification history (NereusSDR):
+//   2026-12-23 - The band, mode, noise, AGC, squelch, audio, CTUN and 100 kHz
+//                actions. Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
 //   2026-11-05 - J.J. Boyd (KG4VCF), hot keys plan Task 3.
 //                AI-assisted implementation via Anthropic Claude Code.
 //   2026-11-05 - J.J. Boyd (KG4VCF), hot keys plan Task 4: the transmit keys.
@@ -56,6 +58,7 @@
 #include "models/recordings/RecordingsAccess.h"
 
 #include <QApplication>
+#include <QHash>
 #include <QList>
 #include <QMetaObject>
 #include <QPair>
@@ -83,6 +86,122 @@ constexpr double kZoomInFactor = 1.0 / 1.5;
 // A filter matches a preset within this many Hz per edge, as the RX applet's
 // buttons light (RxApplet::updateFilterButtons).
 constexpr int kPresetMatchHz = 50;
+
+constexpr double kBigStepHz = 100'000.0;
+
+// One mode or band action's target.
+std::optional<DSPMode> modeOf(const QString& id)
+{
+    static const QHash<QString, DSPMode> kModes = {
+        {QStringLiteral("mode.lsb"), DSPMode::LSB},
+        {QStringLiteral("mode.usb"), DSPMode::USB},
+        {QStringLiteral("mode.am"), DSPMode::AM},
+        {QStringLiteral("mode.sam"), DSPMode::SAM},
+        {QStringLiteral("mode.dsb"), DSPMode::DSB},
+        {QStringLiteral("mode.fm"), DSPMode::FM},
+        {QStringLiteral("mode.digu"), DSPMode::DIGU},
+        {QStringLiteral("mode.digl"), DSPMode::DIGL},
+        {QStringLiteral("mode.drm"), DSPMode::DRM},
+        {QStringLiteral("mode.cwl"), DSPMode::CWL},
+        {QStringLiteral("mode.cwu"), DSPMode::CWU},
+    };
+    const auto found = kModes.constFind(id);
+    return found != kModes.constEnd() ? std::optional<DSPMode>(*found) : std::nullopt;
+}
+
+std::optional<Band> bandOf(const QString& id)
+{
+    static const QHash<QString, Band> kBands = {
+        {QStringLiteral("band.160m"), Band::Band160m},
+        {QStringLiteral("band.80m"), Band::Band80m},
+        {QStringLiteral("band.60m"), Band::Band60m},
+        {QStringLiteral("band.40m"), Band::Band40m},
+        {QStringLiteral("band.30m"), Band::Band30m},
+        {QStringLiteral("band.20m"), Band::Band20m},
+        {QStringLiteral("band.17m"), Band::Band17m},
+        {QStringLiteral("band.15m"), Band::Band15m},
+        {QStringLiteral("band.12m"), Band::Band12m},
+        {QStringLiteral("band.10m"), Band::Band10m},
+        {QStringLiteral("band.6m"), Band::Band6m},
+        {QStringLiteral("band.2m"), Band::Band2m},
+    };
+    const auto found = kBands.constFind(id);
+    return found != kBands.constEnd() ? std::optional<Band>(*found) : std::nullopt;
+}
+
+// Which squelch the slice's mode uses, as Thetis's one control follows the mode.
+enum class SquelchKind { Voice, Am, Fm };
+SquelchKind squelchKindOf(DSPMode mode)
+{
+    switch (mode) {
+    case DSPMode::FM:
+        return SquelchKind::Fm;
+    case DSPMode::AM:
+    case DSPMode::SAM:
+    case DSPMode::DSB:
+        return SquelchKind::Am;
+    default:
+        return SquelchKind::Voice;
+    }
+}
+
+void toggleSquelch(SliceModel* slice)
+{
+    switch (squelchKindOf(slice->dspMode())) {
+    case SquelchKind::Fm:
+        slice->setFmsqEnabled(!slice->fmsqEnabled());
+        break;
+    case SquelchKind::Am:
+        slice->setAmsqEnabled(!slice->amsqEnabled());
+        break;
+    case SquelchKind::Voice:
+        slice->setSsqlEnabled(!slice->ssqlEnabled());
+        break;
+    }
+}
+
+void stepSquelch(SliceModel* slice, int direction)
+{
+    using namespace ControlRanges;
+    // The dB ranges cross in as many steps as the SSB slider has units.
+    constexpr double kSteps = kSsqlThreshMax - kSsqlThreshMin;
+    switch (squelchKindOf(slice->dspMode())) {
+    case SquelchKind::Fm:
+        slice->setFmsqThresh(std::clamp(
+            slice->fmsqThresh() + direction * (kFmsqThreshMaxDb - kFmsqThreshMinDb) / kSteps,
+            double(kFmsqThreshMinDb), double(kFmsqThreshMaxDb)));
+        break;
+    case SquelchKind::Am:
+        slice->setAmsqThresh(std::clamp(
+            slice->amsqThresh() + direction * (kAmsqThreshMaxDb - kAmsqThreshMinDb) / kSteps,
+            double(kAmsqThreshMinDb), double(kAmsqThreshMaxDb)));
+        break;
+    case SquelchKind::Voice:
+        slice->setSsqlThresh(std::clamp(slice->ssqlThresh() + direction * kSsqlThreshStep,
+                                        double(kSsqlThreshMin), double(kSsqlThreshMax)));
+        break;
+    }
+}
+
+// The new slice actions of one step. False when `id` is none of them.
+bool runSliceStep(const QString& id, SliceModel* slice)
+{
+    using namespace ControlRanges;
+    const int up = id.endsWith(QLatin1String(".down")) ? -1 : 1;
+    if (const std::optional<DSPMode> mode = modeOf(id)) {
+        slice->setDspMode(*mode);
+    } else if (id == QLatin1String("squelch.toggle")) {
+        toggleSquelch(slice);
+    } else if (id == QLatin1String("squelch.up") || id == QLatin1String("squelch.down")) {
+        stepSquelch(slice, up);
+    } else if (id.startsWith(QLatin1String("agc.threshold."))) {
+        slice->setAgcThreshold(std::clamp(slice->agcThreshold() + up * kAgcThresholdStepDb,
+                                          kAgcThresholdMinDb, kAgcThresholdMaxDb));
+    } else {
+        return false;
+    }
+    return true;
+}
 
 // The RX applet's mode list and order (RxApplet.cpp, m_modeCombo).
 constexpr std::array<DSPMode, 15> kModeWalk = {
@@ -151,6 +270,57 @@ std::optional<OtherButtonItem::ButtonId> containerButtonFor(const QString& id)
     }
     if (id == QLatin1String("tune.zerobeat")) {
         return Id::ZeroBeat;
+    }
+    if (id == QLatin1String("nr1.toggle")) {
+        return Id::Nr1;
+    }
+    if (id == QLatin1String("nr2.toggle")) {
+        return Id::Nr2;
+    }
+    if (id == QLatin1String("nr3.toggle")) {
+        return Id::Nr3;
+    }
+    if (id == QLatin1String("nr4.toggle")) {
+        return Id::Nr4;
+    }
+    if (id == QLatin1String("nb1.toggle")) {
+        return Id::Nb1;
+    }
+    if (id == QLatin1String("nb2.toggle")) {
+        return Id::Nb2;
+    }
+    if (id == QLatin1String("snb.toggle")) {
+        return Id::Snb;
+    }
+    if (id == QLatin1String("agc.auto")) {
+        return Id::AgcAuto;
+    }
+    if (id == QLatin1String("agc.fixed")) {
+        return Id::AgcFixed;
+    }
+    if (id == QLatin1String("agc.long")) {
+        return Id::AgcLong;
+    }
+    if (id == QLatin1String("agc.slow")) {
+        return Id::AgcSlow;
+    }
+    if (id == QLatin1String("agc.medium")) {
+        return Id::AgcMedium;
+    }
+    if (id == QLatin1String("agc.fast")) {
+        return Id::AgcFast;
+    }
+    if (id == QLatin1String("binaural.toggle")) {
+        return Id::Bin;
+    }
+    if (id == QLatin1String("balance.right")) {
+        return Id::BalP5;
+    }
+    if (id == QLatin1String("balance.left")) {
+        return Id::BalM5;
+    }
+    if (id == QLatin1String("ctun.toggle")) {
+        return Id::Ctun;
     }
     return std::nullopt;
 }
@@ -314,7 +484,14 @@ void MainWindowHotKeyTargets::runSliceAction(const QString& id, SliceModel* slic
         walkBand(slice, 1);
     } else if (id == QLatin1String("band.previous")) {
         walkBand(slice, -1);
-    } else {
+    } else if (const std::optional<Band> band = bandOf(id)) {
+        if (RadioModel* const model = m_window->m_radioModel) {
+            model->onBandButtonClicked(slice, *band);
+        }
+    } else if (id == QLatin1String("tune.up100k") || id == QLatin1String("tune.down100k")) {
+        // From Thetis CatCmdDb.cs MoveVFOAUp100Khz, MoveVFOADown100Khz [v2.10.3.15].
+        tuneTo(slice, slice->frequency() + (id == QLatin1String("tune.up100k") ? kBigStepHz : -kBigStepHz));
+    } else if (!runSliceStep(id, slice)) {
         qCWarning(lcHotKeys) << "No slice action for:" << id;
     }
 }
@@ -337,6 +514,12 @@ void MainWindowHotKeyTargets::runWindowAction(const QString& id)
 
 QString MainWindowHotKeyTargets::unavailableReason(const QString& id) const
 {
+    // The band grid's own reason for its 2 m button.
+    if (id == QLatin1String("band.2m")) {
+        const IStationLink* const link = m_window->m_radioModel != nullptr
+            ? m_window->m_radioModel->stationLink() : nullptr;
+        return link != nullptr ? link->band2mUnavailableReason() : QString();
+    }
     // Stop with nothing to stop does nothing, so Escape says nothing either.
     if (id == QLatin1String("voice.stop")) {
         return {};

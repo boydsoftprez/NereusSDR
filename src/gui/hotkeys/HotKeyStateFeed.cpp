@@ -33,7 +33,17 @@ const QStringList& sliceIds()
 {
     static const QStringList kIds = {QStringLiteral("mute"), QStringLiteral("slice.lock"), QStringLiteral("rit.toggle"),
                                      QStringLiteral("xit.toggle"), QStringLiteral("nr.toggle"),
-                                     QStringLiteral("nb.toggle"), QStringLiteral("anf.toggle")};
+                                     QStringLiteral("nb.toggle"), QStringLiteral("anf.toggle"),
+                                     QStringLiteral("nr1.toggle"),
+                                     QStringLiteral("nr2.toggle"),
+                                     QStringLiteral("nr3.toggle"),
+                                     QStringLiteral("nr4.toggle"),
+                                     QStringLiteral("nb1.toggle"),
+                                     QStringLiteral("nb2.toggle"),
+                                     QStringLiteral("snb.toggle"),
+                                     QStringLiteral("agc.auto"),
+                                     QStringLiteral("squelch.toggle"),
+                                     QStringLiteral("binaural.toggle")};
     return kIds;
 }
 
@@ -57,6 +67,36 @@ bool sliceOn(const QString& id, const SliceModel& slice)
     }
     if (id == QLatin1String("anf.toggle")) {
         return slice.anfEnabled();
+    }
+    if (id == QLatin1String("nr1.toggle")) {
+        return slice.activeNr() == NrSlot::NR1;
+    }
+    if (id == QLatin1String("nr2.toggle")) {
+        return slice.activeNr() == NrSlot::NR2;
+    }
+    if (id == QLatin1String("nr3.toggle")) {
+        return slice.activeNr() == NrSlot::NR3;
+    }
+    if (id == QLatin1String("nr4.toggle")) {
+        return slice.activeNr() == NrSlot::NR4;
+    }
+    if (id == QLatin1String("nb1.toggle")) {
+        return slice.nbMode() == NbMode::NB;
+    }
+    if (id == QLatin1String("nb2.toggle")) {
+        return slice.nbMode() == NbMode::NB2;
+    }
+    if (id == QLatin1String("snb.toggle")) {
+        return slice.snbEnabled();
+    }
+    if (id == QLatin1String("agc.auto")) {
+        return slice.autoAgcEnabled();
+    }
+    if (id == QLatin1String("squelch.toggle")) {
+        return slice.ssqlEnabled() || slice.amsqEnabled() || slice.fmsqEnabled();
+    }
+    if (id == QLatin1String("binaural.toggle")) {
+        return slice.binauralEnabled();
     }
     return false;
 }
@@ -131,6 +171,12 @@ void HotKeyStateFeed::bindSlice(SliceModel* slice)
     follow(&SliceModel::activeNrChanged);
     follow(&SliceModel::nbModeChanged);
     follow(&SliceModel::anfEnabledChanged);
+    follow(&SliceModel::snbEnabledChanged);
+    follow(&SliceModel::autoAgcEnabledChanged);
+    follow(&SliceModel::ssqlEnabledChanged);
+    follow(&SliceModel::amsqEnabledChanged);
+    follow(&SliceModel::fmsqEnabledChanged);
+    follow(&SliceModel::binauralEnabledChanged);
     // Going away: m_slice has cleared itself by the time this runs, and the source
     // may still name the slice, so it isn't asked.
     m_sliceConnections.append(connect(slice, &QObject::destroyed, this, &HotKeyStateFeed::update, Qt::QueuedConnection));

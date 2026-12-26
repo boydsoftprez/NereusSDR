@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Modification history (NereusSDR):
+//   2026-12-23 - The action lists open with a search field (ActionSearchCombo).
+//                Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
 //   2026-11-06 - J.J. Boyd (KG4VCF), hot keys plan Task 11.
 //                AI-assisted implementation via Anthropic Claude Code.
 //   2026-11-06 - J.J. Boyd (KG4VCF), hot keys plan Task 18: its list and cell helpers
@@ -13,6 +15,7 @@
 #include "core/hotkeys/HotKeyBindings.h"
 #include "gui/hotkeys/ControllerHost.h"
 #include "gui/hotkeys/midi/MidiInput.h"
+#include "gui/setup/ActionSearchCombo.h"
 #include "gui/setup/HotKeySetupCommon.h"
 
 #include <QApplication>
@@ -298,7 +301,7 @@ void MidiSetupPage::buildControls()
     auto* const learnRow = new QHBoxLayout;
     learnRow->setSpacing(6);
     learnRow->addWidget(new QLabel(QStringLiteral("Learn:"), m_controlsGroup));
-    m_learn = new QComboBox(m_controlsGroup);
+    m_learn = new ActionSearchCombo(m_controlsGroup);
     m_learn->setObjectName(QStringLiteral("midiLearn"));
     m_learn->setProperty("nereusSetupId", QStringLiteral("keys.midi.learn"));
     m_learn->setAccessibleName(QStringLiteral("Action to learn"));
@@ -542,7 +545,7 @@ void MidiSetupPage::addRow(const MidiBinding& binding)
         onKindChosen(key, MidiControlKind(found->kind->itemData(index).toInt()));
     });
 
-    row.action = new QComboBox;
+    row.action = new ActionSearchCombo;
     row.action->setObjectName(QStringLiteral("midiAction:") + key);
     row.action->setAccessibleName(QStringLiteral("Action"));
     row.action->setStyleSheet(comboStyle());
@@ -555,7 +558,7 @@ void MidiSetupPage::addRow(const MidiBinding& binding)
         onActionChosen(key, rowFor(key)->action->itemData(index).toString());
     });
 
-    row.down = new QComboBox;
+    row.down = new ActionSearchCombo;
     row.down->setObjectName(QStringLiteral("midiDown:") + key);
     row.down->setAccessibleName(QStringLiteral("Other direction"));
     row.down->setStyleSheet(comboStyle());

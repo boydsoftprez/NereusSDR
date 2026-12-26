@@ -18,6 +18,7 @@
 #include "gui/hotkeys/ControllerHost.h"
 
 #include "core/AppSettings.h"
+#include "core/ControlRanges.h"
 #include "core/LogCategories.h"
 #include "core/hotkeys/HotKeyActionList.h"
 #include "core/hotkeys/HotKeyBindings.h"
@@ -93,6 +94,26 @@ bool isTransmitAction(const QString& id)
 {
     const HotKeyAction* const action = HotKeyActionList::find(id);
     return action != nullptr && action->transmits;
+}
+
+constexpr int kBalanceStepsPerRange = 20;
+
+// How many steps a fader's whole travel is worth: enough to cross the control's
+// range once. One step per CC value for the rest.
+int faderSteps(const QString& id)
+{
+    if (id.startsWith(QLatin1String("agc.threshold."))) {
+        return ControlRanges::kAgcThresholdMaxDb - ControlRanges::kAgcThresholdMinDb;
+    }
+    // A squelch step is one SSB slider unit, or as much of the dB range.
+    if (id.startsWith(QLatin1String("squelch."))) {
+        return ControlRanges::kSsqlThreshMax - ControlRanges::kSsqlThreshMin;
+    }
+    // The container's balance button moves 5 of Thetis's 100, ends to ends.
+    if (id.startsWith(QLatin1String("balance."))) {
+        return kBalanceStepsPerRange;
+    }
+    return kMidiValueMax;
 }
 
 bool isLevelAction(const QString& id)
@@ -332,7 +353,8 @@ void ControllerHost::routeAbsolute(const MidiBinding& binding, int delta)
     // loses nothing and comes back to where it started. A pitch bend counts in the
     // same units as a CC.
     const bool level = isLevelAction(binding.actionId) || isLevelAction(binding.actionIdDown);
-    const int stepsPerRange = level ? kLevelStepsPerRange : kMidiValueMax;
+    const int stepsPerRange = level ? kLevelStepsPerRange
+        : faderSteps(binding.actionId.isEmpty() ? binding.actionIdDown : binding.actionId);
     const int range = midiControlRange(binding.controlKey);
     int& carry = m_absoluteCarry[binding.controlKey];
     carry += delta * stepsPerRange;

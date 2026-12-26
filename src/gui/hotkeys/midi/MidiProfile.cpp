@@ -127,6 +127,10 @@ QString MidiProfile::otherDirection(const QString& actionId)
         {QStringLiteral("band.next"), QStringLiteral("band.previous")},
         {QStringLiteral("mode.next"), QStringLiteral("mode.previous")},
         {QStringLiteral("zoom.in"), QStringLiteral("zoom.out")},
+        {QStringLiteral("agc.threshold.up"), QStringLiteral("agc.threshold.down")},
+        {QStringLiteral("squelch.up"), QStringLiteral("squelch.down")},
+        {QStringLiteral("balance.right"), QStringLiteral("balance.left")},
+        {QStringLiteral("tune.up100k"), QStringLiteral("tune.down100k")},
     };
     for (const QPair<QString, QString>& pair : kPairs) {
         if (pair.first == actionId) {
