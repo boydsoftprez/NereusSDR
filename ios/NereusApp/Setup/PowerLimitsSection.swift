@@ -20,6 +20,8 @@ struct PowerLimitsSection: View {
             small(PowerLimits.note, id: "powerLimits.note")
             if let reason = transmit.powerLimitsReason {
                 small(reason, id: "powerLimits.reason")
+            } else if let reason = transmit.powerLimitsReason(.tune) {
+                small(reason, id: "powerLimits.tuneReason")
             }
             if !textSize.isAccessibilitySize {
                 HStack(spacing: 8) {
@@ -32,13 +34,13 @@ struct PowerLimitsSection: View {
             }
             ForEach(PowerLimits.bands, id: \.self) { band in
                 row(band)
-            }
-            if let problem = transmit.powerLimitProblem {
-                Text(problem)
-                    .font(.footnote)
-                    .foregroundStyle(ConnectChrome.badText)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("powerLimits.problem")
+                if let problem = transmit.powerLimitProblem, transmit.powerLimitProblemBand == band {
+                    Text(problem)
+                        .font(.footnote)
+                        .foregroundStyle(ConnectChrome.badText)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("powerLimits.problem")
+                }
             }
         } header: {
             SetupPanelTitle(title: PowerLimits.title, tag: .core)
@@ -69,7 +71,7 @@ struct PowerLimitsSection: View {
     private func menu(_ slider: PowerLimits.Slider, _ band: String, prefix: String?) -> some View {
         let control = transmit.control(of: slider)
         return PowerLimitMenu(slider: slider, band: band, limit: transmit.powerLimits.limit(slider, band),
-                              control: control, reason: transmit.powerLimitsReason, prefix: prefix,
+                              control: control, reason: transmit.powerLimitsReason(slider), prefix: prefix,
                               identifier: "powerLimits.\(slider.rawValue).\(band)",
                               enter: pads == nil ? nil : { openPad(slider, band, control) }) {
             transmit.setPowerLimit(slider, band: band, $0)

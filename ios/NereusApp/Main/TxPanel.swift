@@ -131,6 +131,9 @@ struct TxPanel: View {
             if let reason = transmit.powerLimitRowReason, transmit.settingsReason(1) == nil || reason == PowerLimits.olderCoreText {
                 note("Limit: " + reason)
                     .accessibilityIdentifier("txPowerLimitReason")
+            } else if transmit.powerLimitRowReason == nil, let reason = transmit.powerLimitsReason(.tune) {
+                note("Tune limit: " + reason)
+                    .accessibilityIdentifier("txTuneLimitReason")
             }
             if let reason = transmit.settingsReason(1) {
                 note("RF Power, Tune Pwr, TX filter and the settings below: " + reason)
@@ -223,9 +226,16 @@ struct TxPanel: View {
                 note("TUNE and MOX: " + reason)
                     .accessibilityIdentifier("txInhibitReason")
             }
-            if transmit.permitted, let reason = transmit.ampPinsReason {
-                note("AMP: " + reason)
-                    .accessibilityIdentifier("txAmpPinsReason")
+            if transmit.permitted {
+                let amp = transmit.ampPinsNotes
+                if let about = amp.about {
+                    note("AMP: " + about)
+                        .accessibilityIdentifier("txAmpPinsAbout")
+                }
+                if let reason = amp.reason {
+                    note("AMP: " + reason)
+                        .accessibilityIdentifier("txAmpPinsReason")
+                }
             }
             if let reason = transmit.cwNotUsedReason {
                 note("VOX, LEV, EQ and CFC: " + reason)
@@ -274,7 +284,7 @@ struct TxPanel: View {
     private var keyControls: some View {
         grid(columns: textSize.isAccessibilitySize ? 2 : 5) {
             // One key at a time: TUNE waits while PTT is keyed, MOX while TUNE is on.
-            PanelButton(label: transmit.ptt.tuning && transmit.tunePulsing ? PulsedTune.pulsingLabel : "TUNE",
+            PanelButton(label: PulsedTune.tuneLabel(tuning: transmit.ptt.tuning, pulsing: transmit.tunePulsing),
                         lit: transmit.ptt.tuning, style: .red,
                         disabled: !keys || transmit.ptt.pttKeyed || transmit.ptt.twoTone
                             || transmit.ptt.tunerTuning
@@ -290,7 +300,7 @@ struct TxPanel: View {
                 transmit.toggleAmpPins()
             }
             .accessibilityLabel("Amplifier pins")
-            .accessibilityHint(transmit.ampPinsReason ?? "")
+            .accessibilityHint(transmit.ampPinsReason ?? TransmitModel.ampPinsText)
             .accessibilityIdentifier("txAmpPins")
             PanelButton(label: "MOX", lit: transmit.ptt.pttKeyed, style: .red,
                         disabled: !keys || transmit.ptt.tuning || transmit.ptt.twoTone

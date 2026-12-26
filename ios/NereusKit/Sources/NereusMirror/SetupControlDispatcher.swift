@@ -106,6 +106,9 @@ public final class SetupControlDispatcher: ObservableObject {
     /// The station catalogue's transmit range by name (V15's `rangeFrom`),
     /// or nil before the catalogue arrives.
     public var catalogueTransmitRange: ((String) -> SetupDescription.Range?)?
+    /// What one unit of a noise-reduction or ANF control stands for in its
+    /// property (the station catalogue's `scale`), by the property's name.
+    public var catalogueScale: ((String) -> Double?)?
     /// The clock telemetry receipts are stamped with, in milliseconds.
     public var telemetryNow: () -> Int64 = { Int64(ProcessInfo.processInfo.systemUptime * 1_000) }
     /// The wall clock, for readouts of times the Core sends as dates.

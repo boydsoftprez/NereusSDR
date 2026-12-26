@@ -355,17 +355,22 @@ an updated Core. With an older one they stay in place, grayed out, and say why.
 - **The CW peak filter's type, bandwidth and gain** are on the **Modes** tab
   below **APF tune**.
 - **Watt Meter Correction by Band** is in **Setup > PA > Watt Meter**, as on
-  the desktop. A band you have not set reads **Default**, the number the radio
-  starts with.
+  the desktop. A band you have not set shows the number the radio starts with.
 - **Power limits for each band.** The TX panel has a **Limit** row under **RF
   Power** and **Tune Pwr** for the band you transmit on, and a red mark on the
   slider shows where the limit is. **Setup > Transmit > Power** lists both
   limits for every band.
 - **Pulsed tune** is in **Setup > Transmit > Power**, in the Tune group, with
-  its pulses per second, on time and ramp. The app's **TUNE** button reads
-  **PULSING...** while it sends pulses.
+  its pulses per second, on time and ramp, and whether TUNE will pulse with
+  them on your radio. The app's **TUNE** button reads **PULSING...** while it
+  sends pulses, and **TUNE** again if the Core turns that TUNE steady.
 - **AMP** beside **TUNE** on the TX panel lets the output pins you ticked for
   an amplifier switch, or not. You tick the pins in NereusSDR on a computer.
+  It works on amplifiers keyed from an open-collector pin.
+- **Gain** and **Leak** of NR1 and ANF in **Setup > DSP > NR/ANF** count from 1
+  to 1000, as on the desktop and the **Modes** tab.
+- On an iPad, **Setup > PA > PA Gain** says why **Max W** and **Use Max** are
+  grayed out.
 - **RX1 preamp** on the **Modes** tab is grayed out and says why on a radio
   that cannot switch it.
 - **FreeDV Reporter spots** can be turned on or off on the band from

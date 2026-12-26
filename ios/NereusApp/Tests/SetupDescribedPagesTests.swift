@@ -330,6 +330,28 @@ struct SetupDescribedPagesTests {
         #expect(DescribedControl.reading(.decimal(12.345), control: reading) == "12.3 W")
     }
 
+    @Test("Setup shows Gain and Leak of NR1 and ANF as the desktop does, 1 to 1000, and sends the Core's own value",
+          arguments: [("nr1Gain", 0.000001, 0.001), ("nr1Leakage", 0.001, 1.0), ("anfGain", 0.000001, 0.001),
+                      ("anfLeakage", 0.001, 1.0)])
+    func shownUnits(property: String, step: Double, top: Double) throws {
+        let control = try Self.decimalControl(property, step: step, top: top)
+        let range = try #require(control.range)
+        let units = try #require(SetupShownUnits(control, range: range) { $0 == property ? step : nil })
+        #expect(units.range == 1...1000)
+        #expect(units.shown(step * 100) == 100 && units.shown(top) == 1000)
+        #expect(abs(units.value(101) - step * 101) < step / 1000)
+        // Without the catalogue's scale, and for any other control, as before.
+        #expect(SetupShownUnits(control, range: range) { _ in nil } == nil)
+        #expect(SetupShownUnits(control, range: range, scale: nil) == nil)
+        let other = try Self.decimalControl("nr1Position", step: step, top: top)
+        #expect(SetupShownUnits(other, range: range) { _ in step } == nil)
+    }
+
+    private static func decimalControl(_ property: String, step: Double, top: Double) throws -> SetupDescription.Control {
+        let json = #"{"version":3,"category":{"id":"dsp","title":"DSP","where":"station"},"pages":[{"id":"dsp.nrAnf","title":"NR/ANF","where":"station","sections":[{"title":"NR","controls":[{"id":"dsp.nrAnf.row","label":"Gain","tooltip":"","kind":"decimal","binding":{"property":{"object":"slice:active","name":"\#(property)"}},"applies":"live","min":\#(step),"max":\#(top),"step":\#(step)}]}]}]}"#
+        return try SetupDescription.parse(json: json).pages[0].sections[0].controls[0]
+    }
+
     // MARK: Against the fake Core
 
     @Test("a page the fake Core adds appears in its place, with no change to the app")

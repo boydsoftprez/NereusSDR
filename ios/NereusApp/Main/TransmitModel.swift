@@ -121,8 +121,14 @@ final class TransmitModel: ObservableObject {
     @Published private(set) var powerLimitBand: String?
     /// Why no limit can change; nil when they can.
     @Published private(set) var powerLimitsReason: String?
+    /// A PA gain calibration runs at the Core, so no Tune limit can change.
+    @Published private(set) var paCalibrating = false
+    /// The calibration sets the tune power itself, past the band's limit.
+    @Published private(set) var paCalibrationSetsTune = false
     /// The Core's words for a limit it did not take.
     @Published private(set) var powerLimitProblem: String?
+    /// The band that limit is for; Setup shows the words under it.
+    @Published private(set) var powerLimitProblemBand: String?
     /// Pulsed TUNE as the Core keeps it (`pulsedTuneVersion` 1).
     @Published private(set) var pulsedTune = PulsedTune()
     /// Why pulsed TUNE cannot change; nil when it can.
@@ -1122,6 +1128,11 @@ final class TransmitModel: ObservableObject {
         slider == .rfPower ? powerControl : tuneControl
     }
 
+    /// Why this slider's limits cannot change on any band.
+    func powerLimitsReason(_ slider: PowerLimits.Slider) -> String? {
+        powerLimitsReason ?? (slider == .tune && paCalibrating ? PowerLimits.calibratingText : nil)
+    }
+
     /// Why the TX panel's Limit row is greyed: no limit can change, or the
     /// transmit slice is on a band that has none.
     var powerLimitRowReason: String? {
@@ -1136,7 +1147,8 @@ final class TransmitModel: ObservableObject {
 
     /// The limit the slider's mark and number show, or nil with none on the
     /// transmit band. RF Power has none while TUNE or the two-tone test
-    /// sends Setup's fixed power, as on the desktop.
+    /// sends Setup's fixed power, and Tune none while a PA gain calibration
+    /// sets its power, as on the desktop.
     func limitInForce(_ slider: PowerLimits.Slider) -> Double? {
         guard let powerLimitBand else {
             return nil
@@ -1146,6 +1158,9 @@ final class TransmitModel: ObservableObject {
                : twoToneOn && twoToneDrivePowerSource == Self.fixedSource {
             return nil
         }
+        if slider == .tune, paCalibrationSetsTune {
+            return nil
+        }
         let limit = powerLimits.limit(slider, powerLimitBand)
         return PowerLimits.holds(limit, on: control(of: slider)) ? Double(limit) : nil
     }
@@ -1153,7 +1168,7 @@ final class TransmitModel: ObservableObject {
     /// One band's limit, in slider steps; the slider's top or more is none.
     /// The Core keeps it and holds its drive to it at once.
     func setPowerLimit(_ slider: PowerLimits.Slider, band: String, _ limit: Int) {
-        guard powerLimitsReason == nil, PowerLimits.bands.contains(band) else {
+        guard powerLimitsReason(slider) == nil, PowerLimits.bands.contains(band) else {
             return
         }
         let watts = PowerLimits.holds(limit, on: control(of: slider)) ? max(limit, 0) : PowerLimits.off
@@ -1168,6 +1183,7 @@ final class TransmitModel: ObservableObject {
                 return
             }
             self.powerLimitProblem = outcome.reason
+            self.powerLimitProblemBand = band
         }
         // The next band's limit is built on this one.
         set(\.powerLimits, Self.powerLimits(mirror.object(Self.transmitKey)))
@@ -1204,6 +1220,11 @@ final class TransmitModel: ObservableObject {
     static let ampOnProperty = "outputAmpOn"
     static let ampInUseProperty = "outputAmpInUse"
     static let ampPinsOlderCoreText = "This Core cannot switch amplifier pins for this app. Update the Core to use it."
+    static let ampPinsNoRadioText = "Connect to a radio to switch the amplifier pins."
+    static let ampPinsAbsentText = "This radio has no output pins for an amplifier."
+    /// What AMP is for, in the desktop's words.
+    static let ampPinsText = "Lets the output pins ticked for an amplifier in Setup switch. This works on "
+        + "amplifiers keyed from an open-collector pin, not from the PTT output jack or the network."
     /// The pins are ticked on the desktop's page, which this app does not have.
     static let ampPinsNoneText = "No output pin is ticked for an amplifier. Tick one in NereusSDR on a computer: "
         + "Setup > Hardware Config > OC Outputs."
@@ -1211,6 +1232,13 @@ final class TransmitModel: ObservableObject {
     /// Why the AMP button cannot change them now; nil when it can.
     var ampPinsReason: String? {
         ampPinsBlocked ?? (coreOnAir || ptt.transmitting ? Self.onAirText : nil)
+    }
+
+    /// The TX panel's lines about AMP: what it is for where the radio has the
+    /// pins, and why it is greyed.
+    var ampPinsNotes: (about: String?, reason: String?) {
+        let hasPins = ampPinsBlocked == nil || ampPinsBlocked == Self.ampPinsNoneText
+        return (hasPins ? Self.ampPinsText : nil, ampPinsReason)
     }
 
     /// Lets the output pins ticked for an amplifier switch, or not. It keys
@@ -1224,7 +1252,7 @@ final class TransmitModel: ObservableObject {
 
     /// Transmit permission first, as TUNE and MOX beside it.
     private func ampBlocked(_ radio: MirrorObject?) -> String? {
-        guard mirror.isSnapshotComplete else {
+        guard mirror.isSnapshotComplete, !mirror.isStale else {
             return SetupControlDispatcher.notConnectedReason
         }
         if !permitted {
@@ -1232,6 +1260,12 @@ final class TransmitModel: ObservableObject {
         }
         if mirror.capabilityVersion(Self.ampCapability) < 1 {
             return Self.ampPinsOlderCoreText
+        }
+        if mirror.capabilities["radioConnected"] == .bool(false) {
+            return Self.ampPinsNoRadioText
+        }
+        if (catalog ?? slices.catalog)?.board.outputPins == false {
+            return Self.ampPinsAbsentText
         }
         return radio?[Self.ampInUseProperty].flag == true ? nil : Self.ampPinsNoneText
     }
@@ -2411,6 +2445,9 @@ final class TransmitModel: ObservableObject {
         set(\.powerLimitsReason, mirror.isSnapshotComplete && mirror.capabilityVersion(PowerLimits.capability) < 1
             ? PowerLimits.olderCoreText
             : settingsReason(1) ?? (mirror.isSnapshotComplete ? nil : SetupControlDispatcher.notConnectedReason))
+        let calibration = PowerLimits.calibrationState(radio?["paGainCalibration"].text)
+        set(\.paCalibrating, calibration != nil)
+        set(\.paCalibrationSetsTune, ["stepsKeying", "awaitFull", "fullKeying"].contains(calibration))
         set(\.pulsedTune, PulsedTune(transmit))
         set(\.pulsedTuneReason, mirror.isSnapshotComplete && mirror.capabilityVersion(PulsedTune.capability) < 1
             ? PulsedTune.olderCoreText
