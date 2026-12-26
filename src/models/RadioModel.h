@@ -5930,6 +5930,11 @@ public:
     {
         wireRadioStatusForwards(pttClock);
     }
+    void wireVoxKeyingForTest(std::chrono::steady_clock::time_point (*clock)(),
+                              std::function<bool()> hearsSound)
+    {
+        wireVoxKeying(clock, std::move(hearsSound));
+    }
     void injectConnectionForTest(RadioConnection* conn) {
         m_connection = conn;
         syncTransmitCutTargets();
@@ -7923,6 +7928,17 @@ private:
     // pttClock times the waiting PTT levels (LevelBacklog::Clock).
     void wireRadioStatusForwards(
         std::chrono::steady_clock::time_point (*pttClock)() = &std::chrono::steady_clock::now);
+    // TxChannel::voxActiveChanged to MoxController::onVoxActive. After the
+    // main thread was held, VOX keys only on sound that is there now
+    // (hearsSound; the TX channel's own, but for a test).
+    void wireVoxKeying(
+        std::chrono::steady_clock::time_point (*clock)() = &std::chrono::steady_clock::now,
+        std::function<bool()> hearsSound = {});
+    void onVoxLevel(bool active, bool old);
+    void checkVoxFreshSound();
+    std::function<bool()> m_voxHearsSound;
+    QTimer* m_voxFreshSoundTimer{nullptr};  // child of this
+    int m_voxFreshSoundChecks{0};
     /// Wire one slice's property changes to its OWN WDSP channel and to the
     /// radio. Call for every slice, not just the active one: this used to
     /// read m_activeSlice and run once, leaving 65 per-slice DSP handlers

@@ -142,7 +142,9 @@ All of these start off.
 - The window no longer stays frozen after the computer was slow while the TCI
   server was on.
 - If NereusSDR or the Core stalls for more than a quarter of a second, a press
-  of the radio's own PTT that is already over no longer keys. The waterfall
+  that is already over no longer keys: the radio's own PTT, a foot switch,
+  controller buttons, the space bar and transmit hot keys. VOX does not key on
+  sound from during the stall. The waterfall
   jumps over the missed time instead of replaying it.
 
 ## On the iPhone and iPad
@@ -234,7 +236,8 @@ test.
   spectrum** has not been tried on a radio.
 - **The frozen window fix** has not been tried on a radio or with a real TCI
   program, and we could not reproduce the freeze itself. **The rule for old
-  PTT presses** has not been tried on a radio.
+  presses** (PTT, foot switch, controllers, hot keys and VOX) has not been
+  tried on a radio.
 - **The HF-Auto buttons** have not been tried on a real tuner. Watch the
   tuner's own front panel.
 - **WaveNode over USB** has not been tried on a real meter, and its watts have

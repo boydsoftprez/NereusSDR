@@ -1557,6 +1557,13 @@ public:
     /// GetDEXPPeakSignal C impl: derefs pdexp[id], snapshots a->peak.
     double getDexpPeakSignal() const noexcept;
 
+    /// NereusSDR: the microphone's newest block is above the VOX threshold.
+    /// voxActiveChanged stays true through the hang time after the sound.
+    bool voxHearsSound() const noexcept
+    {
+        return getDexpPeakSignal() > m_voxAttackThresholdLast;
+    }
+
     /// Live TX mic-meter reading in RAW dB (typical range -200..0; never
     /// positive in normal operation).
     ///

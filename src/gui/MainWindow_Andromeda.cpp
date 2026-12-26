@@ -37,6 +37,7 @@
 #include "gui/hotkeys/HotKeyDispatcher.h"
 #include "gui/hotkeys/MainWindowHotKeyTargets.h"
 #include "gui/hotkeys/devices/AndromedaPanel.h"
+#include "core/LogCategories.h"
 #include "core/ControlRanges.h"
 #include "core/StepAttenuatorFacade.h"
 #include "core/hotkeys/HotKeyActionList.h"
@@ -193,6 +194,9 @@ void MainWindow::setupAndromedaPanel()
     const auto mox = [this, press] {
         if (m_hotKeyDispatcher->holdsTransmit(kAndromedaSource)) {
             m_hotKeyDispatcher->release(QStringLiteral("tx.hold"), kAndromedaSource);
+        } else if (m_hotKeyDispatcher->pressMayBeOld()) {
+            // A toggle, and no release follows: an old press never keys.
+            qCInfo(lcHotKeys) << "Front panel MOX not run: the window was held up when it was pressed";
         } else {
             press(QStringLiteral("tx.hold"));
         }

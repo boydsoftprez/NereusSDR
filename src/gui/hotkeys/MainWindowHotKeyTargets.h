@@ -66,6 +66,7 @@ public:
     bool tuneOrTwoToneOn() const override;
     bool keyHold(bool down) override;
     void runTransmitAction(const QString& id) override;
+    bool transmitPressTurnsOff(const QString& id) const override;
     void runCwMessage(const QString& id) override;
     void runCwSetting(const QString& id);   // cw.breakin, cw.qsk, cw.speed.up, cw.speed.down
     // voice.msgN sends Mn and voice.stop stops this window's message (Escape

@@ -1794,6 +1794,7 @@ warren@wpratt.com
 #include "core/accessories/UsbBcdOutput.h"
 #include "core/accessories/WaveNodeUsb.h"
 #include "gui/hotkeys/HotKeyStateFeed.h"
+#include "gui/hotkeys/HeldLoopWatch.h"
 #include "gui/hotkeys/HotKeyDispatcher.h"
 #include "gui/hotkeys/KeyboardRouter.h"
 #include "gui/hotkeys/MainWindowHotKeyTargets.h"
@@ -12151,6 +12152,16 @@ void MainWindow::buildUI()
     // can't drop a key made since.
     connect(m_radioModel, &RadioModel::transmitKeyWentOff,
             m_hotKeyDispatcher.get(), &HotKeyDispatcher::onTransmitWentOff);
+    connect(m_radioModel, &RadioModel::stopAllTxRequested,
+            m_hotKeyDispatcher.get(), &HotKeyDispatcher::dropOldHolds);
+    // Transmit presses made while this window was held up. Only in the
+    // application, as for real devices: a test holds its loop up all the time.
+    m_heldLoopWatch = std::make_unique<HeldLoopWatch>();
+    m_hotKeyDispatcher->setOldPressCheck(
+        [watch = m_heldLoopWatch.get()] { return watch->pressMayBeOld(); });
+    if (DeviceInput::realDevicesAllowed()) {
+        m_heldLoopWatch->start();
+    }
     // Before ArrangeHoldFilter below. Qt calls the last installed application
     // filter first, and that filter must see each key before the router eats it.
     m_keyboardRouter = std::make_unique<KeyboardRouter>(

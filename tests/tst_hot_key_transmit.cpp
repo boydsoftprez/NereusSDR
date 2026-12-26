@@ -51,6 +51,7 @@
 #include "gui/hotkeys/HotKeyStateFeed.h"
 #include "gui/hotkeys/HotKeyDispatcher.h"
 #include "gui/hotkeys/MainWindowHotKeyTargets.h"
+#include "gui/hotkeys/devices/AndromedaPanel.h"
 #include "gui/multidevice/TakeTransmitDialog.h"
 #include "gui/widgets/StatusToast.h"
 #include "models/RadioModel.h"
@@ -381,6 +382,59 @@ private slots:
         QTRY_VERIFY(!w.model->isTune());
         QTRY_VERIFY(!w.mox->isMox());
         QVERIFY(!w.targets.tuneOrTwoToneOn());
+    }
+
+    // Presses made while the window was held up. A toggle turns off, never
+    // on; the front panel's MOX, which has no release, is one too.
+    void localOldPressesOnlyTurnOff_data()
+    {
+        QTest::addColumn<QString>("id");
+        QTest::newRow("MOX") << kMox;
+        QTest::newRow("TUNE") << kTune;
+        QTest::newRow("two-tone") << kTwoTone;
+        QTest::newRow("VOX") << kVox;
+        QTest::newRow("front panel MOX") << QString();
+    }
+    void localOldPressesOnlyTurnOff()
+    {
+        QFETCH(QString, id);
+        LocalWindow w;
+        bool old = false;
+        w.keys->setOldPressCheck([&old] { return old; });
+        auto* const panel = w.window.findChild<AndromedaPanel*>();
+        QVERIFY(panel);
+        const auto press = [&] {
+            if (id.isEmpty()) {
+                panel->control(2, 47, 1);
+                panel->control(2, 47, 0);
+            } else {
+                w.press(id);
+            }
+        };
+        const auto on = [&] {
+            return id == kVox ? w.model->transmitModel().voxEnabled()
+                 : id == kTune ? w.model->isTune()
+                 : id == kTwoTone ? w.model->twoToneController()->isActive() : w.mox->isMox();
+        };
+        old = true;
+        press();
+        old = false;
+        w.keys->onOldHoldTimer();
+        pump();
+        QVERIFY(!on());
+        QVERIFY(!w.mox->isMox());
+
+        press();
+        QTRY_VERIFY(on());
+        old = true;
+        press();
+        QTRY_VERIFY(!on());
+        press();
+        old = false;
+        w.keys->onOldHoldTimer();
+        pump();
+        QVERIFY(!on());
+        QTRY_VERIFY(!w.mox->isMox());
     }
 
     void localTwoToneIsTheButtonsToggle()

@@ -24649,8 +24649,7 @@ void RadioModel::connectToRadioImpl(const RadioInfo& info, bool preserveSlices)
             // Thetis sets `Audio.VOXActive` and lets the PollPTT loop
             // notice on its next tick; NereusSDR uses direct signal-driven
             // engagement (no polling).
-            connect(m_txChannel, &TxChannel::voxActiveChanged,
-                    m_moxController, &MoxController::onVoxActive);
+            wireVoxKeying();
 
             // ── Phase 3M-3a-iii Task 18 (bench fix) ───────────────────────────
             //
@@ -29906,9 +29905,8 @@ void RadioModel::wireRadioStatusForwards(LevelBacklog::Clock pttClock)
         // reported again and the newest level is a current one. If the radio
         // has gone silent, the newest level is the last one it sent, and the
         // loss of the link ends it.
-        constexpr std::chrono::milliseconds kMicPttReplayLimit{250};
         MoxController* const mox = m_moxController;
-        const auto micPtt = makeLevelBacklog(mox, kStatusFramesHeld, kMicPttReplayLimit,
+        const auto micPtt = makeLevelBacklog(mox, kStatusFramesHeld, kOldPressLimit,
                                              [mox](bool pressed) {
             mox->onMicPttFromRadio(pressed);
         }, Qt::QueuedConnection, pttClock);
@@ -29918,6 +29916,57 @@ void RadioModel::wireRadioStatusForwards(LevelBacklog::Clock pttClock)
             micPtt->push(pressed);
         }, Qt::DirectConnection);
     }
+}
+
+void RadioModel::wireVoxKeying(std::chrono::steady_clock::time_point (*clock)(),
+                               std::function<bool()> hearsSound)
+{
+    m_voxHearsSound = hearsSound ? std::move(hearsSound)
+                                 : [this]() { return m_txChannel->voxHearsSound(); };
+    constexpr std::chrono::milliseconds kCheckEvery{20};
+    if (!m_voxFreshSoundTimer) {
+        m_voxFreshSoundTimer = new QTimer(this);
+        m_voxFreshSoundTimer->setInterval(kCheckEvery);
+        connect(m_voxFreshSoundTimer, &QTimer::timeout, this, &RadioModel::checkVoxFreshSound);
+    }
+    constexpr std::size_t kVoxLevelsHeld = 64;
+    const auto levels = makeLevelBacklog(this, kVoxLevelsHeld, kOldPressLimit,
+                                         [this](bool active, bool old) { onVoxLevel(active, old); },
+                                         Qt::AutoConnection, clock);
+    connect(m_txChannel, &TxChannel::voxActiveChanged, this, [levels](bool active) {
+        // The transmit worker's thread: takes no lock.
+        levels->push(active);
+    }, Qt::DirectConnection);
+}
+
+void RadioModel::onVoxLevel(bool active, bool old)
+{
+    m_voxFreshSoundTimer->stop();
+    if (!m_moxController) { return; }
+    if (active && old) {
+        // The main thread was held, and the sound that set VOX off is from
+        // then. VOX stays active for its hang time after a sound and says
+        // nothing more while a sound goes on, so look for sound made now.
+        m_moxController->onVoxActive(false);
+        m_voxFreshSoundChecks = 0;
+        m_voxFreshSoundTimer->start();
+        return;
+    }
+    m_moxController->onVoxActive(active);
+}
+
+void RadioModel::checkVoxFreshSound()
+{
+    if (!m_txChannel || !m_moxController || !m_transmitModel.voxEnabled()) {
+        m_voxFreshSoundTimer->stop();
+        return;
+    }
+    // The first 100 ms may still bring audio that was on its way here.
+    constexpr int kChecksSkipped = 5;
+    const bool sound = m_voxHearsSound();
+    if (++m_voxFreshSoundChecks <= kChecksSkipped || !sound) { return; }
+    m_voxFreshSoundTimer->stop();
+    m_moxController->onVoxActive(true);
 }
 
 void RadioModel::connectSsbModFeedback()

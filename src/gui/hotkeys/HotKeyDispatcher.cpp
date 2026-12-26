@@ -9,6 +9,8 @@
 //   2026-11-16 - J.J. Boyd (KG4VCF), recording plan Task 13: voice.* and
 //                msg.* go to runVoiceMessage.
 //                AI-assisted implementation via Anthropic Claude Code.
+//   2026-12-26 - J.J. Boyd (KG4VCF), old transmit presses (handleOldPress).
+//                AI-assisted implementation via Anthropic Claude Code.
 // no-port-check: NereusSDR-original.
 #include "gui/hotkeys/HotKeyDispatcher.h"
 
@@ -122,6 +124,10 @@ HotKeyDispatcher::HotKeyDispatcher(HotKeyBindings* bindings, HotKeyTargets* targ
     m_sleepTimer.setInterval(kSleepTickMs);
     connect(&m_sleepTimer, &QTimer::timeout, this, &HotKeyDispatcher::checkForSleep);
 
+    m_oldHoldTimer.setSingleShot(true);
+    m_oldHoldTimer.setInterval(kOldHoldMs);
+    connect(&m_oldHoldTimer, &QTimer::timeout, this, &HotKeyDispatcher::onOldHoldTimer);
+
     connect(m_bindings, &HotKeyBindings::enabledChanged, this, [this](bool on) {
         if (!on) {
             releaseAllHolds();
@@ -145,6 +151,12 @@ void HotKeyDispatcher::press(const QString& id, const HotKeySource& source, QCha
         qCWarning(lcHotKeys) << "Unknown hot key action:" << id;
         return;
     }
+    if (id == QLatin1String("cw.stop") || id == QLatin1String("voice.stop")) {
+        dropOldHolds();
+    }
+    if (action->transmits && pressMayBeOld() && handleOldPress(*action, source)) {
+        return;
+    }
     if (action->gesture == HotKeyGesture::Hold) {
         startHold(*action, source);
         return;
@@ -164,6 +176,9 @@ void HotKeyDispatcher::release(const QString& id, const HotKeySource& source)
 {
     // No off switch check: what is held is in the ledger, and letting go must
     // always work. Turning the switch off has already emptied it.
+    m_oldHolds.removeIf([&id, &source](const OldHold& hold) {
+        return hold.action->id == id && hold.source == source;
+    });
     if (id == idTxHold()) {
         endTransmitHold(source);
     } else {
@@ -202,8 +217,50 @@ void HotKeyDispatcher::turn(const QString& idUp, const QString& idDown, int step
     }
 }
 
+bool HotKeyDispatcher::handleOldPress(const HotKeyAction& action, const HotKeySource& source)
+{
+    if (action.gesture != HotKeyGesture::Hold) {
+        if (m_targets->transmitPressTurnsOff(action.id)) {
+            return false;
+        }
+        qCInfo(lcHotKeys) << "Press not run: the window was held up when it was made:" << action.id;
+        return true;
+    }
+    const auto same = [&action, &source](const OldHold& hold) {
+        return hold.action == &action && hold.source == source;
+    };
+    if (std::none_of(m_oldHolds.cbegin(), m_oldHolds.cend(), same)) {
+        m_oldHolds.append(OldHold{&action, source});
+        updateSleepWatch();
+    }
+    m_oldHoldTimer.start();
+    return true;
+}
+
+void HotKeyDispatcher::onOldHoldTimer()
+{
+    if (pressMayBeOld()) {
+        // Still catching up: a release may be waiting behind this.
+        m_oldHoldTimer.start();
+        return;
+    }
+    const QList<OldHold> held = std::exchange(m_oldHolds, {});
+    for (const OldHold& hold : held) {
+        startHold(*hold.action, hold.source);
+    }
+    updateSleepWatch();
+}
+
+void HotKeyDispatcher::dropOldHolds()
+{
+    m_oldHolds.clear();
+    m_oldHoldTimer.stop();
+    updateSleepWatch();
+}
+
 void HotKeyDispatcher::releaseAll(const HotKeySource& source)
 {
+    m_oldHolds.removeIf([&source](const OldHold& hold) { return hold.source == source; });
     endTransmitHold(source);
     QStringList down;
     for (const CwKeyHold& hold : std::as_const(m_cwKeysDown)) {
@@ -218,6 +275,7 @@ void HotKeyDispatcher::releaseAll(const HotKeySource& source)
 
 void HotKeyDispatcher::releaseAllHolds()
 {
+    dropOldHolds();
     const QList<HotKeySource> holding = m_holdSources;
     for (const HotKeySource& source : holding) {
         endTransmitHold(source);
@@ -264,7 +322,7 @@ void HotKeyDispatcher::checkForSleep()
 
 void HotKeyDispatcher::updateSleepWatch()
 {
-    const bool holding = !m_holdSources.isEmpty() || !m_cwKeysDown.isEmpty();
+    const bool holding = !m_holdSources.isEmpty() || !m_cwKeysDown.isEmpty() || !m_oldHolds.isEmpty();
     if (holding == m_sleepTimer.isActive()) {
         return;
     }
@@ -279,6 +337,7 @@ void HotKeyDispatcher::updateSleepWatch()
 void HotKeyDispatcher::onTransmitWentOff()
 {
     m_holdKeyed = false;
+    dropOldHolds();
     noteTransmitHold();
     emit transmitKeyWentOff();
 }

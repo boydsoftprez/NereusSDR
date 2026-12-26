@@ -9,11 +9,13 @@
 
 #include <chrono>
 #include <memory>
+#include <thread>
 
 #include "core/HpsdrModel.h"
 #include "core/MoxController.h"
 #include "core/P1RadioConnection.h"
 #include "core/P2RadioConnection.h"
+#include "core/TxChannel.h"
 #include "fakes/QuietRadioConnection.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
@@ -92,14 +94,34 @@ struct Bench {
     RadioModel model;
 };
 
-int keyings(const QSignalSpy& modes)
+int keyings(const QSignalSpy& modes, PttMode source = PttMode::Mic)
 {
     int count = 0;
     for (const auto& change : modes) {
-        if (change.at(0).value<PttMode>() == PttMode::Mic) { ++count; }
+        if (change.at(0).value<PttMode>() == source) { ++count; }
     }
     return count;
 }
+
+// VOX, with the transmit worker's thread played by a thread of its own.
+struct VoxBench : Bench {
+    VoxBench() : Bench(2)
+    {
+        model.injectTxChannelForTest(&tx);
+        model.wireVoxKeyingForTest(&testNow, [this] { return sound; });
+        model.activeSlice()->setDspMode(DSPMode::USB);
+        model.transmitModel().setVoxEnabled(true);
+        Bench::settle();
+    }
+    ~VoxBench() { model.injectTxChannelForTest(nullptr); }
+    void vox(bool active)
+    {
+        std::thread([this, active] { emit tx.voxActiveChanged(active); }).join();
+    }
+
+    TxChannel tx{/*channelId=*/1};
+    bool sound{false};
+};
 
 void protocols()
 {
@@ -204,6 +226,71 @@ private slots:
         QTRY_VERIFY(!bench.model.isTransmitting());
         Bench::settle();
         QCOMPARE(keyings(modes), 0);
+        QVERIFY(!bench.model.isTransmitting());
+    }
+
+    void voxKeysAsEverAfterAShortDelay()
+    {
+        VoxBench bench;
+        QSignalSpy modes(bench.model.moxController(), &MoxController::pttModeChanged);
+        bench.vox(true);
+        hold(kShortDelayMs);
+        QTRY_VERIFY(bench.model.isTransmitting());
+        QCOMPARE(keyings(modes, PttMode::Vox), 1);
+        bench.vox(false);
+        QTRY_VERIFY(!bench.model.isTransmitting());
+    }
+
+    // Sound that came and went, or whose hang time is still running.
+    void voxDoesNotKeyOnSoundFromAStall_data()
+    {
+        QTest::addColumn<bool>("hanging");
+        QTest::newRow("over") << false;
+        QTest::newRow("in the hang time") << true;
+    }
+    void voxDoesNotKeyOnSoundFromAStall()
+    {
+        QFETCH(bool, hanging);
+        VoxBench bench;
+        QSignalSpy modes(bench.model.moxController(), &MoxController::pttModeChanged);
+        bench.vox(true);
+        if (!hanging) { bench.vox(false); }
+        hold(kStallMs);
+        QTest::qWait(300);
+        if (hanging) { bench.vox(false); }
+        Bench::settle();
+        bench.sound = true;     // no look for sound goes on after it ended
+        QTest::qWait(200);
+        QCOMPARE(keyings(modes, PttMode::Vox), 0);
+        QVERIFY(!bench.model.isTransmitting());
+        // A sound made now keys as ever.
+        bench.vox(true);
+        QTRY_VERIFY(bench.model.isTransmitting());
+        bench.vox(false);
+        QTRY_VERIFY(!bench.model.isTransmitting());
+    }
+
+    // A voice that goes on after the stall says nothing new, and keys.
+    void voxKeysOnSoundThatIsThereAfterAStall()
+    {
+        VoxBench bench;
+        bench.sound = true;
+        bench.vox(true);
+        hold(kStallMs);
+        QCoreApplication::processEvents();
+        QVERIFY(!bench.model.isTransmitting());
+        QTRY_VERIFY(bench.model.isTransmitting());
+        // Its end inside a later stall unkeys at once.
+        bench.vox(false);
+        hold(kStallMs);
+        QTRY_VERIFY(!bench.model.isTransmitting());
+        // With VOX off the look for sound ends.
+        bench.vox(true);
+        hold(kStallMs);
+        QCoreApplication::processEvents();
+        bench.model.transmitModel().setVoxEnabled(false);
+        Bench::settle();
+        QTest::qWait(100);
         QVERIFY(!bench.model.isTransmitting());
     }
 

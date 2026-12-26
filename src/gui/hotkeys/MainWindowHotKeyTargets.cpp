@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Modification history (NereusSDR):
+//   2026-12-26 - transmitPressTurnsOff. J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-12-25 - The peak filter's type, width and gain keys say why on an
 //                older Core. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                Claude Code.
@@ -1030,6 +1032,20 @@ void MainWindowHotKeyTargets::runTransmitAction(const QString& id)
     if (!reason.isEmpty()) {
         toast(reason);
     }
+}
+
+// Read as the button's own next press would be (ContainerButtonDispatcher::click).
+bool MainWindowHotKeyTargets::transmitPressTurnsOff(const QString& id) const
+{
+    if (id == QLatin1String("tx.mox")) {
+        return moxOn();
+    }
+    if (id == QLatin1String("tx.tune")) {
+        return m_window->m_radioModel != nullptr && m_window->m_containerButtons
+            && !m_window->m_radioModel->tunePressAsksOn(!transmitOn(id));
+    }
+    // Two-tone, VOX and the break-in settings. A message has no "on".
+    return transmitOn(id);
 }
 
 bool MainWindowHotKeyTargets::transmitSliceInCw() const

@@ -429,6 +429,7 @@ class ControllerHost;
 class DeckLink;
 class HotKeyStateFeed;
 class HotKeyDispatcher;
+class HeldLoopWatch;
 class KeyboardRouter;
 class MainWindowHotKeyTargets;
 class AndromedaPanel;
@@ -2049,6 +2050,7 @@ private:
     // Hot keys. In this order, so the dispatcher goes before what it calls.
     std::unique_ptr<HotKeyBindings> m_hotKeyBindings;
     std::unique_ptr<MainWindowHotKeyTargets> m_hotKeyTargets;
+    std::unique_ptr<HeldLoopWatch> m_heldLoopWatch;
     std::unique_ptr<HotKeyDispatcher> m_hotKeyDispatcher;
     // Declared after what it calls, so it stops watching events before they go.
     std::unique_ptr<KeyboardRouter> m_keyboardRouter;
