@@ -4286,6 +4286,7 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     connect(m_tgxlConnection, &TgxlConnection::autotuneSent, this, [this](quint32 seq) {
         m_tgxlAnswers.autotuneSent(m_tgxlLinkEpoch, seq, m_tgxlAutotuneInProgress || m_isTuning,
                                    tgxlAnswerNowMs());
+        steadyTuneForTuner();
     });
     connect(m_tgxlConnection, &TgxlConnection::replyReceived, this,
             [this](quint32 seq, bool accepted, const QString&) {
@@ -4295,6 +4296,7 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     });
     connect(m_tunerModel, &TunerModel::tuningChanged, this, [this](bool tuning) {
         m_tgxlAnswers.tuningChanged(tuning, tgxlAnswerNowMs());
+        if (tuning) { steadyTuneForTuner(); }
     });
     connect(m_tgxlConnection, &TgxlConnection::disconnected, this, [this]() {
         if (!m_tgxlAutotuneInProgress) {
@@ -34840,9 +34842,13 @@ bool RadioModel::endTuneIfRequest(quint64 tag, quint64 expectedAcceptedGeneratio
 // The calibration reads the power of a steady carrier; Thetis's runs without
 // chkTUN, on a sine of its own (CalibratePAGain, console.cs:10241
 // [v2.10.3.15]), so its pulse option never reaches it either.
+// A tuner starts its TUNE through continueTgxlAutotuneAfterStandby, on every
+// path: its own button, the Tuner panel, a remote device's tuner button, and
+// a client that asks as it asks a FlexRadio.
 bool RadioModel::tuneShouldPulse() const
 {
     return m_transmitModel.pulsedTune() && m_transmitModel.pulsedTuneTiming().pulses()
+        && !m_tunerStartsTune && !(m_tunerModel && m_tunerModel->isTuning())
         && !(m_paGainCalService && m_paGainCalService->holdsTuneSettings());
 }
 
@@ -34924,11 +34930,24 @@ void RadioModel::checkPulsedTuneReadings()
 void RadioModel::goOnWithSteadyTune()
 {
     qCInfo(lcDsp) << "Pulsed TUNE: the power readings do not show the pulses; the carrier goes steady";
+    holdTuneSteady();
+}
+
+void RadioModel::holdTuneSteady()
+{
     if (m_txChannel) {
         m_txChannel->holdTunePulse();
     }
     m_pulsedTuneGate.carrierGoesSteady(paTelemetryNowNs());
     m_transmitModel.setTunePulsing(false);
+}
+
+void RadioModel::steadyTuneForTuner()
+{
+    if (m_isTuning && m_transmitModel.tunePulsing()) {
+        qCInfo(lcDsp) << "Pulsed TUNE: a tuner is tuning on it; the carrier goes steady";
+        holdTuneSteady();
+    }
 }
 
 void RadioModel::endTunePulsing()
@@ -41364,6 +41383,7 @@ void RadioModel::continueTgxlAutotuneAfterStandby()
                               [&gateRefusal](const TxRefusal& refusal) { gateRefusal = refusal; });
     }
     m_awaitingInterlockForAutotune = !m_tgxlAutotuneFromHardware;
+    m_tunerStartsTune = true;
     if (!m_tgxlAutotuneDeviceId.isEmpty()) {
         // iPhone app plan Task 77: a device's cycle keys as that device,
         // through the keying gate (its session, the holder, the watchdog).
@@ -41383,6 +41403,7 @@ void RadioModel::continueTgxlAutotuneAfterStandby()
     } else {
         setTune(true);
     }
+    m_tunerStartsTune = false;
     disconnect(refusalCapture);
     disconnect(gateCapture);
     if (!m_isTuning && m_tgxlAutotuneTunerPress && m_moxController

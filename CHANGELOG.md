@@ -147,13 +147,13 @@ the time of writing nobody had tried them on the equipment they are meant for:
   smooth to show it the pulses, TUNE goes steady by itself so that a bad antenna
   is still seen, and the button reads **TUNING...** as usual. With protection
   off, or at a power too low for it to act on, TUNE keeps pulsing. Pulsed tune
-  starts off. PA Gain Calibration always uses a steady carrier. A remote window sets it once its
-  Core is updated. **SWR protection is off until you turn it on** with
+  starts off. Only a person's press of TUNE pulses. PA Gain Calibration, a tune
+  cycle a Tuner Genius XL starts, and a tuner or amplifier that asks NereusSDR
+  to tune as it asks a FlexRadio always get a steady carrier. If a Tuner Genius
+  XL starts to tune while your TUNE is pulsing, that TUNE stays steady until it
+  ends. A remote window sets it once its Core is updated. **SWR protection is off until you turn it on** with
   **Enable Protection SWR >** on the same page, which lights the warning; the
   power drops only with **Reduce Pwr if protected** ticked too.
-  <!-- LAST PASS: tuner cycles -->
-  A tuner that starts TUNE itself, such as a Tuner Genius XL, gets pulses
-  too.
 - The **TX** gain slider on the VAX panel now sets the level of the audio you
   transmit from VAX. It did nothing before. If yours was saved below 100%,
   you will see less drive after this update. Raise the slider to get it

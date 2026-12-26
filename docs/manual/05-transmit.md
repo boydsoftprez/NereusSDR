@@ -188,11 +188,13 @@ arriving. The button then reads **TUNING...**, and the next press of **TUNE**
 tries pulses again. With protection off, or at a power too low for it to act
 on, TUNE keeps pulsing.
 
-<!-- LAST PASS: tuner cycles -->
-A tuner that starts TUNE itself, such as a Tuner Genius XL, gets pulses too. A
-tuner that tunes on your carrier, such as an HF-Auto, sees the pulses. If your
-tuner cannot find a match on them, turn **Pulsed tune** off before you start
-it.
+TUNE sends pulses only when a person presses it. When a Tuner Genius XL starts
+a tune cycle, or a tuner or amplifier asks NereusSDR to tune the way it asks a
+FlexRadio, it gets a steady carrier and the button reads **TUNING...**. If a
+Tuner Genius XL starts to tune while your own TUNE is pulsing, that TUNE stays
+steady until it ends. An HF-Auto does not start TUNE: it tunes on your carrier
+and sees the pulses. If it cannot find a match on them, turn **Pulsed tune**
+off before you start it.
 
 Pulsed tune has not been keyed into a dummy load or an antenna.
 

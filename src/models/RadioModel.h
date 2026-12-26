@@ -8182,9 +8182,9 @@ private:
     void completeTuneOff();
     // Pulsed TUNE. Whether a TUNE starting now pulses: the option is on, its
     // pulse fits and is long enough for this radio to read the SWR in it
-    // (else Setup's line says TUNE is steady), and no PA gain
-    // calibration holds the tune settings: that reads a steady carrier.
-    // The one place that decides it.
+    // (else Setup's line says TUNE is steady), a person pressed it, and no PA
+    // gain calibration holds the tune settings. A calibration and a tuner
+    // both measure on a steady carrier. The one place that decides it.
     bool tuneShouldPulse() const;
     // Puts the tone for this TUNE on, steady or pulsed.
     void startTuneTone(double signedFreqHz, double magnitude);
@@ -8192,6 +8192,9 @@ private:
     // The radio's readings do not show the pulses, so SWR protection would
     // not see a bad load: this TUNE goes on with a steady carrier.
     void goOnWithSteadyTune();
+    // A tuner starts to tune on the pulsing TUNE a person pressed.
+    void steadyTuneForTuner();
+    void holdTuneSteady();
     // After each PA reading of a pulsing TUNE: whether that is needed.
     void checkPulsedTuneReadings();
     double commandedTuneWatts() const;
@@ -10515,6 +10518,8 @@ private:
     //   degraded-amp case (e.g. amp disconnected mid-cycle before ACK).
     bool m_pgxlSavedOperate{false};
     bool m_tgxlAutotuneInProgress{false};
+    // While a tune cycle, not a person's TUNE, is starting the carrier.
+    bool m_tunerStartsTune{false};
     bool m_pgxlStandbyPending{false};
     bool m_tgxlAutotuneFromHardware{false};
     // Task 77: the device a remote autotune keys for, and the connection
