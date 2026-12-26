@@ -108,7 +108,8 @@ the serial port foot switch on a real port.
   away, loses permission, or another device takes transmit. It needs an
   updated Core. Pressing MOX, TUNE, PTT or a key also ends the run without
   transmitting. Before it starts, it names the antenna port that needs the
-  dummy load. Esc stops it from any NereusSDR window.
+  dummy load. Esc stops it from any NereusSDR window. While it runs, the
+  **Tune Pwr** number is the power in use.
 - **Copy Bands** on the same page copies the bands you choose from another PA
   profile into the active one. Thanks to Simo (IU3QEZ).
 - The old **Auto-Calibrate** box on that page is gone. While ticked, it saved

@@ -567,6 +567,7 @@ private:
     /// A run is active: the profile editor is locked (applyPaSettingsGate).
     bool          m_calRunActive{false};
     bool          m_calWatchesEscape{false};
+    bool          m_calWasKeying{false};
     /// The cells the results table shows, so a refresh with the same
     /// results leaves the table alone.
     QList<QStringList> m_calResultCells;

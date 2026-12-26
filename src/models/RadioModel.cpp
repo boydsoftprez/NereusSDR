@@ -8585,9 +8585,10 @@ QString RadioModel::powerLimitUnavailableReason(bool tune) const
             return IStationLink::powerLimitsUnavailableReason();
         }
     }
-    // The calibration raises the Tune limit band by band and puts each one
-    // back when it ends (PaGainCalibrationService), so a change made in
-    // between would be lost.
+    // The calibration lifts only the Tune limit in use, never the limits
+    // stored for the bands, and the transmit band has its own in use again
+    // when it ends (PaGainCalibrationService). A change made in between would
+    // put a limit in use on the band being keyed, under the power it needs.
     if (tune && (paGainCalibrationStatus().isActive()
                  || (m_paGainCalService && m_paGainCalService->holdsTuneSettings()))) {
         return QStringLiteral(

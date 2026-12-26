@@ -949,6 +949,8 @@ private:
     int  shownTunePower(Band band) const;
     // Power limits: the marks, numbers and tooltips of every power row.
     void refreshPowerLimits();
+    // A PA gain calibration sets the tune power, past the band's limit.
+    bool m_calibrationSetsTunePower{false};
     QString powerLimitText(bool tune, int limit) const;
     QString powerLimitTooltip(bool tune) const;
     void showPowerLimitMenu(bool tune, const QPoint& globalPos);
