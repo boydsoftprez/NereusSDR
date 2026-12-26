@@ -15,9 +15,13 @@
         <file alias="NereusSDR-splash.png">resources/icons/NereusSDR-splash.png</file>
         <file alias="NereusSDR-splash-1024.png">resources/icons/NereusSDR-splash-1024.png</file>
         <file alias="spin-up.svg">resources/icons/spin-up.svg</file>
+        <file alias="spin-up-disabled.svg">resources/icons/spin-up-disabled.svg</file>
         <file alias="spin-up-workspace.svg">resources/icons/spin-up-workspace.svg</file>
+        <file alias="spin-up-workspace-disabled.svg">resources/icons/spin-up-workspace-disabled.svg</file>
         <file alias="spin-down.svg">resources/icons/spin-down.svg</file>
+        <file alias="spin-down-disabled.svg">resources/icons/spin-down-disabled.svg</file>
         <file alias="spin-down-workspace.svg">resources/icons/spin-down-workspace.svg</file>
+        <file alias="spin-down-workspace-disabled.svg">resources/icons/spin-down-workspace-disabled.svg</file>
         <file alias="badge-check.svg">resources/icons/badge-check.svg</file>
         <file alias="badge-dot.svg">resources/icons/badge-dot.svg</file>
         <file alias="badge-prohibited.svg">resources/icons/badge-prohibited.svg</file>

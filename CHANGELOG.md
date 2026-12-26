@@ -340,9 +340,9 @@ the time of writing nobody had tried them on the equipment they are meant for:
   container. To change the words, right-click the item and choose **Edit
   text**, or double-click it while arranging. The item that shows a reading
   as text is now called **Text readout**. Thanks to Joe Torrey (WD5Y).
-- A **slider you cannot use** has a gray handle, like other grayed out
-  controls. It looked the same as a live one.
-- A **drop-down you cannot use** is gray too, everywhere in the app.
+- **Sliders, drop-downs, check boxes, round choices and number boxes you cannot
+  use** are gray everywhere in the app, words and arrows too. Many looked the
+  same as live ones.
 - **Fixed:** text that was cut off or ran under something else: the peak
   percentages in the **AM Mod Monitor**, the name of a panel in a top or
   bottom strip, and the link speeds beside the profile badge at the top of a

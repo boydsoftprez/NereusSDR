@@ -115,6 +115,9 @@
 //   2026-12-25 - A drop-down whose sheet says nothing about being disabled
 //                 is gray when it is. J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
+//   2026-12-26 - So is a number box, and disabledWordsRule() for the words
+//                 of a check box, round choice, number or group tick.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "WorkspaceComponents.h"
@@ -739,6 +742,8 @@ struct Target {
     bool baseIsChecked = false;
     // No widget answers for the selector (a type rule on a container).
     bool unresolved = false;
+    // A number box itself, not one of its buttons or arrows.
+    bool numberBox = false;
     // The slider's filled side carries meaning (the speaker volume, D24).
     bool filled = false;
     // The slider's track must read on its own (the zoom bar, D27).
@@ -886,6 +891,15 @@ int tabBarHeight(const QWidget* owner, const QWidget* resolved)
     return heightOf(bar);
 }
 
+// NereusSDR (2026-12-26): a number box, by the selector's type or the widget
+// it names.
+bool isNumberBox(const QString& type, const QWidget* resolved)
+{
+    return type == QLatin1String("QSpinBox") || type == QLatin1String("QDoubleSpinBox")
+        || type == QLatin1String("QAbstractSpinBox")
+        || (type.isEmpty() && resolved != nullptr && resolved->inherits("QAbstractSpinBox"));
+}
+
 // Fills in what the selector leaves to the widget: a slider's
 // orientation, a radio button, a tab bar's height.
 void resolveTarget(Target& t, const QString& type, const QWidget* owner, const QWidget* resolved)
@@ -938,6 +952,7 @@ Target classifySelector(const QString& selector, const QWidget* owner)
     Target t = classify(c, base, resolved);
     t.isOwner = resolved != nullptr && resolved == owner;
     resolveTarget(t, c.type, owner, resolved);
+    t.numberBox = t.kind == Kind::Field && isNumberBox(c.type, resolved);
     if (t.kind == Kind::Button) {
         if (resolved != nullptr) {
             t.pushButton = resolved->inherits("QPushButton");
@@ -1046,6 +1061,22 @@ QString comboDisabledDecls()
 {
     return QStringLiteral(" color: %1; background: %2; border-color: %3; ")
         .arg(hex(kDisabledText), hex(kDisabledBg), hex(kDisabledBorder));
+}
+
+// NereusSDR (2026-12-26): a disabled number box, the same, in only what its
+// sheet's plain rule draws: a rim of its own would take the platform's step
+// buttons away and move the number.
+QString numberBoxDisabledDecls(const QString& plainBody)
+{
+    const Decls d(plainBody);
+    QString out = QStringLiteral(" color: %1;").arg(hex(kDisabledText));
+    if (d.findLast({ "background", "background-color" }) >= 0) {
+        out += QStringLiteral(" background: %1;").arg(hex(kDisabledBg));
+    }
+    if (borderInfo(d).has) {
+        out += QStringLiteral(" border-color: %1;").arg(hex(kDisabledBorder));
+    }
+    return out + QLatin1Char(' ');
 }
 
 // ---- Slider ----
@@ -1854,6 +1885,23 @@ QString groupBoxIndicatorRules(int widthPx, int heightPx)
     return out;
 }
 
+QString disabledWordsRule(const QWidget* w)
+{
+    if (w == nullptr) {
+        return {};
+    }
+    const auto rule = [](const char* selector) {
+        return QStringLiteral("\n%1:disabled { color: %2; }").arg(QLatin1String(selector), hex(kDisabledText));
+    };
+    if (w->inherits("QCheckBox")) { return rule("QCheckBox"); }
+    if (w->inherits("QRadioButton")) { return rule("QRadioButton"); }
+    if (w->inherits("QAbstractSpinBox")) { return rule("QAbstractSpinBox"); }
+    if (w->inherits("QGroupBox") && w->property("checkable").toBool()) {
+        return rule("QGroupBox::title");
+    }
+    return {};
+}
+
 QString progressChunkRules()
 {
     // NereusSDR (settled 2026-10-10): the filled part of a progress bar
@@ -1917,6 +1965,8 @@ QString componentize(const QString& qss, const QWidget* owner)
     QStringList disabledGrooveSelectors;
     QStringList comboSelectors;
     QStringList disabledComboSelectors;
+    QList<std::pair<QString, QString>> numberBoxes;  // selector, its rule's body
+    QStringList disabledNumberBoxSelectors;
     bool handleHover = false;
     bool handlePressed = false;
     QStringList indicatorSelectors;
@@ -2002,6 +2052,12 @@ QString componentize(const QString& qss, const QWidget* owner)
             } else if (st.kind == Kind::Combo && st.state == State::Disabled
                        && body.contains(QLatin1String("background"))) {
                 disabledComboSelectors << s.trimmed();
+            }
+            if (st.numberBox && st.state == State::Normal) {
+                numberBoxes.append({s.trimmed(), body});
+            } else if (st.numberBox && st.state == State::Disabled
+                       && (body.contains(QLatin1String("background")) || body.contains(hex(kDisabledText)))) {
+                disabledNumberBoxSelectors << s.trimmed();
             }
             if (st.kind == Kind::Handle) {
                 if (st.state == State::Normal) {
@@ -2116,6 +2172,15 @@ QString componentize(const QString& qss, const QWidget* owner)
     disabledCombos.removeDuplicates();
     if (!disabledCombos.isEmpty()) {
         out += QStringLiteral("\n%1 {%2}").arg(disabledCombos.join(QStringLiteral(", ")), comboDisabledDecls());
+    }
+
+    // A number box likewise.
+    for (const auto& [s, plainBody] : std::as_const(numberBoxes)) {
+        const QString ds = s + QStringLiteral(":disabled");
+        if (!disabledNumberBoxSelectors.contains(ds)) {
+            out += QStringLiteral("\n%1 {%2}").arg(ds, numberBoxDisabledDecls(plainBody));
+            disabledNumberBoxSelectors << ds;
+        }
     }
 
     // The default button's rim, once.

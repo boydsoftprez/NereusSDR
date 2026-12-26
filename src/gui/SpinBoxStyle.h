@@ -52,7 +52,7 @@ inline void applySpinBoxStyle(QAbstractSpinBox* spin)
     ).arg(QString::fromLatin1(Style::kButtonBg),
           QString::fromLatin1(Style::kTextPrimary),
           QString::fromLatin1(Style::kBorder),
-          QString::fromLatin1(Style::kButtonHover)), spin));
+          QString::fromLatin1(Style::kButtonHover)) + Style::disabledSpinArrowRules(), spin));
 }
 
 } // namespace NereusSDR

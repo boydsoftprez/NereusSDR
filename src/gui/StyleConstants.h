@@ -312,6 +312,16 @@ inline QString darkPageDisabledRules()
     ).arg(kDisabledText, kDisabledBg, kDisabledBorder);
 }
 
+// The arrows of a number box that cannot be used, in kDisabledText like its
+// number. For every sheet that draws the arrows (spin-up.svg, spin-down.svg),
+// after its own arrow rules. Only the picture changes, never a size.
+inline QString disabledSpinArrowRules()
+{
+    return QStringLiteral(
+        "QAbstractSpinBox::up-arrow:disabled { image: url(:/icons/spin-up-disabled.svg); }"
+        "QAbstractSpinBox::down-arrow:disabled { image: url(:/icons/spin-down-disabled.svg); }");
+}
+
 // Apply the canonical "dark page" stylesheet to a Setup page that lays
 // itself out manually (i.e. doesn't inherit the SetupPage::addLabeledX
 // helper-based widgets). Replaces the 4 byte-for-byte copies of

@@ -62,6 +62,10 @@
 //                 AI-assisted via Anthropic Claude Code.
 //   2026-10-12 - Shared/live 11 px font floor, J.J. Boyd (KG4VCF),
 //                 AI-assisted via OpenAI Codex.
+//   2026-12-26 - The words of a check box, round choice, number box or group
+//                 tick that cannot be used are gray, whatever sheet or panel
+//                 it is in. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 // =================================================================
 
 #include "WorkspacePreview.h"
@@ -845,7 +849,12 @@ void themeOne(QWidget* w)
 
     const QString fit = sliderFit(w);
 
-    if (original.isEmpty() && !needsBlock && fit.isEmpty()) {
+    // A box with no words needs no rule for them (the pin tables have
+    // hundreds).
+    const QString words = isToggle(w) && w->property("text").toString().isEmpty()
+        ? QString() : Workspace::Components::disabledWordsRule(w);
+
+    if (original.isEmpty() && !needsBlock && fit.isEmpty() && words.isEmpty()) {
         w->setProperty(kThemedQssProperty, original);
         return;
     }
@@ -881,11 +890,14 @@ void themeOne(QWidget* w)
         }
         look += block;
     }
-    if (!fit.isEmpty()) {
+    for (const QString& more : {fit, words}) {
+        if (more.isEmpty()) {
+            continue;
+        }
         if (!look.trimmed().isEmpty() && !look.contains(QLatin1Char('{'))) {
             look = QStringLiteral("* {%1}\n").arg(look);
         }
-        look += fit;
+        look += more;
     }
     // Recorded first: setStyleSheet() sends StyleChange, and the live
     // pass must see this sheet as already themed.

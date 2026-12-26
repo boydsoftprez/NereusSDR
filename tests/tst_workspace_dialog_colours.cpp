@@ -268,6 +268,13 @@ private slots:
         const QString text = role("text").name();
         QCOMPARE(arrowColour(QStringLiteral(":/icons/spin-up-workspace.svg")), text);
         QCOMPARE(arrowColour(QStringLiteral(":/icons/spin-down-workspace.svg")), text);
+        // And those of a number box that cannot be used, each look's gray.
+        const QString grey = role("disabled-text").name();
+        for (const char* way : {"up", "down"}) {
+            const QString icon = QStringLiteral(":/icons/spin-%1").arg(QLatin1String(way));
+            QCOMPARE(arrowColour(icon + QStringLiteral("-disabled.svg")), QString::fromLatin1(Style::kDisabledText));
+            QCOMPARE(arrowColour(icon + QStringLiteral("-workspace-disabled.svg")), grey);
+        }
 
         const QString sheet = QStringLiteral(
             "QSpinBox::up-arrow { image: url(:/icons/spin-up.svg); width: 10px; height: 10px; }"
