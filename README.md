@@ -73,7 +73,9 @@ for bug reports and feature requests that need tracking.
   [upgrade checklist](docs/guides/upgrading-to-2026.12.3.md) before you
   transmit.
 - **Easier starts.** NereusSDR waits for a radio that is still starting up
-  and lists radios by their model.
+  and lists radios by their model. It also finds a Protocol 2 radio again
+  after a lost link and reconnects, on receive (tried only with a simulated
+  radio).
 - **Diversity.** **Auto null broadband noise** finds the phase and gain that
   cancel broadband noise, on radios with two synchronized antenna inputs.
 
