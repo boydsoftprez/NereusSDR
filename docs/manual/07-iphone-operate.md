@@ -182,7 +182,7 @@ The **TX panel** has **RF Power** and **Tune Pwr** sliders, in the radio's own u
 
 ### Limit the power on each band
 
-The **Limit** row under the two sliders is for the band you transmit on. Its **RF** and **Tune** buttons offer **Off**, **At the slider's place** and a list of numbers; a red mark on the slider shows the limit, and the number stops there. **Setup > Transmit > Power** lists both limits for every band, where you can pick or type one. A limit only lowers power, and every band starts with none. The limits belong to the Core, so they apply to every window and device, and changing them needs permission to transmit. An older Core grays them out and says to update it. See [how limits work](05-transmit.md#limit-the-power-on-each-band).
+The **Limit** row under the two sliders is for the band you transmit on. Its **RF** and **Tune** buttons offer **Off**, **At the slider's place** and a list of numbers; a red mark on the slider shows the limit, and the number stops there. **Setup > Transmit > Power** lists both limits for every band, where you can pick or type one. A limit only lowers power, and every band starts with none. The limits belong to the Core, so they apply to every window and device, and changing them, or the tune power, needs permission to transmit. An older Core grays them out and says to update it. See [how limits work](05-transmit.md#limit-the-power-on-each-band).
 
 ### Switch your amplifier with AMP
 
@@ -190,7 +190,7 @@ The **Limit** row under the two sliders is for the band you transmit on. Its **R
 
 ### Pulsed tune
 
-The **Tune** group in **Setup > Transmit > Power** has the Core's **Pulsed tune** setting, with its pulses per second, on time and ramp, and says whether the pulse fits. While TUNE sends pulses, the button reads **PULSING...**. The phone's line does not say when the on time is too short for your radio to read the SWR; TUNE then sends a steady carrier. SWR protection and the other rules are the same as on the desktop: see [Pulsed tune](05-transmit.md#pulsed-tune).
+The **Tune** group in **Setup > Transmit > Power** has the Core's **Pulsed tune** setting, with its pulses per second, on time and ramp, and says whether the pulse fits. While TUNE sends pulses, the button reads **PULSING...**. If the pulse does not fit, or its on time is too short for your radio to read the SWR, the line says so as the desktop's does, and TUNE sends a steady carrier. SWR protection and the other rules are the same as on the desktop: see [Pulsed tune](05-transmit.md#pulsed-tune).
 
 Power limits, **AMP** and pulsed tune need the app's next TestFlight build. None has been tried on a radio or on a real phone.
 

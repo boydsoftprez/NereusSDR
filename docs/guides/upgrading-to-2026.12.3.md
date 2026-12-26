@@ -25,8 +25,8 @@ amplifier or a filter is wired to these pins, check the ticks on the SWL tab
 before you use it.** On a Hermes Lite 2 with the **N2ADR** filter on, the
 board's broadcast filter (pin 7) now comes on for shortwave reception. See
 [the SWL tab](../manual/17-hardware-antennas-calibration.md#check-the-swl-tab-before-you-use-wired-equipment).
-The output pin boxes and their reset buttons are now locked while you
-transmit.
+While you transmit, the transmit pins, the amp pin boxes, the DX output
+choice and the reset buttons are now grayed out.
 
 ## Check your VAX transmit level
 
@@ -99,6 +99,8 @@ All of these start off.
   the power on each band. See
   [power limits](../manual/05-transmit.md#limit-the-power-on-each-band).
   TUNE and 2-Tone on **Use Fixed Drive** ignore them.
+  From a remote window or phone, changing a limit or the tune power needs
+  permission to transmit.
 - **Audio stage lights**, in the transmit panel's **⋯** menu, show each
   transmit audio stage while you talk.
 - **Keep this width** holds a panel docked at the top or bottom at its width.
@@ -108,7 +110,8 @@ All of these start off.
   [working the tuner](../manual/09-tools.md#work-the-tuner-from-nereussdr).
 - **AMP**, beside **TUNE**, lets the output pins you tick for an amplifier
   switch. It is grayed out, and changes nothing, until you tick one under
-  **Amp pins**. See
+  **Amp pins**. It also shows grayed before you connect and on a radio with no
+  output pins. See
   [AMP](../manual/17-hardware-antennas-calibration.md#switch-an-amplifier-with-amp).
 - **Anvelina PRO III: DX OUT 7 to 10 can follow the band.** They start as
   **Switch by hand**, as before. See
@@ -121,10 +124,12 @@ All of these start off.
   [the check](../manual/09-tools.md#read-the-eq-spectrum-and-check-the-microphone-off-the-air).
 - **The CFC window can show your live transmit spectrum** behind both curves.
 - **Pulsed tune**, in **Setup > Transmit > Power**, makes **TUNE** send short
-  pulses instead of a steady carrier. TUNE goes steady by itself when the pulse
-  is too short to measure or your radio's power readings cannot be trusted.
-  **SWR protection is off until you turn it on** with **Enable Protection SWR >**
-  on the same page. See [pulsed tune](../manual/05-transmit.md#pulsed-tune).
+  pulses instead of a steady carrier. TUNE stays steady when the
+  pulse does not fit or is too short to measure. With SWR protection on, it
+  also goes steady by itself when your radio's power readings cannot be
+  trusted. **SWR protection starts off**: **Enable Protection SWR >**
+  lights the warning, and the power drops only with **Reduce Pwr if protected**
+  ticked too. See [pulsed tune](../manual/05-transmit.md#pulsed-tune).
 
 ## After a slow spell on your computer
 

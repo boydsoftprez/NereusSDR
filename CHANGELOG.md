@@ -79,7 +79,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
   remote window can set them once its Core is updated.
   ([#785](https://github.com/boydsoftprez/NereusSDR/issues/785))
 - The **speaker volume** starts at 50% on a new installation. It started at
-  100%. If you are upgrading, yours is kept. Thanks to Joe Torrey (WD5Y).
+  100%. If you are upgrading, yours is kept: if you never moved it, it stays at
+  100%. Thanks to Joe Torrey (WD5Y).
 - The ANF tab in Setup → DSP → NR/ANF is headed **Automatic Notch Filter**.
   It said Adaptive Noise Filter.
 - In Setup → DSP → NR/ANF, the number beside each slider follows a change
@@ -133,8 +134,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
   are on. A red mark on the slider shows where the limit is. **Setup > Transmit >
   Power** lists both limits for every band. A limit only lowers power, and
   every band starts with none. TUNE and 2-Tone on **Use Fixed Drive** ignore
-  them. A remote window with permission to transmit sets the Core's limits; an
-  older Core needs an update first.
+  them. A remote window or phone needs permission to transmit to change the
+  Core's limits or the tune power, and an older Core needs an update first.
 - **Pulsed tune.** Turn it on in Setup > Transmit > Power and **TUNE** sends
   short pulses instead of a steady carrier, which keeps the average power, and
   the heat, down while you adjust an amplifier or a tuner. The power in each
@@ -142,12 +143,14 @@ the time of writing nobody had tried them on the equipment they are meant for:
   pulses per second, the on time and the ramp; Setup says whether they fit, and
   TUNE stays steady when they do not, or when a pulse is too short for the
   radio to read the SWR in it. The button reads **PULSING...** while it runs.
-  If the radio's power readings are too slow or too smooth to show the pulses,
-  TUNE goes steady by itself so that SWR protection still sees a bad antenna,
-  and the button reads **TUNING...** as usual. It starts off. PA Gain
-  Calibration always uses a steady carrier. A remote window sets it once its
+  If SWR protection is on and the radio's power readings are too slow or too
+  smooth to show it the pulses, TUNE goes steady by itself so that a bad antenna
+  is still seen, and the button reads **TUNING...** as usual. With protection
+  off, or at a power too low for it to act on, TUNE keeps pulsing. Pulsed tune
+  starts off. PA Gain Calibration always uses a steady carrier. A remote window sets it once its
   Core is updated. **SWR protection is off until you turn it on** with
-  **Enable Protection SWR >** on the same page.
+  **Enable Protection SWR >** on the same page, which lights the warning; the
+  power drops only with **Reduce Pwr if protected** ticked too.
   <!-- LAST PASS: tuner cycles -->
   A tuner that starts TUNE itself, such as a Tuner Genius XL, gets pulses
   too.
@@ -239,12 +242,13 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - **AMP**, a new button beside **TUNE** on the transmit panel, decides whether
   the output pins you use to key an amplifier may switch. Tick those pins
   under **Amp pins** in **Setup > Hardware Config > OC Outputs**, for receive
-  and transmit. Until you tick one, the button is grayed out and nothing
-  changes. It starts off, and only you turn it on: TUNE never changes it. It
-  waits while you transmit. It works on amplifiers keyed from an
-  open-collector pin, not from the PTT output jack or the network. A remote
-  window needs an updated Core. The output pin boxes and reset buttons in Setup
-  are locked while you transmit. Thanks to Joe Torrey (WD5Y).
+  and transmit. Until you tick one, the button is grayed out and nothing changes.
+  It also shows grayed before you connect and on a radio with no output pins. It
+  starts off, and only you turn it on: TUNE never changes it. It waits while you
+  transmit. It works on amplifiers keyed from an open-collector pin, not from
+  the PTT output jack or the network. A remote window needs an updated Core.
+  While you transmit, the transmit pins, the amp pin boxes, the DX output choice
+  and the reset buttons in Setup are grayed out. Thanks to Joe Torrey (WD5Y).
 - **Fixed:** output pins ticked on the **SWL** tab of **Setup > Hardware
   Config > OC Outputs** now switch on the shortwave bands, 120 m to 11 m. They
   did nothing before. If an amplifier or a filter is wired to these pins,

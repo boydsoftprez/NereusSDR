@@ -106,8 +106,8 @@ new limit on the transmit band takes effect at once, on the air too.
 
 **File > Settings... > Transmit > Power** lists both limits for every band
 under **Power Limits**. In a remote window these are the Core's limits,
-and changing them needs permission to transmit. A Core that has not been
-updated grays them out with the reason. There is no
+and changing them, or the tune power, needs permission to transmit. A Core
+that has not been updated grays them out with the reason. There is no
 limit for a frequency outside the listed bands.
 
 Which limit applies to TUNE and 2-Tone follows their drive source. **Use
@@ -174,15 +174,18 @@ lower. PA Gain Calibration always uses a steady carrier. In a remote window the
 setting belongs to the Core, and an older Core grays it out and says to update
 it.
 
-**SWR protection is off until you turn it on** with **Enable Protection SWR >**
-on the same page. With it on, it acts on the pulses too, and it may take a few
-pulses. If **Ignore when Tune Pwr <** is ticked, it does not act below that
-power.
+**SWR protection starts off.** On the same page, **Enable Protection SWR >**
+lights the warning, and the power drops only with **Reduce Pwr if protected**
+ticked too. It acts on the pulses as it does on a steady carrier, though it may
+take a few pulses. If **Ignore when Tune Pwr <** is ticked, it does not act
+below that power.
 
-**TUNE goes steady by itself** when your radio's power readings cannot be
-trusted: they are too slow or too smooth to show the pulses, they stop
-arriving, or there is almost no power. The button then reads **TUNING...**. The
-next press of **TUNE** tries pulses again.
+**TUNE can go steady by itself** so that SWR protection still sees a bad
+antenna. It does this only when protection is on and could act, and your
+radio's power readings are too slow or too smooth to show the pulses, or stop
+arriving. The button then reads **TUNING...**, and the next press of **TUNE**
+tries pulses again. With protection off, or at a power too low for it to act
+on, TUNE keeps pulsing.
 
 <!-- LAST PASS: tuner cycles -->
 A tuner that starts TUNE itself, such as a Tuner Genius XL, gets pulses too. A
@@ -265,7 +268,7 @@ For a single-tone check, press **TUNE** instead of MOX. The button changes to **
 
 ## Configure the transmit protection readback
 
-Open **File > Settings... > Transmit > Power**. **Enable Protection SWR >** turns on the visual SWR warning threshold; **SWR Limit** sets that threshold. **Ignore when Tune Pwr <** and **Tune Pwr (W)** specify whether SWR protection is ignored below the selected Tune power. That option disables SWR protection during low-power Tune; use it only when that is the intended station policy. When protection trips while you transmit, it lowers the drive. **Reduce Pwr if protected** sends the lower drive at once; with it off, the lower drive takes effect at the next power change. Protection releases when you unkey, so the next key starts at full drive. An open antenna drops the key and shows **High SWR condition detected. Please check your antenna connection.** A microphone PTT or VOX key still held at that moment stays off until you release it; a CAT or TCI program, or a fresh key from another source, keys normally. Find and fix the antenna fault before keying again. These controls apply immediately and affect the Core's protection behavior, including from a remote desktop when the Core offers the setting.
+Open **File > Settings... > Transmit > Power**. SWR protection has two switches, and both start off. **Enable Protection SWR >** turns on the high SWR warning; **SWR Limit** sets its threshold. On its own it lights the warning and leaves the power where it is, unless you move a power control while still keyed. **Reduce Pwr if protected** makes the power drop when protection trips, so tick both if you want the radio protected. **Ignore when Tune Pwr <** and **Tune Pwr (W)** specify whether SWR protection is ignored below the selected Tune power. That option disables SWR protection during low-power Tune; use it only when that is the intended station policy. Protection releases when you unkey, so the next key starts at full drive. With **Enable Protection SWR >** ticked, an open antenna during a transmission other than TUNE drops the key (not on the ANAN-8000DLE) and shows **High SWR condition detected. Please check your antenna connection.** A microphone PTT or VOX key still held at that moment stays off until you release it; a CAT or TCI program, or a fresh key from another source, keys normally. Find and fix the antenna fault before keying again. These controls apply immediately and affect the Core's protection behavior, including from a remote desktop when the Core offers the setting.
 
 In the same **Power** page, **External TX Inhibit** contains **Update with TX Inhibit state** and **Reversed logic**. Enable monitoring when the connected radio's external inhibit input is wired and intended to control the TX gate. Reverse logic only when the hardware's asserted/deasserted levels require it. Confirm the resulting inhibit state in the TX readiness indication before keying. Do not mask an inhibit by changing logic as a troubleshooting guess.
 
