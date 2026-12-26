@@ -157,6 +157,9 @@
 //   2026-10-26 - CW transmit early fix wave I1: onTransmitCutCleared
 //                sends CmdTx and high priority with the restored CW
 //                state. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-26 - kMaxDatagramsPerRead, the limit on one onReadyRead call.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                Claude Code.
 // =================================================================
 
 /*
@@ -1353,6 +1356,17 @@ private:
     // --- I/Q buffers and packet counters ---
     std::array<QVector<float>, kMaxDdc> m_iqBuffers;
     int m_totalIqPackets{0};
+    // Most datagrams onReadyRead() reads in one call. Without a limit a
+    // thread short of CPU never emptied the socket and never returned, and
+    // an unkey posted to it waited for as long as that lasted. A packet
+    // carries 238 samples, so one receiver at 1536 kHz sends 6,454 a second,
+    // four 25,815 and all seven DDCs 45,177: 64 is 2.5 ms of four receivers
+    // or 1.4 ms of seven, about the 3 ms Protocol 1's limit of 16 stands
+    // for. In normal running a call finds fewer; where it is reached all the
+    // time, seven DDCs make some 700 event loop passes a second.
+    // A NereusSDR scheduling bound, not a Thetis value: Thetis reads on a
+    // thread of its own (network.c ReadThreadMainLoop).
+    static constexpr int kMaxDatagramsPerRead = 64;
     // Connection thread only: inside onReadyRead's drain, processIqPacket
     // marks frameReceived pending and the drain emits it once at its end.
     bool m_inIqDrain{false};
@@ -1512,6 +1526,14 @@ public:
     // Deliver the established-silence wakeup now, as if the Qt timer had
     // been dispatched ahead of any readyRead work already queued behind it.
     void runEstablishedSilenceWakeupForTest() { onEstablishedSilenceTimeout(); }
+
+    // One onReadyRead() call, and whether datagrams are still waiting after
+    // it, so a test can show the read loop is bounded.
+    void onReadyReadForTest() { onReadyRead(); }
+    static constexpr int maxDatagramsPerReadForTest() { return kMaxDatagramsPerRead; }
+    bool socketHasPendingDatagramsForTest() const {
+        return m_socket && m_socket->hasPendingDatagrams();
+    }
 
 #endif
 };
