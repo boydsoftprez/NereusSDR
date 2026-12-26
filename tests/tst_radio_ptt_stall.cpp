@@ -207,6 +207,50 @@ private slots:
         QVERIFY(!bench.model.isTransmitting());
     }
 
+    // The TX Audio Check's block and the old-press rule together.
+    void theAudioCheckAndAStall_data() { protocols(); }
+    void theAudioCheckAndAStall()
+    {
+        QFETCH(int, protocol);
+        Bench bench(protocol);
+        MoxController* const mox = bench.model.moxController();
+        QSignalSpy modes(mox, &MoxController::pttModeChanged);
+        QSignalSpy refused(mox, &MoxController::moxRejected);
+        QVERIFY(mox->setAudioCheckBlocked(true));
+        bench.frame(true);
+        Bench::settle();
+        QCOMPARE(refused.size(), 1);
+        bench.frame(false);
+        Bench::settle();
+        QCOMPARE(keyings(modes), 0);
+
+        // A tap in a stall that the end of the check comes out of.
+        bench.frame(true);
+        bench.frame(false);
+        hold(kStallMs);
+        QVERIFY(mox->setAudioCheckBlocked(false));
+        Bench::settle();
+        QCOMPARE(keyings(modes), 0);
+        QVERIFY(!bench.model.isTransmitting());
+
+        // Pressed during the check and still held after a stall: keys once.
+        QVERIFY(mox->setAudioCheckBlocked(true));
+        bench.frame(true);
+        Bench::settle();
+        QCOMPARE(refused.size(), 2);
+        QCOMPARE(keyings(modes), 0);
+        QVERIFY(mox->setAudioCheckBlocked(false));
+        for (int i = 0; i < 3; ++i) {
+            bench.frame(true);   // the radio repeats its level
+            hold(kStallMs);
+            Bench::settle();
+        }
+        QTRY_VERIFY(bench.model.isTransmitting());
+        QCOMPARE(keyings(modes), 1);
+        bench.frame(false);
+        QTRY_VERIFY(!bench.model.isTransmitting());
+    }
+
     void aReleaseAndNewPressInAStallStaysKeyed_data() { protocols(); }
     void aReleaseAndNewPressInAStallStaysKeyed()
     {
