@@ -154,7 +154,7 @@ struct PulsedTuneAndAmpTests {
         // and then the holder's.
         let held = "Shack PC has the transmitter."
         await ModesTabBindingTests.deliverCapabilities(station, model: model, [
-            "txPermitted": .bool(false), "txRefusalCode": .utf8("otherDeviceHolds"), "txRefusalReason": .utf8(held),
+            "txPermitted": .bool(false), "txRefusalCode": .text("otherDeviceHolds"), "txRefusalReason": .text(held),
         ])
         #expect(await settle { !transmit.permitted && transmit.permission?.reason == held })
         #expect(transmit.ampPinsReason == TransmitModel.ampPinsCalibratingText)
