@@ -55,6 +55,8 @@
 // smallest height, and opens again there. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-11-18: The sheet's top edge goes to the band, which hides whole what the edge
 // would cut. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-26: An open RX or TX panel hides the band under it from VoiceOver.
+// J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import NereusBand
 import NereusMirror
@@ -421,6 +423,13 @@ struct MainScreen: View {
         let sheetOver = sheet.map { !(column && $0 == .display) } ?? false
         let columnWidth = BandColumnLayout.columnWidth(
             columns: columnFolded || stacked ? 1 : BandColumnLayout.columns(bandHeight: bandSize.height))
+        // An open RX or TX panel dims the band, and a tap there only closes
+        // the panel. What is under it is hidden from VoiceOver with it: slice
+        // A's flag answered in place of TUNE and AMP over it. The link lost
+        // cover still reads.
+        let panelUp = rxPanelOpen || txPanelOpen
+        let panelSide = txPanelOpen ? txSide : rxSide
+        let panelInset: CGFloat = !sideways ? 0 : panelSide == .leading ? leadingInset : trailingInset
         return ZStack(alignment: .topLeading) {
             // The swipes act on every layout; on an iPad both edges start Off (spec 11.4, S2).
             if stacked {
@@ -428,12 +437,14 @@ struct MainScreen: View {
                     stackedPan(pan, sideways: sideways, leadingInset: sideways ? leadingInset : 0,
                                trailingInset: sideways ? trailingInset : 0, foot: pan == footPan, sheetOver: sheetOver)
                 }
+                .accessibilityHidden(panelUp)
             } else {
                 bandLayers(main.controls(for: .first), sideways: sideways, leadingInset: sideways ? leadingInset : 0,
                            trailingInset: sideways ? trailingInset : 0, swipesHere: swipesOn,
                            buttonColumnFolded: column ? columnFolded : nil, savePanelHere: false, sheetOver: sheetOver,
                            roundtableEdge: roundtableEdge(sideways: sideways, leadingInset: sideways ? leadingInset : 0,
                                                           trailingInset: sideways ? trailingInset : 0))
+                .accessibilityHidden(panelUp)
             }
             GeometryReader { proxy in
                 if let audio = app.audio {
@@ -442,11 +453,13 @@ struct MainScreen: View {
                                 spectrumShare: main.band.shownSpectrumShare)
                 }
             }
+            .accessibilityHidden(panelUp)
             if let devices = main.devices {
                 SeveralDevicesLayers(devices: devices, slices: main.slices, take: main.take,
                                      showsStrip: main.band.settings.bandPlanStrip,
                                      spectrumShare: main.band.shownSpectrumShare, sideways: sideways,
                                      leadingInset: sideways ? leadingInset : 0)
+                .accessibilityHidden(panelUp)
             }
             PttPlace(flags: pttFlags, flagsTop: pttFlagsTop, home: pttHome, boxes: boxes, keyed: keyed,
                      maxX: pttMaxX, hold: pttHold) { placed, held in
@@ -454,17 +467,20 @@ struct MainScreen: View {
                 keyedOverlay(sideways: sideways, avoid: boxes + (moved ? [placed] : []), movedPtt: moved ? placed : nil,
                              heldPtt: held, leadingInset: sideways ? leadingInset : 0,
                              trailingInset: sideways ? trailingInset : 0)
+                    .accessibilityHidden(panelUp)
             }
             SharingChip(subscriber: main.subscriber, transmit: transmit)
             .padding(.top, 6)
             .padding(.leading, 8 + (sideways ? leadingInset : 0)
                      + (column ? BandColumnLayout.origin + columnWidth : 0))
+            .accessibilityHidden(panelUp)
             GeometryReader { proxy in
                 SessionNoteCard(session: app.longSession, sideways: sideways, bandSize: proxy.size,
                                 showsStrip: main.band.settings.bandPlanStrip,
                                 spectrumShare: main.band.shownSpectrumShare)
             }
             .allowsHitTesting(false)
+            .accessibilityHidden(panelUp)
             if column && !stacked {
                 // A flag's panel spans the band: the column gives way while it is open (PR 808).
                 ColumnGate(flags: main.controls(for: .first).flagControls) {
@@ -484,6 +500,7 @@ struct MainScreen: View {
                                      app.phoneNavigation?.followDisplayPan(pan)
                                  }, pttHold: pttHold)
                     .environment(\.displayPeek, $displayPeek)
+                    .accessibilityHidden(panelUp)
                 }
             }
             // With the column, Display is its pill, never the drop sheet. Under PTT,
@@ -494,6 +511,7 @@ struct MainScreen: View {
                     .onTapGesture { self.sheet = nil }
                     .accessibilityLabel("Close the sheet")
                     .accessibilityAddTraits(.isButton)
+                    .accessibilityHidden(panelUp)
                 dropped(sheet)
                     .environment(\.displayPeek, $displayPeek)
                     .frame(maxWidth: sideways ? DropSheet<EmptyView, EmptyView>.sidewaysWidth : .infinity)
@@ -503,6 +521,7 @@ struct MainScreen: View {
                     .padding(.horizontal, 8)
                     .padding(.leading, sideways ? leadingInset : 0)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .accessibilityHidden(panelUp)
                     .transition(.opacity)
             }
             if roundtableSheet == nil || dialStrip {
@@ -510,6 +529,8 @@ struct MainScreen: View {
                 // This one holds the PTT's place while keyed; the one above reads it.
                 PttPlace(flags: pttFlags, flagsTop: pttFlagsTop, home: pttHome, boxes: boxes, keyed: keyed,
                          maxX: pttMaxX, hold: pttHold, updatesHold: true) { placed, _ in
+                    let underPanel = panelUp && !keyed
+                        && Self.panelCovers(placed, side: panelSide, inset: panelInset, bandWidth: bandSize.width)
                     // Moved by an offset, not by its leading padding: padding
                     // past the safe area's width made the band wider than it was
                     // offered, which narrowed the band, moved the flags and so
@@ -524,6 +545,10 @@ struct MainScreen: View {
                         .padding(.bottom, roundtableSheet == nil ? PttButton.bottomInset
                                  : (DialLayer.stripHeight - PttButton.diameter) / 2)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                        // Beside an open panel PTT stays; under one it would key
+                        // for a control over it. While keyed it stays anywhere,
+                        // to unkey.
+                        .accessibilityHidden(underPanel)
                     if roundtableSheet == nil {
                         // VOICE beside PTT, centred on it (recording design 6.6). With the
                         // thumbwheel on, its step box sits beside PTT, so VOICE goes above PTT.
@@ -555,6 +580,7 @@ struct MainScreen: View {
                                              + (above ? PttButton.diameter + VoiceButton.gap
                                                 : (PttButton.diameter - VoiceButton.diameter) / 2))
                                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                                    .accessibilityHidden(panelUp)
                             }
                         }
                     }
@@ -564,10 +590,12 @@ struct MainScreen: View {
                 // SAVE's panel at the band's foot, over PTT and VOICE: nothing floats
                 // over it (PR 808). With the iPad's pans stacked it stays on Pan 1's band.
                 DsrSaveLayer(model: app.dsr, slices: main.slices, trailingInset: sideways ? trailingInset : 0)
+                    .accessibilityHidden(panelUp)
             }
             // A spot's details or a badge's list, over PTT and under the covers.
             SpotLayer.Popups(spots: app.spots, sideways: sideways)
                 .padding(.trailing, sideways ? trailingInset : 0)
+                .accessibilityHidden(panelUp)
             if let anchor = bandMenu, !stacked {
                 // Over PTT, as a spot's details are; a tap off it closes it.
                 BandMenuLayer(anchor: anchor, display: main.display, scale: main.bandScale, pan: main.pan,
@@ -578,6 +606,7 @@ struct MainScreen: View {
                                   bandMenu = nil
                                   sheet = .display
                               })
+                    .accessibilityHidden(panelUp)
             }
             if let detent = roundtableSheet {
                 GeometryReader { proxy in
@@ -607,6 +636,7 @@ struct MainScreen: View {
                         .frame(maxWidth: .infinity, alignment: sideways ? .trailing : .center)
                 }
                 .padding(.trailing, sideways ? trailingInset : 0)
+                .accessibilityHidden(panelUp)
                 .transition(.move(edge: .bottom))
             }
             if showsRoundtablePopover {
@@ -621,6 +651,7 @@ struct MainScreen: View {
                     .padding(.vertical, Self.roundtablePopoverInset)
                     .padding(.trailing, Self.roundtablePopoverTrailing)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                    .accessibilityHidden(panelUp)
             }
             if let flow {
                 LinkLostBanner(flow: flow, mirror: app.mirror, devices: main.devices)
@@ -633,11 +664,13 @@ struct MainScreen: View {
                     .transition(.opacity)
                     .accessibilityLabel("Close the voice keyer")
                     .accessibilityAddTraits(.isButton)
+                    .accessibilityHidden(panelUp)
                 VoiceKeyerPanel(model: app.voiceKeyer, take: main.take, close: { voicePanelOpen = false },
                                 openPage: openVoiceKeyer)
                     .frame(maxWidth: sideways ? DropSheet<EmptyView, EmptyView>.sidewaysWidth : .infinity)
                     .padding(.leading, sideways ? leadingInset : 0)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    .accessibilityHidden(panelUp)
                     .transition(.move(edge: .bottom))
             }
             if rxPanelOpen || txPanelOpen || rxDrag != nil || txDrag != nil {
@@ -1175,6 +1208,14 @@ struct MainScreen: View {
         }
         let hidden = max(0, width - drag.distance)
         return side == .leading ? -hidden : hidden
+    }
+
+    /// Whether the open panel on `side` lies over the middle of `frame`, a
+    /// place on the band. The RX and TX panels are as wide as each other.
+    /// `inset` keeps it off a sideways phone's rounded edge.
+    static func panelCovers(_ frame: CGRect, side: HorizontalEdge, inset: CGFloat, bandWidth: CGFloat) -> Bool {
+        let reach = TxPanel.width + inset
+        return side == .leading ? frame.midX < reach : frame.midX > bandWidth - reach
     }
 
     /// A drag on the dimmed band that heads back toward the panel's side.

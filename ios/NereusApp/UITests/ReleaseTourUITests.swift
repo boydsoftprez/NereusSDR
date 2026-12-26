@@ -547,13 +547,14 @@ final class ReleaseTourUITests: XCTestCase {
         let panel = item(app, pad ? "appletColumn" : "txPanelDrawer").frame.intersection(app.windows.firstMatch.frame)
         let foot = min(panel.maxY, app.otherElements["Sections"].frame.minY)
         for key in keys {
+            // Nothing under the panel answers for a key over it: slice A's
+            // flag did, on an iPhone held upright.
+            XCTAssertTrue(key.isHittable, "\(key.label) is not on the screen")
             let frame = key.frame
             XCTAssertTrue(panel.insetBy(dx: -0.5, dy: -0.5).contains(frame) && frame.maxY <= foot + 0.5,
                           "\(key.label) at \(frame) is not whole in the panel at \(panel), whose foot is at \(foot)")
         }
-        // A finger reaches them. Not isHittable: slice A's flag, under the
-        // drawer on an iPhone held upright, answers that in place of the keys
-        // over it, and a tap still lands on the key.
+        // And a finger reaches them.
         let amp = keys[1]
         for on in [true, false] {
             amp.tap()
