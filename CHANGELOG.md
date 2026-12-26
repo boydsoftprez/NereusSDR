@@ -540,7 +540,7 @@ the Intel Mac package. At 1200 px on Linux the disconnected message can
 still be clipped. Use **Click to connect** in the bottom bar to open
 Connections.
 
-[Upgrade checklist](https://github.com/boydsoftprez/NereusSDR/blob/v2026.12.1/docs/guides/upgrading-to-2026.12.1.md) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/m35ERjwRe)
+[Upgrade checklist](https://github.com/boydsoftprez/NereusSDR/blob/v2026.12.1/docs/guides/upgrading-to-2026.12.1.md) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/xGGQedbFjB)
 
 ### Workspaces and instruments
 
@@ -871,7 +871,7 @@ Changes since desktop/Core 2026.11.1. Update the Core and desktop together.
 The iPhone and iPad app is delivered separately. Changes in that app are listed
 under **iPhone and iPad app** and reach phones and iPads with its next build.
 
-[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/m35ERjwRe)
+[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/xGGQedbFjB)
 
 ### Recordings
 
@@ -1146,7 +1146,7 @@ Changes since desktop/Core 2026.11.0. Update the Core and desktop together.
 The iPhone and iPad app is delivered separately. Changes in that app are listed
 under **iPhone and iPad app** and reach phones and iPads with its next build.
 
-[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/m35ERjwRe)
+[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/xGGQedbFjB)
 
 ### Meters and containers
 
@@ -1453,7 +1453,7 @@ These reach phones and iPads with the app's next build, not with this download.
 
 This is the combined desktop and Core release for 2026.11.0. See the [bench checklist](https://github.com/boydsoftprez/NereusSDR/blob/v2026.11.0/docs/guides/bench-2026.11.0.md) for operating checks and recorded acceptance.
 
-[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/m35ERjwRe)
+[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/xGGQedbFjB)
 
 Upgrading from 2026.10.1? Start with the [upgrade note](https://nereussdr.com/guides/upgrading-to-2026.11.0.html).
 
@@ -2062,7 +2062,7 @@ supported behavior.
 
 This is the combined release candidate for 2026.10.2. The latest stable release remains 2026.10.1. See the [bench checklist](https://github.com/boydsoftprez/NereusSDR/blob/v2026.10.2-rc1/docs/guides/bench-2026.10.2.md) for candidate acceptance.
 
-[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/m35ERjwRe)
+[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/xGGQedbFjB)
 
 Upgrading from 2026.10.1? Start with the [upgrade note](https://nereussdr.com/guides/upgrading-to-2026.10.2.html).
 
@@ -2602,7 +2602,7 @@ to each other as before.
 
 ## [2026.10.1] - 2026-10-17
 
-[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/m35ERjwRe)
+[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/xGGQedbFjB)
 
 Upgrading from 2026.10.0? Start with the [upgrade note](https://nereussdr.com/guides/upgrading-to-2026.10.1.html).
 
@@ -3311,7 +3311,7 @@ Advanced, and each control appears on one page only.
 
 **Your station. Wherever you operate.**
 
-[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/m35ERjwRe)
+[Website](https://nereussdr.com/) · [User guide](https://nereussdr.com/manual/) · [Discord](https://discord.gg/xGGQedbFjB)
 
 Upgrading from 0.5.2? Start with the [upgrade checklist](https://nereussdr.com/guides/upgrading-to-2026.10.0.html).
 For a new station computer, follow the [Raspberry Pi OS Lite / Armbian Core install guide](https://nereussdr.com/guides/install-core-sbc.html).
@@ -3593,7 +3593,7 @@ import and WAV/IQ recording remain future work.
 | Solve a connection or audio problem | [Troubleshooting](https://nereussdr.com/manual/11-troubleshooting.html) |
 
 Visit [nereussdr.com](https://nereussdr.com/) for the project overview and
-join [Discord](https://discord.gg/m35ERjwRe) for questions, station discussion
+join [Discord](https://discord.gg/xGGQedbFjB) for questions, station discussion
 and feedback. Please use [GitHub Issues](https://github.com/boydsoftprez/NereusSDR/issues)
 for tracked bug reports, including your OS, radio model, protocol and log.
 
