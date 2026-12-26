@@ -44,7 +44,32 @@ The purpose is to keep the ADC in a usable range for current band conditions. If
 
 Open **Hardware Config > OC Outputs** and select **HF**, **SWL**, or **User Dig Out**. The **HF** matrix maps supported open-collector pins to RX and TX bands/states; use its row and column labels to assign the external relay or band-decoder action, then check the live pin strip for the resulting state. **SWL** provides its own supported input/band mapping. **User Dig Out** exposes the radio's supported user-digital-output bits where a Penny lane is present. These are Core/radio output settings; external wiring and the attached relay logic still determine the physical result.
 
-Only assign outputs after identifying the pin and the external device's active polarity. Change one mapping at a time, observe the pin strip and connected hardware, and restore the prior mapping if the output is inverted or the relay does not follow the expected RX/TX state. Some TX pin actions require transmit-settings permission and stay locked while on air. The **VHF** subtab is hidden because transverter support is unbuilt. OC hot switching and external PA extras are also explicitly unbuilt; no VHF, band-stack, or external-PA procedure should be inferred from the HF matrix.
+Only assign outputs after identifying the pin and the external device's active polarity. Change one mapping at a time, observe the pin strip and connected hardware, and restore the prior mapping if the output is inverted or the relay does not follow the expected RX/TX state. Some TX pin actions require transmit-settings permission and stay locked while on air. The **VHF** subtab is hidden because transverter support is unbuilt. OC hot switching and the container's xPA button are not built; no VHF or band-stack procedure should be inferred from the HF matrix. To switch an external amplifier, use [AMP](#switch-an-amplifier-with-amp).
+
+### Check the SWL tab before you use wired equipment
+
+Ticks on the **SWL** tab switch on the shortwave bands, 120 m to 11 m (1.8 to 28.0 MHz), on receive and transmit. A frequency inside a ham band or on WWV uses that band's row instead. Before 2026.12.3 the SWL ticks did nothing. **If an amplifier or a filter is wired to these pins, check the ticks on the SWL tab before you use it.** On a Hermes Lite 2 with the **N2ADR** filter on, pin 7, the board's broadcast filter, now comes on for shortwave reception. The shortwave pins have not been tried on a radio.
+
+### Let the Anvelina's DX outputs follow the band
+
+On an Anvelina PRO III, the **Anvelina DX Outputs** group on **OC Outputs** has DX OUT 7 to 10. Choose how they work:
+
+- **Switch by hand**, the choice you start with: each output stays on or off until you change it.
+- **Follow the band**: the four outputs get their own columns beside pins 1 to 7 on the **HF** and **SWL** tabs, with receive and transmit ticks for each band, the same transmit actions and live lamps. Your own output names show.
+
+Changing the choice loses nothing: your hand switches and your ticks are both kept. Nothing is ticked at first, so all four outputs stay off until you tick a band. The radio holds them off while it is stopped. The choice cannot be changed while on the air. In a remote window, an older Core grays it out and says to update the Core. Following the band has not been tried on a radio.
+
+### Switch an amplifier with AMP
+
+If an output pin keys your amplifier, the **AMP** button beside **TUNE** on the transmit panel can switch that pin in and out.
+
+1. Tick the pin under **Amp pins, HF bands** on the **HF** tab, or **Amp pins, SWL bands** on the **SWL** tab, in the **Receive** row, the **Transmit** row or both. With DX outputs set to **Follow the band**, DX OUT 7 to 10 can be ticked too.
+2. Tick the pin's bands in the tables above as well. A pin ticked under **Amp pins** switches only while **AMP** is on and its band is ticked.
+3. Press **AMP**. It turns amber while on. Right-click it to open **OC Outputs**.
+
+Pins you do not tick under **Amp pins** work as before. **AMP** starts off, NereusSDR keeps your last choice for each radio, and only you change it: TUNE, two-tone, a band change and loading a profile do not. It is locked while transmitting, and it goes off when you untick the last amp pin. It never keys the radio or changes power. It works on amplifiers keyed from an open-collector pin, not from the PTT output jack or the network.
+
+With no amp pin ticked, the button is grayed out and its tooltip says so. In a remote window it needs transmit permission and an updated Core. If another device, or the radio's own PTT, holds transmit, a press is refused with a message naming the holder; press **Take transmit** first. The button shows on radios with output pins, including the Hermes Lite 2. The iPhone and iPad app has an **AMP** button too, but you tick the pins on a computer. **AMP** has not been tried on a radio or with an amplifier.
 
 ### Send band data to a USB adapter
 
@@ -154,7 +179,7 @@ The run lifts the Tune [power limit](05-transmit.md#limit-the-power-on-each-band
 
 ### Correct the watt meter band by band
 
-**File > Settings... > PA > Watt Meter** has **Watt Meter Correction by Band**, which multiplies the forward and reflected watts shown on each band, 160 to 6 m, by a number from 0.50 to 2.00. Below 1.00 lowers the reading. SWR, the power you transmit and the SWR protection's limits do not change. To set a band, put 1.00 in its box, transmit into a dummy load, divide your wattmeter's watts by the watts NereusSDR shows, and enter the result. An Anvelina PRO III starts with 0.91 on 160 m, 0.92 on 80 m and 0.96 on 40 m, measured by Yurij (EU2AV); every other radio and band starts with 1.00. If you had changed the calibration points before this setting existed, every band stays at 1.00 until you change it. **Reset to defaults** puts back the numbers the radio starts with. The Core applies the correction, so every window, the iPhone app, CAT and TCI show the same watts. The boxes are grayed out on a Core that does not have this setting.
+**File > Settings... > PA > Watt Meter** has **Watt Meter Correction by Band**, which multiplies the forward and reflected watts shown on each band, 160 to 6 m, by a number from 0.50 to 2.00. Below 1.00 lowers the reading. SWR, the power you transmit and the SWR protection's limits do not change. To set a band, put 1.00 in its box, transmit into a dummy load, divide your wattmeter's watts by the watts NereusSDR shows, and enter the result. An Anvelina PRO III starts with 0.91 on 160 m, 0.92 on 80 m and 0.96 on 40 m, measured by Yuri (EU2AV); every other radio and band starts with 1.00. If you had changed the calibration points before this setting existed, every band stays at 1.00 until you change it. **Reset to defaults** puts back the numbers the radio starts with. The Core applies the correction, so every window, the iPhone app, CAT and TCI show the same watts. The boxes are grayed out on a Core that does not have this setting.
 
 On the same page, for a compatible board, **PA Forward Power Calibration** presents up to ten labeled power points for that board; each numeric field is the calibrated forward-power value in watts associated with its adjacent point label. The connected board determines which points and ranges appear. These values are saved to the radio's calibration profile as each field is committed; there is no separate Apply button. Compare forward-power telemetry against a calibrated external meter at the matching labeled points, then adjust only the corresponding point value and compare again. Keep a record of original values so you can restore them if the indicated power becomes less accurate. Do not run a high-power test to reach a label unless the antenna/load and station are rated for it. If the calibration group is hidden or unavailable, that board has no offered PA forward calibration path.
 

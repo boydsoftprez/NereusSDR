@@ -75,6 +75,12 @@ PTT uses the flag's slice. Check the actual flag, holder and station wiring
 before relying on a physical PTT; a shared receiver view does not determine
 that target.
 
+If NereusSDR or the Core stalls for more than a quarter of a second, a press of
+the radio's own PTT that is already over when it catches up does not key. If
+you are still holding PTT, it keys then. This covers the radio's own PTT only:
+a CAT or TCI command or a controller button can still act late after a stall.
+This rule has not been tried on a radio.
+
 ## Set drive and read the meters
 
 The TX applet's **RF Power** slider sets transmit drive. **Tune Pwr** stores the transmit band's tune drive. TUNE and 2-Tone each have a selectable drive source; check that source before keying. Their numerical labels are relative drive values unless a supported PA profile is configured with **MAX watts @ 100%**. Do not read either slider as watts by default. Hardware-specific scales differ; Hermes Lite 2 uses fewer drive steps and displays its own dB values. The **Power** page can expose radio/PA limits and controls according to hardware and permissions. Use the station's verified output meter, not the slider number, to establish RF power. If the watts NereusSDR shows disagree with that meter on some bands, set [Watt Meter Correction by Band](17-hardware-antennas-calibration.md#correct-the-watt-meter-band-by-band).
@@ -274,6 +280,13 @@ link-loss event.
 [![TX applet in receive showing power controls, TUNE, MOX, monitoring, processing, profile and transmit filter](images/desktop-tx.jpg)](images/desktop-tx.jpg)
 
 Figure 4. The TX applet while receiving: **RF Power** (1), **Tune Pwr** (2), **TUNE** (3), **MOX** (4), monitor output and volume (5), processing (6), profile selector (7), and **TX BW** (8). Neither MOX nor TUNE is keyed in this capture. The displayed values are not recommended starting levels.
+
+**AMP**, beside **TUNE** on radios with output pins, lets the pins you ticked
+for an amplifier switch. It keys nothing. It is not in the capture above; see
+[Switch an amplifier with AMP](17-hardware-antennas-calibration.md#switch-an-amplifier-with-amp).
+
+<!-- LAST PASS: pulsed tune -->
+<!-- LAST PASS: processed audio check and CFC live audio -->
 
 **Show audio stage lights**, in the applet's **⋯** menu, adds a row of five
 lights under **LEV**, **EQ** and **CFC**: LEV, EQ, CFC, COMP and ALC. It is
