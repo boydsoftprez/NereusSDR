@@ -40,6 +40,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - The output pins' band is found with the SWL bands
+//                (BandDefaults::outputPinBandFromFrequency), so the SWL
+//                tab's ticks are sent. J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-12-25 - Byte 1397 follows the band on an Anvelina PRO III set to it
 //                (composedDxByte). J.J. Boyd (KG4VCF), AI-assisted via
 //                Anthropic Claude Code.
@@ -442,6 +446,7 @@ warren@wpratt.com
 #include "codec/P2CodecOrionMkII.h"
 #include "codec/P2CodecSaturn.h"
 #include "models/Band.h"
+#include "models/BandDefaults.h"
 #include "platform/ThreadPlacement.h"
 #include "TxIqNativeDest.h"
 
@@ -2316,7 +2321,7 @@ quint64 P2RadioConnection::ocBandFrequencyHz() const
 quint8 P2RadioConnection::composedOcByte() const
 {
     if (m_ocMatrix && m_caps && m_caps->ocOutputCount > 0) {
-        const Band currentBand = bandFromFrequency(static_cast<double>(ocBandFrequencyHz()));
+        const Band currentBand = BandDefaults::outputPinBandFromFrequency(double(ocBandFrequencyHz()));
         // 3M-1a E.7: was m_tx[0].pttOut != 0
         // Keyed, each TX pin is masked by its TX pin action against MOX,
         // TUNE and two-tone (OcMatrix::maskFor, Penny.cs UpdateExtCtrl):
@@ -2333,7 +2338,7 @@ quint8 P2RadioConnection::composedDxByte() const
     if (m_ocMatrix && m_hardwareProfile.model == HPSDRModel::ANVELINAPRO3
         && m_ocMatrix->dxFollowsBand()) {
         return m_ocMatrix->dxMaskFor(
-            bandFromFrequency(static_cast<double>(ocBandFrequencyHz())),
+            BandDefaults::outputPinBandFromFrequency(double(ocBandFrequencyHz())),
             m_mox, ocTune(), ocTwoTone());
     }
     return ocExtrasByte();
@@ -2369,7 +2374,7 @@ void P2RadioConnection::pushBandOutputsIfChanged()
         return;
     }
     publishBandOutputs(byte,
-                       int(bandFromFrequency(static_cast<double>(ocBandFrequencyHz()))),
+                       int(BandDefaults::outputPinBandFromFrequency(double(ocBandFrequencyHz()))),
                        m_mox);
 }
 
@@ -4818,7 +4823,7 @@ void P2RadioConnection::composeCmdHighPriority(char buf[kBufLen]) const
     // window shows it (RadioModel::bandOutputsByte), as Thetis's LED strip
     // shows the bits UpdateExtCtrl returned (console.cs:29106-29107
     // [v2.10.3.15]).
-    const int band = int(bandFromFrequency(static_cast<double>(ocBandFrequencyHz())));
+    const int band = int(BandDefaults::outputPinBandFromFrequency(double(ocBandFrequencyHz())));
     if (m_useLegacyP2Codec || !m_codec) {
         composeCmdHighPriorityLegacy(buf);
         // The rollback compose does not write byte 1401: the radio gets 0.

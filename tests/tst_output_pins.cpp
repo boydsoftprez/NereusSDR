@@ -347,7 +347,9 @@ private slots:
         s.proxy.setValue(hw(QStringLiteral("oc/dx/followBand")), QStringLiteral("True"));
         s.proxy.setValue(hw(QStringLiteral("oc/dx/tx/20m/out10")), QStringLiteral("True"));
         s.proxy.setValue(hw(QStringLiteral("oc/dx/actions/out10/action")), QStringLiteral("tune"));
+        s.proxy.setValue(hw(QStringLiteral("oc/rx/31m/pin7")), QStringLiteral("True"));
         QTRY_VERIFY(oc.dxFollowsBand() && oc.pinEnabled(Band::Band20m, kOut10, true));
+        QTRY_COMPARE(int(oc.maskFor(Band::Band31m, /*tx=*/false)), 0x40);
         QTRY_COMPARE(oc.pinAction(kOut10), OcMatrix::TXPinAction::Tune);
         // The lamps come back.
         s.core.model.reportDxOutputsForTest(0x10);

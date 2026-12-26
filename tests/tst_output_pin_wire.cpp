@@ -26,11 +26,12 @@ constexpr quint64 k20m = 14'200'000;
 constexpr quint64 k40m = 7'100'000;
 constexpr quint64 k31m = 9'600'000;
 
-// Pins and actions of every kind, so a changed mask shows.
+// Pins and actions of every kind, so a changed mask shows. 31 m has none:
+// its row was never sent when the fingerprints were taken.
 void fillPins(OcMatrix& oc)
 {
     using A = OcMatrix::TXPinAction;
-    for (Band band : {Band::Band20m, Band::Band40m, Band::Band31m}) {
+    for (Band band : {Band::Band20m, Band::Band40m}) {
         for (int pin = 0; pin < 7; ++pin) {
             oc.setPin(band, pin, false, (pin + int(band)) % 2 == 0);
             oc.setPin(band, pin, true, true);
@@ -39,6 +40,26 @@ void fillPins(OcMatrix& oc)
     const A actions[] = {A::Mox, A::Tune, A::TwoTone, A::MoxTune, A::MoxTwoTone, A::TuneTwoTone,
                          A::MoxTuneTwoTone};
     for (int pin = 0; pin < 7; ++pin) { oc.setPinAction(pin, actions[pin]); }
+}
+
+// A row of its own for every band: its number on receive, and the number
+// with every bit turned over on transmit.
+int rowBits(Band band, bool tx)
+{
+    const int bits = int(band) + 1;
+    return tx ? ~bits & 0x7F : bits;
+}
+
+void fillEveryRow(OcMatrix& oc)
+{
+    for (int b = 0; b < int(Band::Count); ++b) {
+        const Band band = Band(b);
+        for (int pin = 0; pin < OcMatrix::kPinCount; ++pin) {
+            oc.setPin(band, pin, false, (rowBits(band, false) >> pin) & 1);
+            oc.setPin(band, pin, true, (rowBits(band, true) >> pin) & 1);
+        }
+        oc.setPin(band, OcMatrix::kPinCount + b % 4, false, true);
+    }
 }
 
 // Every state a radio is put in, in one order.
@@ -109,9 +130,10 @@ QByteArray sent(HPSDRModel model, bool p2, const OcMatrix& oc, quint8 byHand)
 // The Anvelina's DX byte as sent on `hz` in one state: P2 byte 1397, P1 bank
 // 17 C1.
 template <typename Connection>
-void enter(Connection& conn, const OcMatrix& oc, quint64 hz, int state)
+void enter(Connection& conn, const OcMatrix& oc, quint64 hz, int state,
+           HPSDRModel model = HPSDRModel::ANVELINAPRO3)
 {
-    setUp(conn, HPSDRModel::ANVELINAPRO3);
+    setUp(conn, model);
     conn.setOcMatrix(&oc);
     conn.setOcExtrasByte(0x0A);   // the hand switches, which must not show
     for (int slot = 0; slot < 5; ++slot) { conn.setReceiverFrequency(slot, hz); }
@@ -136,15 +158,16 @@ int dxByte(bool p2, const OcMatrix& oc, quint64 hz, int state)
 
 // Pins 1 to 7 as sent, pin 1 in bit 0: P2 byte 1401, P1 bank 0 C2, both one
 // bit up.
-int pinByte(bool p2, const OcMatrix& oc, quint64 hz, int state)
+int pinByte(bool p2, const OcMatrix& oc, quint64 hz, int state,
+            HPSDRModel model = HPSDRModel::ANVELINAPRO3)
 {
     if (p2) {
         P2RadioConnection conn;
-        enter(conn, oc, hz, state);
+        enter(conn, oc, hz, state, model);
         return quint8(conn.cmdHighPriorityPacketForTest().at(1401)) >> 1;
     }
     P1RadioConnection conn;
-    enter(conn, oc, hz, state);
+    enter(conn, oc, hz, state, model);
     quint8 out[5] = {};
     conn.composeCcForBankForTest(0, out);
     return out[2] >> 1;
@@ -268,20 +291,66 @@ private slots:
             oc.setAmpOn(false);
             QCOMPARE(pinByte(p2, oc, k20m, state), pinsOff[state]);
             QCOMPARE(dxByte(p2, oc, k20m, state), 0);
-            // From the table: the wire looks a frequency up by its ham band,
-            // so it sends no SWL band's pins.
-            const bool tune = state == 2;
-            const bool twoTone = state == 3;
-            QCOMPARE(int(oc.maskFor(Band::Band31m, state != 0, tune, twoTone)),
-                     state < 2 ? 0b111 : 0b011);
-            QCOMPARE(int(oc.dxMaskFor(Band::Band31m, state != 0, tune, twoTone)), 0x04);
+            QCOMPARE(pinByte(p2, oc, k31m, state), state < 2 ? 0b111 : 0b011);
+            QCOMPARE(dxByte(p2, oc, k31m, state), 0x04);
             oc.setAmpOn(true);
             QCOMPARE(pinByte(p2, oc, k20m, state), pinsOn[state]);
             QCOMPARE(dxByte(p2, oc, k20m, state), 0x04);
-            QCOMPARE(int(oc.maskFor(Band::Band31m, state != 0, tune, twoTone)),
-                     state < 2 ? 0b111 : 0b011);
+            QCOMPARE(pinByte(p2, oc, k31m, state), state < 2 ? 0b111 : 0b011);
         }
     }
+
+    // Each SWL band sends its own row on receive and on transmit, and the
+    // Anvelina's DX outputs with it; GEN's row shows if one is missed.
+    void everyShortwaveBandSendsItsOwnRow_data()
+    {
+        QTest::addColumn<int>("model");
+        QTest::addColumn<bool>("p2");
+        QTest::newRow("Protocol 1, ANAN-100") << int(HPSDRModel::ANAN100) << false;
+        QTest::newRow("Protocol 1, Anvelina") << int(HPSDRModel::ANVELINAPRO3) << false;
+        QTest::newRow("Protocol 2, ANAN-G2") << int(HPSDRModel::ANAN_G2) << true;
+        QTest::newRow("Protocol 2, Anvelina") << int(HPSDRModel::ANVELINAPRO3) << true;
+    }
+    void everyShortwaveBandSendsItsOwnRow()
+    {
+        QFETCH(int, model);
+        QFETCH(bool, p2);
+        const HPSDRModel radio = HPSDRModel(model);
+        // 120 m to 11 m, in the order of the Band numbers.
+        const quint64 onBand[] = {2'400'000,  3'300'000,  4'800'000,  6'000'000,  7'500'000,
+                                  9'600'000,  11'800'000, 13'700'000, 15'400'000, 17'600'000,
+                                  18'900'000, 21'600'000, 26'000'000};
+        OcMatrix oc;
+        oc.setDxFollowsBand(true);
+        fillEveryRow(oc);
+        for (int i = 0; i < kSwlBandCount; ++i) {
+            const Band band = Band(int(Band::SwlFirst) + i);
+            QCOMPARE(pinByte(p2, oc, onBand[i], 0, radio), rowBits(band, false));
+            QCOMPARE(pinByte(p2, oc, onBand[i], 1, radio), rowBits(band, true));
+            if (radio == HPSDRModel::ANVELINAPRO3) {
+                QCOMPARE(dxByte(p2, oc, onBand[i], 0), 0x02 << (int(band) % 4));
+            }
+        }
+    }
+
+    // Everywhere else the row is the one bandFromFrequency names, as before.
+    void hamWwvAndGeneralCoverageAreUnchanged_data() { everyShortwaveBandSendsItsOwnRow_data(); }
+    void hamWwvAndGeneralCoverageAreUnchanged()
+    {
+        QFETCH(int, model);
+        QFETCH(bool, p2);
+        OcMatrix oc;
+        fillEveryRow(oc);
+        for (quint64 hz : {500'000, 1'000'000, 1'900'000, 2'500'000, 3'700'000, 5'000'000,
+                           5'350'000, 7'100'000, 10'000'000, 10'120'000, 14'200'000,
+                           15'000'000, 18'100'000, 20'000'000, 21'200'000, 24'900'000,
+                           25'000'000, 28'400'000, 35'000'000, 50'100'000}) {
+            const Band band = bandFromFrequency(double(hz));
+            QCOMPARE(pinByte(p2, oc, hz, 0, HPSDRModel(model)), rowBits(band, false));
+            QCOMPARE(pinByte(p2, oc, hz, 1, HPSDRModel(model)), rowBits(band, true));
+        }
+    }
+
     // With no pin ticked the button changes no byte.
     void theButtonAloneChangesNothing_data() { bytesAreUnchanged_data(); }
     void theButtonAloneChangesNothing()

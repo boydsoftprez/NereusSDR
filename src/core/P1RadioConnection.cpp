@@ -17,6 +17,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - The output pins' band is found with the SWL bands
+//                (BandDefaults::outputPinBandFromFrequency), so the SWL
+//                tab's ticks are sent. J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-12-25 - Bank 17 follows the band on an Anvelina PRO III set to it
 //                (OcMatrix::dxMaskFor). J.J. Boyd (KG4VCF), AI-assisted via
 //                Anthropic Claude Code.
@@ -641,6 +645,7 @@ mw0lge@grange-lane.co.uk
 #include "codec/P1CodecHl2.h"
 #include "codec/AlexFilterMap.h"
 #include "models/Band.h"
+#include "models/BandDefaults.h"
 
 #include <array>
 #include <algorithm>
@@ -4619,7 +4624,7 @@ CodecContext P1RadioConnection::buildCodecContext() const
     // SharedInputLowPass::hl2ReceivePins, the one RadioModel names in the
     // low-pass reason).
     if (m_ocMatrix) {
-        const Band currentBand = bandFromFrequency(static_cast<double>(ocBandFrequencyHz()));
+        const Band currentBand = BandDefaults::outputPinBandFromFrequency(double(ocBandFrequencyHz()));
         // Keyed, each TX pin is masked by its TX pin action against MOX,
         // TUNE and two-tone (OcMatrix::maskFor, Penny.cs UpdateExtCtrl):
         //   From Thetis console.cs:29106 [v2.10.3.15]
@@ -4649,7 +4654,7 @@ CodecContext P1RadioConnection::buildCodecContext() const
     if (m_ocMatrix && m_hardwareProfile.model == HPSDRModel::ANVELINAPRO3
         && m_ocMatrix->dxFollowsBand()) {
         ctx.ocExtrasByte = m_ocMatrix->dxMaskFor(
-            bandFromFrequency(static_cast<double>(ocBandFrequencyHz())),
+            BandDefaults::outputPinBandFromFrequency(double(ocBandFrequencyHz())),
             m_mox, ocTune(), ocTwoTone());
     }
 
@@ -4733,7 +4738,7 @@ CodecContext P1RadioConnection::buildCodecContext() const
     }
 
     if (ctx.ocByte != m_lastOcByteLogged) {
-        const int bandIdx = int(bandFromFrequency(static_cast<double>(ocBandFrequencyHz())));
+        const int bandIdx = int(BandDefaults::outputPinBandFromFrequency(double(ocBandFrequencyHz())));
         // Kept with the emit beside it, both after the frame lock, as the
         // TX edge above is.
         if (m_pendingOcByteLog) {
@@ -7010,7 +7015,7 @@ void P1RadioConnection::composeBank(int bankIdx, quint8 out[5]) const
 void P1RadioConnection::publishBank0BandOutputs(const quint8 bank0[5]) const
 {
     publishBandOutputs(static_cast<quint8>(bank0[2] >> 1),
-                       int(bandFromFrequency(static_cast<double>(ocBandFrequencyHz()))),
+                       int(BandDefaults::outputPinBandFromFrequency(double(ocBandFrequencyHz()))),
                        m_mox);
 }
 

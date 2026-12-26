@@ -147,6 +147,12 @@
   waits while you transmit. It works on amplifiers keyed from an
   open-collector pin, not from the PTT output jack or the network. A remote
   window needs an updated Core. Thanks to Joe Torrey (WD5Y).
+- **Fixed:** output pins ticked on the **SWL** tab of **Setup > Hardware
+  Config > OC Outputs** now switch on the shortwave bands, 120 m to 11 m. They
+  did nothing before. If an amplifier or a filter is wired to these pins,
+  check the ticks on the SWL tab before you use it. On a Hermes Lite 2 with
+  the N2ADR filter board, the board's broadcast filter (pin 7) now comes on
+  for shortwave reception.
 - If your radio is still starting up when NereusSDR opens, auto-connect
   keeps trying for 60 seconds and says it is waiting. It used to give up
   after one try. **Stop waiting**, **Disconnect** or connecting to something

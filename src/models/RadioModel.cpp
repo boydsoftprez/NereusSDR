@@ -30052,7 +30052,8 @@ void RadioModel::republishAlexAdcSlices()
         // available to it.
         quint8 physicalFilter = 0;
         if (ocFilterPath) {
-            physicalFilter = m_ocMatrix.maskFor(band, /*tx=*/false);
+            physicalFilter = m_ocMatrix.maskFor(
+                BandDefaults::outputPinBandFromFrequency(hz), /*tx=*/false);
         }
         if (physicalFilter == 0) {
             physicalFilter = preselectorFor(chain, hz);
@@ -30577,7 +30578,8 @@ void RadioModel::republishAlexAdcSlices()
                 const double hz = static_cast<double>(SharedInputLowPass::ruleHz(rule, c));
                 if (hl2) {
                     const quint8 pins = quint8(
-                        m_ocMatrix.maskFor(bandFromFrequency(hz), /*tx=*/false)
+                        m_ocMatrix.maskFor(BandDefaults::outputPinBandFromFrequency(hz),
+                                           /*tx=*/false)
                         & ~SharedInputLowPass::kN2adrBroadcastHighPassBit);
                     if (pins != 0) { return 0x100 | int(pins); }
                 }
