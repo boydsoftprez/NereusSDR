@@ -594,6 +594,7 @@
 #include "fakes/FakeStationLink.h"
 #include "FakePaGainCalibrationHost.h"
 #include "core/PaGainCalibrationStatus.h"
+#include "core/safety/PulsedTuneSampleGate.h"
 #include "gui/PureSignalInstruments.h"
 #include "gui/hotkeys/devices/AndromedaPanel.h"
 #include "core/PaGainCalibrationService.h"
@@ -13838,6 +13839,12 @@ struct OlderCore {
         model.setStationWattMeterCorrectionVersion(0);
         model.setStationPowerLimitsVersion(0);
         model.setStationPaGainCalibrationVersion(0);
+        model.setStationPulsedTuneVersion(0);
+        // As a remote window has them once it is connected: the Core's
+        // receiver, and the radio's own table until the Core's arrives.
+        model.addSliceWithStationId(0);
+        model.calibrationControllerMutable().setPaCalProfile(
+            PaCalProfile::defaults(paCalBoardClassFor(HPSDRModel::ANVELINAPRO3)));
     }
     ~OlderCore() { model.detachStation(); }
 };
@@ -14010,7 +14017,8 @@ void appendReleaseSetupScenes(QVector<Scene>& scenes)
         {"dialog-remote-setup-cw--older-core", "CW", "", "APF"},
         {"dialog-remote-setup-pa-gain--older-core", "PA Gain", "", "paGainCalibrationPanel"},
         {"dialog-remote-setup-watt-meter--older-core", "Watt Meter", "", "wattMeterCorrectionGroup"},
-        {"dialog-remote-setup-power--older-core", "Power", "", "grpPowerLimits"}};
+        {"dialog-remote-setup-power--older-core", "Power", "", "grpPowerLimits"},
+        {"dialog-remote-setup-power--pulsed-tune-older-core", "Power", "", "chkPulsedTune"}};
     for (const auto& s : older) {
         add(QString::fromLatin1(s.name),
             [page = QString::fromLatin1(s.page), tab = QString::fromLatin1(s.tab),
@@ -14018,7 +14026,16 @@ void appendReleaseSetupScenes(QVector<Scene>& scenes)
             OlderCore core;
             const auto dialog = releaseSetup(ctx, &core.model, page,
                                              tab.isEmpty() ? QStringList() : QStringList{tab}, show);
-            if (dialog) { captureDialog(ctx, dialog.get(), name); }
+            if (!dialog) { return; }
+            // What the main window pushes once this window may transmit, so
+            // only what the Core lacks is gray.
+            dialog->setTransmitPermitted(true);
+            constexpr int kNewestTransmitSettings = 20;   // past the newest version
+            for (int version = 1; version <= kNewestTransmitSettings; ++version) {
+                dialog->setTransmitSettingsPermitted(true, QString(), version);
+            }
+            pump(kTabSettleMs);
+            captureDialog(ctx, dialog.get(), name);
         });
     }
     // Every slider gray: a window with no Core.
@@ -14046,6 +14063,67 @@ void appendReleaseSetupScenes(QVector<Scene>& scenes)
         const auto dialog = releaseSetup(ctx, radio.get(), QStringLiteral("Power"), {},
                                          QStringLiteral("grpPowerLimits"));
         if (dialog) { captureDialog(ctx, dialog.get(), name); }
+    });
+    // Pulsed TUNE's rows, on: pulses that fit, and an on time that does not.
+    for (const bool fits : {true, false}) {
+        add(fits ? QStringLiteral("dialog-setup-power--pulsed-tune-on")
+                 : QStringLiteral("dialog-setup-power--pulsed-tune-does-not-fit"),
+            [fits](SceneContext& ctx, const QString& name) {
+            const auto radio = releaseRadio(HPSDRModel::ANVELINAPRO3);
+            TransmitModel& tx = radio->transmitModel();
+            tx.setPulsedTuneMinOnMs(safety::PulsedTuneSampleGate::kMinFullPowerPairedMs);
+            tx.setPulsedTune(true);
+            if (!fits) { tx.setPulsedTuneOnPercent(90); }
+            const auto dialog = releaseSetup(ctx, radio.get(), QStringLiteral("Power"), {},
+                                             QStringLiteral("chkPulsedTune"));
+            if (dialog) { captureDialog(ctx, dialog.get(), name); }
+        });
+    }
+    // The output pins while TUNE is on, and open again after it.
+    for (const bool after : {false, true}) {
+        add(after ? QStringLiteral("dialog-setup-oc-outputs--after-tune")
+                  : QStringLiteral("dialog-setup-oc-outputs--tune-on"),
+            [after](SceneContext& ctx, const QString& name) {
+            const auto radio = releaseRadio(HPSDRModel::ANVELINAPRO3);
+            const auto dialog = releaseSetup(ctx, radio.get(), QStringLiteral("Hardware Config"));
+            auto* page = dialog ? dialog->findChild<HardwarePage*>() : nullptr;
+            if (page == nullptr) {
+                ctx.failure = QStringLiteral("%1: no Hardware Config page").arg(name);
+                return;
+            }
+            page->onCurrentRadioChanged(posedRadio(HPSDRHW::OrionMKII, HPSDRModel::ANVELINAPRO3));
+            if (!selectSetupTabs(ctx, dialog.get(), {QStringLiteral("OC Outputs")})) { return; }
+            radio->transmitModel().setTune(true);
+            pump(kTabSettleMs);
+            if (after) {
+                radio->transmitModel().setTune(false);
+                pump(kTabSettleMs);
+            }
+            captureDialog(ctx, dialog.get(), name);
+        });
+    }
+    // The table after a calibration saved new gains for 40 m and 20 m, with
+    // the page open.
+    add(QStringLiteral("dialog-setup-pa-gain--table-after-calibration"),
+        [](SceneContext& ctx, const QString& name) {
+        const auto radio = releaseRadio(HPSDRModel::ANVELINAPRO3);
+        PaProfileManager* const profiles = radio->paProfileManager();
+        const QString copy = QStringLiteral("AutoCal 2026-12-26 ANVELINAPRO3");
+        PaProfile calibrated(copy, HPSDRModel::FIRST, /*isFactoryDefault=*/false);
+        calibrated.copySettings(*profiles->activeProfile());
+        profiles->saveProfile(copy, calibrated);
+        profiles->setActiveProfile(copy);
+        const auto dialog = releaseSetup(ctx, radio.get(), QStringLiteral("PA Gain"));
+        if (!dialog) { return; }
+        calibrated.setGainForBand(Band::Band40m, 48.7f);
+        calibrated.setGainForBand(Band::Band20m, 47.3f);
+        for (int step = 0; step < 9; ++step) {
+            calibrated.setAdjust(Band::Band40m, step, 0.9f - 0.1f * float(step));
+            calibrated.setAdjust(Band::Band20m, step, 1.8f - 0.2f * float(step));
+        }
+        profiles->saveProfile(copy, calibrated);
+        pump(kTabSettleMs);
+        captureDialog(ctx, dialog.get(), name);
     });
     const struct { const char* name; CalPose pose; } calibration[] = {
         {"dialog-setup-pa-gain--calibration-idle", CalPose::Idle},
@@ -14087,11 +14165,12 @@ void appendReleaseSetupScenes(QVector<Scene>& scenes)
 
 void appendReleaseTransmitScenes(QVector<Scene>& scenes)
 {
-    enum class Tx { LimitsOff, LimitsSet, LimitsOlderCore, LightsIdle, LightsTalking, LightsLoud, LightsOlderCore };
+    enum class Tx { LimitsOff, LimitsSet, LimitsOlderCore, Pulsing, LightsIdle, LightsTalking, LightsLoud, LightsOlderCore };
     const struct { const char* name; Tx pose; } poses[] = {
         {"dialog-tx-panel--limits-off", Tx::LimitsOff},
         {"dialog-tx-panel--limits-set", Tx::LimitsSet},
         {"dialog-tx-panel--limits-older-core", Tx::LimitsOlderCore},
+        {"dialog-tx-panel--pulsing", Tx::Pulsing},
         {"dialog-tx-panel--stage-lights-idle", Tx::LightsIdle},
         {"dialog-tx-panel--stage-lights-talking", Tx::LightsTalking},
         {"dialog-tx-panel--stage-lights-too-loud", Tx::LightsLoud},
@@ -14099,7 +14178,7 @@ void appendReleaseTransmitScenes(QVector<Scene>& scenes)
     for (const auto& s : poses) {
         const QString name = QString::fromLatin1(s.name);
         scenes.append({name, QStringLiteral("2v"), true, [name, pose = s.pose](SceneContext& ctx) {
-            const bool limits = pose == Tx::LimitsOff || pose == Tx::LimitsSet;
+            const bool limits = pose == Tx::LimitsOff || pose == Tx::LimitsSet || pose == Tx::Pulsing;
             const auto radio = limits ? releaseRadio(HPSDRModel::ANVELINAPRO3) : nullptr;
             OlderCore core;
             RadioModel* const model = limits ? radio.get() : &core.model;
@@ -14133,9 +14212,16 @@ void appendReleaseTransmitScenes(QVector<Scene>& scenes)
                     emit tools->audioFrame(-1, {}, 0, {-20.0, -6.0, -3.0, 2.1, -4.0, -1.0});
                 }
             };
+            if (pose == Tx::Pulsing) {
+                // The TUNE button as it looks while TUNE pulses; nothing keys.
+                QPushButton* const tune = applet->tuneButton();
+                const QSignalBlocker blocked(tune);
+                tune->setChecked(true);
+                model->transmitModel().setTunePulsing(true);
+            }
             capturePanel(ctx, name, applet.get(), kReleasePanelPx);
             ctx.beforeGrab = before;
-            if (!ctx.failure.isEmpty() || lights) { return; }
+            if (!ctx.failure.isEmpty() || lights || pose == Tx::Pulsing) { return; }
             // The right-click menus of RF Power and Tune.
             for (const bool tune : {false, true}) {
                 QMenu menu(ctx.window);
@@ -14400,7 +14486,7 @@ void appendReleaseWindowScenes(QVector<Scene>& scenes)
                 c.failure = QStringLiteral("no connection segment");
                 return;
             }
-            segment->setRemoteStatusText(QStringLiteral("Waiting for the radio"));
+            segment->setStartupWaitText(QStringLiteral("Waiting for the radio"));
             shootToast<StatusToast>(c, QStringLiteral("toast-startup-wait"),
                 QStringLiteral("MainWindow::setStartupRadioWaitText's words and its Stop waiting button; "
                                "no radio is looked for"), [&c] {
@@ -14413,7 +14499,7 @@ void appendReleaseWindowScenes(QVector<Scene>& scenes)
                                 - QPoint(toast->width() + 16, toast->height() + 60));
                     toast->show();
                 });
-            segment->setRemoteStatusText({});
+            segment->setStartupWaitText({});
         });
     }});
     // Text, Text box and Filter display in containers, then the editor on each.
