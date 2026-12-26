@@ -20,6 +20,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - Pulsed TUNE (Thetis SetupTunePulse): the option when TUNE
+//                 starts, and SWR protection on the pulse's readings alone.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - Power limits for each band: requestPowerLimit,
 //                 powerLimitUnavailableReason, setPowerLimitForStation.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -8664,6 +8667,33 @@ void RadioModel::setStationPowerLimitsVersion(int version)
     emit powerLimitAvailabilityChanged();
 }
 
+// ── Pulsed TUNE for a window (pulsedTuneVersion 1) ───────────────────────
+
+QString RadioModel::pulsedTuneUnavailableReason() const
+{
+    if (m_role != Role::Remote) {
+        return {};
+    }
+    if (m_station == nullptr || m_stationPulsedTuneVersion < 0) {
+        return QStringLiteral("Connect to a Core to set pulsed TUNE.");
+    }
+    return m_stationPulsedTuneVersion < 1 ? IStationLink::pulsedTuneUnavailableReason()
+                                          : QString();
+}
+
+void RadioModel::setStationPulsedTuneVersion(int version)
+{
+    if (m_role != Role::Remote || m_stationPulsedTuneVersion == version) {
+        return;
+    }
+    m_stationPulsedTuneVersion = version;
+    if (version < 1) {
+        // Nothing of the last Core's stays on the TUNE button.
+        m_transmitModel.setTunePulsing(false);
+    }
+    emit pulsedTuneAvailabilityChanged();
+}
+
 // ── R-R3-49 (parity Task 3): TX profiles and the RADE vocoder for a window ─
 //
 // NereusSDR-original. The Core runs a window's request through its own
@@ -11618,6 +11648,8 @@ void RadioModel::applyStationCapabilities(const NereusSDR::StationCapabilities& 
     setStationPaGainCalibrationVersion(caps.paGainCalibrationVersion);
     // The RF Power and Tune limits for each band.
     setStationPowerLimitsVersion(caps.powerLimitsVersion);
+    // Pulsed TUNE.
+    setStationPulsedTuneVersion(caps.pulsedTuneVersion);
     setStationRadeAutoEnabled(caps.radeStatusVersion >= 3);
     // Parity Task 30: whether the Core applies TX Display's settings.
     setStationTxDisplayVersion(caps.txDisplayVersion);
@@ -25867,14 +25899,23 @@ void RadioModel::handlePaTelemetry(quint16 fwdRaw, quint16 revRaw,
     const bool inTx = m_forceTxForTest
                        || (m_moxController
                             && m_moxController->state() == MoxState::Tx);
-    m_paMeasuredForwardWatts = inTx ? fwdW : 0.0;
-    m_paMeasuredReflectedWatts = inTx ? revW : 0.0;
-    m_radioStatus.setForwardPower(inTx ? fwdWCal : 0.0);
-    m_radioStatus.setReflectedPower(inTx ? revWCal : 0.0);
-    // P2RadioConnection::processHighPriorityStatus delivers both readings per
-    // packet. P1RadioConnection::serviceStatusTick can publish latched
-    // power on a supply-only update, so its sample age is unknown.
-    m_radioStatus.setPowerSampleObserved(inTx && m_lastRadioInfo.protocol == ProtocolVersion::Protocol2);
+    // Pulsed TUNE: the powers and SWR come from the readings taken with the
+    // pulse on. Those from the gaps leave them as they were.
+    const bool pulseReading = !inTx || !m_pulsedTuneGate.active()
+        || m_pulsedTuneGate.accept(fwdW, revW, m_paTelemetryNowNsForTest
+               ? *m_paTelemetryNowNsForTest
+               : static_cast<qint64>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                     std::chrono::steady_clock::now().time_since_epoch()).count()));
+    if (pulseReading) {
+        m_paMeasuredForwardWatts = inTx ? fwdW : 0.0;
+        m_paMeasuredReflectedWatts = inTx ? revW : 0.0;
+        m_radioStatus.setForwardPower(inTx ? fwdWCal : 0.0);
+        m_radioStatus.setReflectedPower(inTx ? revWCal : 0.0);
+        // P2RadioConnection::processHighPriorityStatus delivers both readings
+        // per packet. P1RadioConnection::serviceStatusTick can publish latched
+        // power on a supply-only update, so its sample age is unknown.
+        m_radioStatus.setPowerSampleObserved(inTx && m_lastRadioInfo.protocol == ProtocolVersion::Protocol2);
+    }
     // HL2 reuses the exciter_power C&C bytes for the FPGA temperature
     // ADC, so the same wire bytes mean different things across the
     // family.  Suppress setExciterPowerMw on HL2 so PaValuesPage /
@@ -25887,8 +25928,10 @@ void RadioModel::handlePaTelemetry(quint16 fwdRaw, quint16 revRaw,
         // Inline tags preserved verbatim from upstream:
         //   console.cs:26004  case HPSDRModel.ANAN_G2E: //N1GP G2E added
         //   console.cs:26010  case HPSDRModel.REDPITAYA: //DH1KLM
-        m_radioStatus.setExciterPowerMw(
-            inTx ? static_cast<int>(scaleExciterPowerMw(model, exciterRaw)) : 0);
+        if (pulseReading) {
+            m_radioStatus.setExciterPowerMw(
+                inTx ? static_cast<int>(scaleExciterPowerMw(model, exciterRaw)) : 0);
+        }
     } else if (!inTx) {
         m_radioStatus.setExciterPowerMw(0);
     }
@@ -25937,7 +25980,9 @@ void RadioModel::handlePaTelemetry(quint16 fwdRaw, quint16 revRaw,
     // where the release (moxChanging) runs.
     const bool swrPollKeyed = m_forceTxForTest
         || (inTx && m_moxController && m_moxController->isMox());
-    if (!swrPollKeyed) {
+    // The protection sees a pulsed TUNE as it sees a steady one: a gap would
+    // read as a perfect match and start its count of high readings over.
+    if (!swrPollKeyed || !pulseReading) {
         return;
     }
     const float oldSwrProtect = m_transmitModel.swrProtectFactor();
@@ -32558,6 +32603,7 @@ void RadioModel::teardownConnection()
     // [v2.10.3.13]) at session end.
     m_pendingTuneOff = false;
     m_isTuning       = false;
+    endTunePulsing();
     // Task 7: the manual key TUN set is cleared with the session's TUN state
     // (completeTuneOff will not run for it now).
     if (m_moxController) {
@@ -34364,6 +34410,46 @@ bool RadioModel::endTuneIfRequest(quint64 tag, quint64 expectedAcceptedGeneratio
     return true;
 }
 
+// The calibration reads the power of a steady carrier; Thetis's runs without
+// chkTUN, on a sine of its own (CalibratePAGain, console.cs:10241
+// [v2.10.3.15]), so its pulse option never reaches it either.
+bool RadioModel::tuneShouldPulse() const
+{
+    return m_transmitModel.pulsedTune() && m_transmitModel.pulsedTuneTiming().fits()
+        && !(m_paGainCalService && m_paGainCalService->holdsTuneSettings());
+}
+
+// From Thetis console.cs:30069-30093 [v2.10.3.15] (chkTUN_CheckedChanged:
+// _tune_pulse_enabled picks SetupTunePulse or the steady tone). Departure:
+// Thetis pulses even when the pulse does not fit its period and the pulses
+// run together; ours is then steady, as Setup says.
+void RadioModel::startTuneTone(double signedFreqHz, double magnitude)
+{
+    const bool pulse = tuneShouldPulse();
+    if (m_txChannel) {
+        if (pulse) {
+            m_txChannel->setTunePulse(signedFreqHz, magnitude, m_transmitModel.pulsedTuneRate(),
+                                      m_transmitModel.pulsedTuneOnPercent() / 100.0,
+                                      m_transmitModel.pulsedTuneRampMs() / 1000.0);
+        } else {
+            m_txChannel->setTuneTone(true, signedFreqHz, magnitude);
+        }
+    }
+    if (pulse) {
+        m_pulsedTuneGate.start(m_transmitModel.pulsedTuneRate(),
+                               m_lastRadioInfo.protocol == ProtocolVersion::Protocol2);
+    } else {
+        m_pulsedTuneGate.stop();
+    }
+    m_transmitModel.setTunePulsing(pulse);
+}
+
+void RadioModel::endTunePulsing()
+{
+    m_pulsedTuneGate.stop();
+    m_transmitModel.setTunePulsing(false);
+}
+
 void RadioModel::setTune(bool on, const KeyerIdentity& keyer)
 {
     const KeyerIdentity requester = keyer;
@@ -34389,7 +34475,7 @@ void RadioModel::setTune(bool on)
     //
     // 3M-1a scope: all side-effects listed in pre-code review §3.2/§3.3 except:
     //   - 2-TONE pre-stop (3M-3a)
-    //   - _tune_pulse_enabled path (3M-3a)
+    //   - _tune_pulse_enabled path (added since: startTuneTone)
     //   - SetPowerUsingTargetDBM full dBm-target logic (3M-3a)
     //   - ATU async tune, NetworkIO.SetUserOut*, Apollo auto-tune (deferred)
     //   - UI BackColor changes (H.3 territory)
@@ -34521,6 +34607,16 @@ void RadioModel::setTune(bool on)
             // does (console.cs:46724-46747 [v2.10.3.15]).
             applyDriveSliderPower();
             if (!lifetime || !tuneCycleCurrent(serial)) { return; }
+            // Pressed again before the last TUNE had wound down: a new TUNE,
+            // so it takes the pulse option as it is now.
+            if (pendingOff && (tuneShouldPulse() || m_transmitModel.tunePulsing())) {
+                const bool levelInTone = m_hardwareProfile.model == HPSDRModel::HERMESLITE
+                    && m_transmitModel.tuneDrivePowerSource() == DrivePowerSource::TuneSlider;
+                startTuneTone(signedTuneToneHz(m_savedTxDspMode, m_tunePitchHz),
+                              levelInTone ? m_transmitModel.txPostGenToneMag()
+                                          : TxChannel::kMaxToneMag);
+                if (!lifetime || !tuneCycleCurrent(serial)) { return; }
+            }
             if (pendingOff || !m_moxController->isMox()) { m_moxController->setTune(true, requester); }
             return;
         }
@@ -34622,10 +34718,10 @@ void RadioModel::setTune(bool on)
         //       if (chkTUN.Checked) radio.GetDSPTX(0).TXPostGenRun = 1;
         //       Audio.RadioVolume = ...;
         //   }
-        if (m_txChannel) {
-            m_txChannel->setTuneTone(true, signedFreq, TxChannel::kMaxToneMag);
-            if (!lifetime || !tuneCycleCurrent(serial)) { return; }
-        }
+        // Pulsed TUNE takes this place when its option is on
+        // (console.cs:30069-30093 [v2.10.3.15]).
+        startTuneTone(signedFreq, TxChannel::kMaxToneMag);
+        if (!lifetime || !tuneCycleCurrent(serial)) { return; }
 
         // ── CW→LSB/USB TX DSP MODE SWAP ────────────────────────────────────────
         // D6 (R-CW-30): only the TX channel's mode changes; the slice stays
@@ -34785,6 +34881,7 @@ void RadioModel::setTune(bool on)
                     && m_txChannel) {
                     m_txChannel->setTuneTone(false, signedFreq,
                                              TxChannel::kMaxToneMag);
+                    endTunePulsing();
                     if (!lifetime || !tuneCycleCurrent(serial)) { return; }
                 }
             }
@@ -35998,6 +36095,9 @@ void RadioModel::completeTuneOff()
         m_txChannel->setTuneTone(false, 0.0, 0.0);
         if (!lifetime || !tuneCycleCurrent(serial)) { return; }
     }
+    // From Thetis console.cs:30156 [v2.10.3.15]: _tune_pulse_on = false;
+    endTunePulsing();
+    if (!lifetime || !tuneCycleCurrent(serial)) { return; }
 
     // ── RESTORE TX DSP MODE if swapped ─────────────────────────────────────
     // D6: the TX channel goes back to the slice's CW mode; the slice never

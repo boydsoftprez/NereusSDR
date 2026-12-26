@@ -52,6 +52,9 @@
 //============================================================================================//
 
 // Modification history (NereusSDR):
+//   2026-12-25 - Power page: Pulsed tune (Thetis chkPulsedTune,
+//                 grpPulsedTune and updateTunePulseInfo).
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - Power page: Power Limits, each band's RF Power and Tune limit.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
@@ -314,7 +317,6 @@ void PowerPage::buildUI()
     // TODO(future): Thetis Transmit tab also has these groups not yet
     // covered by NereusSDR. Tracked separately from this PR; pre-existing
     // gaps, not introduced by the IA reshape.
-    //   - chkPulsedTune + grpPulsedTune (pulsed tune mode)
     //   - chkRecoverPAProfileFromTXProfile (TX↔PA profile linkage)
     //   - chkLimitExtAmpOnOverload (external amp overload limiter)
     //   - udTXFilterLowSave / udTXFilterHighSave (saved TX filter values)
@@ -624,6 +626,7 @@ void PowerPage::buildTuneGroup()
     m_fixedTunePwrSpin->setObjectName(QStringLiteral("udTXTunePower"));
     m_fixedTunePwrSpin->setProperty("nereusSetupId", "transmit.power.fixedTunePower");
     form->addRow(QStringLiteral("Fixed Tune Power:"), m_fixedTunePwrSpin);
+    buildPulsedTuneRows(form);
 
     // Apply default-SKU bounds so a no-model test still gets a sensible
     // initial range; the constructor's applyHpsdrModel() call after
@@ -780,6 +783,114 @@ void PowerPage::setTransmitSettingsPermittedAt(int version, bool permitted,
                          permitted, m_settingsReason);
     applyFixedTuneSpinGate();
     applyPowerLimitsGate();
+    applyPulsedTuneGate();
+}
+
+// ---------------------------------------------------------------------------
+// Pulsed TUNE. From Thetis setup.designer.cs:46457-46646 and
+// setup.cs:34403-34465 [v2.10.3.15] (chkPulsedTune, grpPulsedTune,
+// updateTunePulseInfo). When the pulse does not fit, NereusSDR's TUNE sends a
+// steady carrier, and the line says so.
+// ---------------------------------------------------------------------------
+void PowerPage::buildPulsedTuneRows(QFormLayout* form)
+{
+    m_chkPulsedTune = new QCheckBox(tr("Pulsed tune"), m_grpPATune);
+    m_chkPulsedTune->setObjectName(QStringLiteral("chkPulsedTune"));
+    form->addRow(m_chkPulsedTune);
+
+    const auto spin = [this, form](const char* name, const QString& label, int lo, int hi,
+                                   const QString& suffix) {
+        auto* box = new QSpinBox(m_grpPATune);
+        box->setObjectName(QLatin1String(name));
+        box->setRange(lo, hi);
+        box->setSuffix(suffix);
+        box->setKeyboardTracking(false);
+        form->addRow(label, box);
+        return box;
+    };
+    using Tx = TransmitModel;
+    m_pulsedTuneRate = spin("nudPulsedTune_window", tr("Pulses per second:"),
+                            Tx::kPulsedTuneRateMin, Tx::kPulsedTuneRateMax, QString());
+    m_pulsedTuneOnPercent = spin("nudPulsedTune_percent", tr("On time:"),
+                                 Tx::kPulsedTuneOnPercentMin, Tx::kPulsedTuneOnPercentMax,
+                                 QStringLiteral(" %"));
+    m_pulsedTuneRampMs = spin("nudPulsedTune_ramp", tr("Ramp:"),
+                              Tx::kPulsedTuneRampMsMin, Tx::kPulsedTuneRampMsMax,
+                              QStringLiteral(" ms"));
+    m_pulsedTuneInfo = new QLabel(m_grpPATune);
+    m_pulsedTuneInfo->setObjectName(QStringLiteral("lblTunedPulse_info"));
+    m_pulsedTuneInfo->setWordWrap(true);
+    form->addRow(m_pulsedTuneInfo);
+
+    if (model()) {
+        Tx& tx = model()->transmitModel();
+        connect(m_chkPulsedTune, &QCheckBox::toggled, &tx, &Tx::setPulsedTune);
+        connect(m_pulsedTuneRate, &QSpinBox::valueChanged, &tx, &Tx::setPulsedTuneRate);
+        connect(m_pulsedTuneOnPercent, &QSpinBox::valueChanged, &tx, &Tx::setPulsedTuneOnPercent);
+        connect(m_pulsedTuneRampMs, &QSpinBox::valueChanged, &tx, &Tx::setPulsedTuneRampMs);
+        connect(&tx, &Tx::pulsedTuneChanged, this, &PowerPage::refreshPulsedTune);
+        connect(&tx, &Tx::pulsedTuneRateChanged, this, &PowerPage::refreshPulsedTune);
+        connect(&tx, &Tx::pulsedTuneOnPercentChanged, this, &PowerPage::refreshPulsedTune);
+        connect(&tx, &Tx::pulsedTuneRampMsChanged, this, &PowerPage::refreshPulsedTune);
+        connect(model(), &RadioModel::pulsedTuneAvailabilityChanged,
+                this, &PowerPage::applyPulsedTuneGate);
+    }
+    refreshPulsedTune();
+}
+
+void PowerPage::refreshPulsedTune()
+{
+    if (model()) {
+        const TransmitModel& tx = model()->transmitModel();
+        const QSignalBlocker b1(m_chkPulsedTune);
+        const QSignalBlocker b2(m_pulsedTuneRate);
+        const QSignalBlocker b3(m_pulsedTuneOnPercent);
+        const QSignalBlocker b4(m_pulsedTuneRampMs);
+        m_chkPulsedTune->setChecked(tx.pulsedTune());
+        m_pulsedTuneRate->setValue(tx.pulsedTuneRate());
+        m_pulsedTuneOnPercent->setValue(tx.pulsedTuneOnPercent());
+        m_pulsedTuneRampMs->setValue(tx.pulsedTuneRampMs());
+
+        // Thetis's four figures and its verdict, in words.
+        const TransmitModel::PulsedTuneTiming t = tx.pulsedTuneTiming();
+        const QString figures = tr("One pulse takes %1 ms (%2 ms on, %3 ms of ramps) of the %4 ms it has.")
+                                    .arg(double(t.total), 0, 'f', 2)
+                                    .arg(double(t.duty), 0, 'f', 2)
+                                    .arg(double(t.totalRamp), 0, 'f', 0)
+                                    .arg(double(t.window), 0, 'f', 2);
+        m_pulsedTuneInfo->setText(figures + QLatin1Char('\n')
+            + (t.fits() ? tr("It fits.") : tr("It does not fit, so TUNE sends a steady carrier.")));
+        m_pulsedTuneInfo->setStyleSheet(
+            QStringLiteral("QLabel:enabled { color: %1; }")
+                .arg(QLatin1String(t.fits() ? Style::kGreenText : Style::kRedBorder)));
+    }
+    applyPulsedTuneGate();
+}
+
+void PowerPage::applyPulsedTuneGate()
+{
+    if (!m_pulsedTuneInfo) {
+        return;
+    }
+    const QString reason = !m_settingsPermitted ? m_settingsReason
+        : model() ? model()->pulsedTuneUnavailableReason() : QString();
+    const bool on = m_chkPulsedTune->isChecked();
+    const auto gate = [](QWidget* w, const QString& why, const QString& what) {
+        w->setEnabled(why.isEmpty());
+        w->setToolTip(why.isEmpty() ? what : why);
+        w->setAccessibleDescription(why);
+    };
+    const QString off = !reason.isEmpty() ? reason
+        : on ? QString() : tr("Turn on Pulsed tune to use this.");
+    gate(m_chkPulsedTune, reason,
+         tr("TUNE sends short pulses instead of a steady carrier, at the same tune power. "
+            "A change takes effect the next time you press TUNE."));
+    gate(m_pulsedTuneRate, off, tr("How many pulses TUNE sends each second."));
+    gate(m_pulsedTuneOnPercent, off,
+         tr("How much of each pulse's time is at full tune power, not counting the ramps."));
+    gate(m_pulsedTuneRampMs, off,
+         tr("How long the power takes to rise at the start of a pulse, and to fall at the end."));
+    gate(m_pulsedTuneInfo, off, QString());
 }
 
 // ---------------------------------------------------------------------------

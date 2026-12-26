@@ -9,7 +9,8 @@ before your first transmission. The phone app updates separately through
 
 **Not yet tried on real hardware.** PA Gain Calibration has run only against a
 simulated radio. The HF-Auto buttons have not been tried on a real tuner, or
-the serial port foot switch on a real port.
+the serial port foot switch on a real port. Pulsed tune has not been keyed
+into a dummy load or an antenna.
 
 ### WDSP 2.2.0
 
@@ -82,6 +83,14 @@ the serial port foot switch on a real port.
   Power** lists both limits for every band. A limit only lowers power, and
   every band starts with none. A remote window sets the Core's limits; an
   older Core needs an update first.
+- **Pulsed tune.** Turn it on in Setup > Transmit > Power and **TUNE** sends
+  short pulses instead of a steady carrier, which keeps the average power, and
+  the heat, down while you adjust an amplifier or a tuner. The power in each
+  pulse is your tune power, under the same limit for the band. Choose the
+  pulses per second, the on time and the ramp; Setup says whether they fit, and
+  TUNE stays steady when they do not. The button reads **PULSING...** while it
+  runs. It starts off. PA Gain Calibration always uses a steady carrier. A
+  remote window sets it once its Core is updated.
 - The **TX** gain slider on the VAX panel now sets the level of the audio you
   transmit from VAX. It did nothing before. If yours was saved below 100%,
   you will see less drive after this update. Raise the slider to get it

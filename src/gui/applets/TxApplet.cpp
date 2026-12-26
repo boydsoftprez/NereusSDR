@@ -13,7 +13,7 @@
 // =================================================================
 // Modification history (NereusSDR):
 //   2026-12-25 - The Tune slider's number during a PA gain calibration is the
-//                 power the run uses.
+//                 power the run uses; the TUNE button says when TUNE pulses.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - Power limits for each band: a Limit menu on the RF Power and
 //                 Tune sliders, their red marks and their numbers.
@@ -794,6 +794,15 @@ void TxApplet::wireControls()
     connect(&tx, &TransmitModel::twoToneActiveChanged,
             this, [this](bool) { applyDriveSourceGate(); });
 
+    // A pulsed TUNE says so on every copy of the TUNE button.
+    connect(&tx, &TransmitModel::tunePulsingChanged, this, [this](bool) {
+        for (TxKeyingSection* s : allKeyingSections()) {
+            if (s->tuneButton()) {
+                s->tuneButton()->setText(tuneButtonText(s->tuneButton()->isChecked()));
+            }
+        }
+    });
+
     // The transmit band's power limits, wherever they were set.
     connect(&tx, &TransmitModel::limitPowerByBandJsonChanged,
             this, &TxApplet::refreshPowerLimits);
@@ -1088,7 +1097,7 @@ void TxApplet::syncRemoteIndicators()
             if (s->tuneButton()) {
                 QSignalBlocker b(s->tuneButton());
                 s->tuneButton()->setChecked(tuning);
-                s->tuneButton()->setText(tuning ? QStringLiteral("TUNING...") : QStringLiteral("TUNE"));
+                s->tuneButton()->setText(tuneButtonText(tuning));
             }
         }
     }
@@ -1235,7 +1244,7 @@ void TxApplet::syncFromModel()
 
             QSignalBlocker bt(s->tuneButton());
             s->tuneButton()->setChecked(isManual);
-            s->tuneButton()->setText(isManual ? QStringLiteral("TUNING...") : QStringLiteral("TUNE"));
+            s->tuneButton()->setText(tuneButtonText(isManual));
         }
     }
 
@@ -1319,6 +1328,14 @@ void TxApplet::refreshTransmitSliceChoicesIn(TxKeyingSection* s)
     }
 }
 
+// "PULSING..." while TUNE sends pulses (its option on, and the pulse fits).
+QString TxApplet::tuneButtonText(bool tuning) const
+{
+    if (!tuning) { return QStringLiteral("TUNE"); }
+    return m_model && m_model->transmitModel().tunePulsing() ? QStringLiteral("PULSING...")
+                                                             : QStringLiteral("TUNING...");
+}
+
 void TxApplet::syncDesktopKeyState()
 {
     if (!m_model || !m_model->moxController()) { return; }
@@ -1333,7 +1350,7 @@ void TxApplet::syncDesktopKeyState()
         const QSignalBlocker tuneBlock(s->tuneButton());
         s->moxButton()->setChecked(moxOn);
         s->tuneButton()->setChecked(tuning);
-        s->tuneButton()->setText(tuning ? QStringLiteral("TUNING...") : QStringLiteral("TUNE"));
+        s->tuneButton()->setText(tuneButtonText(tuning));
     }
 }
 
@@ -4047,9 +4064,7 @@ void TxApplet::wireKeyingSection(TxKeyingSection* s)
             QSignalBlocker b(s->tuneButton());
             m_updatingFromModel = true;
             s->tuneButton()->setChecked(isManual);
-            s->tuneButton()->setText(isManual
-                ? QStringLiteral("TUNING...")
-                : QStringLiteral("TUNE"));
+            s->tuneButton()->setText(tuneButtonText(isManual));
             m_updatingFromModel = false;
         });
     }

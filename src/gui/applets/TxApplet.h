@@ -649,6 +649,7 @@ private:
     void wireControls();  // called after buildUI() — attaches signals/slots
     void syncPsaFromFacade();
     void syncRemoteIndicators();
+    QString tuneButtonText(bool tuning) const;
     // Fix wave GUI-I7: put back PS-A's tooltip under the facade's reason.
     void removePsaFacadeReason();
     // K.2: slot called when SliceModel::dspModeChanged fires (via RadioModel).

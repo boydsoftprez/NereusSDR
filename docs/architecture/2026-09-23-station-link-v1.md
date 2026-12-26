@@ -1176,6 +1176,14 @@ declares it with `hfAuto`, on a Core with that port open, is sent
 (section 9). The station does not declare it; the desktop's remote window
 does.
 
+**`pulsedTune` 1** (pulsed TUNE): the client shows and sets the Core's
+pulsed TUNE option, and shows when TUNE is pulsing. A peer at agreed minor 11
+that declares it is sent `pulsedTuneVersion` (section 6.3) and `transmit`'s
+`pulsedTune`, `pulsedTuneRate`, `pulsedTuneOnPercent`, `pulsedTuneRampMs` and
+`tunePulsing` (section 7.1). A peer that does not sees exactly the wire it
+was built for; its TUNE still pulses when the Core's option is on. The
+station does not declare it; the desktop's remote window does.
+
 **`roundtable` 1** (Roundtable plan Task 11): the client shows the Core's
 Roundtable. A peer at agreed minor 11 that declares it, on a Core that runs
 Roundtable, is sent `stationRoundtableVersion` (section 6.3), the
@@ -1402,6 +1410,7 @@ table.
 | `powerLimitsVersion` | 1 |
 | `waveNodeUsbVersion` | 1 |
 | `hfAutoControlVersion` | 1 |
+| `pulsedTuneVersion` | 1 |
 
 <!-- /surface -->
 
@@ -2701,6 +2710,14 @@ after the last entry before it when that is absent) and before
 client. With no entry a window shows the buttons disabled with "Update the
 Core to control its tuner.".
 
+**Pulsed TUNE.** A client at agreed minor 11 that declared `pulsedTune` 1 is
+sent `pulsedTuneVersion`, an `i64`, 1, after `hfAutoControlVersion` (or after
+the last entry before it when that is absent) and before `coreBuildInfo`. At
+1 the Core pulses TUNE when `transmit`'s `pulsedTune` is on and takes that
+client's writes of the four settings. With no entry a window shows them
+disabled with "This Core cannot pulse TUNE for this app. Update the Core to
+use it.".
+
 **The display codec.** A client at agreed minor 11 that declared
 `displayCodec` 2 is sent `displayCodecVersion`, an `i64`, 2, while media is
 available and the Core's `RemoteDisplayCodecV2` setting is on, after
@@ -2782,6 +2799,7 @@ available on a Core that is not itself a remote client;
 Core that can read USB meters;
 `hfAutoControlVersion` only beside `hfAutoVersion`, for a paired peer that
 declared `hfAutoControl`;
+`pulsedTuneVersion` only for a peer that declared `pulsedTune`;
 `displayCodecVersion` only for a peer that declared `displayCodec` 2 while
 media is available and the Core's `RemoteDisplayCodecV2` setting is on;
 `stationRoundtableVersion` only for a peer that declared `roundtable` on a
@@ -3008,7 +3026,8 @@ older window sees only the values it was built for.
 | 132 | `powerLimitsVersion` | `i64` |
 | 133 | `waveNodeUsbVersion` | `i64` |
 | 134 | `hfAutoControlVersion` | `i64` |
-| 135 | `coreBuildInfo` | `utf8` |
+| 135 | `pulsedTuneVersion` | `i64` |
+| 136 | `coreBuildInfo` | `utf8` |
 
 <!-- /surface -->
 
@@ -3764,7 +3783,7 @@ resume below 250 ms remains independent of warning presentation.
 | 23 | `rx2AutoAttUndoDelayMs` | `i64` | bidirectional |  |
 | 24 | `rx2PreampMode` | `i64` | bidirectional |  |
 
-**TransmitModel** (122 properties)
+**TransmitModel** (127 properties)
 
 | Ordinal | Property | Wire kind | Direction | Enum values |
 | --- | --- | --- | --- | --- |
@@ -3890,6 +3909,11 @@ resume below 250 ms remains independent of warning presentation.
 | 119 | `cwQskUnavailableReason` | `utf8` | outbound |  |
 | 120 | `limitPowerByBandJson` | `utf8` | outbound |  |
 | 121 | `limitTunePowerByBandJson` | `utf8` | outbound |  |
+| 122 | `pulsedTune` | `bool` | bidirectional |  |
+| 123 | `pulsedTuneRate` | `i64` | bidirectional |  |
+| 124 | `pulsedTuneOnPercent` | `i64` | bidirectional |  |
+| 125 | `pulsedTuneRampMs` | `i64` | bidirectional |  |
+| 126 | `tunePulsing` | `bool` | outbound |  |
 
 **TransmitState** (57 properties)
 
@@ -4754,6 +4778,21 @@ Notes on the keys:
   whose sliders stop at 90 and 99, a limit at or above the slider's top is no
   limit. Sent only to a peer that declared `powerLimits` 1; it sets them with
   `setPowerLimit` (section 9).
+- **Pulsed TUNE** (`pulsedTune` `bool`, `pulsedTuneRate`,
+  `pulsedTuneOnPercent` and `pulsedTuneRampMs` `i64`, bidirectional;
+  `tunePulsing` `bool`, outbound; after `limitTunePowerByBandJson`). With
+  `pulsedTune` on, TUNE sends pulses instead of a steady carrier, at the same
+  tune power and by the same key and stop: `pulsedTuneRate` pulses per second
+  (1 to 50, default 10), each `pulsedTuneOnPercent` percent of its period at
+  full power (1 to 99, default 25), with a ramp of `pulsedTuneRampMs` before
+  and after it (1 to 100 ms, default 9). When 1000 / rate is less than
+  1000 / rate x percent / 100 + 2 x ramp the pulse does not fit and TUNE sends
+  a steady carrier; an app shows which it is. The Core reads the four when
+  TUNE goes on, so a change waits for the next TUNE. A PA gain calibration is
+  always steady. A value outside its range is refused, as other transmit
+  settings are. `tunePulsing` is true while the TUNE on now is pulsing. Sent
+  only to a peer that declared `pulsedTune` 1; a write from another is
+  answered "Update this app to change pulsed TUNE on this Core.".
 - **Whose each slice is** (iPhone app plan Task 73; the several-devices
   design, rulings 5.1 to 5.6). With several devices on one Core every
   slice has an owner: the device that made it, the device that adopted it

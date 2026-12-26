@@ -15,6 +15,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25: The TUNE button's TUNE pulses with the Core's pulsed TUNE on.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-26: CW transmit, remote CW (R-CW-48, R-CW-49): the window's
 //               CWX applet sends, stops and keys through the Core's CWX
 //               sender, a Core without remoteCwVersion sends nothing, and
@@ -950,16 +952,20 @@ private slots:
         QCOMPARE(keys2.size(), 2 * RemoteTransmitClient::kCopies);
         QVERIFY(sentAsCopies(keys2));
 
-        // TUNE: the Core's TUNE, on and off.
+        // TUNE: the Core's TUNE, on and off, pulsed as the Core is set.
+        h.station.transmitModel().setPulsedTune(true);
         window.tune->click();
         QTRY_VERIFY(h.station.isTune());
         QTRY_VERIFY(coreMox->isMox());
         QCOMPARE(h.station.keyedBy().deviceId, device);
         QTRY_VERIFY(window.tune->isChecked());
         QTRY_VERIFY(h.remote.transmitModel().isTune());
+        QVERIFY(h.station.transmitModel().tunePulsing());
+        QTRY_COMPARE(window.tune->text(), QStringLiteral("PULSING..."));
         window.tune->click();
         QTRY_VERIFY(!h.station.isTune());
         QTRY_VERIFY(!coreMox->isMox());
+        QTRY_COMPARE(window.tune->text(), QStringLiteral("TUNE"));
         const QList<QJsonObject> tunes = commandsOf(h.stationLink, QStringLiteral("tx.tune"));
         QCOMPARE(tunes.size(), 2 * RemoteTransmitClient::kCopies);
         QVERIFY(sentAsCopies(tunes));
