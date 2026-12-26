@@ -486,6 +486,9 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(connection.state(),
                                   ConnectionState::Disconnected, 3000);
         statusTimer.stop();
+        // The radio was started, so it is stopped: it is free for the next try.
+        QTRY_COMPARE(fake.stopCount(), 1);
+        QCOMPARE(fake.lastHighPriorityFlags() & 3, 0);
         QCOMPARE(connectFailedSpy.count(), 1);
         QCOMPARE(connectFailedSpy.at(0).at(0).value<ConnectFailure>(),
                  ConnectFailure::Timeout);

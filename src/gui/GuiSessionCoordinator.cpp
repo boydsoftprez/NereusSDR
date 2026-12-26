@@ -11,7 +11,8 @@
 //              (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-12-26 - Every Local window looks for its Protocol 2 radio again after a
 //              lost link, not only one with Remote Access on, and a retry
-//              connects only to a radio that answered since the loss.
+//              connects only to a radio that answered since the loss. It
+//              says it is waiting while a try is under way too.
 //              J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 #include "core/cat/CatService.h"
 #include "gui/GuiSessionCoordinator.h"
@@ -43,7 +44,6 @@ GuiSessionCoordinator::GuiSessionCoordinator(QObject* parent) : QObject(parent)
     connect(&m_hostedDiscoveryRetry, &QTimer::timeout, this, [this] {
         if (m_hostedStartupPending && !m_quitPrepared && m_window && radioRecoveryRuns()) {
             RadioDiscovery* const discovery = m_window->radioModel()->discovery();
-            m_answeredRadios.clear();
             // Ask at its last address too: a broadcast may not reach a radio
             // that was typed in or is on another network.
             if (!m_lostRadio.address.isNull()) {
@@ -354,6 +354,11 @@ void GuiSessionCoordinator::installDesktopStation()
             m_answeredRadios.insert(radio.macAddress, radio);
         }
     };
+    // Cleared as a scan begins, not as a pause ends: the pause may end in the
+    // middle of a scan, which reports each radio only once.
+    connect(model->discovery(), &RadioDiscovery::discoveryStarted, this, [this, generation] {
+        if (generation == m_generation) { m_answeredRadios.clear(); }
+    });
     connect(model->discovery(), &RadioDiscovery::radioDiscovered, this, answered);
     connect(model->discovery(), &RadioDiscovery::radioUpdated, this, answered);
     refreshStationRadios();
@@ -419,7 +424,10 @@ void GuiSessionCoordinator::finishHostedDiscovery(quint64 generation)
         m_hostedDiscoveryRetry.start();
         return;
     }
-    if (model->stationOnAirRefusal(nullptr)) { return; }
+    if (model->stationOnAirRefusal(nullptr)) {
+        m_hostedDiscoveryRetry.start();
+        return;
+    }
     RadioInfo radio = choice.radio;
     const HPSDRModel override = m_stationRadios->overrideFor(radio.macAddress);
     if (override != HPSDRModel::FIRST) { radio.modelOverride = override; }
@@ -427,6 +435,10 @@ void GuiSessionCoordinator::finishHostedDiscovery(quint64 generation)
     m_hostedDiscoveryRetry.stop();
     m_stationRadios->setTarget(radio.macAddress);
     m_stationRadios->setCurrent(radio);
+    if (!m_lostRadio.macAddress.isEmpty()) {
+        // setCurrent() cleared it, but this try may fail too.
+        m_stationRadios->setWaiting(tr("The Core is reconnecting to its radio."));
+    }
     connectHostedRadio(radio);
 }
 

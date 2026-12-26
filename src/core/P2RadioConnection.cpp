@@ -40,6 +40,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - A connect that times out stops the radio it started.
+//                J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-26 - Every send looks for a stop of the whole program first
 //                (noteSending), so none goes out keyed after one.
 //                J.J. Boyd (KG4VCF),
@@ -5488,7 +5491,6 @@ void P2RadioConnection::onConnectTimeout()
     // TX-IQ, heartbeat, and reconnect timers, close the socket, and clear
     // m_running. m_intentionalDisconnect is set so any straggling datagrams
     // drained later are dropped without re-arming the state machine.
-    m_running = false;
     m_intentionalDisconnect = true;
     m_linkLossLatched = true;
     ++m_connectionGeneration;
@@ -5500,7 +5502,17 @@ void P2RadioConnection::onConnectTimeout()
     if (m_p2HeartbeatTimer) { m_p2HeartbeatTimer->stop(); }
     if (m_reconnectTimer) { m_reconnectTimer->stop(); }
     if (m_establishedSilenceTimer) { m_establishedSilenceTimer->stop(); }
-    if (m_socket) { m_socket->close(); }
+    // The start may have reached a radio whose data does not reach us. Left
+    // running it answers every scan as in use, so our next try would leave it
+    // alone. Stopped as disconnect() does.
+    m_running = false;
+    if (m_socket && !m_radioInfo.address.isNull()) {
+        QThread::msleep(kStopQuiesceMs);
+        sendCmdHighPriority();
+        m_socket->flush();
+        QThread::msleep(kStopDrainMs);
+        m_socket->close();
+    }
     setState(ConnectionState::Disconnected);
 
     emit connectFailed(ConnectFailure::Timeout,

@@ -25,6 +25,9 @@ public:
     void setRadioName(const QString& name);
     QString radioName() const noexcept { return m_radioName; }
 
+    // The text without a radio name; empty means "Click to connect".
+    void setPlaceholder(const QString& text);
+
     bool isConnectedAppearance() const noexcept { return !m_radioName.isEmpty(); }
 
     // Second row: "ANAN-G2 · v27". Either part may be empty; the middle dot
@@ -49,6 +52,7 @@ private:
     void updateElision();
 
     QString  m_radioName;
+    QString  m_placeholder;
     QLabel*  m_label{nullptr};
     QString  m_hardwareLine;
     QLabel*  m_hardwareLabel{nullptr};

@@ -310,7 +310,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
   it again, and VOX is off until you turn it back on. **Cancel retry** in
   **Connections**, **Radio > Disconnect** or connecting to something else ends
   the wait. A radio that another program is using is left alone until it is
-  free. The title bar says **Waiting for radio** meanwhile. If the lost link
+  free. A try that fails is followed by the next one until the radio is back.
+  The title bar and the bottom bar say **Waiting for radio** meanwhile. If the lost link
   opened **Connections** and you have not used it, it closes again when the
   radio is back. A Protocol 1 radio already came back by itself; VOX is now off
   there too, and the radio's own PTT needs a new press.

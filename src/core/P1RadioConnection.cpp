@@ -17,6 +17,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - A connect that times out stops the radio it started.
+//                J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-26 - Every send looks for a stop of the whole program first
 //                (noteSending), so none goes out keyed after one.
 //                J.J. Boyd (KG4VCF),
@@ -5717,6 +5720,9 @@ void P1RadioConnection::onConnectTimeout()
     stopEp2Sender();  // joined before the socket closes
     drainEp2BytesSent();  // its last frames reach the upload readout
     if (m_reconnectTimer) { m_reconnectTimer->stop(); }
+    // The start may have reached a radio whose data does not reach us; left
+    // running it is in use for our next try.
+    if (!m_radioInfo.address.isNull()) { sendMetisStop(); }
     if (m_socket) { m_socket->close(); }
     setState(ConnectionState::Disconnected);
 

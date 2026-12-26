@@ -24,6 +24,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QLabel>
 #include <QPointer>
 #include <QTemporaryDir>
 #include <QUrl>
@@ -56,6 +57,7 @@
 #include "gui/GuiSessionCoordinator.h"
 #include "gui/MainWindow.h"
 #include "gui/SetupDialog.h"
+#include "gui/TitleBar.h"
 #include "gui/setup/RemoteStationPage.h"
 #include "gui/RemoteConnectionController.h"
 #include "gui/SpectrumWidget.h"
@@ -138,9 +140,25 @@ struct PlainP2Window {
         return true;
     }
 
+    // What a scan would hear now: the radio says "in use" while a client runs it.
+    RadioInfo asHeard() const
+    {
+        RadioInfo radio = info;
+        radio.inUse = fake.hasClient() && (fake.lastHighPriorityFlags() & 1) != 0;
+        return radio;
+    }
+
+    // The radio answers scans but sends no data, and a try begins.
+    bool startsFailingTry()
+    {
+        scanHears({asHeard()});
+        return QTest::qWaitFor([this] { return model->connection() && asHeard().inUse; }, 5000);
+    }
+
     // One finished scan that heard `heard`.
     void scanHears(const QList<RadioInfo>& heard)
     {
+        emit model->discovery()->discoveryStarted();
         for (const RadioInfo& radio : heard) {
             model->discovery()->injectLastSeenForTest(radio.macAddress, radio, 0);
             emit model->discovery()->radioUpdated(radio);
@@ -611,6 +629,98 @@ private slots:
         QVERIFY(!rig.model->connection());
         QCOMPARE(rig.model->connectionState(), ConnectionState::Disconnected);
         QCOMPARE(rig.fake.totalEgressDatagrams(), sent);
+    }
+
+    // A radio that answers scans but sends no data fails a try. The next one
+    // follows, until the radio works again, and the window says so throughout.
+    void plainWindowTriesAgainAfterFailedTries()
+    {
+        PlainP2Window rig;
+        QVERIFY(rig.open());
+        RadioModel* const model = rig.model;
+        QTRY_VERIFY_WITH_TIMEOUT(model->isConnected(), 15000);
+        auto* const title = rig.sessions.window()->findChild<ConnectionSegment*>();
+        auto* const station = rig.sessions.window()->findChild<QLabel*>(QStringLiteral("StationBlock_Label"));
+        QVERIFY(title && station);
+        const QString waits = QStringLiteral("Waiting for radio");
+        const auto saysItWaits = [&] {
+            return !model->stationRadioWaiting().isEmpty() && title->remoteStatusText() == waits
+                && station->toolTip() == waits;
+        };
+        rig.fake.stopIngress();
+        QTRY_VERIFY_WITH_TIMEOUT(model->isRadioLinkDown() && !model->connection(), 8000);
+        QTRY_VERIFY(saysItWaits());
+        model->configureP2TransportForTest(rig.fake.outboundPortBase(), rig.fake.inputRolePortBase(),
+                                           600, 1000);
+        for (int failed = 0; failed < 2; ++failed) {
+            QVERIFY(rig.startsFailingTry());
+            QVERIFY(saysItWaits());
+            QTRY_VERIFY_WITH_TIMEOUT(!model->connection(), 8000);
+            QVERIFY(model->isRadioLinkDown());
+            QVERIFY(saysItWaits());
+            // Our own try does not leave the radio in use.
+            QTRY_VERIFY(!rig.asHeard().inUse);
+        }
+        model->configureP2TransportForTest(rig.fake.outboundPortBase(), rig.fake.inputRolePortBase(),
+                                           5000, 1000);
+        rig.fake.resumeIngress();
+        rig.scanHears({rig.asHeard()});
+        QTRY_VERIFY_WITH_TIMEOUT(model->isConnected(), 15000);
+        QVERIFY(!model->isRadioLinkDown());
+        QVERIFY(!model->mox());
+        QTRY_VERIFY(title->remoteStatusText() != waits && station->toolTip() != waits);
+        model->disconnectFromRadio();
+    }
+
+    void plainWindowStopsTryingDuringAFailingTry_data()
+    {
+        QTest::addColumn<bool>("tryUnderWay");
+        QTest::newRow("while a try is connecting") << true;
+        QTest::newRow("between two tries") << false;
+    }
+
+    // Disconnect and Cancel retry both end in disconnectFromRadio.
+    void plainWindowStopsTryingDuringAFailingTry()
+    {
+        QFETCH(bool, tryUnderWay);
+        PlainP2Window rig;
+        QVERIFY(rig.open());
+        QTRY_VERIFY_WITH_TIMEOUT(rig.model->isConnected(), 15000);
+        rig.fake.stopIngress();
+        QTRY_VERIFY_WITH_TIMEOUT(rig.model->isRadioLinkDown() && !rig.model->connection(), 8000);
+        rig.model->configureP2TransportForTest(rig.fake.outboundPortBase(), rig.fake.inputRolePortBase(),
+                                               600, 1000);
+        QVERIFY(rig.startsFailingTry());
+        if (!tryUnderWay) { QTRY_VERIFY_WITH_TIMEOUT(!rig.model->connection(), 8000); }
+        rig.model->disconnectFromRadio();
+        QVERIFY(!rig.model->isRadioLinkDown());
+        QVERIFY(rig.model->stationRadioWaiting().isEmpty());
+        QTest::qWait(800);   // past the end of that try
+        rig.fake.resumeIngress();
+        const int sent = rig.fake.totalEgressDatagrams();
+        rig.scanHears({rig.asHeard()});
+        QTest::qWait(300);
+        QVERIFY(!rig.model->connection());
+        QCOMPARE(rig.fake.totalEgressDatagrams(), sent);
+    }
+
+    // The pause ends while another scan already runs: what that scan heard counts.
+    void plainWindowTakesAnAnswerFromAScanItJoins()
+    {
+        PlainP2Window rig;
+        QVERIFY(rig.open());
+        QTRY_VERIFY_WITH_TIMEOUT(rig.model->isConnected(), 15000);
+        rig.fake.stopIngress();
+        QTRY_VERIFY_WITH_TIMEOUT(rig.model->isRadioLinkDown() && !rig.model->connection(), 8000);
+        rig.fake.resumeIngress();
+        RadioDiscovery* const discovery = rig.model->discovery();
+        emit discovery->discoveryStarted();
+        emit discovery->radioUpdated(rig.info);
+        QTest::qWait(5300);   // the pause is 5 s
+        QVERIFY(!rig.model->connection());
+        emit discovery->discoveryFinished();
+        QTRY_VERIFY_WITH_TIMEOUT(rig.model->isConnected(), 15000);
+        rig.model->disconnectFromRadio();
     }
 
     // A connect the operator asked for that never came up is not a lost link.
@@ -1318,6 +1428,9 @@ int main(int argc, char** argv)
            QStringLiteral("plainWindowLooksOnlyForItsOwnFreeRadio"),
            QStringLiteral("plainWindowComesBackToARadioSavedByAddress"),
            QStringLiteral("plainWindowStopsLookingWhenTheOperatorDoes"),
+           QStringLiteral("plainWindowTriesAgainAfterFailedTries"),
+           QStringLiteral("plainWindowStopsTryingDuringAFailingTry"),
+           QStringLiteral("plainWindowTakesAnAnswerFromAScanItJoins"),
            QStringLiteral("plainWindowDoesNotRetryAConnectionThatNeverCameUp")}},
          {QStringLiteral("replacement"),
           {QStringLiteral("localWindowOwnsTheRotorAndARemoteWindowNever"),
