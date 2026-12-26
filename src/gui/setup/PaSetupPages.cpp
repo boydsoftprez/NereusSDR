@@ -14,6 +14,9 @@
 //   2026-12-25 - PA gain calibration: one Esc stops the run with a profile
 //                 rail open too. J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
+//   2026-12-25 - PA Values takes the radio's readings through an EventBacklog,
+//                 not one posted event per status packet. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - PA gain calibration: Esc stops the run from any window.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - Max W and Use Max say where the power limits are.
@@ -261,6 +264,7 @@
 #include "core/AppSettings.h"
 #include "core/BoardCapabilities.h"
 #include "core/CalibrationController.h"
+#include "core/EventBacklog.h"
 #include "core/HardwareProfile.h"
 #include "core/HpsdrModel.h"
 #include "core/PaCalProfile.h"
@@ -2787,16 +2791,25 @@ PaValuesPage::PaValuesPage(RadioModel* model, QWidget* parent)
         // anyway; this is just defensive against mid-page-life swaps).
         const HPSDRModel hpsdrModel = model->hardwareProfile().model;
 
-        connect(conn, &RadioConnection::paTelemetryUpdated, this,
-                [this, hpsdrModel](quint16 fwdRaw, quint16 revRaw,
-                                   quint16 /*exciterRaw*/, quint16 /*userAdc0*/,
-                                   quint16 /*userAdc1*/,   quint16 /*supply*/) {
-                    applyRawAdc(hpsdrModel, fwdRaw, revRaw,
-                                this->model()->rawForwardPowerWatts(fwdRaw));
+        // About 1 s of the status frames a keyed radio sends, one per ms.
+        constexpr std::size_t kStatusFramesHeld = 1024;
+        struct RawPower { quint16 fwdRaw{0}, revRaw{0}; };
+        const auto readings = makeEventBacklog<RawPower>(
+                this, kStatusFramesHeld, [this, hpsdrModel](const RawPower& raw) {
+                    applyRawAdc(hpsdrModel, raw.fwdRaw, raw.revRaw,
+                                this->model()->rawForwardPowerWatts(raw.fwdRaw));
                 });
+        connect(conn, &RadioConnection::paTelemetryUpdated, this,
+                [readings](quint16 fwdRaw, quint16 revRaw,
+                           quint16 /*exciterRaw*/, quint16 /*userAdc0*/,
+                           quint16 /*userAdc1*/,   quint16 /*supply*/) {
+                    // Connection thread: takes no lock.
+                    readings->push({fwdRaw, revRaw});
+                }, Qt::DirectConnection);
 
-        connect(conn, &RadioConnection::adcOverflow, this,
-                [this](int adc) {
+        constexpr std::size_t kOverflowsHeld = 256;
+        const auto overflows = makeEventBacklog<int>(
+                this, kOverflowsHeld, [this](int adc) {
                     if (m_adcOverloadLabel) {
                         m_adcOverloadLabel->setValue(
                             QStringLiteral("Yes (ADC %1)").arg(adc));
@@ -2810,6 +2823,11 @@ PaValuesPage::PaValuesPage(RadioModel* model, QWidget* parent)
                         }
                     });
                 });
+        connect(conn, &RadioConnection::adcOverflow, this,
+                [overflows](int adc) {
+                    // Connection thread: takes no lock.
+                    overflows->push(adc);
+                }, Qt::DirectConnection);
     }
 
     // R-R3-32 / R-R3-46 (parity Task 6): in a remote window the power,

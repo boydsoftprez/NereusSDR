@@ -8810,6 +8810,13 @@ nereus_add_test(tst_tci_multislice_surface)
 # iq_start:0 was fed consecutive blocks from unrelated DDCs under one header.
 nereus_add_test(tst_legacy_iq_tap_is_stream_zero)
 
+# 2026-12-25: a held main thread collects a bounded number of posted events.
+nereus_add_test(tst_event_backlog)
+nereus_add_test(tst_radio_status_backlog)
+target_compile_definitions(tst_radio_status_backlog PRIVATE NEREUS_BUILD_TESTS)
+nereus_add_test(tst_radio_ptt_stall)
+target_compile_definitions(tst_radio_ptt_stall PRIVATE NEREUS_BUILD_TESTS)
+
 # Bench report 2026-07-30: TUNE with PureSignal active blanked the whole bottom
 # bar for six seconds. QStatusBar::showMessage hides every non-permanent widget
 # while a message is up, and MainWindow::buildStatusBar adds the entire bar as

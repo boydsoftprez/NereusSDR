@@ -8,6 +8,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - Waterfall ticks waiting for a held window stop at about 2 s
+//                 of rows. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-12-25 - A wheel turn on a flag's digit goes on when the flag has slid
 //                out from under the pointer (VfoWidget::continueDigitTurn).
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -839,6 +842,7 @@
 #include "gui/RemoteDisplayPresenter.h"
 
 #include <tuple>
+#include "core/EventBacklog.h"
 #include "core/session/media/SpectrumEndpoint.h"
 #include "SpectrumOverlayMenu.h"
 #include "core/StationRotorController.h"  // rotor control plan Task 8: noRotorReason
@@ -1194,7 +1198,12 @@ SpectrumWidget::SpectrumWidget(QWidget* parent)
     // Queued connection (default for cross-thread): tick fires on the
     // ticker thread, slot runs on the main thread when the event loop
     // is free.  See WaterfallTicker.h for the cadence-isolation rationale.
-    connect(m_waterfallTicker, &WaterfallTicker::tick, this, [this]() {
+    // 2026-12-25: through a FrameBacklog. Each tick is still its own event, in
+    // its place among the frames; after a stall longer than about 2 s the
+    // waterfall has a gap instead of replaying all of it.
+    struct Tick {};
+    const auto ticks = makeFrameBacklog<Tick>(this, WaterfallTicker::kMaxTicksHeld,
+                                              [this](const Tick&) {
         if (m_waterfallTickerPausedForTest) {
             return;
         }
@@ -1207,6 +1216,9 @@ SpectrumWidget::SpectrumWidget(QWidget* parent)
         }
         onWaterfallTick();
     }, Qt::QueuedConnection);
+    connect(m_waterfallTicker, &WaterfallTicker::tick, this,
+            [ticks, ticker = m_waterfallTicker]() { ticks->push({}, ticker->ticksHeld()); },
+            Qt::DirectConnection);
     m_remoteRowSteadyClock.start();
     // Read once: a remote pan's row clock trace (diagnostics only).
     m_traceRemoteRows = qEnvironmentVariableIntValue("NEREUS_TRACE_REMOTE_ROWS") == 1;

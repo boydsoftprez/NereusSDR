@@ -615,9 +615,10 @@ void PanClarityRegistry::bindLocal(const QString& id, SliceModel* slice, FFTEngi
     entry->remote = false; entry->engine = engine; entry->available = true;
     const RecipientToken token{entry->token.instance, ++entry->token.revision};
     const QWeakPointer<Entry> weak(entry); const QPointer<FFTEngine> guard(engine);
-    // Feed FFT bins to Clarity (auto-queued: spectrum thread → main).
+    // Feed FFT bins to Clarity (queued: spectrum thread → main; about 2 s
+    // of them at most, 2026-12-25).
     // Parity Task 18: Clarity reads the stream of the pan it tunes.
-    entry->fftConnection = connect(engine, &FFTEngine::fftReady, this,
+    entry->fftConnection = engine->connectDbmFrames(this,
         [this, id, weak, guard, token](int, const QVector<float>& bins) {
         auto live = weak.toStrongRef();
         if (!live || !current(id, live) || !live->requestedEnabled || keyedNow() || !live->available || !guard || live->engine != guard
