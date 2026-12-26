@@ -191,6 +191,9 @@ the time of writing nobody had tried them on the equipment they are meant for:
   any forward power reading into the gain table, so it could leave the table
   wrong. If you ever ticked it, check your table. **Reset Defaults** brings
   back the factory values. Thanks to Joe Torrey (WD5Y).
+- **Fixed:** the **POWER** reading on the transmit panel could stop short of
+  the real power, for example a few watts high with no power out. It now
+  settles on the radio's own number.
 - In a wide window, the **Use Max** heading on that page sits over its boxes.
   The line that said PureSignal can re-tune the gain table is gone, because it
   never does.
@@ -307,6 +310,10 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - A **slider you cannot use** has a gray handle, like other grayed out
   controls. It looked the same as a live one.
 - A **drop-down you cannot use** is gray too, everywhere in the app.
+- **Fixed:** text that was cut off or ran under something else: the peak
+  percentages in the **AM Mod Monitor**, the name of a panel in a top or
+  bottom strip, and the link speeds beside the profile badge at the top of a
+  narrow window.
 - **Fixed:** a panel docked in the workspace could resize its neighbors and
   scramble their meters. Thanks to Joe Torrey (WD5Y).
 - **Fixed:** a signal just above S9 could read **S9+0**. It now reads **S9**.
