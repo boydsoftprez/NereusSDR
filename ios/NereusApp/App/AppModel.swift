@@ -214,6 +214,16 @@ final class AppModel: ObservableObject {
             }
             return range.map { SetupDescription.Range(minimum: $0.min, maximum: $0.max, step: $0.step) }
         }
+        // NR1's and ANF's Gain and Leak, in the desktop's units.
+        dispatcher.catalogueScale = { [weak catalogFeed = main.catalogFeed] property in
+            let slots = catalogFeed?.catalog?.noiseReduction?.slots ?? [:]
+            for controls in slots.values {
+                for control in controls where control.property == property {
+                    if case .slider(let slider) = control.kind { return slider.scale }
+                }
+            }
+            return nil
+        }
         // What Spectrum Defaults' Size and Hz/bin Target show while Sizing
         // has another control in charge (description 28).
         dispatcher.runningFftSize = { [weak core = main.coreDisplay] in core?.runningFftSize }

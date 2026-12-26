@@ -1429,6 +1429,9 @@ struct ModesTabBindingTests {
         let modes = model.main.modes
         await station.deliver(.delta(Self.anfValues))
         #expect(await settle { modes.anfSettingsReason == nil && modes.nrValues["anfTaps"] != nil })
+        // Setup counts Gain and Leak in the same units.
+        let scales = ["anfGain", "anfLeakage", "power"].map { model.setupControls.catalogueScale?($0) }
+        #expect(scales == [0.000001, 0.001, nil])
         let controls = try #require(modes.noiseReduction?[NnrSettingsSection.anfSlot])
         #expect(controls.map(\.property) == ["anfTaps", "anfDelay", "anfGain", "anfLeakage", "anfPosition"])
         modes.setNrControl(controls[0], 256)
