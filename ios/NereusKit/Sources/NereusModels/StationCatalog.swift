@@ -192,12 +192,18 @@ public struct StationCatalog: Equatable, Sendable {
         /// depends on hardware the radio cannot report (the Hermes Lite 2's
         /// audio add-on board); nil otherwise.
         public let radioMicNote: String?
+        /// Whether the radio has output pins that can key an amplifier; nil
+        /// from a Core that does not say.
+        public let outputPins: Bool?
+        /// The watt meter correction each band starts with on this radio, by
+        /// the band's name (`160m`); nil from a Core that does not say.
+        public let wattMeterStartingValues: [String: Double]?
 
         enum CodingKeys: String, CodingKey {
             case model, productLabel, maxSlices, attenuator, preampItems, rxAntennas, txAntennas, rxOnlyInputs
             case sampleRates, pureSignal, paRatingW, micJack, transmit, rx1Preamp, rx1PreampReason, relays
             case rx2Attenuator, rx2PreampItems, rx2AttenuatorReason
-            case radioMic, radioMicNote
+            case radioMic, radioMicNote, outputPins, wattMeterStartingValues
         }
 
         public init(from decoder: any Decoder) throws {
@@ -227,6 +233,9 @@ public struct StationCatalog: Equatable, Sendable {
             rx2AttenuatorReason = StationCatalog.later(String.self, in: container, forKey: .rx2AttenuatorReason)
             radioMic = StationCatalog.later(Bool.self, in: container, forKey: .radioMic)
             radioMicNote = StationCatalog.later(String.self, in: container, forKey: .radioMicNote)
+            outputPins = StationCatalog.later(Bool.self, in: container, forKey: .outputPins)
+            wattMeterStartingValues = StationCatalog.later([String: Double].self, in: container,
+                                                           forKey: .wattMeterStartingValues)
         }
     }
 

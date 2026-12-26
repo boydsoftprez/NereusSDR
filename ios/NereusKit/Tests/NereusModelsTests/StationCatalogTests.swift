@@ -294,7 +294,8 @@ import Testing
     /// relays, RX2's own input control (Level Cal 2) and the radio's mic
     /// input (the radio codec lane).
     static let laterBoardMembers = ["transmit", "rx1Preamp", "rx1PreampReason", "relays", "rx2Attenuator",
-                                    "rx2PreampItems", "rx2AttenuatorReason", "radioMic", "radioMicNote"]
+                                    "rx2PreampItems", "rx2AttenuatorReason", "radioMic", "radioMicNote",
+                                    "outputPins", "wattMeterStartingValues"]
 
     /// A catalogue from a Core before the Display description, the
     /// noise-reduction controls and the board's transmit ranges and relays
@@ -329,6 +330,7 @@ import Testing
             #expect(read.board.rx2Attenuator == nil && read.board.rx2PreampItems == nil
                 && read.board.rx2AttenuatorReason == nil, "\(fixture)")
             #expect(read.board.radioMic == nil && read.board.radioMicNote == nil, "\(fixture)")
+            #expect(read.board.outputPins == nil && read.board.wattMeterStartingValues == nil, "\(fixture)")
             #expect(read.modes == noDisplay.modes && read.board.rxAntennas == noDisplay.board.rxAntennas, "\(fixture)")
         }
     }
@@ -540,6 +542,8 @@ import Testing
             out["radioMic"] = radioMic
             out["radioMicNote"] = board.radioMicNote as Any? ?? NSNull()
         }
+        if let outputPins = board.outputPins { out["outputPins"] = outputPins }
+        if let starting = board.wattMeterStartingValues { out["wattMeterStartingValues"] = starting }
         if let relays = board.relays {
             out["relays"] = ["rxOutOnTx": relays.rxOutOnTx, "ext1OutOnTx": relays.ext1OutOnTx as Any? ?? NSNull(),
                              "ext2OutOnTx": relays.ext2OutOnTx as Any? ?? NSNull(),
