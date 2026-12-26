@@ -14,7 +14,7 @@ and the ones it links to.
 
 A window connected to a Core that has not been updated grays out the new
 settings it cannot use there, such as ANF tuning, the CW peak filter's type,
-bandwidth and gain, watt meter correction, PA gain calibration, power limits
+bandwidth and gain, watt meter correction, PA gain calibration, power limits,
 the HF-Auto buttons, **AMP** and DX outputs that follow the band.
 
 ## Check the SWL tab if equipment is wired to the output pins
@@ -25,6 +25,8 @@ amplifier or a filter is wired to these pins, check the ticks on the SWL tab
 before you use it.** On a Hermes Lite 2 with the **N2ADR** filter on, the
 board's broadcast filter (pin 7) now comes on for shortwave reception. See
 [the SWL tab](../manual/17-hardware-antennas-calibration.md#check-the-swl-tab-before-you-use-wired-equipment).
+While you transmit, the transmit pins, the amp pin boxes, the DX output
+choice and the reset buttons are now grayed out.
 
 ## Check your VAX transmit level
 
@@ -74,7 +76,11 @@ limited power, and your saved values are kept.
 
 The page can now
 [calibrate PA gain into a dummy load](../manual/17-hardware-antennas-calibration.md#calibrate-pa-gain-into-a-dummy-load).
-It transmits by itself, so read that section before you press **Start**.
+It transmits by itself, so read that section before you press **Start**. It
+never goes above 100 W, so a radio rated for 200 W is calibrated up to 100 W
+only. Take
+an automatic tuner out of line first, or turn off HF-Auto's **Follow my
+transmit frequency**.
 
 ## Check a foot switch on a serial port
 
@@ -92,6 +98,9 @@ All of these start off.
 - **Power limits.** Right-click the **RF Power** or **Tune Pwr** slider to cap
   the power on each band. See
   [power limits](../manual/05-transmit.md#limit-the-power-on-each-band).
+  TUNE and 2-Tone on **Use Fixed Drive** ignore them.
+  From a remote window or phone, changing a limit or the tune power needs
+  permission to transmit.
 - **Audio stage lights**, in the transmit panel's **⋯** menu, show each
   transmit audio stage while you talk.
 - **Keep this width** holds a panel docked at the top or bottom at its width.
@@ -99,16 +108,14 @@ All of these start off.
 - **HF-Auto buttons.** **Tools > HF-Auto…** can now work the tuner once you
   turn on **Allow control**. See
   [working the tuner](../manual/09-tools.md#work-the-tuner-from-nereussdr).
-
 - **AMP**, beside **TUNE**, lets the output pins you tick for an amplifier
   switch. It is grayed out, and changes nothing, until you tick one under
-  **Amp pins**. See
+  **Amp pins**. It also shows grayed before you connect and on a radio with no
+  output pins. See
   [AMP](../manual/17-hardware-antennas-calibration.md#switch-an-amplifier-with-amp).
 - **Anvelina PRO III: DX OUT 7 to 10 can follow the band.** They start as
   **Switch by hand**, as before. See
   [DX outputs](../manual/17-hardware-antennas-calibration.md#let-the-anvelinas-dx-outputs-follow-the-band).
-
-<!-- LAST PASS: pulsed tune -->
 - **TX Audio Check now plays your processed audio** through the monitor, even
   with **MON** off, so use headphones. It never keys the radio. Transmit is
   blocked while it runs, so what you are listening to cannot go on the air. If
@@ -116,6 +123,13 @@ All of these start off.
   keys. See
   [the check](../manual/09-tools.md#read-the-eq-spectrum-and-check-the-microphone-off-the-air).
 - **The CFC window can show your live transmit spectrum** behind both curves.
+- **Pulsed tune**, in **Setup > Transmit > Power**, makes **TUNE** send short
+  pulses instead of a steady carrier. TUNE stays steady when the
+  pulse does not fit or is too short to measure. With SWR protection on, it
+  also goes steady by itself when your radio's power readings cannot be
+  trusted. **SWR protection starts off**: **Enable Protection SWR >**
+  lights the warning, and the power drops only with **Reduce Pwr if protected**
+  ticked too. See [pulsed tune](../manual/05-transmit.md#pulsed-tune).
 
 ## After a slow spell on your computer
 
@@ -129,12 +143,19 @@ All of these start off.
 
 These arrive with the app's next TestFlight build and need an updated Core.
 
+- **ANF settings**: an **ANF** button beside the noise reduction settings on
+  the **Modes** tab, and **Setup > DSP > NR/ANF**.
+- **The CW peak filter's type, bandwidth and gain**, on the **Modes** tab
+  below **APF tune**.
+- **Watt Meter Correction by Band**, in **Setup > PA > Watt Meter**.
+- **FreeDV Reporter spots** on or off on the band, in
+  **Tools > Spot Hub > FreeDV**.
 - **Power limits**: a **Limit** row under **RF Power** and **Tune Pwr** on the
   TX panel, and both limits for every band in **Setup > Transmit > Power**.
 - **AMP** beside **TUNE** on the TX panel. The phone has no output pin page, so
   tick the pins in NereusSDR on a computer.
-
-<!-- LAST PASS: pulsed tune -->
+- **Pulsed tune** in **Setup > Transmit > Power**, in the Tune group. The
+  **TUNE** button reads **PULSING...** while it sends pulses.
 
 See [operating from an iPhone](../manual/07-iphone-operate.md#limit-the-power-on-each-band).
 
@@ -199,23 +220,26 @@ test.
   a radio, controller, deck or CAT program.
 - **Watt meter correction** has not been tried on a radio by us. The values
   are Yuri's (EU2AV).
+- **Power limits** have not been tried on a radio.
+- **Pulsed tune** has not been keyed into a dummy load or an antenna.
 - **AMP, the DX outputs that follow the band and the shortwave output pins**
   have not been tried on a radio or with an amplifier.
+- **TX Audio Check** has not been tried on a real radio or by ear. **The CFC
+  spectrum** has not been tried on a radio.
 - **The frozen window fix** has not been tried on a radio or with a real TCI
   program, and we could not reproduce the freeze itself. **The rule for old
   PTT presses** has not been tried on a radio.
-- **Power limits and AMP on the phone** have not been tried on a real phone or
-  radio.
-- **TX Audio Check** has not been tried on a real radio or by ear. **The CFC
-  spectrum** has not been tried on a radio.
 - **The HF-Auto buttons** have not been tried on a real tuner. Watch the
   tuner's own front panel.
+- **WaveNode over USB** has not been tried on a real meter, and its watts have
+  not been checked.
 - **The serial port foot switch** has been tried only on a test port, not with
   a real serial port or switch.
-- **Power limits** have not been tried on a radio.
 - **Waiting for a radio that is starting up**, and asking a typed-in radio
   what it is, have been tried only against a simulated radio, and not against
   a Protocol 2 one.
+- **The new controls on the iPhone and iPad** have not been tried on a real
+  phone or radio.
 - **macOS and Linux:** the new screens had been tried only on Windows.
 
 If transmit audio or power is not what you expect, see

@@ -1201,6 +1201,9 @@ void SetTXAPostGenPulseToneFreq(int channel, double freq);
 void SetTXAPostGenPulseTransition(int channel, double transtime);
 // 0 = I only, 1 = I and Q. third_party/wdsp/src/gen.c:988
 void SetTXAPostGenPulseIQout(int channel, int IQout);
+// The pulse that is on, or else the next one, stays on; phase and ramp kept.
+// A NereusSDR addition in third_party/wdsp/src/gen.c.
+void SetTXAPostGenPulseHold(int channel);
 
 // ---------------------------------------------------------------------------
 // TX PostGen (gen1) — Two-tone IMD test (gen.c)

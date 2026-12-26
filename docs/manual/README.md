@@ -126,3 +126,5 @@ receive state. Native phone and iPad simulator captures identify test data in
 their captions. The settings shown are examples, not recommended starting
 values. These figures come from separately recorded development builds. They
 do not establish a live radio walkthrough or release compatibility.
+
+<!-- RELEASE DAY: the version and upgrade guide at the top of this page change to 2026.12.3. -->

@@ -85,7 +85,7 @@ This rule has not been tried on a radio.
 
 The TX applet's **RF Power** slider sets transmit drive. **Tune Pwr** stores the transmit band's tune drive. TUNE and 2-Tone each have a selectable drive source; check that source before keying. Their numerical labels are relative drive values unless a supported PA profile is configured with **MAX watts @ 100%**. Do not read either slider as watts by default. Hardware-specific scales differ; Hermes Lite 2 uses fewer drive steps and displays its own dB values. The **Power** page can expose radio/PA limits and controls according to hardware and permissions. Use the station's verified output meter, not the slider number, to establish RF power. If the watts NereusSDR shows disagree with that meter on some bands, set [Watt Meter Correction by Band](17-hardware-antennas-calibration.md#correct-the-watt-meter-band-by-band).
 
-Before a first transmission, move RF and Tune drive to a conservative setting appropriate to the radio, amplifier, and load. Watch forward power and SWR meters during a brief authorized test. A meter with no reading can mean no transmit, a radio/PA without that telemetry, an unavailable feedback path, or an incorrect output route; it is not proof of zero RF. Keep the Tune setting conservative because TUNE produces a continuous single-tone carrier while active.
+Before a first transmission, move RF and Tune drive to a conservative setting appropriate to the radio, amplifier, and load. Watch forward power and SWR meters during a brief authorized test. A meter with no reading can mean no transmit, a radio/PA without that telemetry, an unavailable feedback path, or an incorrect output route; it is not proof of zero RF. Keep the Tune setting conservative because TUNE produces a continuous single-tone carrier while active, unless [Pulsed tune](#pulsed-tune) is on.
 
 For a PA-scaled watts workflow, use **File > Settings... > PA > PA Gain** only when a supported PA profile is offered. Follow that page's bands and gain controls, or [calibrate them into a dummy load](17-hardware-antennas-calibration.md#calibrate-pa-gain-into-a-dummy-load). **Max W** and **Use Max** there are grayed out and do not limit power; to cap power, set a [limit on each band](#limit-the-power-on-each-band). The profile's maximum-watts setting is what permits a drive control to be interpreted on that scale; it is not a power measurement by itself. The [hardware chapter](17-hardware-antennas-calibration.md) covers **Watt Meter**, **PA Values**, and calibration controls. If no supported profile is active, keep describing RF Power and Tune Pwr as drive and use an independent station meter for actual watts.
 
@@ -105,13 +105,15 @@ but the power sent stops at the mark, and the number shows what is sent. A
 new limit on the transmit band takes effect at once, on the air too.
 
 **File > Settings... > Transmit > Power** lists both limits for every band
-under **Power Limits**. In a remote window these are the Core's limits. A
-Core that has not been updated grays them out with the reason. There is no
+under **Power Limits**. In a remote window these are the Core's limits,
+and changing them, or the tune power, needs permission to transmit. A Core
+that has not been updated grays them out with the reason. There is no
 limit for a frequency outside the listed bands.
 
 Which limit applies to TUNE and 2-Tone follows their drive source. **Use
 Drive Slider** takes the RF Power limit, **Use Tune Slider** takes the Tune
-limit, and **Use Fixed Drive** takes neither. During a PA gain calibration
+limit, and **Use Fixed Drive** takes neither, so TUNE and 2-Tone on fixed
+drive ignore the limits. During a PA gain calibration
 the Tune limits cannot be set.
 
 ## Choose the TUNE drive source and transmit attenuation
@@ -151,6 +153,47 @@ PureSignal feedback indication during the controlled test. With automatic
 feedback attenuation active, a changing attenuation readback can be the
 controller's adjustment. If feedback worsens, unkey and inspect the path and
 policy; raising RF drive is not the remedy for a receiver attenuation problem.
+
+### Pulsed tune
+
+In **File > Settings... > Transmit > Power**, tick **Pulsed tune** in the
+**Tune** group, and **TUNE** sends short pulses instead of a steady carrier. It
+starts off. The power in each pulse is your tune power, under the Tune limit
+for the band, but the average is much lower, so an amplifier or a tuner stays
+cooler while you adjust it.
+
+Set **Pulses per second** (1 to 50, starts at 10), **On time** (1 to 99 %,
+starts at 25) and **Ramp** (1 to 100 ms, starts at 9). The line below says
+whether the pulse fits. If it does not fit, or the on time is too short for
+your radio to read the SWR, TUNE sends a steady carrier and the line says why.
+A change takes effect the next time you press **TUNE**.
+
+While TUNE sends pulses, the button reads **PULSING...**. The watts and SWR
+shown are those of the pulse; a wattmeter that shows average power reads much
+lower. PA Gain Calibration always uses a steady carrier. In a remote window the
+setting belongs to the Core, and an older Core grays it out and says to update
+it.
+
+**SWR protection starts off.** On the same page, **Enable Protection SWR >**
+lights the warning, and the power drops only with **Reduce Pwr if protected**
+ticked too. It acts on the pulses as it does on a steady carrier, though it may
+take a few pulses. If **Ignore when Tune Pwr <** is ticked, it does not act
+below that power.
+
+**TUNE can go steady by itself** so that SWR protection still sees a bad
+antenna. It does this only when protection is on and could act, and your
+radio's power readings are too slow or too smooth to show the pulses, or stop
+arriving. The button then reads **TUNING...**, and the next press of **TUNE**
+tries pulses again. With protection off, or at a power too low for it to act
+on, TUNE keeps pulsing.
+
+<!-- LAST PASS: tuner cycles -->
+A tuner that starts TUNE itself, such as a Tuner Genius XL, gets pulses too. A
+tuner that tunes on your carrier, such as an HF-Auto, sees the pulses. If your
+tuner cannot find a match on them, turn **Pulsed tune** off before you start
+it.
+
+Pulsed tune has not been keyed into a dummy load or an antenna.
 
 ## Configure and run a two-tone test
 
@@ -225,7 +268,7 @@ For a single-tone check, press **TUNE** instead of MOX. The button changes to **
 
 ## Configure the transmit protection readback
 
-Open **File > Settings... > Transmit > Power**. **Enable Protection SWR >** turns on the visual SWR warning threshold; **SWR Limit** sets that threshold. **Ignore when Tune Pwr <** and **Tune Pwr (W)** specify whether SWR protection is ignored below the selected Tune power. That option disables SWR protection during low-power Tune; use it only when that is the intended station policy. When protection trips while you transmit, it lowers the drive. **Reduce Pwr if protected** sends the lower drive at once; with it off, the lower drive takes effect at the next power change. Protection releases when you unkey, so the next key starts at full drive. An open antenna drops the key and shows **High SWR condition detected. Please check your antenna connection.** A microphone PTT or VOX key still held at that moment stays off until you release it; a CAT or TCI program, or a fresh key from another source, keys normally. Find and fix the antenna fault before keying again. These controls apply immediately and affect the Core's protection behavior, including from a remote desktop when the Core offers the setting.
+Open **File > Settings... > Transmit > Power**. SWR protection has two switches, and both start off. **Enable Protection SWR >** turns on the high SWR warning; **SWR Limit** sets its threshold. On its own it lights the warning and leaves the power where it is, unless you move a power control while still keyed. **Reduce Pwr if protected** makes the power drop when protection trips, so tick both if you want the radio protected. **Ignore when Tune Pwr <** and **Tune Pwr (W)** specify whether SWR protection is ignored below the selected Tune power. That option disables SWR protection during low-power Tune; use it only when that is the intended station policy. Protection releases when you unkey, so the next key starts at full drive. With **Enable Protection SWR >** ticked, an open antenna during a transmission other than TUNE drops the key (not on the ANAN-8000DLE) and shows **High SWR condition detected. Please check your antenna connection.** A microphone PTT or VOX key still held at that moment stays off until you release it; a CAT or TCI program, or a fresh key from another source, keys normally. Find and fix the antenna fault before keying again. These controls apply immediately and affect the Core's protection behavior, including from a remote desktop when the Core offers the setting.
 
 In the same **Power** page, **External TX Inhibit** contains **Update with TX Inhibit state** and **Reversed logic**. Enable monitoring when the connected radio's external inhibit input is wired and intended to control the TX gate. Reverse logic only when the hardware's asserted/deasserted levels require it. Confirm the resulting inhibit state in the TX readiness indication before keying. Do not mask an inhibit by changing logic as a troubleshooting guess.
 
@@ -286,11 +329,10 @@ link-loss event.
 
 Figure 4. The TX applet while receiving: **RF Power** (1), **Tune Pwr** (2), **TUNE** (3), **MOX** (4), monitor output and volume (5), processing (6), profile selector (7), and **TX BW** (8). Neither MOX nor TUNE is keyed in this capture. The displayed values are not recommended starting levels.
 
-**AMP**, beside **TUNE** on radios with output pins, lets the pins you ticked
-for an amplifier switch. It keys nothing. It is not in the capture above; see
+**AMP**, beside **TUNE**, lets the pins you ticked for an amplifier switch. It keys nothing. It is not in the capture above; see
 [Switch an amplifier with AMP](17-hardware-antennas-calibration.md#switch-an-amplifier-with-amp).
 
-<!-- LAST PASS: pulsed tune -->
+While [Pulsed tune](#pulsed-tune) sends pulses, **TUNE** reads **PULSING...**.
 
 **Show audio stage lights**, in the applet's **⋯** menu, adds a row of five
 lights under **LEV**, **EQ** and **CFC**: LEV, EQ, CFC, COMP and ALC. It is

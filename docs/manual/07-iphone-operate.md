@@ -182,15 +182,17 @@ The **TX panel** has **RF Power** and **Tune Pwr** sliders, in the radio's own u
 
 ### Limit the power on each band
 
-The **Limit** row under the two sliders is for the band you transmit on. Its **RF** and **Tune** buttons offer **Off**, **At the slider's place** and a list of numbers; a red mark on the slider shows the limit, and the number stops there. **Setup > Transmit > Power** lists both limits for every band, where you can pick or type one. A limit only lowers power, and every band starts with none. The limits belong to the Core, so they apply to every window and device. An older Core grays them out and says to update it. See [how limits work](05-transmit.md#limit-the-power-on-each-band).
+The **Limit** row under the two sliders is for the band you transmit on. Its **RF** and **Tune** buttons offer **Off**, **At the slider's place** and a list of numbers; a red mark on the slider shows the limit, and the number stops there. **Setup > Transmit > Power** lists both limits for every band, where you can pick or type one. A limit only lowers power, and every band starts with none. The limits belong to the Core, so they apply to every window and device, and changing them, or the tune power, needs permission to transmit. An older Core grays them out and says to update it. See [how limits work](05-transmit.md#limit-the-power-on-each-band).
 
 ### Switch your amplifier with AMP
 
 **AMP** sits beside **TUNE** on the TX panel. It lets the output pins ticked for an amplifier switch, or not, and turns amber while on. It keys nothing and is locked while the radio is on the air. You tick the pins in NereusSDR on a computer, under **Setup > Hardware Config > OC Outputs**; the phone has no page for them. Until a pin is ticked, or on an older Core, **AMP** is grayed out and says why. See [AMP on the desktop](17-hardware-antennas-calibration.md#switch-an-amplifier-with-amp).
 
-<!-- LAST PASS: pulsed tune -->
+### Pulsed tune
 
-Power limits and **AMP** need the app's next TestFlight build. Neither has been tried on a radio or on a real phone.
+The **Tune** group in **Setup > Transmit > Power** has the Core's **Pulsed tune** setting, with its pulses per second, on time and ramp, and says whether the pulse fits. While TUNE sends pulses, the button reads **PULSING...**. If the pulse does not fit, or its on time is too short for your radio to read the SWR, the line says so as the desktop's does, and TUNE sends a steady carrier. SWR protection and the other rules are the same as on the desktop: see [Pulsed tune](05-transmit.md#pulsed-tune).
+
+Power limits, **AMP** and pulsed tune need the app's next TestFlight build. None has been tried on a radio or on a real phone.
 
 The phone's voice source is selected under **Setup > Audio > On this phone > Microphone**. A Core may also describe source/monitor controls in Setup or its offered Tools pages; use those only when they are present and read their scope and gates. In this build the Modes **MON** indicator is not a freely switchable monitor route. The Core's transmit monitor is played on this phone when the Core sends it, through headphones only. Do not treat the source as a choice among desktop **PC**, **Radio**, or **Composite** inputs unless this Core explicitly describes that choice on the phone.
 
