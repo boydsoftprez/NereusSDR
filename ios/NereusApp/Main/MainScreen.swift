@@ -498,9 +498,8 @@ struct MainScreen: View {
                                      openDescribedPage(pageId)
                                  }, onOpen: { pan in
                                      app.phoneNavigation?.followDisplayPan(pan)
-                                 }, pttHold: pttHold)
+                                 }, pttHold: pttHold, underPanel: panelUp)
                     .environment(\.displayPeek, $displayPeek)
-                    .hiddenUnderPanel(panelUp)
                 }
             }
             // With the column, Display is its pill, never the drop sheet. Under PTT,
@@ -1713,7 +1712,7 @@ private struct DsrSaveLayer: View {
     }
 }
 
-private extension View {
+extension View {
     /// Hidden from VoiceOver while `hidden`, and otherwise just as it was.
     /// Plain `accessibilityHidden(false)` would bring back what a view inside
     /// hides for itself, such as the button column's reason label. On iOS 17,

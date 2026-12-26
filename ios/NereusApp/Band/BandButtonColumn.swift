@@ -415,6 +415,9 @@ struct BandButtonColumn: View {
     let onOpen: (PanIdentity) -> Void
     /// Where the PTT is held while keyed (``PttLatch``), for the note to keep clear of.
     var pttHold: PttLatchHold?
+    /// Whether an RX or TX panel is open over the band, which hides the buttons
+    /// from VoiceOver. An open menu is closed by the panel.
+    var underPanel = false
 
     /// The Core's words for the column's last refused request, shown for a moment.
     @State private var shownNote: String?
@@ -440,7 +443,7 @@ struct BandButtonColumn: View {
          openSetup: @escaping () -> Void,
          onSetupDefaults: @escaping (DisplayPillTab, PanIdentity) -> Void,
          onOpenPage: @escaping (String) -> Void, onOpen: @escaping (PanIdentity) -> Void,
-         pttHold: PttLatchHold? = nil) {
+         pttHold: PttLatchHold? = nil, underPanel: Bool = false) {
         self.pan = pan
         _open = open
         _folded = folded
@@ -458,6 +461,7 @@ struct BandButtonColumn: View {
         self.onOpenPage = onOpenPage
         self.onOpen = onOpen
         self.pttHold = pttHold
+        self.underPanel = underPanel
     }
 
     var body: some View {
@@ -644,8 +648,8 @@ struct BandButtonColumn: View {
                 HStack(alignment: .top, spacing: BandColumnLayout.gap) {
                     VStack(alignment: .leading, spacing: BandColumnLayout.gap) {
                         foldButton
-                        rxButton
-                        tnfButton
+                        rxButton(columns: columns)
+                        tnfButton(columns: columns)
                         // From src/gui/SpectrumOverlayPanel.cpp:500-535 ("BAND", "ANT", "Display", "VAX", "ATT"), in its order
                         menuButton("BAND", .band, id: "band")
                     }
@@ -659,8 +663,8 @@ struct BandButtonColumn: View {
             } else {
                 VStack(alignment: .leading, spacing: BandColumnLayout.gap) {
                     foldButton
-                    rxButton
-                    tnfButton
+                    rxButton(columns: columns)
+                    tnfButton(columns: columns)
                     // From src/gui/SpectrumOverlayPanel.cpp:500-535 ("BAND", "ANT", "Display", "VAX", "ATT"), in its order
                     menuButton("BAND", .band, id: "band")
                     menuButton("ANT", .antenna, id: "antenna")
@@ -674,18 +678,10 @@ struct BandButtonColumn: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(pan.title)
         .accessibilityIdentifier("bandColumn")
-        // Outside the element above, which is the buttons alone.
-        .overlay(alignment: .topLeading) {
-            if !folded {
-                reason(rxReason, row: 1, columns: columns)
-                reason(tnfReason, row: 2, columns: columns)
-            }
-        }
+        // Here and not around the whole view: there the group took in the reasons
+        // beside the buttons and read 292 points wide on a sideways phone.
+        .hiddenUnderPanel(underPanel)
     }
-
-    private var rxReason: String? { sheet.addSliceOnPanReason(radio: main.radioName) }
-
-    private var tnfReason: String? { sheet.canAddNotch ? nil : sheet.notchUnavailableReason }
 
     private var foldButton: some View {
         columnButton(folded ? Self.unfoldText : Self.foldText, id: "fold", lit: false) {
@@ -694,22 +690,28 @@ struct BandButtonColumn: View {
         .accessibilityLabel(folded ? "Show the buttons" : "Fold the buttons away")
     }
 
-    private var rxButton: some View {
-        // From src/gui/SpectrumOverlayPanel.cpp:474 ("+RX")
-        columnButton("+RX", id: "rx", lit: false, disabled: rxReason != nil) {
-            sheet.addSlice(on: pan)
+    private func rxButton(columns: Int) -> some View {
+        let rxReason = sheet.addSliceOnPanReason(radio: main.radioName)
+        return withReason(rxReason, columns: columns) {
+            // From src/gui/SpectrumOverlayPanel.cpp:474 ("+RX")
+            columnButton("+RX", id: "rx", lit: false, disabled: rxReason != nil) {
+                sheet.addSlice(on: pan)
+            }
+            .accessibilityLabel("Add a slice on this pan")
+            .accessibilityHint(rxReason ?? "")
         }
-        .accessibilityLabel("Add a slice on this pan")
-        .accessibilityHint(rxReason ?? "")
     }
 
-    private var tnfButton: some View {
-        // From src/gui/SpectrumOverlayPanel.cpp:489 ("+TNF")
-        columnButton("+TNF", id: "tnf", lit: false, disabled: tnfReason != nil) {
-            sheet.addNotch()
+    private func tnfButton(columns: Int) -> some View {
+        let tnfReason = sheet.canAddNotch ? nil : sheet.notchUnavailableReason
+        return withReason(tnfReason, columns: columns) {
+            // From src/gui/SpectrumOverlayPanel.cpp:489 ("+TNF")
+            columnButton("+TNF", id: "tnf", lit: false, disabled: tnfReason != nil) {
+                sheet.addNotch()
+            }
+            .accessibilityLabel("Add a notch in the active slice's passband")
+            .accessibilityHint(tnfReason ?? "")
         }
-        .accessibilityLabel("Add a notch in the active slice's passband")
-        .accessibilityHint(tnfReason ?? "")
     }
 
     /// Scrolls the open menu's button into view, where the column scrolls.
@@ -755,27 +757,28 @@ struct BandButtonColumn: View {
         .accessibilityIdentifier("bandColumn.\(id)")
     }
 
-    /// Why the button `row` places down is greyed, beside the whole column
-    /// (past the second column when there are two) and centred on the button.
-    @ViewBuilder
-    private func reason(_ reason: String?, row: Int, columns: Int) -> some View {
-        if let reason {
-            Text(reason)
-                .font(.system(size: 11))
-                .foregroundStyle(ChromeColours.textDim)
-                .lineLimit(2)
-                .minimumScaleFactor(0.8)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .workspacePanel(radius: WorkspacePalette.chipRadius)
-                .frame(width: Self.reasonWidth, height: BandColumnLayout.buttonHeight, alignment: .leading)
-                .offset(x: BandColumnLayout.columnWidth(columns: columns) - BandColumnLayout.padding + 6,
-                        y: BandColumnLayout.padding
-                            + CGFloat(row) * (BandColumnLayout.buttonHeight + BandColumnLayout.gap))
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-                .accessibilityIdentifier("bandColumnReason")
-        }
+    /// A greyed button with its reason beside the whole column (past the
+    /// second column when there are two), outside the column's frame so
+    /// the PTT keeps to the column.
+    private func withReason(_ reason: String?, columns: Int, @ViewBuilder button: () -> some View) -> some View {
+        button()
+            .overlay(alignment: .leading) {
+                if let reason {
+                    Text(reason)
+                        .font(.system(size: 11))
+                        .foregroundStyle(ChromeColours.textDim)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.8)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .workspacePanel(radius: WorkspacePalette.chipRadius)
+                        .frame(width: Self.reasonWidth, alignment: .leading)
+                        .offset(x: BandColumnLayout.columnWidth(columns: columns) - 2 * BandColumnLayout.padding + 6)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                        .accessibilityIdentifier("bandColumnReason")
+                }
+            }
     }
 
     /// The widest a greyed button's reason beside it runs.

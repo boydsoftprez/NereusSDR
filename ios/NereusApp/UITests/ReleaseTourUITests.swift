@@ -269,6 +269,11 @@ final class ReleaseTourUITests: XCTestCase {
         XCTAssertTrue(column.frame.insetBy(dx: -1, dy: -1).contains(buttons), "\(column.frame), its buttons \(buttons)")
         XCTAssertLessThan(column.frame.width, buttons.width + 10)
         shoot("band-button-column")
+        if !pad {
+            // Under an open panel VoiceOver no longer reaches the buttons.
+            txPanel(app)
+            XCTAssertTrue(app.buttons["bandColumn.band"].waitForNonExistence(timeout: 5))
+        }
     }
 
     @MainActor
