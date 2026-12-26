@@ -25,6 +25,9 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-26: requireNewMicPress: the radio's PTT held through a lost
+//               link keys only on a new press. J.J. Boyd (KG4VCF), with
+//               AI-assisted implementation via Anthropic Claude Code.
 //   2026-12-25: reportAudioCheckPress: a mic, CAT, TCI or CW key press the
 //               TX Audio Check refuses says why. The block is unchanged.
 //               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
@@ -261,6 +264,7 @@
 #include <algorithm>
 
 #include <cmath>
+#include <utility>
 
 namespace NereusSDR {
 
@@ -3362,6 +3366,15 @@ void MoxController::onMicPttFromRadio(bool pressed)
     // PTTMode.MIC from receive (console.cs:25526-25541), a release unkeys
     // only in PTTMode.MIC (console.cs:25589-25595), and neither does
     // anything during a manual key. Receiver and transmit gaps plan, Task 7.
+    // NereusSDR (2026-12-26): a PTT held through a lost link waits for its
+    // release, like one held through StopAllTx.
+    if (std::exchange(m_micNeedsNewPress, false) && pressed) {
+        m_micPtt = true;
+        m_stopAllTxWait |= kRefusedMic;
+        qCInfo(lcDsp) << "MoxController: the radio's PTT was held through the lost link;"
+                         " it keys again after it is released";
+        return;
+    }
     const bool pressEdge = pressed && !m_micPtt;
     m_micPtt = pressed;
     if (!pressed) {

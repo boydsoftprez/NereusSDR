@@ -328,8 +328,8 @@ An old saved per-computer Extended value is not the active Core policy.
 
 After any request, use the accepted check/selection and readiness state as the
 result. A reverted value or displayed refusal means the requested policy has
-not become operative. Reconnect and recheck before trying to key after a
-link-loss event.
+not become operative. After a link-loss event, wait until the radio is
+connected again and recheck before trying to key.
 
 ## TX applet control map
 

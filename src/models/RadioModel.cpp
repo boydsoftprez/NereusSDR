@@ -20,6 +20,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - A link rebuilt after a loss starts with VOX off, and the
+//                radio's own PTT needs a new press. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-26 - A PA gain calibration holds the amp pins off until the
 //                 radio is unkeyed (syncAmpHold). J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
@@ -25439,6 +25442,12 @@ void RadioModel::retireConnectionForRecovery()
     m_intentionalDisconnect = true;
     emit radioDisconnectRequested();
     teardownConnection();
+    if (m_radioLinkDown) {
+        // JJ, 2026-12-26: a rebuilt link starts with nothing armed. The radio's
+        // own PTT needs a new press, and VOX a new switch-on.
+        m_moxController->requireNewMicPress();
+        m_transmitModel.setVoxEnabled(false);
+    }
 }
 
 void RadioModel::wireReceiverManagerHardwarePushes()

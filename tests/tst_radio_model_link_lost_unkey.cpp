@@ -35,6 +35,9 @@
 //      The disconnect's save, made while still keyed, stores the RX value;
 //      a link loss saves nothing, and a disconnect after its unkey stores
 //      the RX value too.
+//  11. A rebuilt link starts with nothing armed: the radio's own PTT held
+//      since before the loss keys only when it is pressed again, and VOX is
+//      off until the operator turns it on.
 
 #include <QtTest/QtTest>
 #include <QCoreApplication>
@@ -451,6 +454,48 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(rig.model.mox(), 5000);
         QCOMPARE(rejected.count(), rejectedBefore);
         mox->setMox(false);
+        QTRY_VERIFY_WITH_TIMEOUT(rig.allOff(), 5000);
+    }
+
+    void aRebuiltLinkKeysOnlyOnANewPress_data()
+    {
+        QTest::addColumn<bool>("held");
+        QTest::newRow("PTT held through the loss") << true;
+        QTest::newRow("PTT up") << false;
+    }
+
+    void aRebuiltLinkKeysOnlyOnANewPress()
+    {
+        QFETCH(bool, held);
+        MockConnection rebuilt;  // outlives the rig, which holds it last
+        Rig rig;
+        MoxController* const mox = rig.model.moxController();
+        rig.model.transmitModel().setVoxEnabled(true);
+        mox->onMicPttFromRadio(held);
+        QTRY_COMPARE_WITH_TIMEOUT(rig.model.mox(), held, 5000);
+
+        rig.conn.setStateForTest(ConnectionState::LinkLost);
+        rig.model.onConnectionStateChangedForTest(ConnectionState::LinkLost);
+        QTRY_VERIFY_WITH_TIMEOUT(rig.allOff(), 5000);
+        rig.model.retireConnectionForRecovery();
+        pump();
+        QVERIFY(!rig.model.transmitModel().voxEnabled());
+        rig.model.injectConnectionForTest(&rebuilt);
+        rebuilt.setStateForTest(ConnectionState::Connected);
+        rig.model.onConnectionStateChangedForTest(ConnectionState::Connected);
+
+        // The radio repeats its PTT level in every status packet.
+        for (int i = 0; i < 3; ++i) {
+            mox->onMicPttFromRadio(held);
+            pump();
+            QVERIFY(!rig.model.mox());
+        }
+        mox->onMicPttFromRadio(false);
+        pump();
+        QVERIFY(!rig.model.mox());
+        mox->onMicPttFromRadio(true);
+        QTRY_VERIFY_WITH_TIMEOUT(rig.model.mox(), 5000);
+        mox->onMicPttFromRadio(false);
         QTRY_VERIFY_WITH_TIMEOUT(rig.allOff(), 5000);
     }
 

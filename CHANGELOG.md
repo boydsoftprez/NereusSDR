@@ -53,6 +53,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - **Waiting for a radio that is starting up**, and asking a typed-in radio
   what it is, have been tried only against a simulated radio, and not against
   a Protocol 2 one.
+- **Reconnecting by itself after a lost link** has been tried only against a
+  simulated radio, and not with a computer that sleeps or a pulled cable.
 - **The new controls on the iPhone and iPad** have not been tried on a real
   phone or radio.
 - **macOS and Linux:** the new screens had been tried only on Windows.
@@ -290,6 +292,14 @@ the time of writing nobody had tried them on the equipment they are meant for:
   keeps trying for 60 seconds and says it is waiting. It used to give up
   after one try. **Stop waiting**, **Disconnect** or connecting to something
   else ends it. Thanks to Joe Torrey (WD5Y).
+- **After a lost link, NereusSDR finds its Protocol 2 radio again and
+  reconnects by itself**, for example after the computer slept or a network
+  cable came loose. You used to have to connect again by hand. It always comes
+  back on receive: a key you still hold does nothing until you let go and press
+  it again, and VOX is off until you turn it back on. **Cancel retry** in
+  **Connections**, **Radio > Disconnect** or connecting to something else ends
+  the wait. A radio that another program is using is left alone until it is
+  free.
 - The radio lists show the **model you chose**, or the one the radio
   reports, instead of the name of its board. A radio you added by address
   and the same radio found on the network are one row, with your name and

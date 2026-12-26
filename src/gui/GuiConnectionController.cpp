@@ -25,6 +25,9 @@
 // 2026-12-25: A radio saved without ever answering is asked what it is before
 // it is connected to. Found by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF),
 // AI-assisted via Anthropic Claude Code.
+// 2026-12-26: The Connections window says when a lost radio is being looked
+// for, and Cancel retry ends that. J.J. Boyd (KG4VCF), AI-assisted via
+// Anthropic Claude Code.
 // 2026-12-25: A window started with --station for a Core that is not saved
 // connects with the command line's options. J.J. Boyd (KG4VCF), AI-assisted
 // via Anthropic Claude Code.
@@ -294,6 +297,8 @@ void GuiConnectionController::attachWindow(MainWindow* window)
     m_windowConnections.append(connect(model, &RadioModel::connectionStateChanged, this, update));
     m_windowConnections.append(connect(model, &RadioModel::infoChanged, this, update));
     m_windowConnections.append(connect(model, &RadioModel::stationLinkStateChanged, this, update));
+    m_windowConnections.append(connect(model, &RadioModel::stationRadioWaitingChanged, this, update));
+    m_windowConnections.append(connect(model, &RadioModel::radioLinkDownChanged, this, update));
     m_windowConnections.append(connect(window, &MainWindow::startupRadioWaitChanged, this, update));
     m_windowConnections.append(connect(window, &MainWindow::setupDialogCreated, this,
         [this, generation](SetupDialog* dialog) {
@@ -581,6 +586,9 @@ void GuiConnectionController::refresh()
             m_remoteControls->canDisconnect(), m_remoteControls->state() == ConnectionState::LinkLost);
     } else if (const QString waiting = window->startupRadioWaitText(); !waiting.isEmpty()) {
         m_selector->setCurrentConnection(waiting, {}, true, true);
+    } else if (model->isRadioLinkDown() && !model->stationRadioWaiting().isEmpty()) {
+        // The lost radio is being looked for: Cancel retry ends it.
+        m_selector->setCurrentConnection(model->stationRadioWaiting(), {}, true, true);
     } else {
         const bool active = model->connectionState() != ConnectionState::Disconnected;
         m_selector->setCurrentConnection(model->isConnected() ? tr("Connected using this computer's Core")

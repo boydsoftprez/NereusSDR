@@ -9680,13 +9680,13 @@ nereus_add_test(tst_core_target_store)
 nereus_add_test(tst_core_address_probe fakes/LoopbackTransport.cpp)
 nereus_add_test(tst_cores_setup_page fakes/LoopbackTransport.cpp)
 nereus_add_test(tst_station_startup_selection)
-nereus_add_test(tst_gui_session_coordinator fakes/P1FakeRadio.cpp)
+nereus_add_test(tst_gui_session_coordinator fakes/P1FakeRadio.cpp fakes/P2FakeRadio.cpp)
 target_compile_definitions(tst_gui_session_coordinator PRIVATE NEREUS_BUILD_TESTS)
 # 79 s by itself, nearly every case a window of its own, and past the 120 s
-# limit in a loaded run; three entries of the same binary (the limit is not
+# limit in a loaded run; four entries of the same binary (the limit is not
 # raised; groups in the test's main()).
 nereus_split_test(tst_gui_session_coordinator
-    ENV NEREUS_GUI_SESSION_COORDINATOR_GROUP GROUPS startup replacement)
+    ENV NEREUS_GUI_SESSION_COORDINATOR_GROUP GROUPS startup replacement lostradio)
 # The headless Core (nereusd) and the desktop Core serve the same things,
 # except for the differences the test lists with their reasons.
 nereus_add_test(tst_core_parity fakes/LoopbackTransport.cpp EXTRA_LABELS session)
