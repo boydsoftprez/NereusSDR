@@ -209,6 +209,7 @@ final class ReleaseTourUITests: XCTestCase {
         XCTAssertFalse(app.buttons["txTunePowerLimit"].isEnabled)
         XCTAssertTrue(app.buttons["txRfPowerLimit"].isEnabled)
         XCTAssertTrue(says(app, "PA gain calibration is running."))
+        ampReasonIsBesideTheLimits(app)
         shoot("tx-panel-limits-calibrating")
         show(item(app, "txAmpPinsReason"), app, "why AMP is grayed out")
         XCTAssertFalse(app.buttons["txAmpPins"].isEnabled)
@@ -273,6 +274,7 @@ final class ReleaseTourUITests: XCTestCase {
         show(app.buttons["txRfPowerLimit"], app, "the RF Power limit")
         XCTAssertFalse(app.buttons["txRfPowerLimit"].isEnabled)
         XCTAssertTrue(says(app, "This Core cannot set power limits for this app."))
+        ampReasonIsBesideTheLimits(app)
         shoot("tx-panel-limits-older-core")
         XCTAssertFalse(app.buttons["txAmpPins"].isEnabled)
         show(item(app, "txAmpPinsReason"), app, "why AMP is grayed out")
@@ -492,6 +494,24 @@ final class ReleaseTourUITests: XCTestCase {
         }
         XCTFail("could not bring \(name) into view")
         shoot("could-not-show-" + name.replacingOccurrences(of: " ", with: "-"))
+    }
+
+    /// Why AMP is grayed out shows with the limits on the screen, before any
+    /// more scrolling, and above the panel's next group.
+    @MainActor
+    private func ampReasonIsBesideTheLimits(_ app: XCUIApplication) {
+        let reason = item(app, "txAmpPinsReason")
+        guard reason.exists else {
+            XCTFail("AMP is grayed out with no reason in the panel")
+            return
+        }
+        let limit = app.buttons["txRfPowerLimit"].frame
+        XCTAssertGreaterThan(reason.frame.minY, limit.maxY)
+        XCTAssertTrue(reason.isHittable, "AMP's reason is off the screen at \(reason.frame)")
+        let next = item(app, "txCwSpeed")
+        if next.exists {
+            XCTAssertLessThan(reason.frame.maxY, next.frame.minY, "AMP's reason is below the CW controls")
+        }
     }
 
     @MainActor

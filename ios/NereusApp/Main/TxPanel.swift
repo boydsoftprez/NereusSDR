@@ -158,6 +158,14 @@ struct TxPanel: View {
                 note("PS-A: " + reason)
                     .accessibilityIdentifier("txPsaReason")
             }
+            // Beside the keys' other reasons, so it is found without a scroll.
+            // While the radio is on the air AMP's wait stands with the notes
+            // below instead: a line here would move the controls under it at
+            // each key.
+            if transmit.permitted, let reason = transmit.ampPinsBlocked {
+                note("AMP: " + reason)
+                    .accessibilityIdentifier("txAmpPinsReason")
+            }
             if transmit.inCw {
                 // CW (R-CW-50): the operator's keyer controls, as the
                 // desktop's CW page; greyed with the update note on a Core
@@ -232,7 +240,7 @@ struct TxPanel: View {
                     note("AMP: " + about)
                         .accessibilityIdentifier("txAmpPinsAbout")
                 }
-                if let reason = amp.reason {
+                if transmit.ampPinsBlocked == nil, let reason = amp.reason {
                     note("AMP: " + reason)
                         .accessibilityIdentifier("txAmpPinsReason")
                 }
