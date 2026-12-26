@@ -18505,6 +18505,7 @@ void MainWindow::buildStatusBar()
     }
 
     registerChromeBarItems(*m_chromeBar, bar);
+    m_chromeBarWidget->installEventFilter(this);
     refreshBandStackNumber();
 
     // registerChromeBarItems just measured w.rxDashRow's raw sizeHint(),
@@ -21669,6 +21670,15 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event)
         // propagation. Retain the baseline, but follow the actual row/font
         // minima when the connected Core adds its third banner line.
         bar->setMinimumHeight(std::max(46, bar->minimumSizeHint().height()));
+    }
+    // An item of the bottom bar has a new width (the look's own fonts, a
+    // longer reading): fold for the widths the layout is about to use, or it
+    // squeezes the RX row and draws its words over each other.
+    if (watched == m_chromeBarWidget && event->type() == QEvent::LayoutRequest && m_chromeBar
+        && m_rxDashboard && !m_shuttingDown) {
+        m_chromeBar->remeasure(m_rxDashboard);
+        m_chromeBar->setNaturalWidth(m_rxDashboard, m_rxDashboard->residualWidth());
+        m_chromeBar->relayout(m_chromeBarWidget->width());
     }
 
     if (!m_shuttingDown
@@ -24953,7 +24963,7 @@ void MainWindow::setStartupRadioWaitText(const QString& text)
     if (m_startupWaitToast) { m_startupWaitToast->close(); }
     if (m_titleBar) {
         m_titleBar->connectionSegment()->setStartupWaitText(
-            text.isEmpty() ? QString() : tr("Waiting for the radio"));
+            text.isEmpty() ? QString() : tr("Waiting for radio"));
     }
     if (!text.isEmpty()) {
         m_startupWaitToast = showToast(text, ToastSeverity::Info, StatusToast::kUntilClosed);

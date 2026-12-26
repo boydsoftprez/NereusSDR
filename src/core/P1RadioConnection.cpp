@@ -295,6 +295,10 @@
 //   2026-10-26 - CW transmit early fix wave M1: why the HL2 store rule is
 //                applied per frame where mi0bot latches it. J.J. Boyd
 //                (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-26 - onReadyRead lets the calls posted to its thread run when
+//                it leaves datagrams waiting; on Windows returning was not
+//                enough. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                Claude Code.
 // =================================================================
 
 /*
@@ -4850,6 +4854,9 @@ void P1RadioConnection::onReadyRead()
             m_socket->receiveDatagram();
             ++drained;
         }
+        if (drained == kMaxEp6DatagramsPerRead && m_socket->hasPendingDatagrams()) {
+            letPostedCallsRunBeforeNextRead();
+        }
         return;
     }
 
@@ -4860,6 +4867,8 @@ void P1RadioConnection::onReadyRead()
     // arriving faster than this thread reads it kept the loop here, and
     // an unkey waited on the wire for seconds. The read notifier calls back
     // for the rest. A NereusSDR scheduling bound, not a Thetis value.
+    // On Windows returning alone does not let the queued setters run: see
+    // letPostedCallsRunBeforeNextRead, called below when datagrams are left.
     int datagramsRead = 0;
     // frameReceived is emitted once per read, after the loop, as P2 emits
     // it once per socket drain (P2RadioConnection::onReadyRead).
@@ -5018,6 +5027,9 @@ void P1RadioConnection::onReadyRead()
 
             parseEp6Frame(data);
         }
+    }
+    if (datagramsRead == kMaxEp6DatagramsPerRead && m_socket->hasPendingDatagrams()) {
+        letPostedCallsRunBeforeNextRead();
     }
     if (frameReceivedPending) {
         emit frameReceived();

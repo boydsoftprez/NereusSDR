@@ -2349,7 +2349,7 @@ QSlider* SpectrumOverlayPanel::addPillAvgTimeSlider(PillPage& page, const QStrin
     // A typed time is taken when it is finished (Enter, or leaving the
     // box), not digit by digit.
     box->setKeyboardTracking(false);
-    box->setStyleSheet(PillStyle::kNumberBox);
+    box->setStyleSheet(QLatin1String(PillStyle::kNumberBox) + Style::disabledSpinArrowRules());
 
     line->addWidget(slider, 1);
     line->addWidget(box);

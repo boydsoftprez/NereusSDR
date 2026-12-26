@@ -119,6 +119,8 @@ public:
     void runTransmitAction(const QString& id) override { ++anyCall; transmitActions.append(id); }
     QSet<QString> lit;      // transmit toggles that are on
     bool transmitPressTurnsOff(const QString& id) const override { return lit.contains(id); }
+    bool calibrating{false};
+    bool endCalibration() override { return std::exchange(calibrating, false); }
     void runCwMessage(const QString& id) override { ++anyCall; cwMessages.append(id); }
     void runVoiceMessage(const QString& id) override { ++anyCall; voiceMessages.append(id); }
     void setCwKeyDown(const QString& id, bool down) override { ++anyCall; cwKeys.append({id, down}); }
@@ -367,6 +369,29 @@ private slots:
         QCOMPARE(t().transmitActions, (QStringList{id, id}));
     }
 
+    // Ends a PA gain calibration, once, and keys nothing, held or not.
+    void old_aPressEndsACalibration_data()
+    {
+        QTest::addColumn<QString>("id");
+        for (const char* id : {"tx.mox", "tx.tune", "tx.twotone", "tx.hold", "voice.msg1", "msg.1"}) {
+            QTest::newRow(id) << QString::fromLatin1(id);
+        }
+    }
+    void old_aPressEndsACalibration()
+    {
+        QFETCH(QString, id);
+        bool old = true;
+        d().setOldPressCheck([&old] { return old; });
+        t().calibrating = true;
+        t().lit.insert(id);         // the calibration's own TUNE lights MOX and TUNE
+        d().press(id, kSpace);
+        QVERIFY(!t().calibrating);
+        old = false;
+        d().onOldHoldTimer();
+        d().release(id, kSpace);
+        QCOMPARE(t().anythingRan(), 0);
+    }
+
     void old_messagesDoNotStartAndTheRestRuns()
     {
         d().setOldPressCheck([] { return true; });
@@ -447,6 +472,47 @@ private slots:
         watch.onLoopWakes();
         pass(400);
         QVERIFY(watch.pressMayBeOld());
+    }
+
+    // The whole program stops while the loop sleeps, and a press from then
+    // wakes the loop. Whichever thread goes on first, it is an old one.
+    void watch_aStopWhileAsleepIsAHold_data()
+    {
+        QTest::addColumn<bool>("theBeatIsFirst");
+        QTest::newRow("this loop goes on first") << false;
+        QTest::newRow("the program's watch goes on first") << true;
+    }
+    void watch_aStopWhileAsleepIsAHold()
+    {
+        QFETCH(bool, theBeatIsFirst);
+        g_now = Clock::time_point{std::chrono::hours(1)};
+        ProgramStopWatch program(&testNow);
+        program.becomeThePrograms();
+        HeldLoopWatch watch(nullptr, &testNow);
+        const auto runs = [&](int beats) {
+            for (int i = 0; i < beats; ++i) {
+                watch.onLoopSleeps();
+                pass(50);
+                program.beat();
+                watch.onLoopWakes();
+                watch.onBeat();
+            }
+        };
+        runs(3);
+        QVERIFY(!watch.pressMayBeOld());
+        watch.onLoopSleeps();
+        pass(1500);
+        if (theBeatIsFirst) { program.beat(); pass(200); program.beat(); pass(200); program.beat(); }
+        watch.onLoopWakes();
+        QVERIFY(watch.pressMayBeOld());
+        program.beat();
+        QVERIFY(watch.pressMayBeOld());
+        watch.onBeat();
+        runs(1);
+        // Drivers and other threads still hand over what waited.
+        QCOMPARE(watch.pressMayBeOld(), !theBeatIsFirst);
+        runs(6);
+        QVERIFY(!watch.pressMayBeOld());
     }
 
     // On this thread's real event loop.

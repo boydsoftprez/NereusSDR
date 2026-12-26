@@ -415,6 +415,9 @@ struct BandButtonColumn: View {
     let onOpen: (PanIdentity) -> Void
     /// Where the PTT is held while keyed (``PttLatch``), for the note to keep clear of.
     var pttHold: PttLatchHold?
+    /// Whether an RX or TX panel is open over the band, which hides the buttons
+    /// from VoiceOver. An open menu is closed by the panel.
+    var underPanel = false
 
     /// The Core's words for the column's last refused request, shown for a moment.
     @State private var shownNote: String?
@@ -440,7 +443,7 @@ struct BandButtonColumn: View {
          openSetup: @escaping () -> Void,
          onSetupDefaults: @escaping (DisplayPillTab, PanIdentity) -> Void,
          onOpenPage: @escaping (String) -> Void, onOpen: @escaping (PanIdentity) -> Void,
-         pttHold: PttLatchHold? = nil) {
+         pttHold: PttLatchHold? = nil, underPanel: Bool = false) {
         self.pan = pan
         _open = open
         _folded = folded
@@ -458,6 +461,7 @@ struct BandButtonColumn: View {
         self.onOpenPage = onOpenPage
         self.onOpen = onOpen
         self.pttHold = pttHold
+        self.underPanel = underPanel
     }
 
     var body: some View {
@@ -674,6 +678,9 @@ struct BandButtonColumn: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(pan.title)
         .accessibilityIdentifier("bandColumn")
+        // Here and not around the whole view: there the group took in the reasons
+        // beside the buttons and read 292 points wide on a sideways phone.
+        .hiddenUnderPanel(underPanel)
     }
 
     private var foldButton: some View {

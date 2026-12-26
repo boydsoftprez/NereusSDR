@@ -45,6 +45,7 @@
 #include "core/MoxController.h"
 #include "core/OcMatrix.h"
 #include "core/PaProfileManager.h"
+#include "core/StepAttenuatorController.h"
 #include "core/TxChannel.h"
 #include "core/accessories/AlexAntennaFacade.h"
 #include "core/accessories/PennyLaneController.h"
@@ -980,6 +981,139 @@ private slots:
         for (QWidget* w : closing) { QTRY_VERIFY(w->isEnabled()); }
         box->click();
         QVERIFY(!b.model.ocMatrix().ampPin(OcMatrix::PinGroup::Hf, 1, true));
+    }
+
+    // So do the DX output choice and the hand switches, in either choice.
+    // The names stay open.
+    void theDxOutputsWaitForACalibration()
+    {
+        for (const bool followsBand : {false, true}) {
+            Bench b;
+            b.loadPaProfiles();
+            HardwarePage page(&b.model);
+            page.onCurrentRadioChanged(anvelina());
+            auto* tab = page.findChild<OcOutputsTab*>();
+            (followsBand ? tab->dxFollowBandForTest() : tab->dxByHandForTest())->click();
+            QList<QWidget*> closing{tab->dxByHandForTest(), tab->dxFollowBandForTest()};
+            QList<QWidget*> switches{resetButton(page, QStringLiteral("All on")),
+                                     resetButton(page, QStringLiteral("All off"))};
+            for (int out = 7; out <= 10; ++out) { switches << tab->dxCheckboxForTest(out); }
+            for (QWidget* w : closing) { QVERIFY(w->isEnabled()); }
+            for (QWidget* w : switches) { QCOMPARE(w->isEnabled(), !followsBand); }
+            QCOMPARE(b.model.requestStartPaGainCalibration({Band::Band40m}), QString());
+            for (QWidget* w : closing + switches) {
+                QVERIFY(!w->isEnabled());
+                QCOMPARE(w->toolTip(), kTicksHeld);
+            }
+            QVERIFY(tab->dxNameFieldForTest(7)->isEnabled());
+            b.model.requestPaGainCalibrationStop();
+            for (QWidget* w : closing) { QTRY_VERIFY(w->isEnabled()); }
+            for (QWidget* w : switches) {
+                QTRY_COMPARE(w->isEnabled(), !followsBand);
+                QVERIFY(w->toolTip() != kTicksHeld);
+            }
+        }
+    }
+
+    // An output on by hand with an amp tick is off at the radio meanwhile.
+    // Its box keeps the choice, and the page says why, here and in a remote
+    // window. Without such an output the page says nothing more.
+    void thePageSaysWhenACalibrationHoldsAHandSwitchedOutputOff()
+    {
+        const auto noteOf = [](OcOutputsTab* tab) {
+            for (QLabel* label : tab->findChildren<QLabel*>()) {
+                if (label->text() == kTicksHeld) { return !label->isHidden(); }
+            }
+            return false;
+        };
+        for (const bool ticked : {true, false}) {
+            StepAttenuatorController att;   // a Core with it takes the DX outputs
+            Session s(m_securityDir.path(), this, /*coreUsesProcessSettings=*/true);
+            s.core.model.setStepAttController(&att);
+            s.core.loadPaProfiles();
+            OcMatrix& oc = s.core.model.ocMatrixMutable();
+            oc.setDxFollowsBand(false);
+            for (const int out : {0, 1, 2, 3}) {
+                for (const bool tx : {false, true}) {
+                    oc.setAmpPin(OcMatrix::PinGroup::Hf, OcMatrix::kPinCount + out, tx,
+                                 ticked && out == 0);
+                }
+            }
+            AnvelinaDxOutputs& dx = s.core.model.anvelinaDxOutputsMutable();
+            dx.setAll(false);
+            dx.setOutputOn(7, true);
+            dx.setOutputOn(8, true);
+            QVERIFY(s.connectWithTransmit());
+            s.window.alexAntennaFacade()->setWindowAvailability(true, {});
+            HardwarePage here(&s.core.model);
+            here.onCurrentRadioChanged(anvelina());
+            HardwarePage there(&s.window);
+            auto* hereTab = here.findChild<OcOutputsTab*>();
+            auto* thereTab = there.findChild<OcOutputsTab*>();
+            // The window's own copies, as its reload timer reads them.
+            s.window.ocMatrixMutable().setMacAddress(kMac);
+            s.window.ocMatrixMutable().load();
+            s.window.anvelinaDxOutputsMutable().setMacAddress(kMac);
+            s.window.anvelinaDxOutputsMutable().load();
+            s.window.setConnectionStateForTest(ConnectionState::Connected);
+            QTRY_VERIFY2(thereTab->dxCheckboxForTest(7)->isEnabled(),
+                         qPrintable(thereTab->dxCheckboxForTest(7)->toolTip()));
+            QTRY_VERIFY(thereTab->dxCheckboxForTest(7)->isChecked());
+            QVERIFY(!noteOf(hereTab) && !noteOf(thereTab));
+            QCOMPARE(int(dx.wireByte()), 0x06);
+            QCOMPARE(s.core.model.requestStartPaGainCalibration({Band::Band40m}), QString());
+            QCOMPARE(int(dx.wireByte()), ticked ? 0x04 : 0x06);
+            QTRY_VERIFY(!thereTab->dxCheckboxForTest(7)->isEnabled());
+            for (OcOutputsTab* tab : {hereTab, thereTab}) {
+                QVERIFY(tab->dxCheckboxForTest(7)->isChecked());
+                QTRY_COMPARE(noteOf(tab), ticked);
+            }
+            s.core.model.requestPaGainCalibrationStop();
+            QTRY_COMPARE(int(dx.wireByte()), 0x06);
+            for (OcOutputsTab* tab : {hereTab, thereTab}) { QTRY_VERIFY(!noteOf(tab)); }
+        }
+    }
+
+    void aRemoteWindowsDxChangesWaitForACalibration()
+    {
+        Session s(m_securityDir.path(), this, /*coreUsesProcessSettings=*/true);
+        s.core.loadPaProfiles();
+        s.core.model.ocMatrixMutable().setDxFollowsBand(true);
+        QVERIFY(s.connectWithTransmit());
+        s.window.alexAntennaFacade()->setWindowAvailability(true, {});
+        HardwarePage page(&s.window);
+        auto* tab = page.findChild<OcOutputsTab*>();
+        QTRY_VERIFY(tab->dxByHandForTest()->isEnabled());
+        QCOMPARE(s.core.model.requestStartPaGainCalibration({Band::Band40m}), QString());
+        QTRY_VERIFY(!tab->dxByHandForTest()->isEnabled());
+        QCOMPARE(tab->dxByHandForTest()->toolTip(), kTicksHeld);
+        QVERIFY(!tab->dxCheckboxForTest(7)->isEnabled());
+
+        const QString choice = hw(QStringLiteral("oc/dx/followBand"));
+        const QString out7 = hw(QStringLiteral("oc/dx/out7/enabled"));
+        QSignalSpy refused(&s.window, &RadioModel::sliceAddRejected);
+        s.proxy.setValue(choice, QStringLiteral("False"));
+        QTRY_COMPARE(refused.count(), 1);
+        s.proxy.remove(choice);
+        QTRY_COMPARE(refused.count(), 2);
+        s.proxy.setValue(out7, QStringLiteral("True"));
+        QTRY_COMPARE(refused.count(), 3);
+        for (const QVariantList& one : refused) {
+            QCOMPARE(one.value(0).toString(), kTicksHeld);
+        }
+        s.proxy.setValue(hw(QStringLiteral("oc/dx/out7/label")), QStringLiteral("Linear"));
+        QTRY_COMPARE(s.core.model.anvelinaDxOutputs().label(7), QStringLiteral("Linear"));
+        QCOMPARE(refused.count(), 3);
+        QVERIFY(s.core.model.ocMatrix().dxFollowsBand());
+        QVERIFY(!s.core.model.anvelinaDxOutputs().outputOn(7));
+
+        s.core.model.requestPaGainCalibrationStop();
+        QTRY_VERIFY(tab->dxByHandForTest()->isEnabled());
+        QTRY_VERIFY(!s.core.model.ocMatrix().ampHeldOff());
+        s.proxy.setValue(choice, QStringLiteral("False"));
+        QTRY_VERIFY(!s.core.model.ocMatrix().dxFollowsBand());
+        s.proxy.setValue(out7, QStringLiteral("True"));
+        QTRY_VERIFY(s.core.model.anvelinaDxOutputs().outputOn(7));
     }
 
     // The machine with the radio refuses it, also from a window that does

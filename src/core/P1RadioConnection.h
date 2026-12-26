@@ -1042,7 +1042,8 @@ private:
     // arrive per 2 ms, so 16 keeps up with the stream while letting a queued
     // call or a due timer run between batches. Datagrams left behind are
     // read on the next call: each receiveDatagram() re-arms the socket's
-    // read notifier, which fires again while any are pending. A NereusSDR
+    // read notifier, which fires again while any are pending. On Windows the
+    // queued calls also need letPostedCallsRunBeforeNextRead. A NereusSDR
     // scheduling bound, not a Thetis value: Thetis reads on a thread of its
     // own (networkproto1.c MetisReadThreadMainLoop) and sends from another,
     // so it has no such loop.

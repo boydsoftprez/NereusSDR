@@ -3106,6 +3106,12 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     // held behind another's filter. Recompute at once rather than at the
     // next slice or band change.
     connect(&m_ocMatrix, &OcMatrix::changed, this, &RadioModel::syncOutputAmp);
+    // A table read again during a hold can bring a new amp tick.
+    connect(&m_ocMatrix, &OcMatrix::changed, this, [this]() {
+        if (m_ocMatrix.ampHeldOff()) {
+            m_anvelinaDxOutputs.setHeld(true, m_ocMatrix.dxAmpBits());
+        }
+    });
     connect(&m_pennyLaneController, &PennyLaneController::extCtrlEnabledChanged,
             this, &RadioModel::syncOutputPinsOff);
     connect(this, &RadioModel::infoChanged, this, &RadioModel::syncOutputAmp);
@@ -8901,11 +8907,18 @@ void RadioModel::syncOutputAmp()
 
 // NereusSDR-original. A calibration keys TUNE into a dummy load, so an
 // amplifier must not be switched in. Any doubt keeps the pins off.
+void RadioModel::holdAmpPins(bool held)
+{
+    // The hand switches first: AMP and the pages follow the matrix.
+    m_anvelinaDxOutputs.setHeld(held, m_ocMatrix.dxAmpBits());
+    m_ocMatrix.setAmpHeldOff(held);
+}
+
 void RadioModel::syncAmpHold()
 {
     const quint64 check = ++m_ampHoldCheck;
     if (m_paGainCalService && m_paGainCalService->holdsTuneSettings()) {
-        m_ocMatrix.setAmpHeldOff(true);
+        holdAmpPins(true);
         return;
     }
     if (!m_ocMatrix.ampHeldOff()) {
@@ -8928,7 +8941,7 @@ void RadioModel::syncAmpHold()
         return;
     }
     if (m_connection == nullptr) {
-        m_ocMatrix.setAmpHeldOff(false);
+        holdAmpPins(false);
         return;
     }
     // The connection reads the table on its own thread and gets the unkey
@@ -8944,7 +8957,7 @@ void RadioModel::syncAmpHold()
                 syncAmpHold();
                 return;
             }
-            m_ocMatrix.setAmpHeldOff(false);
+            holdAmpPins(false);
         }, Qt::QueuedConnection);
     }, Qt::QueuedConnection);
 }
@@ -29907,8 +29920,12 @@ void RadioModel::wireRadioStatusForwards(LevelBacklog::Clock pttClock)
         // loss of the link ends it.
         MoxController* const mox = m_moxController;
         const auto micPtt = makeLevelBacklog(mox, kStatusFramesHeld, kOldPressLimit,
-                                             [mox](bool pressed) {
+                                             [mox](bool pressed, bool, bool pressAlreadyOver) {
+            const QPointer<MoxController> alive(mox);
             mox->onMicPttFromRadio(pressed);
+            if (alive && pressAlreadyOver) {
+                mox->onPressAlreadyOver(&MoxController::onMicPttFromRadio);
+            }
         }, Qt::QueuedConnection, pttClock);
         connect(m_connection, &RadioConnection::micPttFromRadio, mox,
                 [micPtt](bool pressed) {
@@ -29959,6 +29976,11 @@ void RadioModel::checkVoxFreshSound()
 {
     if (!m_txChannel || !m_moxController || !m_transmitModel.voxEnabled()) {
         m_voxFreshSoundTimer->stop();
+        return;
+    }
+    if (ProgramStopWatch::programCatchingUp()) {
+        // The whole program was stopped: the sound may be from then.
+        m_voxFreshSoundChecks = 0;
         return;
     }
     // The first 100 ms may still bring audio that was on its way here.
@@ -37421,6 +37443,8 @@ void RadioModel::wireCwSerialKey(std::unique_ptr<CwSerialKeyInput> input)
     if (m_moxController) {
         connect(reader, &CwSerialKeyInput::pttLineChanged,
                 m_moxController, &MoxController::onCwPtt);
+        connect(reader, &CwSerialKeyInput::pttPressAlreadyOver, m_moxController,
+                [mox = m_moxController]() { mox->onPressAlreadyOver(&MoxController::onCwPtt); });
     }
     connect(reader, &CwSerialKeyInput::paddleActivity, this, &RadioModel::noteCwKeyActivity);
     connect(reader, &CwSerialKeyInput::keyRefused, this, [this](const TxRefusal& refusal) {

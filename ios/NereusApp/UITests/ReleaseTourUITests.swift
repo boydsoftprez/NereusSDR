@@ -179,6 +179,10 @@ final class ReleaseTourUITests: XCTestCase {
 
         txPanel(app)
         let amp = app.buttons["txAmpPins"]
+        if pad {
+            // The right column shows the TX panel only once it is scrolled to.
+            show(amp, app, "AMP")
+        }
         XCTAssertTrue(amp.waitForExistence(timeout: 10) && amp.isEnabled)
         shoot("tx-panel-amp-off")
         amp.tap()
@@ -195,21 +199,27 @@ final class ReleaseTourUITests: XCTestCase {
         shoot("tx-panel-amp-note")
     }
 
-    /// While a PA gain calibration runs, the Tune limits wait; this radio
-    /// has no output pins for AMP either.
+    /// While a PA gain calibration runs on the computer at the Core, that
+    /// computer holds transmit: the keys wait, the Tune limits wait, and a
+    /// limit set here is refused in the Core's words.
     @MainActor
     func testTuneLimitDuringCalibration() throws {
         let app = launch("calibrating")
         txPanel(app)
+        holderIsBelowTheKeys(app)
+        shoot("tx-panel-calibrating-who-holds-transmit")
         show(app.buttons["txTunePowerLimit"], app, "the Tune limit")
         XCTAssertFalse(app.buttons["txTunePowerLimit"].isEnabled)
         XCTAssertTrue(app.buttons["txRfPowerLimit"].isEnabled)
         XCTAssertTrue(says(app, "PA gain calibration is running."))
+        for key in ["txTune", "txAmpPins", "txMox", "txTwoTone"] {
+            XCTAssertFalse(app.buttons[key].isEnabled, "\(key) looks usable while another device holds transmit")
+        }
+        // AMP says why itself: it is off until the calibration ends.
+        let amp = item(app, "txAmpPinsReason")
+        show(amp, app, "why AMP is grayed out")
+        XCTAssertEqual(amp.label, "AMP: PA gain calibration keeps the amplifier pins off. AMP comes back when it ends.")
         shoot("tx-panel-limits-calibrating")
-        show(item(app, "txAmpPinsReason"), app, "why AMP is grayed out")
-        XCTAssertFalse(app.buttons["txAmpPins"].isEnabled)
-        XCTAssertTrue(says(app, "This radio has no output pins for an amplifier."))
-        shoot("tx-panel-amp-no-pins")
         setup(app, "Transmit", "Power")
         show(item(app, "powerLimits.tuneReason"), app, "Power Limits", up: true)
         XCTAssertFalse(app.buttons["powerLimits.tune.160m"].isEnabled)
@@ -219,9 +229,81 @@ final class ReleaseTourUITests: XCTestCase {
         let refused = app.buttons["powerLimits.rfPower.160m"]
         refused.tap()
         app.buttons["50"].firstMatch.tap()
-        XCTAssertTrue(says(app, "Pair this device with the Core to transmit through it."))
+        XCTAssertTrue(says(app, "Shack PC has the transmitter."))
         XCTAssertEqual(refused.value as? String, "Off")
         shoot("setup-power-limits-refused")
+    }
+
+    /// While another device holds transmit, who, and Take transmit, stand
+    /// just below the keys, and nowhere else in the panel.
+    @MainActor
+    func testTxPanelWhileAnotherDeviceHoldsTransmit() throws {
+        for size in [nil, "UICTContentSizeCategoryAccessibilityXXXL"] {
+            let app = launch("held", textSize: size)
+            let name = "tx-panel-held" + (size == nil ? "" : "-largest-type")
+            txPanel(app)
+            holderIsBelowTheKeys(app)
+            shoot(name)
+            if !pad {
+                XCUIDevice.shared.orientation = .landscapeLeft
+                wait(1.5)
+                holderIsBelowTheKeys(app)
+                shoot(name + "-sideways")
+            }
+        }
+    }
+
+    /// The band's button column is its buttons alone to VoiceOver, not the
+    /// reasons drawn beside it.
+    @MainActor
+    func testBandButtonColumn() throws {
+        let app = launch("current")
+        if !pad {
+            XCUIDevice.shared.orientation = .landscapeLeft
+            wait(1.5)
+        }
+        let column = item(app, "bandColumn")
+        XCTAssertTrue(column.waitForExistence(timeout: 10))
+        let buttons = ["fold", "rx", "tnf", "band", "antenna", "display", "vax", "attenuator"]
+            .map { app.buttons["bandColumn.\($0)"].frame }.reduce(CGRect.null) { $0.union($1) }
+        XCTAssertTrue(column.frame.insetBy(dx: -1, dy: -1).contains(buttons), "\(column.frame), its buttons \(buttons)")
+        XCTAssertLessThan(column.frame.width, buttons.width + 10)
+        shoot("band-button-column")
+        if !pad {
+            // Under an open panel VoiceOver no longer reaches the buttons.
+            txPanel(app)
+            XCTAssertTrue(app.buttons["bandColumn.band"].waitForNonExistence(timeout: 5))
+        }
+    }
+
+    @MainActor
+    func testAmpOnARadioWithoutOutputPins() throws {
+        let app = launch("noPins")
+        txPanel(app)
+        show(app.buttons["txRfPowerLimit"], app, "the RF Power limit")
+        ampReasonIsBesideTheLimits(app)
+        XCTAssertFalse(app.buttons["txAmpPins"].isEnabled)
+        XCTAssertTrue(app.buttons["txTune"].isEnabled)
+        XCTAssertTrue(says(app, "This radio has no output pins for an amplifier."))
+        shoot("tx-panel-amp-no-pins")
+    }
+
+    /// At a large text size the keys take two rows, three to a row, and the
+    /// settings below them still show, held upright or on its side.
+    @MainActor
+    func testTxPanelAtLargeType() throws {
+        let app = launch("current", keyed: true, textSize: "UICTContentSizeCategoryAccessibilityM")
+        txPanel(app)
+        keysTakeTwoRows(app)
+        shoot("tx-panel-large-type")
+        show(app.buttons["txRfPowerLimit"], app, "the RF Power limit")
+        shoot("tx-panel-limits-large-type")
+        if !pad {
+            XCUIDevice.shared.orientation = .landscapeLeft
+            wait(1.5)
+            keysTakeTwoRows(app)
+            shoot("tx-panel-large-type-sideways")
+        }
     }
 
     @MainActor
@@ -269,6 +351,7 @@ final class ReleaseTourUITests: XCTestCase {
         show(app.buttons["txRfPowerLimit"], app, "the RF Power limit")
         XCTAssertFalse(app.buttons["txRfPowerLimit"].isEnabled)
         XCTAssertTrue(says(app, "This Core cannot set power limits for this app."))
+        ampReasonIsBesideTheLimits(app)
         shoot("tx-panel-limits-older-core")
         XCTAssertFalse(app.buttons["txAmpPins"].isEnabled)
         show(item(app, "txAmpPinsReason"), app, "why AMP is grayed out")
@@ -309,10 +392,11 @@ final class ReleaseTourUITests: XCTestCase {
     // MARK: Going places
 
     @MainActor
-    private func launch(_ state: String, keyed: Bool = false) -> XCUIApplication {
+    private func launch(_ state: String, keyed: Bool = false, textSize: String? = nil) -> XCUIApplication {
         XCUIDevice.shared.orientation = pad ? .landscapeLeft : .portrait
         let app = XCUIApplication()
         app.launchArguments = ["-NereusShowBand", "-NereusFlagsOnBand"] + (keyed ? ["-NereusKeyedFixture"] : [])
+            + (textSize.map { ["-UIPreferredContentSizeCategoryName", $0] } ?? [])
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent()
@@ -388,12 +472,12 @@ final class ReleaseTourUITests: XCTestCase {
     private func leave(_ app: XCUIApplication, _ back: () -> XCUIElement) {
         for _ in 0..<4 {
             let button = back()
-            guard button.exists, button.isHittable else {
+            // Tapped by its place, read in one look that may find nothing: the
+            // page can still be on its way out when the button is seen, and be
+            // gone when XCTest looks again.
+            guard button.exists, button.isHittable, let frame = try? button.snapshot().frame else {
                 return
             }
-            // Tapped by its place: the page can still be on its way out when
-            // the button is read, and be gone when XCTest looks again.
-            let frame = button.frame
             let window = app.windows.firstMatch
             window.coordinate(withNormalizedOffset: .zero)
                 .withOffset(CGVector(dx: frame.midX - window.frame.minX, dy: frame.midY - window.frame.minY)).tap()
@@ -430,17 +514,39 @@ final class ReleaseTourUITests: XCTestCase {
     private func show(_ element: XCUIElement, _ app: XCUIApplication, _ name: String, up: Bool = false) {
         let window = app.windows.firstMatch.frame
         // The iPad's Setup page and applet column, and an iPhone's TX panel
-        // over the band, scroll by themselves.
-        let area = ["setupSplitPage", "appletColumn", "txPanelDrawer"].map { item(app, $0) }
-            .first { $0.exists && $0.isHittable }?.frame ?? window
+        // over the band, scroll by themselves. Each look for one takes
+        // seconds on a busy runner, so only a drag asks, and once.
+        var foundArea: CGRect?
+        func area() -> CGRect {
+            if let foundArea {
+                return foundArea
+            }
+            let ids = pad ? ["setupSplitPage", "appletColumn"] : ["txPanelDrawer"]
+            let frame = ids.map { item(app, $0) }.first { $0.exists && $0.isHittable }?.frame ?? window
+            foundArea = frame
+            return frame
+        }
         let low = window.minY + window.height * 0.72
         let high = window.minY + window.height * 0.22
         // Down the page from its middle, clear of the title bar.
         let middle = window.minY + window.height * 0.4
         var stuck = 0
-        func drag(from: CGFloat, to: CGFloat, fling: Bool = false) {
+        // An iPad's page glides past where the finger stops, so each time the
+        // way turns round the next drag is half as long.
+        var share: CGFloat = 1
+        var wentDown: Bool?
+        func toward(down: Bool, _ distance: CGFloat) -> CGFloat {
+            if let wentDown, wentDown != down {
+                share /= 2
+            }
+            wentDown = down
+            return distance * share
+        }
+        // A drag that did nothing is made again from another place, and longer.
+        func drag(from start: CGFloat, to: CGFloat, fling: Bool = false) {
+            let from = start + (to < start ? 1 : -1) * CGFloat(stuck) * 40
             let origin = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
-            let x = area.minX - window.minX + 5
+            let x = area().minX - window.minX + 5
             origin.withOffset(CGVector(dx: x, dy: from - window.minY))
                 .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: x, dy: to - window.minY)),
                        withVelocity: .fast, thenHoldForDuration: fling ? 0 : 0.1)
@@ -453,11 +559,11 @@ final class ReleaseTourUITests: XCTestCase {
             let frame = element.frame
             if frame.maxY > low + 30 {
                 // Far off, the page may glide on, about 400 points.
-                drag(from: low, to: max(high, low - (frame.maxY - low) - 20), fling: frame.maxY - low > low - high + 500)
+                drag(from: low, to: max(high, low - toward(down: true, frame.maxY - low + 20)), fling: frame.maxY - low > low - high + 500)
             } else if frame.minY < high - 60 {
-                drag(from: middle, to: min(low, middle + (high - frame.minY)))
+                drag(from: middle, to: min(low, middle + toward(down: false, high - frame.minY)))
             } else if up, frame.minY > high + 40 {
-                drag(from: low, to: max(high, low - (frame.minY - high)))
+                drag(from: low, to: max(high, low - toward(down: true, frame.minY - high)))
             } else {
                 return
             }
@@ -477,6 +583,77 @@ final class ReleaseTourUITests: XCTestCase {
         }
         XCTFail("could not bring \(name) into view")
         shoot("could-not-show-" + name.replacingOccurrences(of: " ", with: "-"))
+    }
+
+    @MainActor
+    private func keysTakeTwoRows(_ app: XCUIApplication) {
+        let keys = ["txTune", "txAmpPins", "txMox", "txTwoTone", "txPsa"].map { app.buttons[$0] }
+        show(keys[0], app, "the keys")
+        // Whole, inside the panel and above the tab bar.
+        let panel = item(app, pad ? "appletColumn" : "txPanelDrawer").frame.intersection(app.windows.firstMatch.frame)
+        let foot = min(panel.maxY, app.otherElements["Sections"].frame.minY)
+        for key in keys {
+            // Nothing under the panel answers for a key over it: slice A's
+            // flag did, on an iPhone held upright.
+            XCTAssertTrue(key.isHittable, "\(key.label) is not on the screen")
+            let frame = key.frame
+            XCTAssertTrue(panel.insetBy(dx: -0.5, dy: -0.5).contains(frame) && frame.maxY <= foot + 0.5,
+                          "\(key.label) at \(frame) is not whole in the panel at \(panel), whose foot is at \(foot)")
+        }
+        // And a finger reaches them.
+        let amp = keys[1]
+        for on in [true, false] {
+            amp.tap()
+            XCTAssertTrue(waitUntil { amp.isSelected == on }, "a tap on AMP did not turn it \(on ? "on" : "off")")
+        }
+        let rows = keys.map { $0.frame.midY }
+        XCTAssertLessThan(abs(rows[0] - rows[2]), 10, "TUNE, AMP and MOX share the first row")
+        XCTAssertLessThan(abs(rows[3] - rows[4]), 10, "2-Tone and PS-A share the second")
+        XCTAssertGreaterThan(rows[3], rows[0] + 10)
+    }
+
+    /// Who holds transmit, and Take transmit under it: both whole on the
+    /// screen between the keys and the RF meter, with no scrolling on an
+    /// iPhone, and said once in the panel.
+    @MainActor
+    private func holderIsBelowTheKeys(_ app: XCUIApplication) {
+        let line = item(app, "txPanelReason")
+        let take = app.buttons["txTakeTransmit"]
+        if pad {
+            // The right column shows the TX panel only once it is scrolled to.
+            show(take, app, "Take transmit")
+        }
+        XCTAssertTrue(line.waitForExistence(timeout: 5) && take.exists, "no line for who holds transmit")
+        XCTAssertEqual(line.label, "TUNE, AMP, MOX, 2-Tone and VOX: Shack PC has the transmitter.")
+        XCTAssertTrue(line.isHittable && take.isHittable && take.isEnabled)
+        let foot = app.otherElements["Sections"].frame.minY
+        XCTAssertLessThanOrEqual(take.frame.maxY, foot + 0.5, "Take transmit is cut off at the panel's foot")
+        for key in ["txTune", "txAmpPins", "txMox", "txTwoTone", "txPsa"] {
+            XCTAssertGreaterThanOrEqual(line.frame.minY, app.buttons[key].frame.maxY - 0.5, "\(key) is below the line")
+        }
+        XCTAssertGreaterThanOrEqual(take.frame.minY, line.frame.maxY - 0.5)
+        XCTAssertLessThanOrEqual(take.frame.maxY, item(app, "txSelectedPower").frame.minY + 0.5)
+        let said = item(app, "txPanelDrawer").staticTexts
+            .matching(NSPredicate(format: "label CONTAINS %@", "Shack PC has the transmitter."))
+        XCTAssertEqual(said.count, 1, "the panel says who holds transmit \(said.count) times")
+    }
+
+    /// Why AMP is grayed out shows with the limits on the screen, before any
+    /// more scrolling, and above the panel's next group.
+    @MainActor
+    private func ampReasonIsBesideTheLimits(_ app: XCUIApplication) {
+        let reason = item(app, "txAmpPinsReason")
+        guard reason.exists else {
+            XCTFail("AMP is grayed out with no reason in the panel")
+            return
+        }
+        let limit = app.buttons["txRfPowerLimit"].frame
+        XCTAssertGreaterThan(reason.frame.minY, limit.maxY)
+        XCTAssertTrue(reason.isHittable, "AMP's reason is off the screen at \(reason.frame)")
+        let next = item(app, "txCwSpeed")
+        if next.exists {
+            XCTAssertLessThan(reason.frame.maxY, next.frame.minY, "AMP's reason is below the CW controls")
+        }
     }
 
     @MainActor

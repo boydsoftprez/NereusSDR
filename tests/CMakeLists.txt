@@ -12093,6 +12093,13 @@ target_compile_definitions(tst_fft_window_after_gap PRIVATE NEREUS_BUILD_TESTS)
 nereus_add_test(tst_p2_iq_drain_batching fakes/P2FakeRadio.cpp)
 target_compile_definitions(tst_p2_iq_drain_batching PRIVATE NEREUS_BUILD_TESTS)
 
+# An unkey, the transmit cut and Stop All TX reach the wire within 100 ms
+# while received packets outrun the connection thread, on both protocols
+# (2026-12-26). Loopback only.
+nereus_add_test(tst_unkey_under_receive_flood
+    fakes/P1FakeRadio.cpp fakes/P2FakeRadio.cpp REALTIME)
+target_compile_definitions(tst_unkey_under_receive_flood PRIVATE NEREUS_BUILD_TESTS)
+
 # R-R3-46 / R-R3-49 / R-R3-32 (remote-window parity Task 6): Setup > PA,
 # Radio Status's PA card and the HW meters in a remote window; the PA keys
 # taken by the Core off the air and applied at once; the Core's TX inhibit

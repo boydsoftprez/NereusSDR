@@ -86,6 +86,8 @@
 //   2026-10-10 - progressChunkRules(): a progress bar's filled part is
 //                 the selection glass. J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
+//   2026-12-26 - disabledWordsRule(). J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 // =================================================================
 
 #pragma once
@@ -136,6 +138,12 @@ QString sliderRulesFor(bool vertical);
 // The filled part of a progress bar no sheet styles: the selection glass
 // (settled 2026-10-10). The groove stays the platform style's.
 QString progressChunkRules();
+// The words of a check box, a round choice, a number box or a group box with
+// a tick in the disabled gray while it cannot be used; empty for any other
+// widget. For the end of the widget's own sheet: a page's plain text color
+// reaches the words by the sheet or the palette, and only the widget's own
+// sheet wins over both. A color alone, so no size changes.
+QString disabledWordsRule(const QWidget* w);
 
 // The decided handle's span across the slider (14 px plus a 1 px rim on
 // each side). A slider thinner than this cuts the handle off, so the look

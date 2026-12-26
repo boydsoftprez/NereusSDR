@@ -75,14 +75,15 @@ PTT uses the flag's slice. Check the actual flag, holder and station wiring
 before relying on a physical PTT; a shared receiver view does not determine
 that target.
 
-If NereusSDR or the Core stalls for more than a quarter of a second, a press
-that is already over when it catches up does not key. If you are still holding
-it, it keys then. Letting go always unkeys at once. This covers the radio's own
-PTT, a foot switch on a serial port, MIDI and USB controller buttons and
+If NereusSDR or the Core stalls for more than a quarter of a second, or the
+computer sleeps, a press that is already over when it catches up does not key.
+If you are still holding it, it keys a moment after that. Letting go always
+unkeys at once. This covers the radio's own PTT, a foot switch on a serial port, MIDI and USB controller buttons and
 pedals, deck keys, a front panel, the space bar and the transmit hot keys. A
 key that switches MOX, TUNE, two-tone or VOX on and off can turn it off after a
 stall, but not on: press it again. A CW or voice message key pressed during the
-stall sends nothing. VOX does not key on sound from during the stall. A CAT or
+stall sends nothing. Any of these presses still ends a running PA gain
+calibration. VOX does not key on sound from during the stall. A CAT or
 TCI command can still act late, and so can a click on a button in the window.
 This rule has not been tried on a radio.
 

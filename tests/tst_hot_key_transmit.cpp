@@ -23,14 +23,19 @@
 #include <QSignalSpy>
 #include <QSslSocket>
 #include <QTemporaryDir>
+#include <QThread>
 
 #include <memory>
 #include <optional>
 
 #include "TestFunctionGroups.h"
+#include "FakePaGainCalibrationHost.h"
 #include "UnusedLoopbackPort.h"
 #include "core/AppSettings.h"
 #include "core/MoxController.h"
+#include "core/PaGainCalibrationService.h"
+#include "core/PaGainCalibrationStatus.h"
+#include "core/PaProfileManager.h"
 #include "core/RadioConnection.h"
 #include "core/SliceOwnership.h"
 #include "core/TwoToneController.h"
@@ -48,6 +53,7 @@
 #include "gui/DesktopStationController.h"
 #include "gui/MainWindow.h"
 #include "gui/applets/TxApplet.h"
+#include "gui/hotkeys/HeldLoopWatch.h"
 #include "gui/hotkeys/HotKeyStateFeed.h"
 #include "gui/hotkeys/HotKeyDispatcher.h"
 #include "gui/hotkeys/MainWindowHotKeyTargets.h"
@@ -435,6 +441,143 @@ private slots:
         pump();
         QVERIFY(!on());
         QTRY_VERIFY(!w.mox->isMox());
+    }
+
+    // A press made in a hold-up of 300 ms never keys, but it ends a PA gain
+    // calibration as a press made now does, keyed or at a question.
+    static void calibrationPresses()
+    {
+        QTest::addColumn<QString>("id");
+        QTest::addColumn<bool>("keyed");
+        QTest::addColumn<bool>("late");
+        for (const QString& id : {kMox, kTune, kTwoTone, kHold, QStringLiteral("panel MOX"),
+                                  QStringLiteral("panel TUNE")}) {
+            for (const bool keyed : {true, false}) {
+                for (const bool late : {true, false}) {
+                    QTest::addRow("%s, %s, %s", qPrintable(id), keyed ? "keyed" : "at a question",
+                                  late ? "late" : "at once") << id << keyed << late;
+                }
+            }
+        }
+    }
+    static void pressAndLetGo(MainWindow& window, const QString& id)
+    {
+        if (id.startsWith(QLatin1String("panel"))) {
+            auto* const panel = window.findChild<AndromedaPanel*>();
+            const int button = id.endsWith(QLatin1String("MOX")) ? 47 : 48;
+            panel->control(2, button, 1);
+            panel->control(2, button, 0);
+            return;
+        }
+        window.hotKeyDispatcher()->press(id, kKeyboard);
+        window.hotKeyDispatcher()->release(id, kKeyboard);
+    }
+
+    void aLatePressEndsACalibration_data() { calibrationPresses(); }
+    void aLatePressEndsACalibration()
+    {
+        QFETCH(QString, id);
+        QFETCH(bool, keyed);
+        QFETCH(bool, late);
+        CountingConnection connection;
+        LocalWindow w;
+        w.model->setHpsdrModelForTest(HPSDRModel::ANVELINAPRO3);
+        w.model->injectConnectionForTest(&connection);
+        HeldLoopWatch watch;
+        watch.start();
+        w.keys->setOldPressCheck([&watch]() { return watch.pressMayBeOld(); });
+        const auto letGo = qScopeGuard([&w]() {
+            w.keys->setOldPressCheck({});
+            w.model->requestPaGainCalibrationStop();
+            QTest::qWait(50);       // the radio is put back
+            w.model->injectConnectionForTest(nullptr);
+        });
+        w.mox->setMoxCheck({});
+        w.model->setTuneOffSettleMsForTest(0);
+        w.model->setLastBandForTest(Band::Band20m);
+        w.model->paProfileManager()->setMacAddress(QStringLiteral("AABBCCDDEEFF"));
+        w.model->paProfileManager()->load(HPSDRModel::ANVELINAPRO3);
+        PaGainCalibrationService* const run = w.model->paGainCalibrationService();
+        PaGainCalibrationRun::Timings slow;
+        slow.capMs = 600000;
+        run->setTimingsForTest(slow);
+        QCOMPARE(run->start({Band::Band40m}), QString());
+        if (keyed) {
+            run->go();
+            pump();
+            QVERIFY(w.model->isTune());
+        }
+        QTest::qWait(150);
+        QTRY_VERIFY(!w.keys->pressMayBeOld());
+        connection.moxCalls.clear();
+        if (late) {
+            QThread::msleep(300);
+            QVERIFY(w.keys->pressMayBeOld());
+        }
+        pressAndLetGo(w.window, id);
+        QTRY_VERIFY(!run->run().isActive());
+        QTRY_VERIFY(!w.keys->pressMayBeOld());
+        QTest::qWait(HotKeyDispatcher::kOldHoldMs * 2);
+        QTRY_VERIFY(!w.model->isTune());
+        QTRY_VERIFY(!w.mox->isMox());
+        QVERIFY(!connection.moxCalls.contains(true));
+    }
+
+    void aLatePressEndsACalibrationOnTheCore_data()
+    {
+        QTest::addColumn<QString>("id");
+        QTest::addColumn<bool>("keyed");
+        for (const QString& id : {kMox, kTune, kTwoTone, kHold}) {
+            QTest::addRow("%s, keyed", qPrintable(id)) << id << true;
+            QTest::addRow("%s, at a question", qPrintable(id)) << id << false;
+        }
+    }
+    void aLatePressEndsACalibrationOnTheCore()
+    {
+        QFETCH(QString, id);
+        QFETCH(bool, keyed);
+        RemoteWindowHarness::Options options;
+        options.sliceAccess = true;
+        RemoteWindowHarness h(options);
+        QVERIFY(h.start());
+        h.server().setRemoteTransmitAllowed(true);
+        h.server().setTokenSessionsMayTransmitForTest(true);
+        QVERIFY(connectSharing(h));
+        PaGainCalTest::FakePaHost radio;
+        radio.frozenSample = true;      // stays keyed
+        PaGainCalibrationService* const run = h.station().paGainCalibrationService();
+        run->setHostForTest(&radio);
+        RadioModel* const model = h.window()->radioModel();
+        HotKeyDispatcher* const keys = h.window()->hotKeyDispatcher();
+        HeldLoopWatch watch;
+        watch.start();
+        keys->setOldPressCheck([&watch]() { return watch.pressMayBeOld(); });
+        const auto letGo = qScopeGuard([run, keys]() {
+            keys->setOldPressCheck({});
+            run->stop();
+            run->setHostForTest(nullptr);
+        });
+        QCOMPARE(model->requestStartPaGainCalibration({Band::Band20m}), QString());
+        QTRY_VERIFY(model->paGainCalibrationMine());
+        if (keyed) {
+            model->requestPaGainCalibrationGo();
+            QTRY_VERIFY(radio.keyed);
+            QTRY_COMPARE(model->paGainCalibrationStatus().state,
+                         PaGainCalibrationStatus::State::StepsKeying);
+        }
+        QTest::qWait(150);
+        QTRY_VERIFY(!keys->pressMayBeOld());
+        const int keyDowns = radio.keyCount;
+        QSignalSpy walks(h.station().moxController(), &MoxController::moxStateChanged);
+        QThread::msleep(300);
+        QVERIFY(keys->pressMayBeOld());
+        pressAndLetGo(*h.window(), id);
+        QTRY_VERIFY(!run->run().isActive());
+        QVERIFY(!radio.keyed);
+        QTRY_VERIFY(!keys->pressMayBeOld());
+        QTest::qWait(HotKeyDispatcher::kOldHoldMs * 2);
+        QCOMPARE(radio.keyCount, keyDowns);
+        QCOMPARE(walks.size(), 0);
     }
 
     void localTwoToneIsTheButtonsToggle()

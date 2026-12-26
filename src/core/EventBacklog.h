@@ -6,14 +6,19 @@
 //                (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - LatestValue, LevelBacklog for a key's level, and
 //                FrameBacklog for display frames and rows. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-26 - LevelBacklog holds a press back while the program catches up
+//                after a stop. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                Claude Code.
 //   2026-12-26 - kOldPressLimit and waitedTooLong, one rule for every way to
 //                key, and LevelBacklog says when a level is an old one.
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 #include "core/NereusCoreExport.h"
+#include "core/ProgramStopWatch.h"
 
 #include <QObject>
 #include <QPointer>
+#include <QTimer>
 
 #include <algorithm>
 #include <atomic>
@@ -293,10 +298,18 @@ constexpr bool waitedTooLong(std::chrono::steady_clock::duration waited,
 /// `maxWait` are all handed over, in order, so a quick tap counts. Once one
 /// has waited longer, the reader was held: only the newest level is handed
 /// over, and the presses and releases before it are not replayed. A handler
-/// that takes a second bool learns that from it. The wait decides, not the
-/// number of levels, since a radio repeats its level as often as once per ms.
+/// that takes a second bool learns that from it, and from a third one that a
+/// press was made and let go in there: it keys nothing, but may still end
+/// something. The wait decides, not the number of levels, since a radio
+/// repeats its level as often as once per ms.
 /// One thread pushes, without a lock or a wait.
-class LevelBacklog final {
+///
+/// When the whole program was stopped, the pushing thread was too, and stamps
+/// an old press with the time it went on. So while the program catches up
+/// (ProgramStopWatch) an "on" is held back, and is handed over as an old one
+/// if it is still the newest level afterwards. An "off" is never held back.
+/// For that the store must be a shared one, as makeLevelBacklog makes it.
+class LevelBacklog final : public std::enable_shared_from_this<LevelBacklog> {
 public:
     /// Tells the time; a test may pass one it sets itself.
     using Clock = std::chrono::steady_clock::time_point (*)();
@@ -314,20 +327,37 @@ public:
     {
         m_store.beginRead();
         quint32 level = 0;
+        bool emptied = false;
         for (std::size_t left = m_store.capacity(); left > 0; --left) {
-            if (!m_store.tryTake(level)) { return; }
-            if (waitedTooLong(std::chrono::milliseconds(waitedMs(level)), m_maxWait)) {
+            if (!m_store.tryTake(level)) {
+                emptied = true;
+                break;
+            }
+            const bool old = waitedTooLong(std::chrono::milliseconds(waitedMs(level)), m_maxWait);
+            bool on = (level & 1U) != 0;
+            m_pressSkipped |= on && !m_lastOn;
+            if (old) {
                 // Those after it are newer: on to the last of them. Twice the
                 // store, so levels still arriving cannot keep this going.
                 for (std::size_t more = 2 * m_store.capacity();
-                     more > 0 && m_store.tryTake(level); --more) { }
-                handOver(handler, level, true);
-                break;
+                     more > 0 && m_store.tryTake(level); --more) {
+                    on = (level & 1U) != 0;
+                    m_pressSkipped |= on && !m_lastOn;
+                }
             }
-            handOver(handler, level, false);
+            m_heldBack = on && ProgramStopWatch::programCatchingUp();
+            if (!m_heldBack) { handOver(handler, on, old); }
             if (!context) { return; }
+            if (old) { break; }
         }
-        m_store.readAgain();
+        if (!emptied) { m_store.readAgain(); }
+        if (!m_heldBack) { return; }
+        if (ProgramStopWatch::programCatchingUp()) {
+            lookAgainLater(context);
+        } else if (emptied) {
+            m_heldBack = false;
+            handOver(handler, true, true);
+        }
     }
 
 private:
@@ -335,14 +365,29 @@ private:
     // They wrap after 24 days; the difference does not mind.
     static constexpr quint32 kMsMask = 0x7FFFFFFFU;
     template <typename Handler>
-    static void handOver(const Handler& handler, quint32 level, bool old)
+    void handOver(const Handler& handler, bool on, bool old)
     {
-        const bool on = (level & 1U) != 0;
-        if constexpr (std::is_invocable_v<const Handler&, bool, bool>) {
+        m_lastOn = on;
+        const bool pressAlreadyOver = std::exchange(m_pressSkipped, false) && !on;
+        if constexpr (std::is_invocable_v<const Handler&, bool, bool, bool>) {
+            handler(on, old, pressAlreadyOver);
+        } else if constexpr (std::is_invocable_v<const Handler&, bool, bool>) {
             handler(on, old);
         } else {
             handler(on);
         }
+    }
+    void lookAgainLater(QObject* context)
+    {
+        if (m_lookingAgain) { return; }
+        m_lookingAgain = true;
+        constexpr std::chrono::milliseconds kLookAgain{20};
+        QTimer::singleShot(kLookAgain, context, [weak = weak_from_this()]() {
+            if (const auto self = weak.lock()) {
+                self->m_lookingAgain = false;
+                self->m_store.readAgain();
+            }
+        });
     }
     quint32 nowMs() const
     {
@@ -354,6 +399,11 @@ private:
     EventBacklog<quint32> m_store;
     const std::chrono::milliseconds m_maxWait;
     const Clock m_clock;
+    // The reader's thread only.
+    bool m_heldBack{false};         // the newest level read is an "on" not handed over
+    bool m_lookingAgain{false};
+    bool m_lastOn{false};           // the last level handed over
+    bool m_pressSkipped{false};     // an "on" read since then and not handed over
 };
 
 /// Display frames and waterfall ticks: one posted event per item, as a queued

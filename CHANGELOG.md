@@ -188,8 +188,10 @@ the time of writing nobody had tried them on the equipment they are meant for:
   high SWR, too much power, no power, or power that disappears. The results go
   into a new profile, never the one you started from. While it runs, the output
   pins you ticked under **Amp pins** stay off, and **AMP** goes back to how you
-  had it afterward. The **Amp pins** boxes and the reset buttons in **OC
-  Outputs** are grayed out until then. **It has not yet been run on a real
+  had it afterward. The **Amp pins** boxes, the reset buttons and
+  the Anvelina's DX output choice and switches in **OC Outputs** are grayed out
+  until then. A ticked DX output you switched on by hand goes off for the run
+  and comes back after it. **It has not yet been run on a real
   radio.** Thanks to Simo (IU3QEZ).
 - Run **PA Gain Calibration** from a remote window that may transmit. The Core
   does the work and stops, unkeys and puts everything back if that window goes
@@ -219,6 +221,10 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - **Stop All TX** pressed just after **2-Tone**, while it was still turning
   **TUNE** or **MOX** off, left the 2-Tone button lit with nothing on the air.
   The button now goes off.
+- **Fixed on Windows:** when the computer was very short of processor time,
+  letting go of transmit could take seconds to reach the radio, and **Stop All
+  TX** too, while the receive picture kept running. The radio and an amplifier
+  stayed keyed until then. Both now go out ahead of received data.
 
 ### Radio control
 
@@ -300,13 +306,15 @@ the time of writing nobody had tried them on the equipment they are meant for:
   settings. Thanks to Joe Torrey (WD5Y).
 - **Fixed:** the window no longer freezes for good after the computer was slow
   while the TCI server was on.
-- If the window freezes for more than a quarter of a second, a press that is
-  already over no longer keys the radio. This goes for the radio's own PTT, a
+- If the window freezes for more than a quarter of a second, or the whole
+  program or the computer stops or sleeps, a press that is already over no
+  longer keys the radio. This goes for the radio's own PTT, a
   foot switch on a serial port, MIDI and USB controller buttons and pedals,
   deck keys, a front panel, the space bar and the transmit hot keys. If you are
   still holding it, it keys, and letting go always unkeys at once. A **MOX**,
   **TUNE**, **2-TONE** or **VOX** key pressed during the freeze can turn
-  transmit off but never on. **VOX** does not key on sound from during the
+  transmit off but never on. A key, PTT or front panel press from during the
+  freeze still ends a PA gain calibration. **VOX** does not key on sound from during the
   freeze. CAT and TCI programs work as before. After a long pause, the
   waterfall jumps over the missed time instead of replaying it.
 
@@ -344,9 +352,12 @@ the time of writing nobody had tried them on the equipment they are meant for:
   container. To change the words, right-click the item and choose **Edit
   text**, or double-click it while arranging. The item that shows a reading
   as text is now called **Text readout**. Thanks to Joe Torrey (WD5Y).
-- A **slider you cannot use** has a gray handle, like other grayed out
-  controls. It looked the same as a live one.
-- A **drop-down you cannot use** is gray too, everywhere in the app.
+- **Sliders, drop-downs, check boxes, round choices and number boxes you cannot
+  use** are gray everywhere in the app, words and arrows too. Many looked the
+  same as live ones.
+- **The bottom bar no longer draws "You control" over the mode** in a small
+  window. When everything does not fit, the lesser readings fold into the
+  bar's **…** mark, as they were meant to. Point at it to see which.
 - **Fixed:** text that was cut off or ran under something else: the peak
   percentages in the **AM Mod Monitor**, the name of a panel in a top or
   bottom strip, and the link speeds beside the profile badge at the top of a

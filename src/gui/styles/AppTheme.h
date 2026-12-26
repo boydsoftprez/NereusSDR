@@ -144,7 +144,8 @@ inline void applyAppBaselineQss(QApplication& app)
           QString::fromLatin1(Style::kButtonBg),
           QString::fromLatin1(Style::kBorder),
           QString::fromLatin1(Style::kTitleText),
-          QString::fromLatin1(Style::kTextInactive)));
+          QString::fromLatin1(Style::kTextInactive))
+       + Style::disabledSpinArrowRules());
 }
 
 
@@ -247,6 +248,7 @@ inline void applyWorkspacePalette(QApplication& app)
         "}"
     ).arg(r("text"), r("button"), r("border"), r("title-text"), r("text-inactive"),
           r("selected-top"), r("selected-text"))
+       + WorkspacePreview::lookQss(Style::disabledSpinArrowRules())
        // Grid lines and header sections (Longpath tableStyle colours).
        + Workspace::Components::tableRules()
        // Check box and radio indicators come per box from the live pass

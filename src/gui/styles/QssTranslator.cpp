@@ -318,7 +318,8 @@ QString propertyKind(const QString& property)
 }
 
 // The spin arrows drawn in #c8d8e8 (resources/icons/spin-up.svg and
-// spin-down.svg) have workspace variants in the text colour.
+// spin-down.svg) have workspace variants in the text colour, and those of a
+// number box that cannot be used in the disabled text colour.
 QString workspaceUrl(QStringView url)
 {
     static const QString up = QStringLiteral(":/icons/spin-up.svg");
@@ -328,6 +329,11 @@ QString workspaceUrl(QStringView url)
         u.replace(up, QStringLiteral(":/icons/spin-up-workspace.svg"));
     } else if (u.contains(down)) {
         u.replace(down, QStringLiteral(":/icons/spin-down-workspace.svg"));
+    } else {
+        u.replace(QStringLiteral(":/icons/spin-up-disabled.svg"),
+                  QStringLiteral(":/icons/spin-up-workspace-disabled.svg"));
+        u.replace(QStringLiteral(":/icons/spin-down-disabled.svg"),
+                  QStringLiteral(":/icons/spin-down-workspace-disabled.svg"));
     }
     return u;
 }

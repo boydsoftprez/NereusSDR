@@ -21,6 +21,9 @@
 //   2026-10-26 - Created: DX OUT 7..10 state, names and wire byte, per MAC
 //                under hardware/<mac>/oc/dx/ (J.J. Boyd KG4VCF,
 //                AI-assisted: Claude Code).
+//   2026-12-26 - No output comes on while a PA gain calibration holds the
+//                amplifier pins off (setHeld). J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "core/NereusCoreExport.h"
@@ -69,6 +72,14 @@ public:
     // kDxWireMask (codec/CodecContext.h).
     quint8 wireByte() const;
 
+    // While held, no output comes on: setOutputOn and setAll change nothing,
+    // and one that load() reads as on waits for the end. The outputs in
+    // `ampBits` (wire bits, OcMatrix::dxAmpBits) are off; a call during the
+    // hold adds its own and frees none. outputOn() keeps the operator's
+    // choice. Names are free. Never saved. RadioModel::holdAmpPins sets it
+    // with OcMatrix::setAmpHeldOff, for a PA gain calibration.
+    void setHeld(bool held, quint8 ampBits = 0);
+
     // ── Persistence: hardware/<mac>/oc/dx/out<N>/{enabled,label} ──────────
     void setMacAddress(const QString& mac);
     void load();   // hydrate from AppSettings; emits changed()
@@ -86,10 +97,15 @@ private:
     {
         return static_cast<quint8>(1U << (out - kFirstOutput + 1));
     }
+    static constexpr quint8 kAllOutputs = 0xFF;
     QString keyFor(int out, const char* field) const;
 
     // The outputs as wire bits (bit 1 = DX OUT 7 .. bit 4 = DX OUT 10).
     std::atomic<quint8> m_bits{0};
+    // The outputs that may be on: every one, or during a hold those that
+    // were on when it began and have no amp tick.
+    std::atomic<quint8> m_allowed{kAllOutputs};
+    bool m_held{false};
     std::array<QString, kOutputCount> m_labels{};
     QString m_mac;
 };

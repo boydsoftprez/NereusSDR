@@ -150,6 +150,9 @@ public:
     // boxes, names and buttons are disabled with `reason` (which wins over
     // the stopped reason). Always available locally.
     void setDxOutputsAvailable(bool available, const QString& reason);
+    // Why the boxes, All on and All off wait (a PA gain calibration holds the
+    // amp pins off); empty when they need not. The names stay open.
+    void setDxSwitchesHeld(const QString& reason);
     // outputPinsVersion 1: likewise the choice between switching them by hand
     // and following the band, which also waits while the radio is on the air
     // (it can switch an amplifier), as the TX pins do.
@@ -255,6 +258,8 @@ private:
     // setDxOutputsAvailable: false only in a remote window on an older Core.
     bool                                       m_dxAvailable{true};
     QString                                    m_dxUnavailableReason;
+    // setDxSwitchesHeld.
+    QString                                    m_dxHeldReason;
 
     // Echo-loop guard: when set, checkbox toggled() handlers skip the
     // write-back to TransmitModel.  Used during onModelUserDigOutChanged.

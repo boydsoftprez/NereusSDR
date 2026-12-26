@@ -867,7 +867,7 @@ QWidget* AndromedaPanel::createSettings(QWidget* parent)
     connect(transport, &QComboBox::currentIndexChanged, page, refreshTransport);
     refreshTransport();
 
-    const auto makeVariant = [this, page](bool tcp) {
+    const auto makeVariant = [page](bool tcp) {
         const QString scope = tcp ? QStringLiteral("TCP") : QStringLiteral("USB");
         auto* variant = new QWidget(page);
         auto* variantLayout = new QVBoxLayout(variant);
@@ -884,7 +884,7 @@ QWidget* AndromedaPanel::createSettings(QWidget* parent)
             "QStackedWidget#andromedaAssignment { background: #1a1b1f; border: 1px solid #292a30; border-radius: 4px; }"));
         panel->place(display, tcp ? g2Rect({139, 35, 330, 210}) : QRect(312, 46, 757, 436));
         variantLayout->addWidget(panel);
-        const auto editor = [this, variant, scope, tcp](QWidget* parent, int id, int gesture) {
+        const auto editor = [variant, scope, tcp](QWidget* parent, int id, int gesture) {
             QComboBox* const action = new ActionSearchCombo(parent);
             const auto standard = tr("Default · %1").arg(standardAssignment(tcp, id / 100, id % 100, gesture));
             action->addItem(standard, QString());
@@ -918,7 +918,7 @@ QWidget* AndromedaPanel::createSettings(QWidget* parent)
 
         constexpr int powerSwitchId = -1;
         auto pages = std::make_shared<QHash<int, QWidget*>>();
-        const auto addAssignment = [=, this](int id, const QString& title, int shiftedId = 0) {
+        const auto addAssignment = [=](int id, const QString& title, int shiftedId = 0) {
             auto* scroller = new AssignmentScroll(display);
             scroller->setObjectName(QStringLiteral("andromedaAssignment:%1").arg(id));
             scroller->setFrameShape(QFrame::NoFrame);

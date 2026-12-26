@@ -17,6 +17,8 @@
 //                RXPinPA and TXPinPA and their use in adjustForRX and
 //                adjustForTXAction. Idea by Joe Torrey (WD5Y). J.J. Boyd
 //                (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-26 - The DX output choice waits while they are held. J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-26 - The amp pins can be held off without touching the AMP
 //                button (ampHeldOff). J.J. Boyd (KG4VCF), AI-assisted via
 //                Anthropic Claude Code.
@@ -258,6 +260,10 @@ public:
     // True with a tick on any pin the radio has: DX OUT 7 to 10 count only
     // with `dxOutputs` (an Anvelina PRO III) and while dxFollowsBand().
     bool ampInUse(bool dxOutputs) const;
+    // DX OUT 7 to 10 with an amp tick on any band, receive or transmit, as
+    // bits of the DX byte (bit 1 is DX OUT 7), those held included. Whatever
+    // dxFollowsBand() says: a PA gain calibration keeps them off either way.
+    quint8 dxAmpBits() const;
     // The operator's AMP button. Off on a new radio. save() leaves it out, so
     // a remote window's copy of this table never writes it back; only
     // setAmpOn, on the machine that runs the radio, saves it.
@@ -266,8 +272,9 @@ public:
     // NereusSDR: while held, the ticked pins are off whatever ampOn() says,
     // on receive and transmit. Never saved, and load() leaves it alone.
     // RadioModel::syncAmpHold sets it, for a PA gain calibration. A held pin
-    // stays an amp pin to the end of the hold: setAmpPin and resetDefaults
-    // change nothing, and a load() can add amp pins but not free one.
+    // stays an amp pin to the end of the hold: setAmpPin, setDxFollowsBand and
+    // resetDefaults change nothing, and a load() can add amp pins but not free
+    // one, nor hand the DX outputs back to their hand switches.
     bool ampHeldOff() const;
     void setAmpHeldOff(bool held);
 
@@ -349,9 +356,12 @@ private:
     bool m_outputsOff{false};
     // Every amp tick seen during the hold; empty outside one.
     std::array<std::array<std::array<bool, 2>, kAllPinCount>, int(PinGroup::Count)> m_heldAmpPins{};
+    bool m_heldDxFollowsBand{false};  // the same for "Follow the band"
 
     // Callers hold m_lock for writing.
     void addHeldAmpPins();
+    // Callers hold m_lock for reading.
+    bool dxFollowsBandNow() const { return m_dxFollowsBand || m_heldDxFollowsBand; }
 
     QString m_mac;
 

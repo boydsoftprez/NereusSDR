@@ -11,6 +11,7 @@
 #include "core/ReceiverManager.h"
 #include "fakes/P2FakeRadio.h"
 
+#include <cmath>
 #include <cstring>
 
 using namespace NereusSDR;
@@ -126,6 +127,60 @@ private slots:
         QVERIFY2(stamped.count() < kPackets,
                  qPrintable(QStringLiteral("%1 posts for %2 packets")
                                 .arg(stamped.count()).arg(kPackets)));
+
+        conn.disconnect();
+        fake.stop();
+    }
+
+    // One call reads at most its limit, as one batch and one frameReceived,
+    // and leaves the rest. They are read with no new arrival to wake the
+    // thread: every packet, in the order sent, none lost.
+    void readIsBoundedAndTheRestFollowsInOrder()
+    {
+        P2FakeRadio fake;
+        QVERIFY(fake.start());
+        P2RadioConnection conn;
+        conn.setPortBasesForTest(fake.outboundPortBase(), fake.inputRolePortBase());
+        conn.init();
+        QSignalSpy raw(&conn, &RadioConnection::iqDataReceived);
+        QSignalSpy frames(&conn, &RadioConnection::frameReceived);
+        QSignalSpy begins(&conn, &RadioConnection::iqBatchStarted);
+        QSignalSpy ends(&conn, &RadioConnection::iqBatchFinished);
+        QSignalSpy gaps(&conn, &RadioConnection::iqSequenceGap);
+
+        conn.connectToRadio(fake.radioInfo());
+        QTRY_VERIFY_WITH_TIMEOUT(fake.hasClient(), 3000);
+        fake.sendDdc(2, 0.001f, -0.001f);
+        QTRY_VERIFY_WITH_TIMEOUT(conn.state() == ConnectionState::Connected, 3000);
+        raw.clear();
+        frames.clear();
+        begins.clear();
+        ends.clear();
+        gaps.clear();
+
+        const int cap = P2RadioConnection::maxDatagramsPerReadForTest();
+        const int sent = cap * 4;
+        for (int i = 0; i < sent; ++i) {
+            fake.sendDdc(2, 0.001f * float(i + 1), 0.0f);
+        }
+
+        conn.onReadyReadForTest();
+        QCOMPARE(raw.count(), cap);
+        QCOMPARE(begins.count(), 1);
+        QCOMPARE(ends.count(), 1);
+        QCOMPARE(frames.count(), 1);
+        QVERIFY2(conn.socketHasPendingDatagramsForTest(),
+                 "one onReadyRead call read every pending datagram");
+
+        QTRY_COMPARE_WITH_TIMEOUT(raw.count(), sent, 3000);
+        QVERIFY(!conn.socketHasPendingDatagramsForTest());
+        QCOMPARE(gaps.count(), 0);
+        QCOMPARE(begins.count(), ends.count());
+        for (int i = 0; i < sent; ++i) {
+            const float first = raw.at(i).at(1).value<QVector<float>>().value(0);
+            QVERIFY2(std::abs(first - 0.001f * float(i + 1)) < 1.0e-5f,
+                     qPrintable(QStringLiteral("packet %1 carried %2").arg(i).arg(first)));
+        }
 
         conn.disconnect();
         fake.stop();

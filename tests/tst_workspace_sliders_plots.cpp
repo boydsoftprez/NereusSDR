@@ -44,6 +44,10 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDoubleSpinBox>
+#include <QGroupBox>
+#include <QRadioButton>
+#include <QSpinBox>
 #include <QFile>
 #include <QHash>
 #include <QImage>
@@ -60,6 +64,8 @@
 #include <utility>
 
 #include "gui/AmpViewChart.h"
+#include "gui/ComboStyle.h"
+#include "gui/SpinBoxStyle.h"
 #include "gui/SpectrumOverlayPanel.h"
 #include "gui/StyleConstants.h"
 #include "gui/setup/CoreSpeakerCard.h"
@@ -111,6 +117,17 @@ public:
         return style()->subControlRect(QStyle::CC_Slider, &o, QStyle::SC_SliderGroove, this);
     }
 };
+
+// The brightest gray in a picture of words, whatever the font smooths them to:
+// small Windows fonts never reach the words' exact color.
+int brightest(const QImage& img)
+{
+    int most = 0;
+    for (int y = 0; y < img.height(); ++y) {
+        for (int x = 0; x < img.width(); ++x) { most = std::max(most, qGray(img.pixel(x, y))); }
+    }
+    return most;
+}
 
 QColor role(const char* r)
 {
@@ -559,19 +576,154 @@ private slots:
         for (QComboBox* combo : host.findChildren<QComboBox*>()) {
             combo->ensurePolished();
             const QImage live = combo->grab().toImage();
-            QVERIFY(count(live, liveText) > 0);
+            QVERIFY(brightest(live) > 150);
             const QSize size = combo->sizeHint();
             combo->setEnabled(false);
             const QImage off = combo->grab().toImage();
             QCOMPARE(count(off, liveText), 0);
-            QVERIFY(count(off, text) > 0);
+            QVERIFY(brightest(off) <= qGray(text.rgb()) + 1);
+            QVERIFY(brightest(off) > qGray(text.rgb()) / 2);
             QCOMPARE(off.pixelColor(off.width() - 30, off.height() / 2), fill);
             QCOMPARE(combo->sizeHint(), size);
             combo->setEnabled(true);
-            QVERIFY(count(combo->grab().toImage(), liveText) > 0);
+            QVERIFY(combo->grab().toImage() == live);
         }
         // Translating a translated sheet changes nothing.
         const QString once = WorkspacePreview::lookQss(setup);
+        QCOMPARE(WorkspacePreview::lookQss(once), once);
+    }
+
+    // Its arrow too, where the sheet draws the app's own (the transmit
+    // panel's profile list), at the same size and place.
+    void disabledDropDownArrowIsGrey()
+    {
+        WorkspaceApp look;
+        QWidget host;
+        host.resize(300, 60);
+        auto* combo = new QComboBox(&host);   // empty, so only the arrow is drawn on it
+        applyComboStyle(combo);
+        combo->setGeometry(10, 10, 200, combo->height());
+        WorkspacePreview::themeSubtree(&host);
+        const QRect arrow(combo->width() - 18, 4, 14, combo->height() - 8);
+        const auto shown = [&] { return combo->grab(arrow).toImage(); };
+        const QImage live = shown();
+        QVERIFY(brightest(live) > 150);
+        combo->setEnabled(false);
+        const int gray = qGray(QColor(QString::fromLatin1(Workspace::kDisabledText)).rgb());
+        QVERIFY(brightest(shown()) <= gray + 1);
+        QVERIFY(brightest(shown()) > gray / 2);
+        combo->setEnabled(true);
+        QVERIFY(shown() == live);
+        const QString once = combo->styleSheet();
+        QCOMPARE(WorkspacePreview::lookQss(once, combo), once);
+    }
+
+    // So are a check box, a round choice, a number box with its arrows and a
+    // group with a tick, ticked or not: with the Setup pages' own sheets, one
+    // whose sheet has another gray, none, and in a panel that colors its text.
+    // Usable again, each is what it was, to the pixel, and no size changes.
+    void disabledTicksAndNumbersAreGrey()
+    {
+        WorkspaceApp look;
+        const QColor text(QString::fromLatin1(Workspace::kDisabledText));
+        const QColor liveText(QString::fromLatin1(Workspace::kTextPrimary));
+        QWidget host;
+        host.resize(700, 700);
+        const QStringList panels = {
+            QString(), QStringLiteral("QWidget { background: #0f0f1a; color: #c8d8e8; }"),
+            QStringLiteral("#panel { color: #c8d8e8; }")};
+        QList<QWidget*> all;
+        const auto put = [&all](QWidget* w, const QString& sheet, const QRect& at) {
+            w->setStyleSheet(sheet);
+            w->setGeometry(at);
+            all << w;
+        };
+        const QString words = QStringLiteral("MMMMMMMM");
+        for (int p = 0; p < panels.size(); ++p) {
+            auto* panel = new QWidget(&host);
+            panel->setObjectName(QStringLiteral("panel"));
+            panel->setStyleSheet(panels.at(p));
+            panel->setGeometry(0, 230 * p, 700, 220);
+            for (int own = 0; own < 3; ++own) {
+                const int x = 10 + 220 * own;
+                const auto sheet = [own](const char* live, const char* type) {
+                    return own == 0 ? QString() : QLatin1String(live)
+                        + (own == 1 ? QString() : QStringLiteral("%1:disabled { color: #506070; }")
+                                                      .arg(QLatin1String(type)));
+                };
+                for (const bool on : {false, true}) {
+                    auto* box = new QCheckBox(words, panel);
+                    box->setChecked(on);
+                    put(box, sheet(Style::kCheckBoxStyle, "QCheckBox"), QRect(x, on ? 30 : 5, 200, 22));
+                    auto* round = new QRadioButton(words, panel);
+                    round->setAutoExclusive(false);
+                    round->setChecked(on);
+                    put(round, sheet(Style::kRadioButtonStyle, "QRadioButton"), QRect(x, on ? 80 : 55, 200, 22));
+                }
+                auto* number = new QSpinBox(panel);
+                number->setRange(0, 9999);
+                number->setValue(4444);
+                put(number, sheet(Style::kSpinBoxStyle, "QSpinBox"), QRect(x, 105, 120, 26));
+                auto* decimal = new QDoubleSpinBox(panel);
+                decimal->setRange(0, 9999);
+                decimal->setValue(444.44);
+                put(decimal, sheet(Style::kDoubleSpinBoxStyle, "QDoubleSpinBox"), QRect(x, 135, 120, 26));
+                auto* group = new QGroupBox(words, panel);
+                group->setCheckable(true);
+                put(group, sheet(Style::kGroupBoxStyle, "QGroupBox"), QRect(x, 165, 200, 50));
+            }
+        }
+        auto* small = new QSpinBox(&host);
+        small->setRange(0, 9999);
+        small->setValue(4444);
+        applySpinBoxStyle(small);
+        small->move(300, 670);
+        all << small;
+        host.show();
+        WorkspacePreview::themeSubtree(&host);
+        const auto count = [](const QImage& img, const QColor& colour) {
+            int n = 0;
+            for (int y = 0; y < img.height(); ++y) {
+                for (int x = 0; x < img.width(); ++x) { n += img.pixelColor(x, y) == colour ? 1 : 0; }
+            }
+            return n;
+        };
+        QHash<QWidget*, QImage> live;
+        QHash<QWidget*, QSize> size;
+        for (QWidget* w : std::as_const(all)) {
+            live.insert(w, w->grab().toImage());
+            size.insert(w, w->sizeHint());
+            w->setEnabled(false);
+        }
+        for (qsizetype i = 0; i < all.size(); ++i) {
+            QWidget* const w = all.at(i);
+            const QByteArray name = QByteArray(w->metaObject()->className()) + ' ' + QByteArray::number(i)
+                + ' ' + w->styleSheet().toUtf8();
+            const QImage off = w->grab().toImage();
+            QVERIFY2(count(off, liveText) == 0, name.constData());
+            QVERIFY2(brightest(live.value(w)) > 150, name.constData());
+            QVERIFY2(brightest(off) <= qGray(text.rgb()) + 1, name.constData());
+            QVERIFY2(brightest(off) > qGray(text.rgb()) / 2, name.constData());
+            QVERIFY2(w->sizeHint() == size.value(w), name.constData());
+            if (auto* number = qobject_cast<QAbstractSpinBox*>(w)) {
+                const QRect right(off.width() - 18, 0, 18, off.height());
+                QVERIFY2(count(live.value(w).copy(right), liveText) > 0, name.constData());
+                QVERIFY2(count(off.copy(right), text) > 0, name.constData());
+                Q_UNUSED(number);
+            }
+        }
+        // Ticked and not ticked still differ.
+        for (qsizetype i = 0; i + 2 < all.size(); ++i) {
+            if (all.at(i)->inherits("QAbstractButton") && !all.at(i)->property("checked").toBool()) {
+                QVERIFY(all.at(i)->grab().toImage() != all.at(i + 2)->grab().toImage());
+            }
+        }
+        for (QWidget* w : std::as_const(all)) {
+            w->setEnabled(true);
+            QVERIFY2(w->grab().toImage() == live.value(w), w->metaObject()->className());
+        }
+        // Translating a translated sheet changes nothing.
+        const QString once = WorkspacePreview::lookQss(QString::fromLatin1(Style::kSpinBoxStyle));
         QCOMPARE(WorkspacePreview::lookQss(once), once);
     }
 

@@ -51,6 +51,9 @@ public:
     virtual void runTransmitAction(const QString& id) = 0;             // tx.mox, tx.tune, tx.twotone
     // A press of this transmit action now would only turn it off.
     virtual bool transmitPressTurnsOff(const QString& /*id*/) const { return false; }
+    // Ends a running PA gain calibration, as a transmit press does, and keys
+    // nothing. False when none runs that this window may end.
+    virtual bool endCalibration() { return false; }
     virtual void runCwMessage(const QString& id) = 0;                  // cw.msgN, cw.stop
     // voice.msgN, voice.stop, msg.N. A target with no voice keyer does nothing.
     virtual void runVoiceMessage(const QString& /*id*/) {}

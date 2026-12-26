@@ -2349,11 +2349,24 @@ QString ocKeyItem(const QStringList& parts)
     return nested && parts.size() > 4 ? parts[4] : parts[3];
 }
 
-// hardware/<mac>/oc/amp/{rx,tx}/...: a tick under Amp pins.
-bool isAmpPinTickKey(const QString& rawKey)
+// What can switch an amplifier's pin on while a PA gain calibration holds the
+// pins off: hardware/<mac>/oc/amp/{rx,tx}/... (a tick under Amp pins),
+// hardware/<mac>/oc/dx/followBand and hardware/<mac>/oc/dx/outN/enabled (the
+// Anvelina's DX outputs; their names, outN/label, switch nothing).
+bool isAmpPinHoldKey(const QString& rawKey)
 {
     const QStringList parts = rawKey.toLower().split(QLatin1Char('/'));
-    return parts.size() > 5 && !ocKeyItem(parts).isEmpty() && parts[3] == QLatin1String("amp");
+    const QString item = ocKeyItem(parts);
+    if (item.isEmpty()) {
+        return false;
+    }
+    if (parts[3] == QLatin1String("amp")) {
+        return parts.size() > 5;
+    }
+    return parts[3] == QLatin1String("dx")
+        && (item == QLatin1String("followband")
+            || (item.startsWith(QLatin1String("out"))
+                && parts.last() == QLatin1String("enabled")));
 }
 
 bool isTransmitHardwareKey(const QString& rawKey)
@@ -9991,7 +10004,7 @@ void StationServer::handleSettingsWrite(SessionTransport* transport,
             const QVariant restored = m_settings.value(key);
             qCInfo(lcStation) << "Refused remote settings write" << key << ":"
                               << decision.refusal.code;
-            const QString held = ampPinTickRefusal(key);
+            const QString held = ampPinHoldRefusal(key);
             send(transport, SessionMessages::settingsReject(
                 key, restored.isValid(), restored.toString(),
                 held.isEmpty() ? decision.refusal.text : held));
@@ -10369,7 +10382,7 @@ void StationServer::handleSettingsRemove(SessionTransport* transport, const Sess
             const QVariant restored = m_settings.value(key);
             qCInfo(lcStation) << "Refused remote settings remove" << key << ":"
                               << decision.refusal.code;
-            const QString held = ampPinTickRefusal(key);
+            const QString held = ampPinHoldRefusal(key);
             send(transport, SessionMessages::settingsReject(
                 key, restored.isValid(), restored.toString(),
                 held.isEmpty() ? decision.refusal.text : held));
@@ -14692,9 +14705,9 @@ bool StationServer::receiveOnlyRefusesKey(SessionTransport* transport,
     return !(isTransmitSettingKeyAcceptedOffAir(key) && transmitSettingsOffered(transport));
 }
 
-QString StationServer::ampPinTickRefusal(const QString& key) const
+QString StationServer::ampPinHoldRefusal(const QString& key) const
 {
-    return m_radioModel && isAmpPinTickKey(key) ? m_radioModel->ampPinTicksHeldReason()
+    return m_radioModel && isAmpPinHoldKey(key) ? m_radioModel->ampPinTicksHeldReason()
                                                 : QString();
 }
 
@@ -14720,8 +14733,9 @@ QString StationServer::transmitSettingOnAirRefusal(const QString& key) const
         return reason;
     }
     // A calibration holds the amp pins off, at its prompts too: no tick,
-    // receive or transmit, is taken away until it lets go.
-    if (const QString held = ampPinTickRefusal(key); !held.isEmpty()) {
+    // receive or transmit, is taken away until it lets go, and no DX output
+    // is switched by hand.
+    if (const QString held = ampPinHoldRefusal(key); !held.isEmpty()) {
         return held;
     }
     if (m_radioModel.isNull() || !isTransmitSettingKeyAcceptedOffAir(key)) {
