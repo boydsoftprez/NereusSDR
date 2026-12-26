@@ -84,13 +84,16 @@ quint8 AnvelinaDxOutputs::wireByte() const
     return static_cast<quint8>(m_bits.load() & m_allowed.load() & kDxWireMask);
 }
 
-void AnvelinaDxOutputs::setHeld(bool held)
+void AnvelinaDxOutputs::setHeld(bool held, quint8 ampBits)
 {
-    if (m_held == held) {
+    const quint8 before = m_allowed.load();
+    const quint8 mayStayOn = m_held ? before : m_bits.load();
+    const quint8 after = held ? quint8(mayStayOn & ~ampBits) : kAllOutputs;
+    if (m_held == held && after == before) {
         return;
     }
     m_held = held;
-    m_allowed.store(held ? m_bits.load() : kAllOutputs);
+    m_allowed.store(after);
     emit changed();
 }
 

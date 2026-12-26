@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Modification history (NereusSDR):
-//   2026-12-26 - transmitPressTurnsOff. J.J. Boyd (KG4VCF), AI-assisted via
-//                Anthropic Claude Code.
+//   2026-12-26 - transmitPressTurnsOff and endCalibration. J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - The peak filter's type, width and gain keys say why on an
 //                older Core. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                Claude Code.
@@ -146,6 +146,7 @@ by Chris Codella, W2PA, April 2017.  Indicated by //-W2PA comment lines.
 #include "core/CwxSender.h"
 #include "core/LogCategories.h"
 #include "core/MoxController.h"
+#include "core/PaGainCalibrationStatus.h"
 #include "core/WdspTypes.h"
 #include "core/hotkeys/HotKeyActionList.h"
 #include "core/safety/TxRefusal.h"
@@ -1046,6 +1047,27 @@ bool MainWindowHotKeyTargets::transmitPressTurnsOff(const QString& id) const
     }
     // Two-tone, VOX and the break-in settings. A message has no "on".
     return transmitOn(id);
+}
+
+bool MainWindowHotKeyTargets::endCalibration()
+{
+    RadioModel* const model = m_window->m_radioModel;
+    if (model == nullptr || m_window->m_shuttingDown) {
+        return false;
+    }
+    if (model->ownsLocalDsp()) {
+        // Whoever started it, as the radio's own PTT and the page's Stop.
+        return model->moxController() != nullptr && model->moxController()->interceptKey();
+    }
+    // The Core lets only the device that started a run stop it. Its Stop and
+    // not a key: should the run be over by then, a key would transmit.
+    if (!model->paGainCalibrationMine()
+        || model->paGainCalibrationStatus().state == PaGainCalibrationStatus::State::AskKeep) {
+        return false;
+    }
+    model->requestPaGainCalibrationStop();
+    toast(MoxController::stoppedCalibrationText());
+    return true;
 }
 
 bool MainWindowHotKeyTargets::transmitSliceInCw() const

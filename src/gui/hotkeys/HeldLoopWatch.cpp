@@ -2,6 +2,8 @@
 // Modification history (NereusSDR):
 //   2026-12-26 - Created. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                Claude Code.
+//   2026-12-26 - Sleep in which the whole program was stopped is no sleep.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // no-port-check: NereusSDR-original.
 #include "gui/hotkeys/HeldLoopWatch.h"
 
@@ -33,6 +35,18 @@ void HeldLoopWatch::start()
     m_timer.start();
 }
 
+std::chrono::steady_clock::duration HeldLoopWatch::sleptUntil(Time now) const
+{
+    if (!m_sleepsSince) {
+        return {};
+    }
+    const ProgramStopWatch* const program = ProgramStopWatch::program();
+    if (program != nullptr && program->stoppedSince(*m_sleepsSince)) {
+        return {};
+    }
+    return now - *m_sleepsSince;
+}
+
 std::chrono::steady_clock::duration HeldLoopWatch::busySinceBeat(Time now) const
 {
     // Before the first beat there is nothing to measure from: the program is
@@ -40,14 +54,14 @@ std::chrono::steady_clock::duration HeldLoopWatch::busySinceBeat(Time now) const
     if (!m_lastBeat) {
         return {};
     }
-    const auto sleeping = m_sleepsSince ? now - *m_sleepsSince : std::chrono::steady_clock::duration{};
-    return now - *m_lastBeat - m_slept - sleeping;
+    return now - *m_lastBeat - m_slept - sleptUntil(now);
 }
 
 bool HeldLoopWatch::pressMayBeOld() const
 {
     const Time now = m_clock();
-    return waitedTooLong(busySinceBeat(now)) || (m_heldUntil && now - *m_heldUntil <= kCatchUpAtMost);
+    return ProgramStopWatch::programCatchingUp() || waitedTooLong(busySinceBeat(now))
+        || (m_heldUntil && now - *m_heldUntil <= kCatchUpAtMost);
 }
 
 void HeldLoopWatch::onBeat()
@@ -58,6 +72,8 @@ void HeldLoopWatch::onBeat()
         qCInfo(lcHotKeys) << "The window was held up for about"
                           << std::chrono::duration_cast<std::chrono::milliseconds>(busy).count()
                           << "ms; transmit presses from then do not count";
+        m_heldUntil = now;
+    } else if (ProgramStopWatch::programCatchingUp()) {
         m_heldUntil = now;
     } else if (m_heldUntil && now - *m_heldUntil >= kBeat
                && (busy <= 2 * kBeat || now - *m_heldUntil > kCatchUpAtMost)) {
@@ -79,7 +95,7 @@ void HeldLoopWatch::onLoopSleeps()
 void HeldLoopWatch::onLoopWakes()
 {
     if (m_sleepsSince) {
-        m_slept += m_clock() - *m_sleepsSince;
+        m_slept += sleptUntil(m_clock());
         m_sleepsSince.reset();
     }
 }

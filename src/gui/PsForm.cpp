@@ -110,6 +110,7 @@ mw0lge@grange-lane.co.uk
 #include "OperatorReasonText.h"
 #include "StyleConstants.h"
 #include "core/AppSettings.h"
+#include "core/MoxController.h"
 #include "core/PureSignal.h"
 #include "core/session/PureSignalSessionFacade.h"
 #include "models/PureSignalSettings.h"
@@ -1042,7 +1043,9 @@ void PsForm::onActionResult(quint32 operationId, Ps3ActionPhase phase,
     case Ps3ActionPhase::Failed: phaseText = tr("failed"); break;
     }
     QString text = tr("Action %1 %2.").arg(operationId).arg(phaseText);
-    if (!reason.isEmpty()) {
+    if (reason == MoxController::stoppedCalibrationText()) {
+        text = reason;      // the press did its work: nothing failed
+    } else if (!reason.isEmpty()) {
         // The Core's reason, in user words; the raw text is logged.
         text += QStringLiteral(" ") + OperatorReasonText::forDisplay(reason);
     }

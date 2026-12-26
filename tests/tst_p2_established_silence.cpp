@@ -203,6 +203,36 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(fake.stopCount(), 1, 1000);
     }
 
+    // One read is bounded, so a wakeup past the deadline may see only
+    // rejected datagrams while a valid one waits behind them. That is not
+    // loss: the rest is read first.
+    void validDatagramBehindAFullReadOfRejectedOnesIsNotLoss()
+    {
+        P2FakeRadio fake;
+        QVERIFY(fake.start());
+        P2RadioConnection connection;
+        configureConnection(connection, fake);
+        QVERIFY(establish(connection, fake));
+        QSignalSpy errorSpy(&connection, &RadioConnection::errorOccurred);
+
+        for (int i = 0; i < P2RadioConnection::maxDatagramsPerReadForTest() + 8; ++i) {
+            fake.sendMalformedStatus();
+        }
+        fake.sendStatus();
+        QThread::msleep(static_cast<unsigned long>(kEstablishedTimeoutMs + 80));
+        connection.runEstablishedSilenceWakeupForTest();
+        QCOMPARE(connection.state(), ConnectionState::Connected);
+
+        // The rest is read, the valid one counts, and only silence after it
+        // is loss.
+        QTest::qWait(60);
+        QCOMPARE(errorSpy.count(), 0);
+        QCOMPARE(connection.state(), ConnectionState::Connected);
+        QVERIFY(!connection.socketHasPendingDatagramsForTest());
+        QTRY_COMPARE_WITH_TIMEOUT(connection.state(), ConnectionState::LinkLost, 3000);
+        QCOMPARE(errorSpy.count(), 1);
+    }
+
     // Fix wave M2: the wakeup reads what is waiting before judging silence,
     // but only accepted traffic refreshes the deadline. A waiting datagram
     // that is rejected (wrong size, wrong role, wrong sender, or a disabled

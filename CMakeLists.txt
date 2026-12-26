@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(NereusSDR VERSION 2026.12.2 LANGUAGES C CXX)
+project(NereusSDR VERSION 2026.12.3 LANGUAGES C CXX)
 
 if(APPLE)
     enable_language(OBJCXX)
@@ -1113,6 +1113,7 @@ set(CORE_SOURCES
     src/core/RadioLinkStats.cpp
     src/core/TciProtocol.cpp
     src/core/EventBacklog.cpp
+    src/core/ProgramStopWatch.cpp
     src/core/TciSendQueue.cpp
     src/core/TciVfoCoalescer.cpp
     src/core/TciUpdateGap.cpp

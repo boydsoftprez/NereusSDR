@@ -1,5 +1,6 @@
 # Changelog
 
+<!-- RELEASE DAY: the heading below becomes "## [2026.12.3] - " and the release date. -->
 ## [Unreleased]
 
 Update the desktop and Core together. See the
@@ -35,7 +36,10 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - **Watt meter correction** has not been tried on a radio by us. The values
   are Yuri's (EU2AV).
 - **Power limits** have not been tried on a radio.
-- **Pulsed tune** has not been keyed into a dummy load or an antenna.
+- **Pulsed tune** has not been keyed into a dummy load or an antenna. One rare
+  gap is known: with the tune power set to 5 W or less, on a radio that really
+  sends more and reads its power very seldom, TUNE can keep pulsing where a
+  steady carrier would have tripped SWR protection.
 - **AMP, the DX outputs that follow the band and the shortwave output pins**
   have not been tried on a radio or with an amplifier.
 - **TX Audio Check** has not been tried on a real radio or by ear. **The CFC
@@ -156,7 +160,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
   smooth to show it the pulses, TUNE goes steady by itself so that a bad antenna
   is still seen, and the button reads **TUNING...** as usual. With protection
   off, or at a power too low for it to act on, TUNE keeps pulsing. Pulsed tune
-  starts off. Only a person's press of TUNE pulses. PA Gain Calibration, a tune
+  starts off. TUNE pulses when you
+  start it, from the button or with a key, controller or CAT command. PA Gain Calibration, a tune
   cycle a Tuner Genius XL starts, and a tuner or amplifier that asks NereusSDR
   to tune as it asks a FlexRadio always get a steady carrier. If a Tuner Genius
   XL starts to tune while your TUNE is pulsing, that TUNE stays steady until it
@@ -187,7 +192,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
   pins you ticked under **Amp pins** stay off, and **AMP** goes back to how you
   had it afterward. The **Amp pins** boxes, the reset buttons and
   the Anvelina's DX output choice and switches in **OC Outputs** are grayed out
-  until then. **It has not yet been run on a real
+  until then. A ticked DX output you switched on by hand goes off for the run
+  and comes back after it. **It has not yet been run on a real
   radio.** Thanks to Simo (IU3QEZ).
 - Run **PA Gain Calibration** from a remote window that may transmit. The Core
   does the work and stops, unkeys and puts everything back if that window goes
@@ -217,6 +223,10 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - **Stop All TX** pressed just after **2-Tone**, while it was still turning
   **TUNE** or **MOX** off, left the 2-Tone button lit with nothing on the air.
   The button now goes off.
+- **Fixed on Windows:** when the computer was very short of processor time,
+  letting go of transmit could take seconds to reach the radio, and **Stop All
+  TX** too, while the receive picture kept running. The radio and an amplifier
+  stayed keyed until then. Both now go out ahead of received data.
 
 ### Radio control
 
@@ -306,13 +316,15 @@ the time of writing nobody had tried them on the equipment they are meant for:
   settings. Thanks to Joe Torrey (WD5Y).
 - **Fixed:** the window no longer freezes for good after the computer was slow
   while the TCI server was on.
-- If the window freezes for more than a quarter of a second, a press that is
-  already over no longer keys the radio. This goes for the radio's own PTT, a
+- If the window freezes for more than a quarter of a second, or the whole
+  program or the computer stops or sleeps, a press that is already over no
+  longer keys the radio. This goes for the radio's own PTT, a
   foot switch on a serial port, MIDI and USB controller buttons and pedals,
   deck keys, a front panel, the space bar and the transmit hot keys. If you are
   still holding it, it keys, and letting go always unkeys at once. A **MOX**,
   **TUNE**, **2-TONE** or **VOX** key pressed during the freeze can turn
-  transmit off but never on. **VOX** does not key on sound from during the
+  transmit off but never on. A key, PTT or front panel press from during the
+  freeze still ends a PA gain calibration. **VOX** does not key on sound from during the
   freeze. CAT and TCI programs work as before. After a long pause, the
   waterfall jumps over the missed time instead of replaying it.
 
@@ -429,6 +441,8 @@ an updated Core. With an older one they stay in place, grayed out, and say why.
 - **AMP** beside **TUNE** on the TX panel lets the output pins you ticked for
   an amplifier switch, or not. You tick the pins in NereusSDR on a computer.
   It works on amplifiers keyed from an open-collector pin.
+- **While a PA gain calibration runs** at the Core, the Tune limits and **AMP**
+  are grayed out on the phone and say why.
 - **Gain** and **Leak** of NR1 and ANF in **Setup > DSP > NR/ANF** count from 1
   to 1000, as on the desktop and the **Modes** tab.
 - On an iPad, **Setup > PA > PA Gain** says why **Max W** and **Use Max** are
@@ -441,6 +455,12 @@ an updated Core. With an older one they stay in place, grayed out, and say why.
   break in the middle of a word.
 - **PA Gain Calibration** has its place in **Setup > PA > PA Gain**. The app
   does not run it; the page says where to run it on a computer.
+- **When another device has the transmitter,** the TX panel says which one just
+  below **TUNE**, **AMP**, **MOX** and **2-Tone**, with **Take transmit** under
+  it. Both used to be at the foot of the panel.
+- **With VoiceOver on an iPhone,** the band under an open RX or TX panel no
+  longer answers in place of the panel's own buttons. VoiceOver also skips
+  marks and labels in the app that only repeat what a button already says.
 
 ## [2026.12.2] - 2026-12-19
 

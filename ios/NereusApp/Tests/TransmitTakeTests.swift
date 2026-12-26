@@ -537,6 +537,60 @@ struct TransmitTakeTests {
         await model.disconnect()
     }
 
+    @Test("who holds transmit and Take transmit stand just below the TX panel's keys, once, only while another device holds it")
+    func holderLineBelowTheKeys() async throws {
+        let accessibility = SetupTypedEntryTests.applicationAccessibility()
+        SetupTypedEntryTests.setApplicationAccessibility(true)
+        defer { SetupTypedEntryTests.setApplicationAccessibility(accessibility) }
+        let (model, station, suite) = try await connected(holder: Self.macBookId, keyed: false)
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let main = model.main
+        let transmit = main.transmit
+        #expect(await settle(seconds: 30) { transmit.report.heldElsewhere && !transmit.permitted })
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: TxPanel.width, height: 800)
+        window.windowLevel = .alert + 1
+        window.rootViewController = ShotHosting.host(
+            TxPanel(transmit: transmit, accessories: main.accessories, micLevel: main.micLevel, modes: main.modes,
+                    meters: main.band.catalog?.meters, take: main.take))
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        func frame(_ id: String) -> CGRect? { SetupTypedEntryTests.element(id, in: window)?.accessibilityFrame }
+        #expect(await settle(seconds: 30) { frame("txPanelReason") != nil && frame("txTakeTransmit") != nil })
+        let keys = try #require(frame("txPsa"))
+        let line = try #require(frame("txPanelReason"))
+        let button = try #require(frame("txTakeTransmit"))
+        let power = try #require(frame("txSelectedPower"))
+        #expect(line.minY >= keys.maxY && line.minY - keys.maxY < 40, "\(line) is not just below the keys at \(keys)")
+        #expect(button.minY >= line.maxY && button.maxY <= power.minY, "\(button), under \(line), above \(power)")
+        // Slice A is on voice here, where VOX has a line of its own for any other reason.
+        #expect(!transmit.inCw && TxPanel.voxReason(transmit) == Self.holdsWords)
+        #expect(SetupTypedEntryTests.element("txVoxReason", in: window) == nil)
+
+        // Nobody holds it and the Core still wants it taken first: the reason
+        // and the button keep their place at the panel's foot.
+        await station.deliver(TransmitScreenTests.txStateDelta([
+            .init(name: "holderDeviceId", value: .utf8("")), .init(name: "holderName", value: .utf8("")),
+            .init(name: "holderShortName", value: .utf8("")),
+        ]))
+        await setCapabilities(model, station, ["txRefusalCode": .utf8("notHolder"),
+                                               "txRefusalReason": .utf8(Self.notHolderWords)])
+        #expect(await settle(seconds: 30) {
+            !TxPanel.heldByAnother(transmit) && (frame("txPanelReason")?.minY ?? 0) > (frame("txMicGain")?.maxY ?? .infinity)
+        })
+        // This phone may transmit: neither shows, and RF is right below the keys.
+        await setCapabilities(model, station, ["txPermitted": .bool(true)])
+        #expect(await settle(seconds: 30) {
+            transmit.permitted && frame("txPanelReason") == nil && frame("txTakeTransmit") == nil
+        })
+        #expect(try #require(frame("txSelectedPower")).minY < line.maxY + 20)
+        await model.disconnect()
+    }
+
     // MARK: What the take keeps, and what it lets go
 
     @Test("the take carries what the question showed: epoch 1 unkeyed, though the Core moved on to epoch 2 keyed")
@@ -997,13 +1051,6 @@ struct TransmitTakeTests {
         band.receive(.context(try #require(BandFlagShotTests.context())))
         BandFlagShotTests.feed(band, width: bandDraw.requestedPixels, lines: Int(size.height * 3))
         try await ShotWait.requireBandShown(band, in: window, after: bandDraw)
-        if txPanelOpen {
-            // The TX panel scrolled to its foot, where Take transmit sits
-            // under the holder's line.
-            #expect(Self.scrollPanelsToTheFoot(in: window, beyond: size.width / 5) > 0)
-            try? await Task.sleep(for: .milliseconds(300))
-            window.layoutIfNeeded()
-        }
         let image = ConfirmationWindows.draw(window)
         if let directory = ProcessInfo.processInfo.environment["NEREUS_MAIN_SHOTS"], !directory.isEmpty,
            let data = image.pngData() {
@@ -1011,25 +1058,6 @@ struct TransmitTakeTests {
             try data.write(to: url)
             print("Wrote \(url.path)")
         }
-    }
-
-    /// Scrolls every vertical scroll view that starts right of `beyond`
-    /// (the TX panel slides in from the right) to its foot; returns how
-    /// many it moved.
-    private static func scrollPanelsToTheFoot(in view: UIView, beyond: CGFloat) -> Int {
-        var moved = 0
-        if let scroll = view as? UIScrollView, let window = view.window {
-            let frame = scroll.convert(scroll.bounds, to: window)
-            let foot = scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height
-            if frame.minX >= beyond, foot > 1 {
-                scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: foot), animated: false)
-                moved += 1
-            }
-        }
-        for subview in view.subviews {
-            moved += scrollPanelsToTheFoot(in: subview, beyond: beyond)
-        }
-        return moved
     }
 }
 

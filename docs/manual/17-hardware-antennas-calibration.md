@@ -63,7 +63,7 @@ On an Anvelina PRO III, the **Anvelina DX Outputs** group on **OC Outputs** has 
 - **Switch by hand**, the choice you start with: each output stays on or off until you change it.
 - **Follow the band**: the four outputs get their own columns beside pins 1 to 7 on the **HF** and **SWL** tabs, with receive and transmit ticks for each band, the same transmit actions and live lamps. Your own output names show.
 
-Changing the choice loses nothing: your hand switches and your ticks are both kept. Nothing is ticked at first, so all four outputs stay off until you tick a band. The radio holds them off while it is stopped. The choice cannot be changed while on the air. While a [PA gain calibration](#calibrate-pa-gain-into-a-dummy-load) runs, neither the choice nor the hand switches can be changed. In a remote window, an older Core grays it out and says to update the Core. Following the band has not been tried on a radio.
+Changing the choice loses nothing: your hand switches and your ticks are both kept. Nothing is ticked at first, so all four outputs stay off until you tick a band. The radio holds them off while it is stopped. The choice cannot be changed while on the air. While a [PA gain calibration](#calibrate-pa-gain-into-a-dummy-load) runs, neither the choice nor the hand switches can be changed. An output you switched on by hand that has an **Amp pins** tick is off at the radio until the calibration is over, and then comes back on. In a remote window, an older Core grays it out and says to update the Core. Following the band has not been tried on a radio.
 
 ### Switch an amplifier with AMP
 

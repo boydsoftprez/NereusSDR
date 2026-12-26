@@ -28,6 +28,9 @@
 //   2026-12-26: requireNewMicPress: the radio's PTT held through a lost
 //               link keys only on a new press. J.J. Boyd (KG4VCF), with
 //               AI-assisted implementation via Anthropic Claude Code.
+//   2026-12-26: onPressAlreadyOver: a PTT press made and let go while the
+//               program was held up still ends what a tap would end.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25: reportAudioCheckPress: a mic, CAT, TCI or CW key press the
 //               TX Audio Check refuses says why. The block is unchanged.
 //               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
@@ -724,6 +727,18 @@ bool MoxController::interceptKey()
         reportStoppedCalibration();
     }
     return true;
+}
+
+void MoxController::onPressAlreadyOver(void (MoxController::*line)(bool pressed))
+{
+    if (!m_mox) {
+        interceptKey();
+        return;
+    }
+    // Already transmitting, so the tap can only end it.
+    const QPointer<MoxController> lifetime(this);
+    (this->*line)(true);
+    if (lifetime) { (this->*line)(false); }
 }
 
 void MoxController::reportStoppedCalibration()

@@ -65,11 +65,18 @@ public:
     //   - a hold (hold to talk, the CW keys) keys only if it is still held kOldHoldMs
     //     later, when its release would have come;
     //   - a toggle or a message runs only if it turns something off;
+    //   - MOX, TUNE, two-tone, a hold and a voice message still end a running
+    //     PA gain calibration, and key nothing;
     //   - a release and everything that does not transmit are as ever.
     // With none set, no press is old.
     void setOldPressCheck(std::function<bool()> mayBeOld) { m_mayBeOld = std::move(mayBeOld); }
     bool pressMayBeOld() const { return m_mayBeOld && m_mayBeOld(); }
     static constexpr int kOldHoldMs = 50;
+
+    // For a button that decides for itself whether to press (a front panel, the
+    // RC-28 with its key set to stay on): its press ends a running PA gain
+    // calibration. True when it did, and the press is used up.
+    bool endCalibration() { return m_targets->endCalibration(); }
 
     // A hold is keying the radio: the light for tx.hold.
     bool transmitHoldOn() const { return !m_holdSources.isEmpty() && m_holdKeyed; }

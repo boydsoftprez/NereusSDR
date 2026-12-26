@@ -184,9 +184,14 @@ The **TX panel** has **RF Power** and **Tune Pwr** sliders, in the radio's own u
 
 The **Limit** row under the two sliders is for the band you transmit on. Its **RF** and **Tune** buttons offer **Off**, **At the slider's place** and a list of numbers; a red mark on the slider shows the limit, and the number stops there. **Setup > Transmit > Power** lists both limits for every band, where you can pick or type one. A limit only lowers power, and every band starts with none. The limits belong to the Core, so they apply to every window and device, and changing them, or the tune power, needs permission to transmit. An older Core grays them out and says to update it. See [how limits work](05-transmit.md#limit-the-power-on-each-band).
 
+While a PA gain calibration runs at the Core, the Tune limits are grayed out and
+say why. The RF Power limits still look usable, but the Core refuses a change
+and says which device has the transmitter. The same happens whenever another
+device has it.
+
 ### Switch your amplifier with AMP
 
-**AMP** sits beside **TUNE** on the TX panel. It lets the output pins ticked for an amplifier switch, or not, and turns amber while on. It keys nothing and is locked while the radio is on the air. You tick the pins in NereusSDR on a computer, under **Setup > Hardware Config > OC Outputs** (**Hermes Lite Control** on a Hermes Lite 2); the phone has no page for them. Until a pin is ticked, or on an older Core, **AMP** is grayed out and says why. See [AMP on the desktop](17-hardware-antennas-calibration.md#switch-an-amplifier-with-amp).
+**AMP** sits beside **TUNE** on the TX panel. It lets the output pins ticked for an amplifier switch, or not, and turns amber while on. It keys nothing and is locked while the radio is on the air. You tick the pins in NereusSDR on a computer, under **Setup > Hardware Config > OC Outputs** (**Hermes Lite Control** on a Hermes Lite 2); the phone has no page for them. Until a pin is ticked, or on an older Core, **AMP** is grayed out and says why. It is also grayed out for the whole of a PA gain calibration, which keeps the amplifier's pins off. See [AMP on the desktop](17-hardware-antennas-calibration.md#switch-an-amplifier-with-amp).
 
 ### Pulsed tune
 

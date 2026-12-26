@@ -260,6 +260,10 @@ public:
     // True with a tick on any pin the radio has: DX OUT 7 to 10 count only
     // with `dxOutputs` (an Anvelina PRO III) and while dxFollowsBand().
     bool ampInUse(bool dxOutputs) const;
+    // DX OUT 7 to 10 with an amp tick on any band, receive or transmit, as
+    // bits of the DX byte (bit 1 is DX OUT 7), those held included. Whatever
+    // dxFollowsBand() says: a PA gain calibration keeps them off either way.
+    quint8 dxAmpBits() const;
     // The operator's AMP button. Off on a new radio. save() leaves it out, so
     // a remote window's copy of this table never writes it back; only
     // setAmpOn, on the machine that runs the radio, saves it.

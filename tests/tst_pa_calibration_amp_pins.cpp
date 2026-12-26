@@ -550,6 +550,99 @@ private slots:
         QTRY_COMPARE(r.dx(), kDxPlain);
     }
 
+    // One with an amp tick, on any band, receive or transmit, that is already
+    // on goes off for the hold, through tables read again and a lost link,
+    // and is back when it ends. One without a tick stays on, and the saved
+    // choices do not change.
+    void aTickedDxOutputOnByHandGoesOff_data()
+    {
+        QTest::addColumn<bool>("p2");
+        QTest::addColumn<bool>("shortwaveReceiveTick");
+        for (const bool p2 : {false, true}) {
+            for (const bool shortwave : {false, true}) {
+                QTest::addRow("Protocol %d, %s tick", p2 ? 2 : 1,
+                              shortwave ? "shortwave receive" : "ham band") << p2 << shortwave;
+            }
+        }
+    }
+    void aTickedDxOutputOnByHandGoesOff()
+    {
+        QFETCH(bool, p2);
+        QFETCH(bool, shortwaveReceiveTick);
+        Rig r(p2, true);
+        OcMatrix& oc = r.model.ocMatrixMutable();
+        if (shortwaveReceiveTick) {
+            for (const bool tx : {false, true}) {
+                oc.setAmpPin(OcMatrix::PinGroup::Hf, OcMatrix::kPinCount, tx, false);
+            }
+            oc.setAmpPin(OcMatrix::PinGroup::Swl, OcMatrix::kPinCount, false, true);
+        }
+        AnvelinaDxOutputs& dx = r.model.anvelinaDxOutputsMutable();
+        dx.setMacAddress(kMac);
+        dx.setOutputOn(7, true);
+        dx.setOutputOn(8, true);
+        oc.setDxFollowsBand(false);
+        QTRY_COMPARE(r.dx(), kDxWithAmp);
+        QVERIFY(r.start());
+        QTRY_COMPARE(r.dx(), kDxPlain);
+        QTRY_COMPARE(r.pins(), kPlain);
+        QVERIFY(dx.outputOn(7));
+        r.forget();
+        oc.load();
+        dx.load();
+        QTest::qWait(100);
+        QVERIFY(r.ampStayedOff());
+        QVERIFY(r.go());
+        QTest::qWait(60);
+        QVERIFY(r.ampStayedOff());
+        // The link drops keyed. The radio is reached again: its tables are
+        // read, and the new connection starts from wireByte().
+        r.model.onConnectionStateChangedForTest(ConnectionState::LinkLost);
+        QTRY_VERIFY(!r.service()->isActive() && !r.service()->holdsTuneSettings());
+        QTRY_VERIFY(!r.model.stationOnAirRefusal(nullptr));
+        r.model.injectConnectionForTest(nullptr);
+        oc.load();
+        QCOMPARE(int(dx.wireByte()), kDxPlain);
+        dx.load();
+        QCOMPARE(int(dx.wireByte()), kDxPlain);
+        r.model.injectConnectionForTest(r.conn.get());
+        QTest::qWait(200);
+        QVERIFY(oc.ampHeldOff());
+        QVERIFY(r.ampStayedOff());
+        r.model.onConnectionStateChangedForTest(ConnectionState::Connected);
+        QTRY_COMPARE(r.dx(), kDxWithAmp);
+        QVERIFY(r.ampCameBackUnkeyed());
+        QVERIFY(dx.outputOn(7) && dx.outputOn(8) && !oc.dxFollowsBand());
+        QCOMPARE(AppSettings::instance().value(
+                     QStringLiteral("hardware/%1/oc/dx/out7/enabled").arg(kMac)).toString(),
+                 QStringLiteral("True"));
+    }
+
+    // A tick that first arrives with a table read during the hold counts.
+    void aTickReadDuringTheHoldSwitchesItOff_data() { betweenStepsTheyStayOff_data(); }
+    void aTickReadDuringTheHoldSwitchesItOff()
+    {
+        QFETCH(bool, p2);
+        Rig r(p2, true);
+        AnvelinaDxOutputs& dx = r.model.anvelinaDxOutputsMutable();
+        dx.setMacAddress(kMac);
+        dx.setOutputOn(8, true);
+        OcMatrix& oc = r.model.ocMatrixMutable();
+        oc.setDxFollowsBand(false);
+        QTRY_COMPARE(r.dx(), kDxPlain);
+        QVERIFY(r.start());
+        QTRY_COMPARE(r.pins(), kPlain);
+        OcMatrix saved;
+        saved.setMacAddress(kMac);
+        saved.load();
+        saved.setAmpPin(OcMatrix::PinGroup::Hf, OcMatrix::kPinCount + 1, true, true);
+        oc.load();
+        QCOMPARE(int(dx.wireByte()), 0);
+        QTRY_COMPARE(r.dx(), 0);
+        r.model.requestPaGainCalibrationStop();
+        QTRY_COMPARE(r.dx(), kDxPlain);
+    }
+
     // TUNE takes longer to end than the calibration waits before it puts the
     // radio back: the pins wait for TUNE all the same.
     void aRadioSlowToUnkeyKeepsThemOff()

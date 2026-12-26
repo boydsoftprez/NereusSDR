@@ -75,14 +75,16 @@ PTT uses the flag's slice. Check the actual flag, holder and station wiring
 before relying on a physical PTT; a shared receiver view does not determine
 that target.
 
-If NereusSDR or the Core stalls for more than a quarter of a second, a press
-that is already over when it catches up does not key. If you are still holding
-it, it keys then. Letting go always unkeys at once. This covers the radio's own
-PTT, a foot switch on a serial port, MIDI and USB controller buttons and
+If NereusSDR or the Core stalls for more than a quarter of a second, or the
+whole program or computer stops or sleeps, a press that is already over when it
+catches up does not key.
+If you are still holding it, it keys a moment after that. Letting go always
+unkeys at once. This covers the radio's own PTT, a foot switch on a serial port, MIDI and USB controller buttons and
 pedals, deck keys, a front panel, the space bar and the transmit hot keys. A
 key that switches MOX, TUNE, two-tone or VOX on and off can turn it off after a
 stall, but not on: press it again. A CW or voice message key pressed during the
-stall sends nothing. VOX does not key on sound from during the stall. A CAT or
+stall sends nothing. Any of these presses still ends a running PA gain
+calibration. VOX does not key on sound from during the stall. A CAT or
 TCI command can still act late, and so can a click on a button in the window.
 This rule has not been tried on a radio.
 
@@ -193,7 +195,8 @@ arriving. The button then reads **TUNING...**, and the next press of **TUNE**
 tries pulses again. With protection off, or at a power too low for it to act
 on, TUNE keeps pulsing.
 
-TUNE sends pulses only when a person presses it. When a Tuner Genius XL starts
+TUNE sends pulses when you start it, from the button or with a key,
+controller or CAT command. When a Tuner Genius XL starts
 a tune cycle, or a tuner or amplifier asks NereusSDR to tune the way it asks a
 FlexRadio, it gets a steady carrier and the button reads **TUNING...**. If a
 Tuner Genius XL starts to tune while your own TUNE is pulsing, that TUNE stays
@@ -201,7 +204,10 @@ steady until it ends. An HF-Auto does not start TUNE: it tunes on your carrier
 and sees the pulses. If it cannot find a match on them, turn **Pulsed tune**
 off before you start it.
 
-Pulsed tune has not been keyed into a dummy load or an antenna.
+Pulsed tune has not been keyed into a dummy load or an antenna. One rare gap
+is known: with the tune power set to 5 W or less, on a radio that really sends
+more and reads its power very seldom, TUNE can keep pulsing where a steady
+carrier would have tripped SWR protection.
 
 ## Configure and run a two-tone test
 
