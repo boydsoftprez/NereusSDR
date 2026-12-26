@@ -4,6 +4,9 @@
 // no-port-check: NereusSDR-original file.  See header.
 //
 // Modification history (NereusSDR):
+//   2026-12-26 - The trace is drawn by the column, only when it changed, and
+//                goes blank after a transmission. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-26 - The peak lamp threshold boxes hold their longest number.
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-12 - Workspace font B floor for scope scale labels, J.J. Boyd
@@ -49,6 +52,111 @@ constexpr auto kKeyNegFlash = "ModMon/NegFlashPct";
 constexpr auto kKeyFbStream = "ModMon/FbStream";
 constexpr auto kKeyVintage  = "ModMon/VintageMeters";
 constexpr int  kRefreshMs   = 33;
+
+// ── The scope trace, drawn by the column ────────────────────────────────────
+// The analyzer hands over half a second at 8 kHz: some 4000 points, several to
+// every pixel across. Stroking all of them costs a great deal once the trace is
+// noise, and shows no more than the lowest and highest point of each column.
+struct TraceShape {
+    QPolygonF inner;          // left to right, the side nearest the zero line
+    QList<QPolygonF> lines;   // where the trace moves slowly
+    QList<QRectF> bars;       // where it covers a column from low to high
+};
+
+template <typename YFor>
+TraceShape shapeTrace(const std::vector<float>& trace, const QRectF& r, double dpr, double penWidth,
+                      double zeroY, const YFor& yFor)
+{
+    TraceShape shape;
+    const std::size_t count = trace.size();
+    if (count < 2) {
+        return shape;
+    }
+    const double dx = r.width() / static_cast<double>(count - 1);
+    const int columns = std::max(1, static_cast<int>(std::ceil(r.width() * dpr)));
+    const auto pointAt = [&](std::size_t i) {
+        return QPointF(r.left() + dx * static_cast<double>(i), yFor(trace[i]));
+    };
+    if (count <= static_cast<std::size_t>(columns)) {
+        QPolygonF line;
+        line.reserve(static_cast<qsizetype>(count));
+        for (std::size_t i = 0; i < count; ++i) { line.append(pointAt(i)); }
+        shape.inner = line;
+        shape.lines.append(line);
+        return shape;
+    }
+
+    // Columns are the screen's own pixels, so a bar never falls between two.
+    const auto columnOf = [&](std::size_t i) {
+        return static_cast<int>(std::floor((r.left() + dx * static_cast<double>(i)) * dpr));
+    };
+    // A column the trace goes up and down in is one bar; elsewhere the line
+    // itself is drawn.
+    constexpr double kNoisyPx = 2.0;
+    constexpr double kNoisyTravel = 1.5;
+    QPolygonF line;
+    QPointF previous = pointAt(0);
+    std::size_t next = 0;
+    while (next < count) {
+        const int column = columnOf(next);
+        // From the last point of the column before, so nothing is left open.
+        QPointF low = previous;    // on the screen: the smallest y
+        QPointF high = previous;
+        QPointF last = previous;
+        double travel = 0.0;
+        while (next < count && columnOf(next) == column) {
+            const QPointF point = pointAt(next++);
+            travel += std::abs(point.y() - last.y());
+            if (point.y() < low.y())  { low = point; }
+            if (point.y() > high.y()) { high = point; }
+            last = point;
+        }
+        const double range = high.y() - low.y();
+        if (range * dpr > kNoisyPx && travel > kNoisyTravel * range) {
+            if (line.size() > 1) { shape.lines.append(line); }
+            line.clear();
+            const double left = column / dpr;
+            const double right = left + 1.0 / dpr;
+            shape.bars.append(QRectF((left + right - penWidth) / 2.0, low.y() - penWidth / 2.0,
+                                     penWidth, range + penWidth));
+            const double nearest = std::clamp(zeroY, low.y(), high.y());
+            shape.inner.append(QPointF(left, nearest));
+            shape.inner.append(QPointF(right, nearest));
+        } else {
+            const auto add = [&](const QPointF& point) {
+                if (line.isEmpty() || line.last() != point) {
+                    line.append(point);
+                    shape.inner.append(point);
+                }
+            };
+            add(previous);
+            add(low.x() <= high.x() ? low : high);
+            add(low.x() <= high.x() ? high : low);
+            add(last);
+        }
+        previous = last;
+    }
+    if (line.size() > 1) { shape.lines.append(line); }
+    return shape;
+}
+
+// Draws the trace itself; returns how many points and bars that took.
+int strokeTrace(QPainter& p, const TraceShape& shape, const QPen& pen)
+{
+    int pieces = static_cast<int>(shape.bars.size());
+    p.setBrush(Qt::NoBrush);
+    p.setPen(pen);
+    for (const QPolygonF& line : shape.lines) {
+        QPainterPath path;
+        path.addPolygon(line);
+        p.drawPath(path);
+        pieces += static_cast<int>(line.size());
+    }
+    for (const QRectF& bar : shape.bars) {
+        p.fillRect(bar, pen.color());
+    }
+    return pieces;
+}
 }
 
 // ---------------------------------------------------------------------------
@@ -62,12 +170,18 @@ ModScopeWidget::ModScopeWidget(QWidget* parent) : QWidget(parent)
 
 void ModScopeWidget::setTrace(std::vector<float> pct)
 {
+    if (pct == m_trace) {
+        return;   // nothing new to draw
+    }
     m_trace = std::move(pct);
     update();
 }
 
 void ModScopeWidget::setFlashThresholds(double posPct, double negPct)
 {
+    if (posPct == m_posFlash && negPct == m_negFlash) {
+        return;
+    }
     m_posFlash = posPct;
     m_negFlash = negPct;
     update();
@@ -104,6 +218,8 @@ void ModScopeWidget::paintMessage(QPainter& p) const
 
 void ModScopeWidget::paintEvent(QPaintEvent* /*event*/)
 {
+    ++m_paints;
+    m_piecesDrawn = 0;
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing, true);
     const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
@@ -129,24 +245,29 @@ void ModScopeWidget::paintEvent(QPaintEvent* /*event*/)
             // full scale at 2.6 (= +160 %).
             const double mid = r.center().y();
             const double half = r.height() / 2.0 * 0.92;
-            const double dx = r.width() / static_cast<double>(m_trace.size() - 1);
-            QPainterPath top, bottom;
-            for (std::size_t i = 0; i < m_trace.size(); ++i) {
-                const double amp = std::clamp((100.0 + m_trace[i]) / 260.0, 0.0, 1.0);
-                const double x = r.left() + dx * static_cast<double>(i);
-                if (i == 0) { top.moveTo(x, mid - amp * half); bottom.moveTo(x, mid + amp * half); }
-                else        { top.lineTo(x, mid - amp * half); bottom.lineTo(x, mid + amp * half); }
+            const auto upperY = [mid, half](float pct) {
+                return mid - std::clamp((100.0 + pct) / 260.0, 0.0, 1.0) * half;
+            };
+            const auto mirrored = [mid](QPolygonF points) {
+                for (QPointF& point : points) { point.setY(2.0 * mid - point.y()); }
+                return points;
+            };
+            const TraceShape top = shapeTrace(m_trace, r, p.deviceTransform().m11(), 1.0, mid, upperY);
+            QPolygonF fill = top.inner;
+            const QPolygonF lower = mirrored(top.inner);
+            for (auto it = lower.crbegin(); it != lower.crend(); ++it) { fill.append(*it); }
+            QPainterPath fillPath;
+            fillPath.addPolygon(fill);
+            fillPath.closeSubpath();
+            p.fillPath(fillPath, QColor(0x8c, 0xe0, 0x50));
+            TraceShape bottom;
+            for (const QPolygonF& line : top.lines) { bottom.lines.append(mirrored(line)); }
+            for (const QRectF& bar : top.bars) {
+                bottom.bars.append(QRectF(bar.left(), 2.0 * mid - bar.bottom(), bar.width(), bar.height()));
             }
-            QPainterPath fill = top;
-            for (std::size_t i = m_trace.size(); i-- > 0;) {
-                const double amp = std::clamp((100.0 + m_trace[i]) / 260.0, 0.0, 1.0);
-                fill.lineTo(r.left() + dx * static_cast<double>(i), mid + amp * half);
-            }
-            fill.closeSubpath();
-            p.fillPath(fill, QColor(0x8c, 0xe0, 0x50));
-            p.setPen(QPen(QColor(0x50, 0x90, 0x30), 1.0));
-            p.drawPath(top);
-            p.drawPath(bottom);
+            m_piecesDrawn = static_cast<int>(fill.size())
+                + strokeTrace(p, top, QPen(QColor(0x50, 0x90, 0x30), 1.0))
+                + strokeTrace(p, bottom, QPen(QColor(0x50, 0x90, 0x30), 1.0));
         }
         paintMessage(p);
         return;
@@ -188,22 +309,19 @@ void ModScopeWidget::paintEvent(QPaintEvent* /*event*/)
     }
     // Trace.  Map the whole buffer across the width; positive excursions
     // in green, negative in amber, like a two-colour envelope display.
-    const double dx = r.width() / static_cast<double>(m_trace.size() - 1);
-    QPainterPath path;
-    path.moveTo(r.left(), yFor(m_trace[0]));
-    for (std::size_t i = 1; i < m_trace.size(); ++i) {
-        path.lineTo(r.left() + dx * static_cast<double>(i), yFor(m_trace[i]));
-    }
+    const double zero = yFor(0.0);
+    const TraceShape shape = shapeTrace(m_trace, r, p.deviceTransform().m11(), 1.2, zero, yFor);
     // Fill between trace and carrier line for readability.
-    QPainterPath fill = path;
-    fill.lineTo(r.right(), yFor(0.0));
-    fill.lineTo(r.left(),  yFor(0.0));
+    QPainterPath fill;
+    fill.addPolygon(shape.inner);
+    fill.lineTo(r.right(), zero);
+    fill.lineTo(r.left(),  zero);
     fill.closeSubpath();
     QColor fillCol(Style::kGreenText);
     fillCol.setAlpha(40);
     p.fillPath(fill, fillCol);
-    p.setPen(QPen(QColor(Style::kGreenText), 1.2));
-    p.drawPath(path);
+    m_piecesDrawn = static_cast<int>(shape.inner.size())
+        + strokeTrace(p, shape, QPen(QColor(Style::kGreenText), 1.2));
 }
 
 // ---------------------------------------------------------------------------
@@ -559,6 +677,11 @@ void ModMonitorApplet::resetPeaks()
     m_negGauge->setPeakValue(-999.0);
     if (m_posMeter) { m_posMeter->setPeakValue(-1.0); }
     if (m_negMeter) { m_negMeter->setPeakValue(-1.0); }
+    darkenFlashers();
+}
+
+void ModMonitorApplet::darkenFlashers()
+{
     m_posLit = m_negLit = false;
     setLamp(m_posFlasher, QStringLiteral("+PEAK"), Style::kInsetBg, Style::kTextInactive, Style::kInsetBorder);
     setLamp(m_negFlasher, QStringLiteral("-PEAK"), Style::kInsetBg, Style::kTextInactive, Style::kInsetBorder);
@@ -588,6 +711,17 @@ void ModMonitorApplet::tick()
     if (!m_model) {
         return;
     }
+    if (isRemoteWindow() && !m_available) {
+        return;
+    }
+    if (m_model->amModulationEnded()) {
+        // Back in receive: as before the first transmission. The peak lamps
+        // stay lit to the end of a transmission and no longer.
+        darkenFlashers();
+        m_scope->setMessage(QString());
+        applySnapshot(AmModulationAnalyzer::Snapshot{});
+        return;
+    }
     if (isRemoteWindow()) {
         // The Core's snapshot through the local display path; none while the
         // Core sends none (nobody keyed in AM, SAM or DSB).
@@ -614,10 +748,14 @@ void ModMonitorApplet::setLamp(QLabel* lamp, const QString& text,
                                const char* bg, const char* fg, const char* border)
 {
     lamp->setText(text);
-    lamp->setStyleSheet(QStringLiteral(
+    const QString style = QStringLiteral(
         "QLabel { background:%1; color:%2; border:1px solid %3; border-radius:2px; "
         "font-weight:bold; font-size:10px; padding:1px 3px; }")
-        .arg(QLatin1String(bg), QLatin1String(fg), QLatin1String(border)));
+        .arg(QLatin1String(bg), QLatin1String(fg), QLatin1String(border));
+    // Setting a style sheet redraws the lamp even when nothing changed.
+    if (lamp->styleSheet() != style) {
+        lamp->setStyleSheet(style);
+    }
 }
 
 QString ModMonitorApplet::carrierLampTextForTest() const
@@ -677,7 +815,7 @@ void ModMonitorApplet::applySnapshot(const AmModulationAnalyzer::Snapshot& s,
         m_carrierValue->setText(QStringLiteral("--"));
     }
 
-    // Flashers latch until RESET or a new key-down clears the analyzer.
+    // Flashers latch until RESET or the end of the transmission.
     if (live && s.posPeakPct >= posFlashPct() && !m_posLit) {
         m_posLit = true;
         setLamp(m_posFlasher, QStringLiteral("+PEAK"), Style::kRedBg, Style::kRedText, Style::kRedBorder);

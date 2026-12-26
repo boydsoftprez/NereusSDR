@@ -10,8 +10,8 @@ before your first transmission. The phone app updates separately through
 **Check your SWL tab.** Output pins ticked on the **SWL** tab of **Setup >
 Hardware Config > OC Outputs** (**Hermes Lite Control** on a Hermes Lite 2)
 now switch on the shortwave bands. If an amplifier or a filter is wired to
-them, check those ticks before you use it. A Hermes Lite 2 with the **N2ADR** filter on now switches pin 7 on shortwave
-receive.
+them, check those ticks before you use it. A Hermes Lite 2 with the **N2ADR**
+filter on now switches pin 7 on shortwave receive.
 
 **Not yet tried on real hardware.** These passed their software tests, but at
 the time of writing nobody had tried them on the equipment they are meant for:
@@ -247,9 +247,9 @@ the time of writing nobody had tried them on the equipment they are meant for:
   the output pins you use to key an amplifier may switch. Tick those pins
   under **Amp pins** in **Setup > Hardware Config > OC Outputs** (**Hermes Lite
   Control** on a Hermes Lite 2), for receive and transmit. Until you tick one,
-  the button is grayed out and nothing changes. It also shows grayed before you connect and on a radio with no output pins. It
-  starts off, and only you turn it on: TUNE never changes it. It waits while you
-  transmit. It works on amplifiers keyed from an open-collector pin, not from
+  the button is grayed out and nothing changes. It also shows grayed before you
+  connect and on a radio with no output pins. It starts off, and only you turn
+  it on: TUNE never changes it. It waits while you transmit. It works on amplifiers keyed from an open-collector pin, not from
   the PTT output jack or the network. A remote window needs an updated Core.
   While you transmit, the transmit pins, the **TX Pin Action mapping** boxes,
   **Penny Ext Control enabled**, the amp pin boxes, the DX output choice and the
@@ -357,6 +357,9 @@ the time of writing nobody had tried them on the equipment they are meant for:
   **The buttons have not been tried on a real tuner.** Check the tuner's own
   display.
 - The HF-Auto panel shows the tuner's frequency and antenna in bypass too.
+- **Fixed:** with **AM Mod Monitor** open, the window stayed slow after a
+  transmission. The panel now goes back to how it looked before, and no longer
+  shows **CARRIER LOW** or a red peak light for a transmission that has ended.
 
 ### iPhone and iPad app
 

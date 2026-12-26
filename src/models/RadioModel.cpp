@@ -20,6 +20,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - AMP's reason names the Setup tab this radio has, and
+//                 amModulationEnded. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-12-26 - stationOnAirRefusalChanged: every input of that refusal
 //                 leads to a new look. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code.
@@ -5038,6 +5041,7 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     connect(m_moxController, &MoxController::moxStateChanged, this, [this](bool on) {
         m_amModMoxOn.store(on, std::memory_order_release);
         if (on) {
+            m_amModKeyedOnce = true;
             if (m_amModTx) { m_amModTx->reset(); }
             if (m_amModFb) {
                 m_amModFb->reset();
@@ -6188,6 +6192,7 @@ QString RadioModel::applyMirroredValue(const QByteArray& propertyName, const QVa
             if (value.typeId() != QMetaType::Bool) { return QStringLiteral("Expected a boolean transmit observation."); }
             if (m_remoteTransmitting != value.toBool()) {
                 m_remoteTransmitting = value.toBool();
+                if (m_remoteTransmitting) { m_amModKeyedOnce = true; }
                 emit transmittingChanged(m_remoteTransmitting);
             }
             return {};
@@ -29515,6 +29520,14 @@ void RadioModel::pushTxModeAndBandpass()
 }
 
 // ── AM Mod Monitor accessors (NereusSDR-original) ─────────────────────────
+bool RadioModel::amModulationEnded() const
+{
+    if (m_role == Role::Remote) {
+        return m_amModKeyedOnce && !m_remoteTransmitting;
+    }
+    return m_amModKeyedOnce && !m_amModMoxOn.load(std::memory_order_acquire);
+}
+
 AmModulationAnalyzer* RadioModel::amModulationAnalyzer(int source) const
 {
     return source == 1 ? m_amModFb.get() : m_amModTx.get();

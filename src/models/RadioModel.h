@@ -4580,6 +4580,9 @@ public:
     // ── AM Mod Monitor (NereusSDR-original) ───────────────────────────────
     /// source 0 = TX I/Q leaving WDSP, 1 = PureSignal feedback receiver.
     AmModulationAnalyzer* amModulationAnalyzer(int source) const;
+    /// The last transmission is over: what the analyzers still hold is its
+    /// tail, not a reading. False before the first transmission.
+    bool amModulationEnded() const;
     /// Receiver stream index the feedback analyzer listens to (HL2: 1).
     void setAmModFeedbackStream(int streamIndex);
     int  amModFeedbackStream() const { return m_amModFbStream.load(); }
@@ -10041,6 +10044,7 @@ private:
     std::atomic<int>  m_amModFbStream{1};
     std::atomic<bool> m_amModFbWanted{false};
     std::atomic<bool> m_amModMoxOn{false};
+    bool m_amModKeyedOnce{false};
     std::atomic<bool> m_amModTxTapEnabled{true};
     // R-IOS-13 / R-R3-49: a remote window's copy of the Core's readings.
     std::array<std::optional<AmModulationAnalyzer::Snapshot>, 2> m_stationModMonitor;
