@@ -282,7 +282,9 @@ struct TxPanel: View {
     }
 
     private var keyControls: some View {
-        grid(columns: textSize.isAccessibilitySize ? 2 : 5) {
+        // Two rows at a large text size, never three: on a phone held sideways
+        // a third left the settings below no room to scroll in.
+        grid(columns: textSize.isAccessibilitySize ? 3 : 5) {
             // One key at a time: TUNE waits while PTT is keyed, MOX while TUNE is on.
             PanelButton(label: PulsedTune.tuneLabel(tuning: transmit.ptt.tuning, pulsing: transmit.tunePulsing),
                         lit: transmit.ptt.tuning, style: .red,

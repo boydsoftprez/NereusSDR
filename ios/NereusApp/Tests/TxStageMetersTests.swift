@@ -371,6 +371,9 @@ struct TxStageMetersTests {
         let all = Self.scrollViews(in: window).map { "\($0.bounds.size) in \($0.contentSize)" }
         #expect(scrolls.count == 1, "expected one scrolling panel \(panelWidth) wide among \(all)")
         let scroll = try #require(scrolls.first, "no scrolling panel \(panelWidth) wide among \(all)")
+        // The pinned keys leave the settings room: with none, nothing below
+        // them can be reached, and the steps below would never move.
+        try #require(scroll.bounds.height > 20, "the panel's settings have \(scroll.bounds.height) points to scroll in")
         let frame = scroll.convert(scroll.bounds, to: window)
         let furthest = max(scroll.contentSize.height - scroll.bounds.height, 0)
         var found: CGFloat?
