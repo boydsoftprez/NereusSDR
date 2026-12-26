@@ -178,7 +178,19 @@ This procedure is for voice operation when the Core and radio support it and thi
 6. If this phone already holds transmit, tap the intended owned slice's **TX** badge and wait for its accepted indication. If nobody holds transmit, verify the intended original owned slice and the Core's TX indication before the first key. Do not use a refused badge choice as proof that the transmitter moved. If the Core asks for a choice you cannot make in the starting state above, stop at that limitation.
 7. Tap **PTT** once. Confirm the button turns red and displays **TX** plus an elapsed timer. Watch the transmit panel and any offered power/SWR or mic indication. When a Power Genius XL or RF2K-S is in OPERATE, the meter shows the amplifier's output and the panel adds a **DRIVE** figure for the radio's own power; a meter reads `--` when there is no reading. Keep the radio's own indication in view when operating at the station. Tap PTT again and confirm it returns to receive before leaving the screen.
 
-TX power is not a universal phone slider. If the connected Core describes **Setup > Transmit > Power**, open that page and read its control labels, units, range, help and ownership tag. Change only a control the Core actually offers, while the radio is off air if its gate requires that, and confirm the Core's resulting readback. A shared-change sheet means other devices or slices will be affected. Do not assume that an RF-power control exists just because the radio or desktop has one.
+The **TX panel** has **RF Power** and **Tune Pwr** sliders, in the radio's own units. They are grayed, with the reason under them, when the Core will not let this phone change them. If the connected Core describes **Setup > Transmit > Power**, that page has more: read its control labels, units, range, help and ownership tag, change only a control the Core offers, and confirm the Core's resulting readback. A shared-change sheet means other devices or slices will be affected.
+
+### Limit the power on each band
+
+The **Limit** row under the two sliders is for the band you transmit on. Its **RF** and **Tune** buttons offer **Off**, **At the slider's place** and a list of numbers; a red mark on the slider shows the limit, and the number stops there. **Setup > Transmit > Power** lists both limits for every band, where you can pick or type one. A limit only lowers power, and every band starts with none. The limits belong to the Core, so they apply to every window and device. An older Core grays them out and says to update it. See [how limits work](05-transmit.md#limit-the-power-on-each-band).
+
+### Switch your amplifier with AMP
+
+**AMP** sits beside **TUNE** on the TX panel. It lets the output pins ticked for an amplifier switch, or not, and turns amber while on. It keys nothing and is locked while the radio is on the air. You tick the pins in NereusSDR on a computer, under **Setup > Hardware Config > OC Outputs**; the phone has no page for them. Until a pin is ticked, or on an older Core, **AMP** is grayed out and says why. See [AMP on the desktop](17-hardware-antennas-calibration.md#switch-an-amplifier-with-amp).
+
+<!-- LAST PASS: pulsed tune -->
+
+Power limits and **AMP** need the app's next TestFlight build. Neither has been tried on a radio or on a real phone.
 
 The phone's voice source is selected under **Setup > Audio > On this phone > Microphone**. A Core may also describe source/monitor controls in Setup or its offered Tools pages; use those only when they are present and read their scope and gates. In this build the Modes **MON** indicator is not a freely switchable monitor route. The Core's transmit monitor is played on this phone when the Core sends it, through headphones only. Do not treat the source as a choice among desktop **PC**, **Radio**, or **Composite** inputs unless this Core explicitly describes that choice on the phone.
 

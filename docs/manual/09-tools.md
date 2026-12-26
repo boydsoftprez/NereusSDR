@@ -246,10 +246,25 @@ shows the gain you asked the equalizer to apply.
 
 On a desktop connected directly to the radio, return to receive, leave
 **TUNE** off and turn off **VOX**. In the TX parametric editor, select
-**TX Audio Check**. Speak normally and look for a **live** trace. You can
-open **Audio Chain…** alongside it. The check runs the transmit audio
-processing and blocks transmission while active. Clear **TX Audio Check**
-when finished. Closing the editor also stops the check.
+**TX Audio Check**. Speak normally: you hear your processed audio, with your
+equalizer, CFC and compressor, at the monitor volume on the monitor's output,
+whether or not **MON** is on. Use headphones, or the microphone picks up the
+speakers. Your receivers are not muted. Look for a **live** trace too. You can
+open **Audio Chain…** alongside it. Clear **TX Audio Check** when finished.
+Closing the editor, turning **Spectrum** off or disconnecting also stops it.
+
+**The check never keys the radio, and it sends nothing.** Transmit is blocked
+while it runs, so the audio you are listening to cannot go on the air by
+accident. A press of the microphone button, or a key from CAT, TCI or CW, is
+refused and the check keeps running. NereusSDR says **TX Audio Check is on. To
+transmit, turn it off in the TX Equalizer window.**, and the equalizer window
+shows **Transmit is blocked. Clear TX Audio Check to transmit.** for a few
+seconds. **If you are still holding the microphone button when you turn the
+check off, the radio then keys.**
+
+The check is never saved: it is off again the next time. A remote window shows
+it grayed out, because it runs only on the computer that runs the radio. It
+has not been tried on a real radio or by ear.
 
 If another device takes transmit control, the hosting desktop ends the
 check, clears the microphone readings and releases the transmit block.

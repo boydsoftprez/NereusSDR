@@ -7,10 +7,20 @@ Update the desktop and Core together. See the
 before your first transmission. The phone app updates separately through
 [TestFlight](https://testflight.apple.com/join/61K3p3xn).
 
+**Check your SWL tab.** Output pins ticked on the **SWL** tab of **Setup >
+Hardware Config > OC Outputs** now switch on the shortwave bands. If an
+amplifier or a filter is wired to them, check those ticks before you use it. A
+Hermes Lite 2 with the **N2ADR** filter on now switches pin 7 on shortwave
+receive.
+
 **Not yet tried on real hardware.** PA Gain Calibration has run only against a
 simulated radio. The HF-Auto buttons have not been tried on a real tuner, or
 the serial port foot switch on a real port. Pulsed tune has not been keyed
-into a dummy load or an antenna.
+into a dummy load or an antenna. **AMP**, DX OUT 7 to 10 following the band,
+the shortwave output pins, the frozen window fix, the rule for old PTT presses
+and the new controls on the phone have not been tried on a radio either. TX
+Audio Check has not been tried on a real radio or by ear, nor the CFC spectrum
+on a radio.
 
 ### WDSP 2.2.0
 
@@ -69,11 +79,25 @@ into a dummy load or an antenna.
 
 ### Transmit
 
+- **TX Audio Check now plays your processed audio**, so you can hear your
+  equalizer, CFC and compressor without transmitting. It is in the parametric
+  view of the TX equalizer. It plays at the monitor volume on the monitor's
+  output, whether or not **MON** is on, so use headphones. It never keys the
+  radio. Transmit is blocked while it runs, so what you are listening to cannot
+  go on the air, and a key pressed during it tells you how to turn it off. A
+  microphone button still held when you turn it off then keys. It needs VOX
+  off, stops when you close the window or disconnect, and works only on the
+  computer that runs the radio. It has not been tried on a real radio or by
+  ear. Thanks to Joe Torrey (WD5Y).
+- **The CFC window can show your live transmit spectrum** behind both curves,
+  with peak hold and a floor, as the TX equalizer does. It works from a remote
+  window too, once its Core is updated. It has not been tried on a radio.
+  Thanks to Joe Torrey (WD5Y).
 - **Watt Meter Correction by Band** in **Setup > PA > Watt Meter** sets what
   the watts shown are multiplied by on each band, 160 to 6 m, from 0.50 to
   2.00. The Anvelina PRO III reads high on the low bands and now starts with
   0.91 on 160 m, 0.92 on 80 m and 0.96 on 40 m; every other radio starts with
-  1.00. The method and the values are Yurij's (EU2AV). SWR and the power you
+  1.00. The method and the values are Yuri's (EU2AV). SWR and the power you
   transmit do not change. If you had already changed the calibration points on
   that page, every band stays at 1.00 until you change it or press **Reset to
   defaults**.
@@ -83,6 +107,8 @@ into a dummy load or an antenna.
   Power** lists both limits for every band. A limit only lowers power, and
   every band starts with none. A remote window sets the Core's limits; an
   older Core needs an update first.
+<!-- LAST PASS: pulsed tune -->
+
 - **Pulsed tune.** Turn it on in Setup > Transmit > Power and **TUNE** sends
   short pulses instead of a steady carrier, which keeps the average power, and
   the heat, down while you adjust an amplifier or a tuner. The power in each
@@ -195,6 +221,11 @@ into a dummy load or an antenna.
   reports, instead of the name of its board. A radio you added by address
   and the same radio found on the network are one row, with your name and
   settings. Thanks to Joe Torrey (WD5Y).
+- **Fixed:** the window no longer freezes for good after the computer was slow
+  while the TCI server was on.
+- If the window freezes for more than a quarter of a second, a press of the
+  radio's own PTT that is already over no longer keys. After a long pause, the
+  waterfall jumps over the missed time instead of replaying it.
 
 ### Panadapter and containers
 
@@ -323,11 +354,6 @@ simulated reports.
 - **TCI loggers** receive the callsign and frequency when you select a spot
   on the desktop panadapter, even with automatic mode switching off
   ([#889](https://github.com/boydsoftprez/NereusSDR/issues/889)).
-- The window no longer freezes for good after the computer was slow while the
-  TCI server was on.
-- If the window freezes for more than a quarter of a second, a press of the
-  radio's own PTT that is already over no longer keys. After a long pause, the
-  waterfall jumps over the missed time instead of replaying it.
 - **Andromeda / G2-V2** honors saved button assignments. Band Shift can
   select a different band with band-plan tuning limits enabled. Thanks to
   Sigi, DH1KLM ([#906](https://github.com/boydsoftprez/NereusSDR/pull/906)).
