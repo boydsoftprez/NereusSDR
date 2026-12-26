@@ -384,7 +384,8 @@ an updated Core. With an older one they stay in place, grayed out, and say why.
   below **TUNE**, **AMP**, **MOX** and **2-Tone**, with **Take transmit** under
   it. Both used to be at the foot of the panel.
 - **With VoiceOver on an iPhone,** the band under an open RX or TX panel no
-  longer answers in place of the panel's own buttons.
+  longer answers in place of the panel's own buttons. VoiceOver also skips
+  marks and labels in the app that only repeat what a button already says.
 
 ## [2026.12.2] - 2026-12-19
 

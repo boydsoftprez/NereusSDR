@@ -310,6 +310,8 @@ struct SwipeShortcutsTests {
             #expect(button.accessibilityActivate(), "\(id) did not activate")
         }
         #expect(await settle { reads("flagA") && reads("ptt") })
+        // What the flag hides for itself stays hidden.
+        #expect(!reads("flagLetterA"))
         // The TX panel at the right: slice A's flag is under its keys, PTT beside it.
         try await tap("txPanel")
         #expect(await settle { reads("txTune") && reads("txAmpPins") && !reads("flagA") })
@@ -520,6 +522,8 @@ private struct SwipeHost: View {
         GeometryReader { proxy in
             VStack(spacing: 0) {
                 MainScreen(app: model, main: model.main, swipes: model.swipes)
+                    // As RootView shows it, which decides what VoiceOver reads.
+                    .tabShown(true)
                 TabBar(selection: .constant(.panadapter), sideways: proxy.size.width > proxy.size.height)
             }
         }
