@@ -179,6 +179,10 @@ final class ReleaseTourUITests: XCTestCase {
 
         txPanel(app)
         let amp = app.buttons["txAmpPins"]
+        if pad {
+            // The right column shows the TX panel only once it is scrolled to.
+            show(amp, app, "AMP")
+        }
         XCTAssertTrue(amp.waitForExistence(timeout: 10) && amp.isEnabled)
         shoot("tx-panel-amp-off")
         amp.tap()
@@ -438,6 +442,17 @@ final class ReleaseTourUITests: XCTestCase {
         // Down the page from its middle, clear of the title bar.
         let middle = window.minY + window.height * 0.4
         var stuck = 0
+        // An iPad's page glides past where the finger stops, so each time the
+        // way turns round the next drag is half as long.
+        var share: CGFloat = 1
+        var wentDown: Bool?
+        func toward(down: Bool, _ distance: CGFloat) -> CGFloat {
+            if let wentDown, wentDown != down {
+                share /= 2
+            }
+            wentDown = down
+            return distance * share
+        }
         func drag(from: CGFloat, to: CGFloat, fling: Bool = false) {
             let origin = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
             let x = area.minX - window.minX + 5
@@ -453,11 +468,11 @@ final class ReleaseTourUITests: XCTestCase {
             let frame = element.frame
             if frame.maxY > low + 30 {
                 // Far off, the page may glide on, about 400 points.
-                drag(from: low, to: max(high, low - (frame.maxY - low) - 20), fling: frame.maxY - low > low - high + 500)
+                drag(from: low, to: max(high, low - toward(down: true, frame.maxY - low + 20)), fling: frame.maxY - low > low - high + 500)
             } else if frame.minY < high - 60 {
-                drag(from: middle, to: min(low, middle + (high - frame.minY)))
+                drag(from: middle, to: min(low, middle + toward(down: false, high - frame.minY)))
             } else if up, frame.minY > high + 40 {
-                drag(from: low, to: max(high, low - (frame.minY - high)))
+                drag(from: low, to: max(high, low - toward(down: true, frame.minY - high)))
             } else {
                 return
             }
