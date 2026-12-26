@@ -738,6 +738,62 @@ private slots:
         tones->setTxChannel(nullptr);
     }
 
+    // A calibration that starts while 2-Tone still waits after turning an
+    // ordinary TUNE off: at its question or with its carrier on, the waiting
+    // 2-Tone ends it and never keys.
+    void aCalibrationStartedInsideTheTwoToneWaitIsStopped_data()
+    {
+        QTest::addColumn<bool>("carrier");
+        QTest::newRow("at its question") << false;
+        QTest::newRow("carrier on") << true;
+    }
+    void aCalibrationStartedInsideTheTwoToneWaitIsStopped()
+    {
+        QFETCH(bool, carrier);
+        TxChannel channel(1);
+        Fixture f;
+        f.model.injectTxChannelForTest(&channel);
+        TwoToneController* tones = f.model.twoToneController();
+        tones->setTxChannel(&channel);
+        tones->setPowerOn(true);
+        PaGainCalibrationService* s = f.service();
+        f.model.setTune(true);
+        pump();
+        QVERIFY(f.model.isTune());
+        f.model.setTwoTone(true);
+        QVERIFY(tones->isActivationInFlight());
+        MoxController* mox = f.model.moxController();
+        QTRY_VERIFY_WITH_TIMEOUT(!f.model.isTune() && mox->state() == MoxState::Rx, 200);
+
+        QCOMPARE(s->start({Band::Band40m}), QString());
+        if (carrier) {
+            s->go();
+            pump();
+            QVERIFY(f.model.isTune());
+            QVERIFY(f.model.moxController()->isMox());
+        }
+        QVERIFY(s->run().isActive());
+        QVERIFY(tones->isActivationInFlight());
+        QStringList said;
+        QObject::connect(f.model.moxController(), &MoxController::moxRefused, &f.model,
+                         [&said](const TxRefusal& refusal) { said.append(refusal.text); });
+        QSignalSpy lit(tones, &TwoToneController::twoToneActiveChanged);
+        f.conn->mox.clear();
+        QTest::qWait(1200);
+        QVERIFY(!f.conn->mox.contains(true));
+        QVERIFY(!s->run().isActive());
+        QVERIFY(!s->holdsTuneSettings());
+        QCOMPARE(said, QStringList{MoxController::stoppedCalibrationText()});
+        QVERIFY(!tones->isActive() && !tones->isActivationInFlight());
+        QVERIFY(!f.model.moxController()->isMox());
+        QVERIFY(!f.model.isTune());
+        // The lit button goes back to off.
+        QVERIFY(!lit.isEmpty());
+        QCOMPARE(lit.last().at(0).toBool(), false);
+        f.model.injectTxChannelForTest(nullptr);
+        tones->setTxChannel(nullptr);
+    }
+
     // Any Stop All TX (the button, a protection, the watchdog) ends the run.
     void stopAllTxEndsTheRun()
     {

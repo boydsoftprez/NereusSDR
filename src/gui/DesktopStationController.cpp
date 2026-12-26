@@ -344,9 +344,12 @@ DesktopStationController::RequestResult DesktopStationController::takeAndKey(
     const quint64 intent = m_intentGeneration;
     if (key != Key::Take) { m_keyTakeWaiting = key; }
     // Taking transmit ends a PA gain calibration the other device runs. The
-    // press then keys nothing, as any press that stops one.
+    // press then keys nothing, as any press that stops one. The take leaves
+    // this computer's own run going (one started before Run Core was turned
+    // on): keyNow ends that one, as it does with transmit held already.
     const PaGainCalibrationService* const calibration = m_model->paGainCalibrationServiceOrNull();
-    const bool endsCalibration = calibration && calibration->holdsTuneSettings();
+    const bool endsCalibration = calibration && calibration->holdsTuneSettings()
+        && !calibration->starter().isStation();
     const TransmitHolder::TakeVerdict verdict = stationServer->takeTransmitForStation(
         shownEpoch, shownKeyed,
         [self, serverRef, modelRef, intent, key, endsCalibration](bool assigned) {

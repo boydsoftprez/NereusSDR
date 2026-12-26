@@ -541,7 +541,14 @@ void TwoToneController::onTuneReleaseSettleElapsed()
         // PA gain calibration: that TUNE is a calibration's. The two-tone
         // still waiting ends it and is given up, as a press now would be.
         if (m_moxController && m_moxController->interceptKey()) {
-            if (lifetime && cycleCurrent(serial)) { abandonUnkeyedStart(); }
+            if (!lifetime) { return; }
+            if (cycleCurrent(serial)) {
+                abandonUnkeyedStart();
+            } else if (!m_active) {
+                // Cutting the calibration's carrier (Stop All TX) gave the
+                // start up already, without a word to the button it lit.
+                emit twoToneActiveChanged(false);
+            }
             return;
         }
         if (!lifetime || !cycleCurrent(serial)) { return; }
