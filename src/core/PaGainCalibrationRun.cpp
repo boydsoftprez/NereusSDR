@@ -66,6 +66,8 @@
 //                transmit has its own stop reason and never raises the drive;
 //                SWR comes from the powers as measured. J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
+//   2026-12-26 - The over-power stop gives its limit in watts. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 // --- From console.cs ---
@@ -620,9 +622,10 @@ void PaGainCalibrationRun::poll(quint64 generation)
                                .arg(m_host->paReadingsText()));
 
         const double maxPower = m_host->maxPowerWatts(currentBand());
-        if (fwd > kOverPowerFactor * maxPower) {
-            stopWith(QStringLiteral("Stopped: forward power %1 is above 1.1 x Max Power (%2).")
-                         .arg(wattsText(fwd), wattsText(maxPower)));
+        const double overPower = kOverPowerFactor * maxPower;
+        if (fwd > overPower) {
+            stopWith(QStringLiteral("Stopped: forward power %1 is above the %2 limit.")
+                         .arg(wattsText(fwd), wattsText(overPower)));
             return;
         }
         const double stepLimit = powerLimit(targetWatts(), maxPower);
