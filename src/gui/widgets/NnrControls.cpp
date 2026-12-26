@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // 2026-10-31: Measured NNR warning surfaces; J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+// 2026-12-25: "Use Standard" keeps a CW choice on a CW model, and the models
+// line wraps; J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // NereusSDR-original WDSP 2.10 NNR controls.
 // 2026-09-23: R-R3-40 runtime step-back notice and "Try again" action, by
 // J.J. Boyd (KG4VCF), with Anthropic Claude Code assistance. Later the same
@@ -77,6 +79,22 @@ QDoubleSpinBox* makeDouble(const char* objectName, const ControlRanges::NrContro
 {
     return makeDouble(objectName, control.min, control.max, control.step, control.decimals,
                       QString::fromUtf8(control.suffix), help, parent);
+}
+
+// The standard model of the same kind: CW Standard for a CW choice, Voice
+// Standard otherwise (the four slots of kNnrModel).
+constexpr int kVoiceStandardSlot = 0;
+constexpr int kCwStandardSlot = 2;
+
+int standardSlotFor(int modelSlot)
+{
+    return modelSlot >= kCwStandardSlot ? kCwStandardSlot : kVoiceStandardSlot;
+}
+
+bool offersStandard(const SliceModel& slice)
+{
+    const int standard = standardSlotFor(slice.nnrModelSlot());
+    return slice.nnrModelSlot() != standard && slice.nnrModelAvailable(standard);
 }
 
 QString yesNo(bool value)
@@ -284,6 +302,7 @@ void NnrControls::buildUi(Presentation presentation)
     readbacks->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     m_runtime = new QLabel(diagnostics); m_runtime->setObjectName(QStringLiteral("nnrRuntimeReadback"));
     m_models = new QLabel(diagnostics); m_models->setObjectName(QStringLiteral("nnrModelsReadback"));
+    m_models->setWordWrap(true);
     m_rateLatency = new QLabel(diagnostics); m_rateLatency->setObjectName(QStringLiteral("nnrRateLatencyReadback"));
     m_source = new QLabel(diagnostics); m_source->setObjectName(QStringLiteral("nnrSourceReadback"));
     m_status = new QLabel(diagnostics); m_status->setObjectName(QStringLiteral("nnrStatusReadback"));
@@ -293,6 +312,7 @@ void NnrControls::buildUi(Presentation presentation)
     statusPolicy.setHorizontalPolicy(QSizePolicy::Expanding);
     statusPolicy.setVerticalPolicy(QSizePolicy::Minimum);
     m_status->setSizePolicy(statusPolicy);
+    m_models->setSizePolicy(statusPolicy);
     readbacks->addRow(tr("Runtime"), m_runtime);
     readbacks->addRow(tr("Models"), m_models);
     readbacks->addRow(tr("Rate / latency"), m_rateLatency);
@@ -373,9 +393,8 @@ void NnrControls::buildUi(Presentation presentation)
     });
     connect(m_useStandard, &QPushButton::clicked, this, [this] {
         if (m_slice && !m_slice->isReadOnlyListener() && !m_slice->nnrLoadWarning().isEmpty()
-            && m_slice->activeNr() == NrSlot::NNR && m_slice->nnrModelSlot() > 0
-            && m_slice->nnrStandardAvailable()) {
-            m_slice->setNnrModelSlot(0);
+            && m_slice->activeNr() == NrSlot::NNR && offersStandard(*m_slice)) {
+            m_slice->setNnrModelSlot(standardSlotFor(m_slice->nnrModelSlot()));
         }
         refresh();
     });
@@ -527,8 +546,8 @@ void NnrControls::refresh()
     m_loadWarningNotice->setAccessibleName(warning);
     m_loadWarningRow->setVisible(!warning.isEmpty());
     const bool canAct = !warning.isEmpty() && !m_slice->isReadOnlyListener();
-    m_useStandard->setVisible(m_slice->nnrModelSlot() > 0 && m_slice->nnrStandardAvailable());
-    m_useStandard->setEnabled(canAct && m_slice->nnrModelSlot() > 0 && m_slice->nnrStandardAvailable());
+    m_useStandard->setVisible(offersStandard(*m_slice));
+    m_useStandard->setEnabled(canAct && offersStandard(*m_slice));
     m_turnOff->setEnabled(canAct);
     const QString actionReason = m_slice->readOnlyListenerReason();
     m_useStandard->setToolTip(actionReason.isEmpty() ? tr("Select Standard for this receiver.") : actionReason);

@@ -1354,6 +1354,9 @@ public:
     bool   ritEnabled()      const { return m_ritEnabled; }
     void   setRitEnabled(bool v);
 
+    /// How far RIT and XIT may move, either way: the VFO flag's range. The
+    /// setters hold every caller (keys, CAT, remote windows) to it.
+    static constexpr int kRitXitLimitHz = 10000;
     int    ritHz()           const { return m_ritHz; }
     void   setRitHz(int hz);
 

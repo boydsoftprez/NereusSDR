@@ -29,6 +29,7 @@
 #include <QLocale>
 #include <cmath>
 #include <cctype>
+#include <cstdlib>
 #include <limits>
 #include <optional>
 namespace NereusSDR {
@@ -403,7 +404,8 @@ QString RigctlProtocol::handleLine(const QString& line)
             value(rit ? "RIT" : xit ? "XIT" : "Tuning Step",QString::number(read())); return reply(0);
         }
         if (parts.size() != 1) { return reply(kInvalid); }
-        bool ok; const int offset = parts[0].toInt(&ok); if (!ok || offset == std::numeric_limits<int>::min() || (!rit && !xit && offset <= 0)) { return reply(kInvalid); }
+        bool ok; const int offset = parts[0].toInt(&ok); if (!ok || offset == std::numeric_limits<int>::min() || (!rit && !xit && offset <= 0)
+            || ((rit || xit) && std::abs(offset) > SliceModel::kRitXitLimitHz)) { return reply(kInvalid); }
         // Wire J/Z offsets are independent of U RIT/XIT enablement, including zero.
         // https://hamlib.sourceforge.net/html/rigctld.1.html J/Z (wire contract).
         return reply(guardedWrite(property,[&] {

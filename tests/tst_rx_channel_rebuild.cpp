@@ -137,6 +137,29 @@ private slots:
         QCOMPARE(verify.nrMode,             1);
     }
 
+    // The CW peak filter comes back as it was: a rebuild makes a new channel,
+    // which starts with the filter off and WDSP's own shape.
+    void theCwPeakFilterSurvivesARebuild()
+    {
+        RxChannel ch(kTestChannel, kTestBufSize, kTestRate);
+        ch.setApfBandwidth(60.0);
+        ch.setApfGain(2.0);
+        ch.setApfFreq(650.0);
+        ch.setApfSelection(1);
+        ch.setApfEnabled(true);
+        const RxChannelState captured = ch.captureState();
+
+        static constexpr int kAltTestChannel = 98;
+        RxChannel rebuilt(kAltTestChannel, 512, kTestRate);
+        QCOMPARE(rebuilt.apfSelection(), -1);
+        rebuilt.applyState(captured);
+        QCOMPARE(rebuilt.apfBandwidthHz(), 60.0);
+        QCOMPARE(rebuilt.apfGainLinear(), 2.0);
+        QCOMPARE(rebuilt.apfFreqHz(), 650.0);
+        QCOMPARE(rebuilt.apfSelection(), 1);
+        QVERIFY(rebuilt.apfEnabled());
+    }
+
     // ── Task 1.3: WdspEngine::rebuildRxChannel API contracts ─────────────────
 
     // Without WDSP initialized, rebuildRxChannel must return -1 (channel not

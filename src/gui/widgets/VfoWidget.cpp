@@ -18,6 +18,9 @@
 //                 which is lit (FlagFrequencyLabel, wheelTunesDigits), off by
 //                 default. Idea by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - A digit step past the lowest or highest frequency does
+//                nothing. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                Claude Code.
 //   2026-12-25 - The APF rows say why they are disabled on an older Core.
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-23 - APF type, bandwidth and gain under the tune slider, in CW
@@ -2849,7 +2852,7 @@ void VfoWidget::buildXRitTab()
         row->addWidget(m_ritBtn);
 
         m_ritLabel = new ScrollableLabel(ritWidget);
-        m_ritLabel->setRange(-10000, 10000);
+        m_ritLabel->setRange(-SliceModel::kRitXitLimitHz, SliceModel::kRitXitLimitHz);
         m_ritLabel->setStep(m_stepHz);
         m_ritLabel->setValue(0);
         m_ritLabel->setFormat([](int v) {
@@ -2887,7 +2890,7 @@ void VfoWidget::buildXRitTab()
 
         m_xitLabel = new ScrollableLabel(ritWidget);
         m_xitLabel->setObjectName(QStringLiteral("VfoXitOffset"));
-        m_xitLabel->setRange(-10000, 10000);
+        m_xitLabel->setRange(-SliceModel::kRitXitLimitHz, SliceModel::kRitXitLimitHz);
         m_xitLabel->setStep(m_stepHz);
         m_xitLabel->setValue(0);
         m_xitLabel->setFormat([](int v) {
@@ -5231,7 +5234,11 @@ void VfoWidget::wheelEvent(QWheelEvent* event)
         m_digitLabel->setLitPlace(-1);
     }
     double newFreq = m_frequency + steps * unitHz;
-    newFreq = std::clamp(newFreq, 100000.0, 61440000.0);
+    const double inRange = std::clamp(newFreq, 100000.0, 61440000.0);
+    if (place >= 0 && inRange != newFreq) {
+        return;   // a digit moves by its own place or not at all
+    }
+    newFreq = inRange;
 
     if (!qFuzzyCompare(newFreq, m_frequency)) {
         m_frequency = newFreq;

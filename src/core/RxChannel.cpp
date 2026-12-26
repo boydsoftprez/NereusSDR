@@ -13,6 +13,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - The CW peak filter (on, type, tune, bandwidth, gain) is kept
+//                across a channel rebuild. J.J. Boyd (KG4VCF), AI-assisted
+//                via Anthropic Claude Code.
 //   2026-12-25 - The automatic notch's tuning, live and across a channel
 //                rebuild (issue 785). J.J. Boyd (KG4VCF), AI-assisted via
 //                Anthropic Claude Code.
@@ -3838,6 +3841,11 @@ RxChannelState RxChannel::captureState() const
     s.anfLeakage          = m_anfTuning.leakage;
     s.anfPosition         = m_anfTuning.position;
     s.anfEnabled          = m_anfEnabled.load();
+    s.apfEnabled          = m_apfEnabled.load();
+    s.apfSelection        = m_apfSelection;
+    s.apfFreqHz           = m_apfFreqHz;
+    s.apfBandwidthHz      = m_apfBandwidthHz;
+    s.apfGainLinear       = m_apfGainLinear;
     s.snbEnabled          = snbEnabled();
 
     // EQ
@@ -3894,6 +3902,15 @@ void RxChannel::applyState(const RxChannelState& s)
     setActiveNr(s.activeNr);
     setAnfTuning({s.anfTaps, s.anfDelay, s.anfGain, s.anfLeakage, s.anfPosition});
     setAnfEnabled(s.anfEnabled);
+    if (s.apfSelection >= 0) {
+        // The type goes last, as when RadioModel sets up a new receiver, so
+        // the chosen filter is designed once.
+        setApfBandwidth(s.apfBandwidthHz);
+        setApfGain(s.apfGainLinear);
+        setApfFreq(s.apfFreqHz);
+        setApfSelection(s.apfSelection);
+    }
+    setApfEnabled(s.apfEnabled);
     setSnbEnabled(s.snbEnabled);
 
     // EQ
