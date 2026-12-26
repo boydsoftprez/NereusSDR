@@ -247,8 +247,9 @@ the time of writing nobody had tried them on the equipment they are meant for:
   starts off, and only you turn it on: TUNE never changes it. It waits while you
   transmit. It works on amplifiers keyed from an open-collector pin, not from
   the PTT output jack or the network. A remote window needs an updated Core.
-  While you transmit, the transmit pins, the amp pin boxes, the DX output choice
-  and the reset buttons in Setup are grayed out. Thanks to Joe Torrey (WD5Y).
+  While you transmit, the transmit pins, the **TX Pin Action mapping** boxes,
+  **Penny Ext Control enabled**, the amp pin boxes, the DX output choice and the
+  reset buttons in Setup are grayed out. Thanks to Joe Torrey (WD5Y).
 - **Fixed:** output pins ticked on the **SWL** tab of **Setup > Hardware
   Config > OC Outputs** now switch on the shortwave bands, 120 m to 11 m. They
   did nothing before. If an amplifier or a filter is wired to these pins,
