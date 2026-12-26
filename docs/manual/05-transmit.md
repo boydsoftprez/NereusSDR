@@ -76,7 +76,8 @@ before relying on a physical PTT; a shared receiver view does not determine
 that target.
 
 If NereusSDR or the Core stalls for more than a quarter of a second, or the
-computer sleeps, a press that is already over when it catches up does not key.
+whole program or computer stops or sleeps, a press that is already over when it
+catches up does not key.
 If you are still holding it, it keys a moment after that. Letting go always
 unkeys at once. This covers the radio's own PTT, a foot switch on a serial port, MIDI and USB controller buttons and
 pedals, deck keys, a front panel, the space bar and the transmit hot keys. A

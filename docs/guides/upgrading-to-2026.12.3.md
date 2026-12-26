@@ -142,8 +142,12 @@ All of these start off.
 
 - The window no longer stays frozen after the computer was slow while the TCI
   server was on.
-- If NereusSDR or the Core stalls for more than a quarter of a second, a press
-  that is already over no longer keys: the radio's own PTT, a foot switch,
+- On Windows, when the computer was very short of processor time, letting go of
+  transmit, or **Stop All TX**, could take seconds to reach the radio. Both now
+  go out ahead of received data.
+- If NereusSDR or the Core stalls for more than a quarter of a second, or the
+  whole program or computer stops or sleeps, a press that is already over no
+  longer keys: the radio's own PTT, a foot switch,
   controller buttons, the space bar and transmit hot keys. VOX does not key on
   sound from during the stall. The waterfall
   jumps over the missed time instead of replaying it.
