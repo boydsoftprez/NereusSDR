@@ -69,7 +69,20 @@ void P1FakeRadio::start()
             return;  // already started
         }
         m_socket = new QUdpSocket(m_radio);
-        bool ok = m_socket->bind(QHostAddress::LocalHost, 0);
+        quint16 listenPort = 0;
+        {
+            QMutexLocker lock(&m_mutex);
+            listenPort = m_listenPort;
+        }
+        bool ok = m_socket->bind(QHostAddress(QHostAddress::LocalHost), listenPort,
+                                 listenPort == 0 ? QUdpSocket::DefaultForPlatform
+                                                 : QUdpSocket::DontShareAddress);
+        if (!ok && listenPort != 0) {
+            // The port asked for is taken: localPort() stays 0.
+            delete m_socket;
+            m_socket = nullptr;
+            return;
+        }
         Q_ASSERT_X(ok, "P1FakeRadio::start", "Failed to bind loopback UDP socket");
         m_port.store(m_socket->localPort());
 
@@ -220,6 +233,69 @@ void P1FakeRadio::setBoardByte(int board)
     m_boardByte = board;
 }
 
+void P1FakeRadio::setListenPort(quint16 port)
+{
+    QMutexLocker lock(&m_mutex);
+    m_listenPort = port;
+}
+
+void P1FakeRadio::setDiscoveryReply(const QByteArray& reply)
+{
+    QMutexLocker lock(&m_mutex);
+    m_discoveryReply = reply;
+}
+
+void P1FakeRadio::setEp2Observer(std::function<void(const QByteArray&)> observer)
+{
+    QMutexLocker lock(&m_mutex);
+    m_ep2Observer = std::move(observer);
+}
+
+void P1FakeRadio::setKeepLogs(bool keep)
+{
+    QMutexLocker lock(&m_mutex);
+    m_keepLogs = keep;
+}
+
+void P1FakeRadio::sendEp6(QList<QByteArray> frames)
+{
+    if (!m_thread) { return; }
+    onRadioThread([this, &frames] {
+        QHostAddress address;
+        quint16 port = 0;
+        quint32 sequence = 0;
+        {
+            QMutexLocker lock(&m_mutex);
+            if (!m_running || m_silent || m_clientPort == 0) { return; }
+            address = m_clientAddress;
+            port = m_clientPort;
+            sequence = m_ep6Seq;
+            m_ep6Seq += static_cast<quint32>(frames.size());
+        }
+        if (!m_socket) { return; }
+        for (QByteArray& frame : frames) {
+            if (frame.size() != 1032) { continue; }
+            auto* b = reinterpret_cast<quint8*>(frame.data());
+            b[0] = 0xEF; b[1] = 0xFE; b[2] = 0x01; b[3] = 0x06;
+            b[4] = static_cast<quint8>((sequence >> 24) & 0xFF);
+            b[5] = static_cast<quint8>((sequence >> 16) & 0xFF);
+            b[6] = static_cast<quint8>((sequence >>  8) & 0xFF);
+            b[7] = static_cast<quint8>( sequence        & 0xFF);
+            b[8]   = 0x7F; b[9]   = 0x7F; b[10]  = 0x7F;
+            b[520] = 0x7F; b[521] = 0x7F; b[522] = 0x7F;
+            ++sequence;
+            m_socket->writeDatagram(frame, address, port);
+        }
+    });
+}
+
+void P1FakeRadio::dropClient()
+{
+    QMutexLocker lock(&m_mutex);
+    m_running = false;
+    m_clientPort = 0;
+}
+
 // ---------------------------------------------------------------------------
 // onReadyRead — dispatch incoming datagrams
 // ---------------------------------------------------------------------------
@@ -292,6 +368,12 @@ void P1FakeRadio::handleDiscoveryProbe(const QHostAddress& from, quint16 port)
     int board = 0;
     {
         QMutexLocker lock(&m_mutex);
+        if (!m_discoveryReply.isEmpty()) {
+            QByteArray whole = m_discoveryReply;
+            if (whole.size() > 2) { whole[2] = static_cast<char>(m_running ? 0x03 : 0x02); }
+            m_socket->writeDatagram(whole, from, port);
+            return;
+        }
         firmware = m_firmwareVersion;
         board = m_boardByte;
     }
@@ -311,7 +393,7 @@ void P1FakeRadio::handleMetisCommand(const QByteArray& pkt,
 {
     if (pkt.size() < 4) { return; }
     QMutexLocker lock(&m_mutex);
-    m_metisCommands.append(pkt);
+    if (m_keepLogs) { m_metisCommands.append(pkt); }
     const quint8 cmd = static_cast<quint8>(pkt[3]);
     if (cmd == 0x01 || cmd == 0x02 || cmd == 0x03) {
         // Start streaming — remember client address
@@ -336,21 +418,28 @@ void P1FakeRadio::handleMetisCommand(const QByteArray& pkt,
 void P1FakeRadio::handleEp2Frame(const QByteArray& pkt, qint64 arrivalNs)
 {
     if (pkt.size() == 1032) {
-        QMutexLocker lock(&m_mutex);
-        ++m_ep2Count;
-        m_ep2Cc.append(pkt.mid(11, 5) + pkt.mid(523, 5));
-        m_ep2ArrivalNs.append(arrivalNs);
-        m_sawMoxBit = m_sawMoxBit || (pkt[11] & 0x01) || (pkt[523] & 0x01);
-        // Two zones of 63 samples, eight bytes each: L, R, I, Q, big endian.
-        for (const int zone : {16, 528}) {
-            for (int i = 0; i < 63; ++i) {
-                for (int word = 0; word < 2; ++word) {
-                    const int at = zone + 8 * i + 4 + 2 * word;
-                    const auto v = static_cast<qint16>((quint8(pkt[at]) << 8) | quint8(pkt[at + 1]));
-                    m_ep2TxIqPeak = std::max(m_ep2TxIqPeak, std::abs(int(v)));
+        std::function<void(const QByteArray&)> observer;
+        {
+            QMutexLocker lock(&m_mutex);
+            ++m_ep2Count;
+            if (m_keepLogs) {
+                m_ep2Cc.append(pkt.mid(11, 5) + pkt.mid(523, 5));
+                m_ep2ArrivalNs.append(arrivalNs);
+            }
+            m_sawMoxBit = m_sawMoxBit || (pkt[11] & 0x01) || (pkt[523] & 0x01);
+            // Two zones of 63 samples, eight bytes each: L, R, I, Q, big endian.
+            for (const int zone : {16, 528}) {
+                for (int i = 0; i < 63; ++i) {
+                    for (int word = 0; word < 2; ++word) {
+                        const int at = zone + 8 * i + 4 + 2 * word;
+                        const auto v = static_cast<qint16>((quint8(pkt[at]) << 8) | quint8(pkt[at + 1]));
+                        m_ep2TxIqPeak = std::max(m_ep2TxIqPeak, std::abs(int(v)));
+                    }
                 }
             }
+            observer = m_ep2Observer;
         }
+        if (observer) { observer(pkt); }
     }
 }
 

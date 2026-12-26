@@ -14,6 +14,12 @@
 // 2 s connect watchdog fired on the test, not on the radio. Every call below
 // runs on the fake's thread and returns once done, as before (frames sent
 // have been written when sendEp6Frames() returns); the readers take a lock.
+//
+// 2026-12-25: a fixed port, a whole discovery reply, an ep2 observer, caller
+// made ep6 frames and an optional log, for the stand-in radio program
+// (tests/tools/nereus_stand_in_radio.cpp). None changes what a test that
+// does not call them gets. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+// Claude Code.
 
 #pragma once
 #include <QByteArray>
@@ -109,6 +115,28 @@ public:
     // The board byte in discovery replies (default 6, Hermes Lite 2).
     void setBoardByte(int board);
 
+    // The loopback port start() binds; 0 (the default) takes a free one.
+    // Call before start(). localPort() is 0 after a start() that could not
+    // bind it.
+    void setListenPort(quint16 port);
+    // A whole discovery reply sent as it is, in place of the one built from
+    // the board byte and firmware version. Byte 2 is set to 0x03 (in use)
+    // while a client has the stream started. Empty goes back to the default.
+    void setDiscoveryReply(const QByteArray& reply);
+    // Called with every ep2 frame, whole, on the fake's own thread. Call
+    // before start().
+    void setEp2Observer(std::function<void(const QByteArray&)> observer);
+    // Off: the C&C, arrival and start/stop logs stay empty, for a run that
+    // lasts hours. On by default.
+    void setKeepLogs(bool keep);
+    // Send frames the caller made. The ep6 header, the sequence number and
+    // the subframe sync bytes are written here; C&C and samples are the
+    // caller's. Nothing is sent before a metis-start or while silent.
+    void sendEp6(QList<QByteArray> frames);
+    // As a radio does when its host has gone: stop streaming until the next
+    // metis-start.
+    void dropClient();
+
 private:
     // Runs `work` on the fake's thread and returns once it has run.
     void onRadioThread(const std::function<void()>& work);
@@ -151,6 +179,10 @@ private:
     quint32      m_ep6Seq{0};
     int          m_boardByte{0x06};
     int          m_firmwareVersion{72};  // arbitrary default; any value is now valid
+    quint16      m_listenPort{0};
+    QByteArray   m_discoveryReply;
+    std::function<void(const QByteArray&)> m_ep2Observer;
+    bool         m_keepLogs{true};
 };
 
 } // namespace NereusSDR::Test

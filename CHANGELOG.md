@@ -268,6 +268,21 @@ on a radio.
 - The waterfall takes less processor time to color each line. It looks the
   same. Thanks to Joe Torrey (WD5Y).
 
+### Remote operation
+
+- The **TX** mark at the bottom right of a remote window lights while the Core
+  transmits, and reads **Held** while the Core holds the power off. It stayed
+  gray. It also lights when another device on that Core transmits.
+- **AM Mod Monitor** in a remote window says why it has no readings while you
+  transmit in a mode other than AM, SAM or DSB. It said NO CARRIER.
+- **Starting with `--station`** connects to a Core you have not saved. The
+  window stayed disconnected and gave no reason. Without the certificate
+  fingerprint it still does not connect, but now says the connection failed,
+  with the reason in the connection details.
+- The bottom of a remote window says **No Core name** when the Core has none,
+  and shows the name to a window signed in with a token too. Both said "Core
+  name not reported".
+
 ### Meters and tuners
 
 - **Read a WaveNode power meter directly over USB**, on Windows, macOS and

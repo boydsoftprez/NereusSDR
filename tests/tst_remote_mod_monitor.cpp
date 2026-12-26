@@ -364,6 +364,41 @@ private slots:
         unkeyCore(*core);
     }
 
+    // The Core transmits in USB, where it sends no readings: the applet says
+    // so instead of NO CARRIER. Not keyed, or in AM, it reads as before.
+    void transmittingInAnotherModeSaysWhyThereAreNoReadings()
+    {
+        std::unique_ptr<RadioModel> core = makeCore();
+        txSlice(*core)->setDspMode(DSPMode::USB);
+        Session s(core.get(), m_securityDir.path(), this);
+        QVERIFY(s.connect());
+        ModMonitorApplet remote(&s.window);
+        remote.show();
+        QVERIFY(remote.monitorAvailableForTest());
+        remote.tickForTest();
+        QCOMPARE(remote.carrierLampTextForTest(), QStringLiteral("NO CARRIER"));
+        QVERIFY(remote.scopeMessageForTest().isEmpty());
+
+        QVERIFY(keyCore(*core));
+        QTRY_VERIFY(s.window.isTransmitting());
+        remote.tickForTest();
+        QCOMPARE(remote.carrierLampTextForTest(), QStringLiteral("--"));
+        QCOMPARE(remote.scopeMessageForTest(), QStringLiteral(
+            "The Core sends these readings only in AM, SAM and DSB."));
+        QVERIFY(OperatorWording::isPlain(remote.scopeMessageForTest()));
+
+        txSlice(*core)->setDspMode(DSPMode::AM);
+        QTRY_VERIFY(s.window.stationModMonitorSnapshot(0).has_value());
+        remote.tickForTest();
+        QCOMPARE(remote.carrierLampTextForTest(), QStringLiteral("NO CARRIER"));
+        QVERIFY(remote.scopeMessageForTest().isEmpty());
+
+        unkeyCore(*core);
+        QTRY_VERIFY(!s.window.isTransmitting());
+        remote.tickForTest();
+        QCOMPARE(remote.carrierLampTextForTest(), QStringLiteral("NO CARRIER"));
+    }
+
     void resetClearsTheCoresAnalyzer()
     {
         std::unique_ptr<RadioModel> core = makeCore();

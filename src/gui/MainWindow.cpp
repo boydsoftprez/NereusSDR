@@ -1429,6 +1429,9 @@
 //                answering what it is, instead of taking it for a Hermes
 //                Lite. Found by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - A remote window's TX badge lights while its Core transmits,
+//                and its banner names the Core for a token sign-in too.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 /*  MeterManager.cs
@@ -6638,8 +6641,13 @@ void MainWindow::refreshRemoteConnectionUi()
     }
     if (m_stationBlock) {
         const CoreSettingsContext context = coreSettingsSnapshot();
-        const QString reported = context.authenticated ? context.coreName.trimmed() : QString();
+        // The name the connected Core sent, whichever way this window signed
+        // in. Only the label: the settings pages keep asking for a key.
+        const RemoteCoreDevicesInfo info = m_stationClient && m_stationClient->isHandshakeComplete()
+            ? m_stationClient->remoteDevices()->coreInfo() : RemoteCoreDevicesInfo{};
+        const QString reported = info.stationLabel.trimmed();
         const QString name = !reported.isEmpty() ? reported
+            : info.received ? tr("No Core name")
             : !m_savedCoreName.isEmpty() ? tr("%1 (last known)").arg(m_savedCoreName)
             : tr("Core name not reported");
         m_stationBlock->setRadioName(name);
@@ -18365,8 +18373,14 @@ void MainWindow::buildStatusBar()
     connect(m_txHeld, &TxHeldIndicator::changed, this, &MainWindow::refreshTxStatusBadge);
 
     // Wire TX badge to MoxController. MoxController lives on m_radioModel;
-    // both are created before buildStatusBar() runs.
-    if (MoxController* mox = m_radioModel->moxController()) {
+    // both are created before buildStatusBar() runs. A remote window's own
+    // MoxController never keys: its badge follows the Core's transmit state,
+    // whichever device on that Core transmits.
+    if (m_radioModel->role() == RadioModel::Role::Remote) {
+        m_txHeld->setKeyed(m_radioModel->isTransmitting());
+        connect(m_radioModel, &RadioModel::transmittingChanged,
+                m_txHeld, &TxHeldIndicator::setKeyed);
+    } else if (MoxController* mox = m_radioModel->moxController()) {
         m_txHeld->setKeyed(mox->isMox());
         // Qt::UniqueConnection is not supported for lambda connects — this
         // connect runs once at construction so no deduplication is needed.
@@ -18822,7 +18836,9 @@ void MainWindow::setTxInhibited(bool inhibited)
         m_txInhibitToast->close();
         m_txInhibitToast = nullptr;
     }
-    const bool tx = m_radioModel && m_radioModel->moxController()
+    const bool remote = m_radioModel && m_radioModel->role() == RadioModel::Role::Remote;
+    const bool tx = remote ? m_radioModel->isTransmitting()
+        : m_radioModel && m_radioModel->moxController()
                     && m_radioModel->moxController()->isMox();
     if (m_txHeld) { m_txHeld->setKeyed(tx); }
     refreshTxStatusBadge();
