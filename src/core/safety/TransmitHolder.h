@@ -237,6 +237,9 @@ public:
     /// transmit is unheld again at once (nothing to unkey; VOX as it was).
     /// Nothing otherwise.
     void releaseUnstartedTake();
+    /// True during the stopAllTx a transfer runs itself, as the last holder's
+    /// key has not come off: the transfer's own stop, not an operator's.
+    bool isStoppingForTransfer() const { return m_stoppingForTransfer; }
 
     /// The holder's key started or ended (the owner reports MOX with the
     /// keyer it is for).
@@ -267,6 +270,7 @@ private:
     quint64 m_epoch{0};
     quint64 m_generation{0};
     bool m_waitingMoxOff{false};
+    bool m_stoppingForTransfer{false};
     bool m_fenced{false};
     bool m_fenceWaitingMoxOff{false};
     bool m_stopUnconfirmed{false};

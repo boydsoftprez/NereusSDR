@@ -159,14 +159,24 @@ RemoteKeying::RemoteKeying(RadioModel* model, TransmitHolder* holder, QObject* p
     m_oldPressTimer.setInterval(kOldPressMs);
     connect(&m_oldPressTimer, &QTimer::timeout, this, &RemoteKeying::onOldPressTimer);
     if (m_model != nullptr) {
-        // A press that waits never keys after a stop: Stop All TX and every
+        // A key that waits never keys after a stop: Stop All TX and every
         // stop that goes through it (the time-out, a lost link, the
-        // watchdog, a change of holder), also with nothing keyed; the
-        // emergency stop; and a radio that is gone.
-        connect(m_model, &RadioModel::stopAllTxRequested, this, &RemoteKeying::dropOldPresses);
-        connect(m_model, &RadioModel::transmitStopBegan, this, &RemoteKeying::dropOldPresses);
+        // watchdog), also with nothing keyed; the emergency stop; and a
+        // radio that is gone. Not the stops a change of holder makes when
+        // the last holder's key is slow to come off: the waiting key may be
+        // the new holder's.
+        connect(m_model, &RadioModel::stopAllTxRequested, this, [this]() {
+            if (!m_holder || !m_holder->isStoppingForTransfer()) { dropWaitingKeys(); }
+        });
+        connect(m_model, &RadioModel::transmitStopBegan, this, [this]() {
+            // During a transfer this is the unkey gate's, or follows a
+            // stopAllTxRequested that has said whose stop it is.
+            if (!m_holder || m_holder->state() != TransmitHolder::State::Transferring) {
+                dropWaitingKeys();
+            }
+        });
         connect(m_model, &RadioModel::connectionStateChanged, this, [this](ConnectionState state) {
-            if (state != ConnectionState::Connected) { dropOldPresses(); }
+            if (state != ConnectionState::Connected) { dropWaitingKeys(); }
         });
     }
     if (m_model != nullptr && m_model->moxController() != nullptr) {
@@ -388,7 +398,6 @@ void RemoteKeying::handle(const Command& command, Reply reply)
         waiting.command = command;
         waiting.replies.append(std::move(reply));
         waiting.generation = ++m_waitGeneration;
-        waiting.old = m_runningOldPress;
         const quint64 generation = waiting.generation;
         const QByteArray deviceId = command.deviceId;
         m_waiting.insert(deviceId, std::move(waiting));
@@ -563,10 +572,6 @@ void RemoteKeying::onOldPressTimer()
         }
         const OldPress press = m_oldPresses.take(deviceId);
         const QList<Reply> replies = press.replies;
-        m_runningOldPress = true;
-        const auto ran = qScopeGuard([self]() {
-            if (self) { self->m_runningOldPress = false; }
-        });
         handle(press.command, [replies](const Result& result) {
             for (const Reply& reply : replies) {
                 if (reply) {
@@ -585,7 +590,7 @@ bool RemoteKeying::pressMayBeOld() const
     return m_mayBeOld ? m_mayBeOld() : HeldLoopWatch::programPressMayBeOld();
 }
 
-void RemoteKeying::dropOldPresses()
+void RemoteKeying::dropWaitingKeys()
 {
     // One read later in the same hold-up may be from before the stop too.
     m_stoppedWhileOld = pressMayBeOld();
@@ -594,10 +599,12 @@ void RemoteKeying::dropOldPresses()
     } else {
         m_oldPressTimer.stop();
     }
-    // One that waits for its microphone by now.
+    // Those that wait for their microphone.
     for (auto it = m_waiting.begin(); it != m_waiting.end(); ++it) {
-        if (it->old && it->generation != 0) {
+        if (it->generation != 0) {
             it->generation = 0;   // its microphone's answer finds nothing
+            qCInfo(lcDsp) << "Key from" << it.key().toHex().constData()
+                          << "not run: transmit was stopped while it waited for its microphone";
             QMetaObject::invokeMethod(this, [this, deviceId = it.key()]() {
                 const auto waiting = m_waiting.constFind(deviceId);
                 if (waiting != m_waiting.cend() && waiting->generation == 0) {

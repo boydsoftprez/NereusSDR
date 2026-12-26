@@ -36,6 +36,8 @@
 //   2026-10-01: TX diagnostics lane: the device id prints as hex in the
 //               log, not as raw bytes. J.J. Boyd (KG4VCF), AI-assisted via
 //               Anthropic Claude Code.
+//   2026-12-26: isStoppingForTransfer. J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
 // =================================================================
 
 #include "core/safety/TransmitHolder.h"
@@ -255,7 +257,13 @@ void TransmitHolder::afterUnkey(quint64 generation)
     }
     m_waitingMoxOff = true;
     if (m_hooks.stopAllTx) {
+        const QPointer<TransmitHolder> self(this);
+        m_stoppingForTransfer = true;
         m_hooks.stopAllTx(m_transferReason);
+        if (!self) {
+            return;
+        }
+        m_stoppingForTransfer = false;
     }
     if (m_hooks.schedule) {
         m_hooks.schedule(kMoxOffWaitMs, [this, generation]() {

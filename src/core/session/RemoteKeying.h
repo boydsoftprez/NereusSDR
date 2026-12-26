@@ -271,8 +271,9 @@ private:
     bool handleOldPress(const Command& command, Reply& reply);
     void onOldPressTimer();
     bool pressMayBeOld() const;
-    /// A stop: what waits never keys, nor what is read later in this hold-up.
-    void dropOldPresses();
+    /// A stop: what waits (for the Core to catch up, or for its microphone)
+    /// never keys, nor what is read later in this hold-up.
+    void dropWaitingKeys();
     void answerOldPress(const QByteArray& deviceId, const Result& result);
     /// Fix wave C1: tx.key in a mode that transmits the operator's voice.
     bool keyNeedsMicrophone(const Command& command) const;
@@ -346,7 +347,6 @@ private:
         Command command;
         QList<Reply> replies;
         quint64 generation{0};   // 0: a stop dropped it
-        bool old{false};         // waited as an old press first
     };
     QHash<QByteArray, Waiting> m_waiting;
     // Presses that may be old, one per device, until the Core has caught up.
@@ -356,7 +356,6 @@ private:
     };
     QHash<QByteArray, OldPress> m_oldPresses;
     QTimer m_oldPressTimer;
-    bool m_runningOldPress{false};
     bool m_stoppedWhileOld{false};
     std::function<bool()> m_mayBeOld;
     quint64 m_waitGeneration{0};
