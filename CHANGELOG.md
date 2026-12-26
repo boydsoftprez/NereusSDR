@@ -326,6 +326,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - The **TX** mark at the bottom right of a remote window lights while the Core
   transmits, and reads **Held** while the Core holds the power off. It stayed
   gray. It also lights when another device on that Core transmits.
+- **Fixed:** the **SWR Prot** light in a remote window now follows the Core's
+  SWR protection. It never lit.
 - **AM Mod Monitor** in a remote window says why it has no readings while you
   transmit in a mode other than AM, SAM or DSB. It said NO CARRIER.
 - **Starting with `--station`** connects to a Core you have not saved. The

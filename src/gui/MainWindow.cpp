@@ -5063,6 +5063,7 @@ void MainWindow::wireRemoteTransmitMeters()
     // txCfcCompression stream while it is shown; a Core that does not keep
     // it (txReadingsVersion 0) is named as the reason.
     if (m_txApplet) {
+        m_txApplet->followStationSwr(state);
         m_txApplet->setStationCfcBarChart([this](bool wanted) {
             if (m_stationClient) {
                 m_stationClient->setCfcCompressionWanted(wanted);

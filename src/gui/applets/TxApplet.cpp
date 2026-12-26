@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - A remote window's SWR Prot light follows the Core's
+//                 protection. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-12-25 - AMP shows, disabled with the reason, before a radio connects
 //                and on one without output pins. J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
@@ -446,6 +449,7 @@
 #include "core/MicProfileManager.h"
 #include "core/MoxController.h"
 #include "core/PaGainCalibrationStatus.h"
+#include "core/session/TransmitStateFacade.h"
 #include "core/PureSignal.h"
 #include "models/MainPowerMeter.h"
 #include "gui/applets/AccessoryReadouts.h"
@@ -2405,6 +2409,18 @@ void TxApplet::requestOpenCfcDialog()
     m_cfcDialog->activateWindow();
 }
 
+void TxApplet::followStationSwr(TransmitState* state)
+{
+    if (state == nullptr) { return; }
+    const auto follow = [this, state]() {
+        if (state->highSwr() == m_stationHighSwr) { return; }
+        m_stationHighSwr = state->highSwr();
+        emit stationHighSwrChanged(m_stationHighSwr);
+    };
+    connect(state, &TransmitState::swrChanged, this, follow);
+    follow();
+}
+
 void TxApplet::setStationCfcBarChart(std::function<void(bool)> setWanted)
 {
     m_stationCfcBarChart = std::move(setWanted);
@@ -3915,8 +3931,10 @@ void TxApplet::wireProcessingSection(TxProcessingSection* s)
         connectRow(s, &m_model->swrProt(),
                 &safety::SwrProtectionController::highSwrChanged,
                 updateSwrProtLed);
+        // A remote window's own controller measures nothing; the Core says.
+        connectRow(s, this, &TxApplet::stationHighSwrChanged, updateSwrProtLed);
         // Initialise to current state.
-        updateSwrProtLed(m_model->swrProt().highSwr());
+        updateSwrProtLed(m_model->swrProt().highSwr() || m_stationHighSwr);
     }
 
 
