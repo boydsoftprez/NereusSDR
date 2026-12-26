@@ -1345,6 +1345,7 @@ set(CORE_SOURCES
     src/core/audio/VirtualCableDetector.cpp
     src/core/safety/BandPlanGuard.cpp
     src/core/safety/CwKeyerGate.cpp
+    src/core/safety/PulsedTuneSampleGate.cpp
     src/core/safety/SwrProtectionController.cpp
     src/core/safety/TxInhibitMonitor.cpp
     src/core/safety/TxRefusal.cpp

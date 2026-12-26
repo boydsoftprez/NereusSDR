@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - PA gain calibration: one Esc stops the run with a profile
+//                 rail open too. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-12-25 - PA gain calibration: Esc stops the run from any window.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - Max W and Use Max say where the power limits are.
@@ -1993,15 +1996,18 @@ void PaGainByBandPage::refreshCalUi()
     m_calGoButton->setEnabled(prompt && mine);
     m_calSkipButton->setEnabled(prompt && mine);
     m_calStopButton->setEnabled((prompt || keying) && mayStop);
+    // The filter installed last is asked first. One installed since, such as
+    // the open transmit profile rail's, would take the first Esc, so this one
+    // goes back in front at each change to keying.
     const bool watchEscape = (prompt || keying) && mine;
-    if (watchEscape != m_calWatchesEscape) {
-        m_calWatchesEscape = watchEscape;
-        if (watchEscape) {
-            qApp->installEventFilter(this);
-        } else {
-            qApp->removeEventFilter(this);
-        }
+    const bool keyingBegan = keying && !m_calWasKeying;
+    m_calWasKeying = keying;
+    if (watchEscape && (!m_calWatchesEscape || keyingBegan)) {
+        qApp->installEventFilter(this);
+    } else if (!watchEscape && m_calWatchesEscape) {
+        qApp->removeEventFilter(this);
     }
+    m_calWatchesEscape = watchEscape;
     m_calKeepButton->setVisible(askKeep);
     m_calRevertButton->setVisible(askKeep);
     m_calKeepButton->setEnabled(mine);
@@ -2123,7 +2129,11 @@ bool PaGainByBandPage::eventFilter(QObject* watched, QEvent* event)
             && (key->modifiers() & ~Qt::KeypadModifier) == Qt::NoModifier) {
             event->accept();
             // An accepted ShortcutOverride comes back as the key press, ahead
-            // of any shortcut that uses Esc.
+            // of any shortcut that uses Esc. Back in front for that press: a
+            // rail opened while the run was keyed is ahead by now.
+            if (event->type() == QEvent::ShortcutOverride) {
+                qApp->installEventFilter(this);
+            }
             if (event->type() == QEvent::KeyPress) {
                 if (RadioModel* radio = model()) {
                     radio->requestPaGainCalibrationStop();

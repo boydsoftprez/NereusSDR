@@ -59,6 +59,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25: pulsedTuneVersion.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25: paGainCalibrationVersion.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25: powerLimitsVersion.
@@ -420,6 +422,12 @@ struct StationCapabilities {
     /// with hfAutoVersion and only to a peer whose hello declared
     /// `hfAutoControl` 1. 0 (absent): the Core's tuner can only be read.
     int hfAutoControlVersion = 0;
+    /// Pulsed TUNE: 1 means the Core pulses TUNE when its option is on, and
+    /// carries transmit's pulsedTune, pulsedTuneRate, pulsedTuneOnPercent,
+    /// pulsedTuneRampMs and tunePulsing. Sent after hfAutoControlVersion and
+    /// before coreBuildInfo, only to a peer at minor 11 whose hello declared
+    /// `pulsedTune` 1. 0 (absent): the controls are disabled.
+    int pulsedTuneVersion = 0;
     /// ProtocolVersion as an integer: 1 or 2. 0: not reported.
     int radioProtocol = 0;
     /// The radio's LAN address as the Core sees it. Empty: not reported.

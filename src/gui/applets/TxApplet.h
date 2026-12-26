@@ -649,6 +649,7 @@ private:
     void wireControls();  // called after buildUI() — attaches signals/slots
     void syncPsaFromFacade();
     void syncRemoteIndicators();
+    QString tuneButtonText(bool tuning) const;
     // Fix wave GUI-I7: put back PS-A's tooltip under the facade's reason.
     void removePsaFacadeReason();
     // K.2: slot called when SliceModel::dspModeChanged fires (via RadioModel).
@@ -949,6 +950,8 @@ private:
     int  shownTunePower(Band band) const;
     // Power limits: the marks, numbers and tooltips of every power row.
     void refreshPowerLimits();
+    // A PA gain calibration sets the tune power, past the band's limit.
+    bool m_calibrationSetsTunePower{false};
     QString powerLimitText(bool tune, int limit) const;
     QString powerLimitTooltip(bool tune) const;
     void showPowerLimitMenu(bool tune, const QPoint& globalPos);

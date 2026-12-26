@@ -14,7 +14,8 @@ and the ones it links to.
 
 A window connected to a Core that has not been updated grays out the new
 settings it cannot use there, such as ANF tuning, the CW peak filter's type,
-bandwidth and gain, watt meter correction and PA gain calibration.
+bandwidth and gain, watt meter correction, PA gain calibration, power limits
+and the HF-Auto buttons.
 
 ## Check your VAX transmit level
 
@@ -65,6 +66,37 @@ limited power, and your saved values are kept.
 The page can now
 [calibrate PA gain into a dummy load](../manual/17-hardware-antennas-calibration.md#calibrate-pa-gain-into-a-dummy-load).
 It transmits by itself, so read that section before you press **Start**.
+
+## Check a foot switch on a serial port
+
+If you use **Input PTT** on a serial port, NereusSDR now turns that port's
+RTS and DTR lines on, so a switch wired to them works. **If anything else is
+wired to those lines, check it before you start.** Other CAT ports are left
+alone. With no slice chosen for that CAT channel, the switch keys the
+transmit slice. See
+[CAT programs](../manual/09-tools.md#control-nereussdr-from-cat-programs).
+
+## New controls on the desktop
+
+All of these start off.
+
+- **Power limits.** Right-click the **RF Power** or **Tune Pwr** slider to cap
+  the power on each band. See
+  [power limits](../manual/05-transmit.md#limit-the-power-on-each-band).
+- **Audio stage lights**, in the transmit panel's **⋯** menu, show each
+  transmit audio stage while you talk.
+- **Keep this width** holds a panel docked at the top or bottom at its width.
+- **Wheel over a digit tunes that digit**, in **Setup > General > Options**.
+- **HF-Auto buttons.** **Tools > HF-Auto…** can now work the tuner once you
+  turn on **Allow control**. See
+  [working the tuner](../manual/09-tools.md#work-the-tuner-from-nereussdr).
+
+## Read a WaveNode over USB
+
+**Tools > WaveNode…** can now read a WaveNode meter plugged in by USB. It has
+not been tried on a real meter and the watts have not been checked, so
+compare them with a power you know. See
+[WaveNode over USB](../manual/09-tools.md#read-a-wavenode-over-usb).
 
 ## Receive and noise reduction
 
@@ -120,6 +152,11 @@ test.
   a radio, controller, deck or CAT program.
 - **Watt meter correction** has not been tried on a radio by us. The values
   are Yurij's (EU2AV).
+- **The HF-Auto buttons** have not been tried on a real tuner. Watch the
+  tuner's own front panel.
+- **The serial port foot switch** has been tried only on a test port, not with
+  a real serial port or switch.
+- **Power limits** have not been tried on a radio.
 - **Waiting for a radio that is starting up**, and asking a typed-in radio
   what it is, have been tried only against a simulated radio, and not against
   a Protocol 2 one.

@@ -52,6 +52,54 @@ warren@wpratt.com
 
 */
 
+// --- From console.cs ---
+// Thetis is a C# implementation of a Software Defined Radio.
+// Copyright (C) 2004-2009  FlexRadio Systems
+// Copyright (C) 2010-2020  Doug Wigley
+// Credit is given to Sizenko Alexander of Style-7 (http://www.styleseven.com/) for the Digital-7 font.
+//
+// This program is free software; you can redistribute it and/or
+// modify it under the terms of the GNU General Public License
+// as published by the Free Software Foundation; either version 2
+// of the License, or (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program; if not, write to the Free Software
+// Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+//
+// You may contact us via email at: sales@flex-radio.com.
+// Paper mail may be sent to:
+//    FlexRadio Systems
+//    8900 Marybank Dr.
+//    Austin, TX 78750
+//    USA
+//
+// Modifications to support the Behringer Midi controllers
+// by Chris Codella, W2PA, May 2017.  Indicated by //-W2PA comment lines.
+// Modifications for using the new database import function.  W2PA, 29 May 2017
+// Support QSK, possible with Protocol-2 firmware v1.7 (Orion-MkI and Orion-MkII), and later.  W2PA, 5 April 2019
+// Modfied heavily - Copyright (C) 2019-2026 Richard Samphire (MW0LGE)
+//
+//============================================================================================//
+// Dual-Licensing Statement (Applies Only to Author's Contributions, Richard Samphire MW0LGE) //
+// ------------------------------------------------------------------------------------------ //
+// For any code originally written by Richard Samphire MW0LGE, or for any modifications       //
+// made by him, the copyright holder for those portions (Richard Samphire) reserves the       //
+// right to use, license, and distribute such code under different terms, including           //
+// closed-source and proprietary licences, in addition to the GNU General Public License      //
+// granted above. Nothing in this statement restricts any rights granted to recipients under  //
+// the GNU GPL. Code contributed by others (not Richard Samphire) remains licensed under      //
+// its original terms and is not affected by this dual-licensing statement in any way.        //
+// Richard Samphire can be reached by email at :  mw0lge@grange-lane.co.uk                    //
+//============================================================================================//
+//
+// Migrated to VS2026 - 18/12/25 MW0LGE v2.10.3.12
+
 // =================================================================
 // src/core/TxChannel.cpp  (NereusSDR)
 // =================================================================
@@ -61,12 +109,16 @@ warren@wpratt.com
 //                                         licence above (Warren Pratt, NR0V)
 //   Project Files/Source/ChannelMaster/cmaster.c — channel lifecycle,
 //                                         licence above (Warren Pratt, NR0V)
+//   Project Files/Source/Console/console.cs: the TUNE tone and pulsed TUNE,
+//                                         licence above
 //
 // Ported from Thetis wdsp/TXA.c:31-479 [v2.10.3.13]
 // Ported from Thetis wdsp/cmaster.c:177-190 [v2.10.3.13]
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - setTunePulse: pulsed TUNE (Thetis console.cs SetupTunePulse).
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - The noise gate (DEXP) reaches the transmitted audio
 //                 (pumpDexpGated). Bug found and first fixed by Joe Torrey
 //                 (WD5Y). J.J. Boyd (KG4VCF), AI-assisted via Anthropic
@@ -1542,6 +1594,12 @@ void TxChannel::setTuneTone(bool on, double freqHz, double magnitude)
             }
         }
 
+        // Off stops the generator first: a pulsed TUNE must not turn into a
+        // steady tone between the mode and the run calls below.
+        if (!on) {
+            SetTXAPostGenRun(m_channelId, 0);                // gen.c:784 [v2.10.3.13]
+        }
+
         // From Thetis console.cs:30031-30040 [v2.10.3.13] — chkTUN_CheckedChanged.
         // Caller passes signed freqHz (±cw_pitch); sign-flip per DSP mode is G.4's job.
         // Call order matches Thetis: freq → mode → mag → run.
@@ -1554,6 +1612,53 @@ void TxChannel::setTuneTone(bool on, double freqHz, double magnitude)
     Q_UNUSED(on);
     Q_UNUSED(freqHz);
     Q_UNUSED(magnitude);
+#endif
+}
+
+// ---------------------------------------------------------------------------
+// setTunePulse()
+//
+// From Thetis console.cs:30210-30235 [v2.10.3.15] SetupTunePulse, called with
+// _tune_pulse_on already checked and the sign of cw_pitch already chosen
+// (console.cs:30216-30226, `switch (Audio.TXDSPMode)    // tone to relevant
+// sideband`). The TXA mode and bandpass are set as setTuneTone sets them.
+// ---------------------------------------------------------------------------
+void TxChannel::setTunePulse(double freqHz, double magnitude, int pulsesPerSecond,
+                             double onFraction, double rampSeconds)
+{
+#ifdef HAVE_WDSP
+    if (!txaOpenAtOnce()) {
+        return;
+    }
+    runOrdered([=, this]() {
+        if (!txaOpenLive()) {
+            return;
+        }
+        const bool isLsb = (freqHz < 0.0);
+        SetTXAMode(m_channelId, isLsb ? 0 /*TXA_LSB*/ : 1 /*TXA_USB*/);
+        if (isLsb) {
+            SetTXABandpassFreqs(m_channelId, -2850.0, -150.0);
+        } else {
+            SetTXABandpassFreqs(m_channelId, +150.0, +2850.0);
+        }
+
+        // From Thetis console.cs:30214-30234 [v2.10.3.15]
+        SetTXAPostGenRun(m_channelId, 0);     // turn off  [original inline comment from console.cs:30214]
+        SetTXAPostGenPulseToneFreq(m_channelId, freqHz);
+        SetTXAPostGenMode(m_channelId, 6);    // pulse  [original inline comment from console.cs:30228]
+        SetTXAPostGenPulseIQout(m_channelId, 1);
+        SetTXAPostGenPulseMag(m_channelId, magnitude);
+        SetTXAPostGenPulseFreq(m_channelId, static_cast<double>(pulsesPerSecond)); // in hz, the occurance
+        SetTXAPostGenPulseDutyCycle(m_channelId, onFraction);
+        SetTXAPostGenPulseTransition(m_channelId, rampSeconds); // off to on, and on to off duration, in seconds
+        SetTXAPostGenRun(m_channelId, 1);
+    });
+#else
+    Q_UNUSED(freqHz);
+    Q_UNUSED(magnitude);
+    Q_UNUSED(pulsesPerSecond);
+    Q_UNUSED(onFraction);
+    Q_UNUSED(rampSeconds);
 #endif
 }
 
@@ -4691,6 +4796,11 @@ void TxChannel::setPostGenToneMag(double mag)
     runKeyed(laneParameter("setPostGenToneMag"), [=, this]() {
         if (!txaOpenLive()) return;
         SetTXAPostGenToneMag(m_channelId, mag);   // gen.c:800 [v2.10.3.13]
+        // The same level for a pulsed TUNE. mi0bot sets only ToneMag here
+        // (console.cs:47660-47673 [v2.10.3.13-beta2]) and leaves the pulse at
+        // MAX_TONE_MAG, so on a Hermes Lite 2 its pulses come out at full
+        // tone level whatever the Tune slider says. Ours follow the slider.
+        SetTXAPostGenPulseMag(m_channelId, mag);
     });
 #else
     Q_UNUSED(mag);

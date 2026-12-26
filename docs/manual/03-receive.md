@@ -47,6 +47,16 @@ the displayed readback. Leaving the entry without submitting it returns to
 the frequency display. Use explicit units when moving between MHz and kHz to
 avoid an unintended interpretation.
 
+To tune by one digit, turn on **Wheel over a digit tunes that digit** in
+**File > Settings... > General > Options**. Then put the pointer over a digit
+of a flag's frequency and turn the wheel: the digit lights up and moves by
+one place, carrying into its neighbors. On a dot between digits the nearer
+digit moves. Elsewhere on the flag, and left of the first digit, the wheel
+still tunes by the step. A locked slice or one you only listen to does not
+change, and double-click still types a frequency. The setting is off until
+you turn it on, each window keeps its own, and the phone app does not have
+it.
+
 For an unknown signal, click its position in the spectrum or waterfall.
 By default a short click tunes the active slice to the nearest selected step.
 To tune directly to the clicked frequency, clear **View > Snap click-tune to step**. The wheel still uses your step.

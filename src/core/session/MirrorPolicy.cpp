@@ -6,6 +6,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25: Pulsed TUNE: transmit's five properties, gated on pulsedTune.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25: PA gain calibration: radio's paGainCalibration.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25: Power limits: transmit's limitPowerByBandJson and
@@ -733,6 +735,15 @@ const MirrorPolicy::Entry kEntries[] = {
     // declared powerLimits (StationServer kPeerOnlyProperties).
     { "TransmitModel", "limitPowerByBandJson", MirrorDirection::Outbound },
     { "TransmitModel", "limitTunePowerByBandJson", MirrorDirection::Outbound },
+    // Pulsed TUNE (pulsedTuneVersion 1): the option and its three numbers,
+    // set from either side, and whether TUNE is pulsing now, the Core's
+    // alone. Only to a peer that declared pulsedTune (StationServer
+    // kPeerOnlyProperties).
+    { "TransmitModel", "pulsedTune", MirrorDirection::Bidirectional },
+    { "TransmitModel", "pulsedTuneRate", MirrorDirection::Bidirectional },
+    { "TransmitModel", "pulsedTuneOnPercent", MirrorDirection::Bidirectional },
+    { "TransmitModel", "pulsedTuneRampMs", MirrorDirection::Bidirectional },
+    { "TransmitModel", "tunePulsing", MirrorDirection::Outbound },
 
     // ---- TunerModel (21 entries) ----
     { "TunerModel", "relayC1", MirrorDirection::Outbound },
@@ -1550,6 +1561,13 @@ const QList<MirrorPolicy::FeatureGate>& MirrorPolicy::featureGates()
         // peer that declared powerLimits 1.
         {"TransmitModel", "limitPowerByBandJson", "powerLimits", 1},
         {"TransmitModel", "limitTunePowerByBandJson", "powerLimits", 1},
+        // pulsedTuneVersion 1: pulsed TUNE, to a peer that declared
+        // pulsedTune 1.
+        {"TransmitModel", "pulsedTune", "pulsedTune", 1},
+        {"TransmitModel", "pulsedTuneRate", "pulsedTune", 1},
+        {"TransmitModel", "pulsedTuneOnPercent", "pulsedTune", 1},
+        {"TransmitModel", "pulsedTuneRampMs", "pulsedTune", 1},
+        {"TransmitModel", "tunePulsing", "pulsedTune", 1},
         // Shared-input filters, ruling (d) (rxFilterLowPassVersion 1): the
         // receive low-pass reason and the slice holding it, to a peer that
         // declared rxFilterLowPass 1.
