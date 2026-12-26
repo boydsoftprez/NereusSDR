@@ -631,6 +631,39 @@ private slots:
         QVERIFY(OperatorWording::isPlain(applet.ampButton()->toolTip()));
     }
 
+    // AMP's reason names the tab this radio's Setup page has, in the window
+    // at the radio and in a remote one.
+    void ampNamesTheTabThisRadioHas_data()
+    {
+        QTest::addColumn<int>("board");
+        QTest::addColumn<QString>("tab");
+        QTest::newRow("Anvelina") << int(HPSDRHW::OrionMKII) << QStringLiteral("OC Outputs");
+        QTest::newRow("Hermes Lite 2") << int(HPSDRHW::HermesLite) << QStringLiteral("Hermes Lite Control");
+        QTest::newRow("Hermes Lite 2 RX only")
+            << int(HPSDRHW::HermesLiteRxOnly) << QStringLiteral("Hermes Lite Control");
+    }
+
+    void ampNamesTheTabThisRadioHas()
+    {
+        QFETCH(int, board);
+        QFETCH(QString, tab);
+        const auto kind = static_cast<HPSDRHW>(board);
+        Session s(m_securityDir.path(), this, /*coreUsesProcessSettings=*/false);
+        s.core.model.setBoardForTest(kind);
+        QVERIFY(s.connect());
+        s.window.setBoardForTest(kind);
+        const QString want = QStringLiteral("No output pin is ticked for an amplifier. "
+                                            "Tick one in Setup, Hardware Config, %1.").arg(tab);
+        for (RadioModel* model : {&s.core.model, &s.window}) {
+            QTRY_COMPARE(model->outputAmpUnavailableReason(), want);
+            HardwarePage page(model);
+            RadioInfo info = anvelina();
+            info.boardType = kind;
+            page.onCurrentRadioChanged(info);
+            QCOMPARE(page.tabTextForTest(HardwarePage::Tab::OcOutputs), tab);
+        }
+    }
+
     // Every word on the row, "PULSING..." the longest, at the narrowest docked
     // width. 8 is the border, the padding and a pixel each side.
     void theRowsWordsFitBesideAmp()

@@ -8,9 +8,9 @@ before your first transmission. The phone app updates separately through
 [TestFlight](https://testflight.apple.com/join/61K3p3xn).
 
 **Check your SWL tab.** Output pins ticked on the **SWL** tab of **Setup >
-Hardware Config > OC Outputs** now switch on the shortwave bands. If an
-amplifier or a filter is wired to them, check those ticks before you use it. A
-Hermes Lite 2 with the **N2ADR** filter on now switches pin 7 on shortwave
+Hardware Config > OC Outputs** (**Hermes Lite Control** on a Hermes Lite 2)
+now switch on the shortwave bands. If an amplifier or a filter is wired to
+them, check those ticks before you use it. A Hermes Lite 2 with the **N2ADR** filter on now switches pin 7 on shortwave
 receive.
 
 **Not yet tried on real hardware.** These passed their software tests, but at
@@ -245,9 +245,9 @@ the time of writing nobody had tried them on the equipment they are meant for:
   Core. Thanks to Joe Torrey (WD5Y) and Yuri (EU2AV).
 - **AMP**, a new button beside **TUNE** on the transmit panel, decides whether
   the output pins you use to key an amplifier may switch. Tick those pins
-  under **Amp pins** in **Setup > Hardware Config > OC Outputs**, for receive
-  and transmit. Until you tick one, the button is grayed out and nothing changes.
-  It also shows grayed before you connect and on a radio with no output pins. It
+  under **Amp pins** in **Setup > Hardware Config > OC Outputs** (**Hermes Lite
+  Control** on a Hermes Lite 2), for receive and transmit. Until you tick one,
+  the button is grayed out and nothing changes. It also shows grayed before you connect and on a radio with no output pins. It
   starts off, and only you turn it on: TUNE never changes it. It waits while you
   transmit. It works on amplifiers keyed from an open-collector pin, not from
   the PTT output jack or the network. A remote window needs an updated Core.

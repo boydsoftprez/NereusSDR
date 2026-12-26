@@ -42,7 +42,7 @@ The purpose is to keep the ADC in a usable range for current band conditions. If
 
 ## Configure OC outputs by band
 
-Open **Hardware Config > OC Outputs** and select **HF**, **SWL**, or **User Dig Out**. The **HF** matrix maps supported open-collector pins to RX and TX bands/states; use its row and column labels to assign the external relay or band-decoder action, then check the live pin strip for the resulting state. **SWL** provides its own supported input/band mapping. **User Dig Out** exposes the radio's supported user-digital-output bits where a Penny lane is present. These are Core/radio output settings; external wiring and the attached relay logic still determine the physical result.
+Open **Hardware Config > OC Outputs** (**Hermes Lite Control** on a Hermes Lite 2) and select **HF**, **SWL**, or **User Dig Out**. The **HF** matrix maps supported open-collector pins to RX and TX bands/states; use its row and column labels to assign the external relay or band-decoder action, then check the live pin strip for the resulting state. **SWL** provides its own supported input/band mapping. **User Dig Out** exposes the radio's supported user-digital-output bits where a Penny lane is present. These are Core/radio output settings; external wiring and the attached relay logic still determine the physical result.
 
 Only assign outputs after identifying the pin and the external device's active polarity. Change one mapping at a time, observe the pin strip and connected hardware, and restore the prior mapping if the output is inverted or the relay does not follow the expected RX/TX state. While you transmit, the transmit pins, the amp pin boxes, the DX output choice and the reset buttons are grayed out. **Reset OC defaults** clears both the **HF** and **SWL** tabs and the amp pins, and puts the pin actions back to their defaults. **Reset SWL OC pins** clears only the **SWL** tab and its amp pins. Some TX pin actions also require transmit-settings permission. The **VHF** subtab is hidden because transverter support is unbuilt. OC hot switching and the container's xPA button are not built; no VHF or band-stack procedure should be inferred from the HF matrix. To switch an external amplifier, use [AMP](#switch-an-amplifier-with-amp).
 
@@ -65,7 +65,7 @@ If an output pin keys your amplifier, the **AMP** button beside **TUNE** on the 
 
 1. Tick the pin under **Amp pins, HF bands** on the **HF** tab, or **Amp pins, SWL bands** on the **SWL** tab, in the **Receive** row, the **Transmit** row or both. With DX outputs set to **Follow the band**, DX OUT 7 to 10 can be ticked too.
 2. Tick the pin's bands in the tables above as well. A pin ticked under **Amp pins** switches only while **AMP** is on and its band is ticked.
-3. Press **AMP**. It turns amber while on. Right-click it to open **OC Outputs**.
+3. Press **AMP**. It turns amber while on. Right-click it to open the tab with the pins.
 
 Pins you do not tick under **Amp pins** work as before. **AMP** starts off, NereusSDR keeps your last choice for each radio, and only you change it: TUNE, two-tone, a band change and loading a profile do not. It is locked while transmitting, and it goes off when you untick the last amp pin. It never keys the radio or changes power. It works on amplifiers keyed from an open-collector pin, not from the PTT output jack or the network.
 

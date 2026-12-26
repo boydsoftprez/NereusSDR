@@ -184,7 +184,7 @@ public:
     void setPinActionsPermitted(bool permitted, const QString& reason);
     // Penny Ext Control, closed while the radio is on the air.
     void setPennyExtCtrlPermitted(bool permitted, const QString& reason);
-    // The "N2ADR Filter (HL2)" pointer to the HL2 I/O Board tab: shown on
+    // The "N2ADR Filter (HL2)" pointer to the HL2 I/O tab: shown on
     // an HL2 only (HardwarePage passes caps.hasIoBoardHl2). Hidden until
     // a board is known.
     void setN2adrHintVisible(bool visible);

@@ -179,7 +179,7 @@ OcOutputsHfTab::OcOutputsHfTab(RadioModel* model, OcMatrix* ocMatrix,
     // Issue #174 cleanup: removed the redundant "N2ADR Filter (HERCULES)"
     // checkbox.  It wrote to a global key (hardware/oc/n2adrFilter) that
     // had no consumer — the actual N2ADR control lives on the HL2 I/O
-    // Board tab and writes to a per-MAC key (hardware/<mac>/hl2IoBoard/
+    // tab and writes to a per-MAC key (hardware/<mac>/hl2IoBoard/
     // n2adrFilter).  The dual surface confused users into toggling the
     // dead checkbox and concluding N2ADR was broken.  An italic hint
     // pointer is shown in its place to preserve discoverability.
@@ -191,7 +191,7 @@ OcOutputsHfTab::OcOutputsHfTab(RadioModel* model, OcMatrix* ocMatrix,
         row->addWidget(m_pennyExtCtrl);
 
         auto* n2adrHint = new QLabel(
-            tr("N2ADR Filter (HL2): Hardware → HL2 I/O Board"),
+            tr("N2ADR Filter (HL2): Hardware Config → HL2 I/O"),
             this);
         // The pointer names an HL2 tab, so it shows on an HL2 only
         // (setN2adrHintVisible, from HardwarePage). mi0bot shows its N2ADR
@@ -209,7 +209,7 @@ OcOutputsHfTab::OcOutputsHfTab(RadioModel* model, OcMatrix* ocMatrix,
             "QLabel { color: #888; font-style: italic; font-size: 10px; }"));
         n2adrHint->setToolTip(tr(
             "On Hermes Lite 2, N2ADR filter board control is configured "
-            "on the HL2 I/O Board tab."));
+            "on the HL2 I/O tab."));
         row->addWidget(n2adrHint, 1);
 
         m_allowHotSwitching = new QCheckBox(tr("Allow hot switching"), this);

@@ -1227,7 +1227,7 @@ final class TransmitModel: ObservableObject {
         + "amplifiers keyed from an open-collector pin, not from the PTT output jack or the network."
     /// The pins are ticked on the desktop's page, which this app does not have.
     static let ampPinsNoneText = "No output pin is ticked for an amplifier. Tick one in NereusSDR on a computer: "
-        + "Setup > Hardware Config > OC Outputs."
+        + "Setup > Hardware Config > OC Outputs (Hermes Lite Control on a Hermes Lite 2)."
 
     /// Why the AMP button cannot change them now; nil when it can.
     var ampPinsReason: String? {

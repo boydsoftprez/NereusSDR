@@ -8767,8 +8767,12 @@ QString RadioModel::outputAmpUnavailableReason() const
         return QStringLiteral("This radio has no output pins for an amplifier.");
     }
     if (!m_outputAmpInUse) {
-        return QStringLiteral("No output pin is ticked for an amplifier. "
-                              "Tick one in Setup, Hardware Config, OC Outputs.");
+        // The tab by the name HardwarePage gives it on this radio.
+        return boardCapabilities().hasIoBoardHl2
+            ? QStringLiteral("No output pin is ticked for an amplifier. "
+                             "Tick one in Setup, Hardware Config, Hermes Lite Control.")
+            : QStringLiteral("No output pin is ticked for an amplifier. "
+                             "Tick one in Setup, Hardware Config, OC Outputs.");
     }
     // Thetis locks the button while transmitting unless "Allow hot
     // switching" is on, which NereusSDR does not offer.
