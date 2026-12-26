@@ -124,6 +124,47 @@ struct PulsedTuneAndAmpTests {
         await model.disconnect()
     }
 
+    @Test("AMP waits for the whole of a PA gain calibration, between its keys too, and not for its keep question")
+    func ampDuringCalibration() async throws {
+        let (model, station) = try await connected([TransmitModel.ampCapability: .int(1)])
+        let transmit = model.main.transmit
+        await radio(station, [("outputAmpInUse", true), ("outputAmpOn", false)])
+        #expect(await settle { transmit.ampPinsReason == nil })
+        #expect(TransmitModel.ampPinsCalibratingText
+                == "PA gain calibration keeps the amplifier pins off. AMP comes back when it ends.")
+        for state in ["awaitSteps", "stepsKeying", "awaitFull", "fullKeying"] {
+            await calibration(station, state)
+            #expect(await settle { transmit.ampPinsReason == TransmitModel.ampPinsCalibratingText }, "\(state)")
+            #expect(notes(transmit, about: TransmitModel.ampPinsText, reason: TransmitModel.ampPinsCalibratingText))
+            // A change between two states proves each: AMP is free in between.
+            await calibration(station, "askKeep")
+            #expect(await settle { transmit.ampPinsReason == nil }, "after \(state)")
+        }
+        await calibration(station, "awaitSteps")
+        #expect(await settle { transmit.ampPinsReason != nil })
+        transmit.toggleAmpPins()
+        await TransmitScreenTests.barrier(model, station)
+        #expect(!station.messages.contains { TransmitScreenTests.invoke($0)?.verb == TransmitModel.ampVerb })
+        // Its carrier is the calibration's, so the calibration is the reason.
+        await radio(station, [("transmitting", true)])
+        #expect(await settle { transmit.coreOnAir })
+        #expect(transmit.ampPinsReason == TransmitModel.ampPinsCalibratingText)
+        await radio(station, [("transmitting", false)])
+        // The device running it holds transmit: still the calibration's words,
+        // and then the holder's.
+        let held = "Shack PC has the transmitter."
+        await ModesTabBindingTests.deliverCapabilities(station, model: model, [
+            "txPermitted": .bool(false), "txRefusalCode": .utf8("otherDeviceHolds"), "txRefusalReason": .utf8(held),
+        ])
+        #expect(await settle { !transmit.permitted && transmit.permission?.reason == held })
+        #expect(transmit.ampPinsReason == TransmitModel.ampPinsCalibratingText)
+        await calibration(station, "done")
+        #expect(await settle { transmit.ampPinsReason == held })
+        await ModesTabBindingTests.deliverCapabilities(station, model: model, ["txPermitted": .bool(true)])
+        #expect(await settle { !transmit.coreOnAir && transmit.ampPinsReason == nil })
+        await model.disconnect()
+    }
+
     @Test("AMP says what it is for with the pins there, and only its reason without a radio or without pins")
     func ampNotes() async throws {
         let (model, station) = try await connected([TransmitModel.ampCapability: .int(1)])
@@ -177,6 +218,12 @@ struct PulsedTuneAndAmpTests {
         await station.deliver(.delta(.init(key: "radio", properties: values.map {
             .init(name: $0.0, value: .bool($0.1))
         })))
+    }
+
+    private func calibration(_ station: FakeStation, _ state: String) async {
+        await station.deliver(.delta(.init(key: "radio", properties: [
+            .init(name: "paGainCalibration", value: .utf8(#"{"state":"\#(state)"}"#)),
+        ])))
     }
 
     /// What the app wrote to one of `transmit`'s properties, once it reaches the Core.

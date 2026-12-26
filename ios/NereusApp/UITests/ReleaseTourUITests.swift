@@ -215,6 +215,10 @@ final class ReleaseTourUITests: XCTestCase {
         for key in ["txTune", "txAmpPins", "txMox", "txTwoTone"] {
             XCTAssertFalse(app.buttons[key].isEnabled, "\(key) looks usable while another device holds transmit")
         }
+        // AMP says why itself: it is off until the calibration ends.
+        let amp = item(app, "txAmpPinsReason")
+        show(amp, app, "why AMP is grayed out")
+        XCTAssertEqual(amp.label, "AMP: PA gain calibration keeps the amplifier pins off. AMP comes back when it ends.")
         shoot("tx-panel-limits-calibrating")
         setup(app, "Transmit", "Power")
         show(item(app, "powerLimits.tuneReason"), app, "Power Limits", up: true)

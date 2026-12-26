@@ -97,6 +97,9 @@ struct PowerLimitsTests {
         // While it keys, it sets the tune power itself: no mark.
         await calibration(station, "stepsKeying")
         #expect(await settle { transmit.limitInForce(.tune) == nil })
+        // Only its question is open: the Core takes a Tune limit again.
+        await calibration(station, "askKeep")
+        #expect(await settle { transmit.powerLimitsReason(.tune) == nil && transmit.limitInForce(.tune) == 55 })
         await calibration(station, "done")
         #expect(await settle { transmit.powerLimitsReason(.tune) == nil && transmit.limitInForce(.tune) == 55 })
         await model.disconnect()

@@ -161,7 +161,7 @@ enum UITestReleaseTour: String, Sendable {
             .objectCreate(transmit),
             // An output pin ticked for an amplifier; on the older Core, none told.
             .objectCreate(.init(key: "radio", className: "RadioModel", properties: self == .older ? [] : [
-                .init(name: "outputAmpInUse", value: .bool(self == .current)),
+                .init(name: "outputAmpInUse", value: .bool(self == .current || self == .calibrating)),
                 .init(name: "outputAmpOn", value: .bool(false)),
                 .init(name: "paGainCalibration", value: .utf8(self == .calibrating ? #"{"state":"awaitSteps"}"# : "")),
             ])),

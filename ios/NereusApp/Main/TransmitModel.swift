@@ -121,7 +121,9 @@ final class TransmitModel: ObservableObject {
     @Published private(set) var powerLimitBand: String?
     /// Why no limit can change; nil when they can.
     @Published private(set) var powerLimitsReason: String?
-    /// A PA gain calibration runs at the Core, so no Tune limit can change.
+    /// A PA gain calibration runs at the Core, so no Tune limit can change
+    /// and the amplifier pins stay off. Not while only its question whether
+    /// to keep the result is open, which can wait for hours.
     @Published private(set) var paCalibrating = false
     /// The calibration sets the tune power itself, past the band's limit.
     @Published private(set) var paCalibrationSetsTune = false
@@ -1222,6 +1224,8 @@ final class TransmitModel: ObservableObject {
     static let ampPinsOlderCoreText = "This Core cannot switch amplifier pins for this app. Update the Core to use it."
     static let ampPinsNoRadioText = "Connect to a radio to switch the amplifier pins."
     static let ampPinsAbsentText = "This radio has no output pins for an amplifier."
+    /// The Core's words when it refuses AMP in a calibration.
+    static let ampPinsCalibratingText = "PA gain calibration keeps the amplifier pins off. AMP comes back when it ends."
     /// What AMP is for, in the desktop's words.
     static let ampPinsText = "Lets the output pins ticked for an amplifier in Setup switch. This works on "
         + "amplifiers keyed from an open-collector pin, not from the PTT output jack or the network."
@@ -1238,6 +1242,7 @@ final class TransmitModel: ObservableObject {
     /// pins, and why it is greyed.
     var ampPinsNotes: (about: String?, reason: String?) {
         let hasPins = ampPinsBlocked == nil || ampPinsBlocked == Self.ampPinsNoneText
+            || ampPinsBlocked == Self.ampPinsCalibratingText
         return (hasPins ? Self.ampPinsText : nil, ampPinsReason)
     }
 
@@ -1250,10 +1255,17 @@ final class TransmitModel: ObservableObject {
         invoke(Self.ampVerb, [CommandArgument(name: "on", value: .bool(!ampPinsOn))], shows: [])
     }
 
-    /// Transmit permission first, as TUNE and MOX beside it.
+    /// A calibration's reason first: the device running it holds transmit, but
+    /// that is not what keeps the pins off. Then transmit permission, as TUNE
+    /// and MOX beside it.
     private func ampBlocked(_ radio: MirrorObject?) -> String? {
         guard mirror.isSnapshotComplete, !mirror.isStale else {
             return SetupControlDispatcher.notConnectedReason
+        }
+        let inUse = radio?[Self.ampInUseProperty].flag == true
+        if paCalibrating, inUse, mirror.capabilityVersion(Self.ampCapability) >= 1,
+           mirror.capabilities["radioConnected"] != .bool(false) {
+            return Self.ampPinsCalibratingText
         }
         if !permitted {
             return permission?.reason ?? Self.noRemoteTransmitText
@@ -1267,7 +1279,7 @@ final class TransmitModel: ObservableObject {
         if (catalog ?? slices.catalog)?.board.outputPins == false {
             return Self.ampPinsAbsentText
         }
-        return radio?[Self.ampInUseProperty].flag == true ? nil : Self.ampPinsNoneText
+        return inUse ? nil : Self.ampPinsNoneText
     }
 
     func toggleProc() {
@@ -2446,7 +2458,7 @@ final class TransmitModel: ObservableObject {
             ? PowerLimits.olderCoreText
             : settingsReason(1) ?? (mirror.isSnapshotComplete ? nil : SetupControlDispatcher.notConnectedReason))
         let calibration = PowerLimits.calibrationState(radio?["paGainCalibration"].text)
-        set(\.paCalibrating, calibration != nil)
+        set(\.paCalibrating, calibration != nil && calibration != "askKeep")
         set(\.paCalibrationSetsTune, ["stepsKeying", "awaitFull", "fullKeying"].contains(calibration))
         set(\.pulsedTune, PulsedTune(transmit))
         set(\.pulsedTuneReason, mirror.isSnapshotComplete && mirror.capabilityVersion(PulsedTune.capability) < 1

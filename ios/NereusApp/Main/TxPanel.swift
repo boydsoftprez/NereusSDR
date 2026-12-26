@@ -172,7 +172,9 @@ struct TxPanel: View {
             // While the radio is on the air AMP's wait stands with the notes
             // below instead: a line here would move the controls under it at
             // each key.
-            if transmit.permitted, let reason = transmit.ampPinsBlocked {
+            // A calibration's reason shows while its device holds transmit too.
+            if let reason = transmit.ampPinsBlocked,
+               transmit.permitted || reason == TransmitModel.ampPinsCalibratingText {
                 note("AMP: " + reason)
                     .accessibilityIdentifier("txAmpPinsReason")
             }
