@@ -170,6 +170,9 @@ import Testing
         #expect((capabilities[124]["value"] as? NSNumber)?.intValue == 1)
         #expect((capabilities[125]["value"] as? NSNumber)?.intValue == 1)
         #expect(capabilities[126]["value"] as? Bool == true)
+        for index in 127...135 {
+            #expect((capabilities[index]["value"] as? NSNumber)?.intValue == 1)
+        }
         #expect(Set(capabilities.compactMap { $0["name"] as? String }).count == 137)
         for entry in expected {
             try #require(capabilities.count > entry.index)
@@ -234,8 +237,13 @@ import Testing
         let classes = try #require(try Self.surface()["mirrorClasses"] as? [String: Any])
         let radio = try #require(classes["RadioModel"] as? [String: Any])
         let properties = try #require(radio["properties"] as? [[String: Any]])
-        #expect(properties.count == 49)
-        #expect(properties.compactMap { ($0["ordinal"] as? NSNumber)?.intValue }.sorted() == Array(0..<49))
+        #expect(properties.count == 50)
+        #expect(properties.compactMap { ($0["ordinal"] as? NSNumber)?.intValue }.sorted() == Array(0..<50))
+        // The PA gain calibration's state, which the phone does not read.
+        let calibration = try #require(properties.first { $0["name"] as? String == "paGainCalibration" })
+        #expect(calibration["kind"] as? String == "utf8")
+        #expect(calibration["direction"] as? String == "outbound")
+        #expect((calibration["ordinal"] as? NSNumber)?.intValue == 49)
         let diversity = try #require(properties.first { $0["name"] as? String == "diversityState" })
         #expect(diversity["kind"] as? String == "utf8")
         #expect(diversity["direction"] as? String == "outbound")

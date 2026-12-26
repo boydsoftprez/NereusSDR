@@ -1,0 +1,152 @@
+// NereusSDR for iOS: pulsed TUNE and the AMP button against a Core: what they show, what they send and why they cannot change
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+
+import Foundation
+import NereusBand
+import NereusKitTesting
+import NereusLink
+import NereusMirror
+@testable import NereusSDR
+import Testing
+
+/// Setup > Transmit > Power's Pulsed tune rows (`pulsedTuneVersion`) and the
+/// TX panel's AMP button (`outputPinsVersion`).
+@Suite("Pulsed TUNE and AMP", .serialized)
+@MainActor
+struct PulsedTuneAndAmpTests {
+    @Test("the line says what one pulse takes and whether it fits; one that just fills its time fits")
+    func fit() {
+        let start = PulsedTune()
+        #expect(start.fits)
+        #expect(start.figures == "One pulse takes 43.00 ms (25.00 ms on, 18 ms of ramps) of the 100.00 ms it has.")
+        #expect(PulsedTune(on: true, rate: 10, onPercent: 82, rampMs: 9).fits)
+        #expect(!PulsedTune(on: true, rate: 10, onPercent: 83, rampMs: 9).fits)
+        #expect(!PulsedTune(on: true, rate: 50, onPercent: 25, rampMs: 9).fits)
+    }
+
+    @Test("the option and its numbers follow the Core, are held to their ranges and are written one by one")
+    func option() async throws {
+        let (model, station) = try await connected([PulsedTune.capability: .int(1)])
+        let transmit = model.main.transmit
+        await station.deliver(.delta(.init(key: "transmit", properties: [
+            .init(ordinal: 122, name: "pulsedTune", value: .bool(false)),
+            .init(ordinal: 123, name: "pulsedTuneRate", value: .i64(20)),
+            .init(ordinal: 124, name: "pulsedTuneOnPercent", value: .i64(40)),
+            .init(ordinal: 125, name: "pulsedTuneRampMs", value: .i64(5)),
+            .init(ordinal: 126, name: "tunePulsing", value: .bool(false)),
+        ])))
+        #expect(await settle {
+            transmit.pulsedTuneReason == nil && transmit.pulsedTune == PulsedTune(rate: 20, onPercent: 40, rampMs: 5)
+        })
+        transmit.setPulsedTune(true)
+        #expect(await written(station, "pulsedTune") == .bool(true))
+        transmit.setPulsedTune(.rate, 60)
+        #expect(await written(station, "pulsedTuneRate") == .i64(50))
+        transmit.setPulsedTune(.onPercent, 0)
+        #expect(await written(station, "pulsedTuneOnPercent") == .i64(1))
+        transmit.setPulsedTune(.rampMs, 12)
+        #expect(await written(station, "pulsedTuneRampMs") == .i64(12))
+        await station.deliver(.delta(.init(key: "transmit", properties: [
+            .init(ordinal: 126, name: "tunePulsing", value: .bool(true)),
+        ])))
+        #expect(await settle { transmit.tunePulsing })
+        await model.disconnect()
+    }
+
+    @Test("a Core without them greys both with the reason and is sent nothing")
+    func olderCore() async throws {
+        let (model, station) = try await connected([:])
+        let transmit = model.main.transmit
+        #expect(await settle {
+            transmit.pulsedTuneReason == PulsedTune.olderCoreText
+                && transmit.ampPinsReason == TransmitModel.ampPinsOlderCoreText
+        })
+        transmit.setPulsedTune(true)
+        transmit.setPulsedTune(.rate, 20)
+        transmit.toggleAmpPins()
+        await TransmitScreenTests.barrier(model, station)
+        let sent = station.messages.contains { (message: LinkMessage) -> Bool in
+            if case .propertyWrite(let write) = message {
+                return write.properties.contains { $0.name.hasPrefix("pulsedTune") }
+            }
+            return TransmitScreenTests.invoke(message)?.verb == TransmitModel.ampVerb
+        }
+        #expect(!sent)
+        await model.disconnect()
+    }
+
+    @Test("AMP waits for a ticked pin, asks the Core, shows the Core's state and waits while the radio is on the air")
+    func amp() async throws {
+        let (model, station) = try await connected([TransmitModel.ampCapability: .int(1)])
+        let transmit = model.main.transmit
+        #expect(await settle { transmit.ampPinsReason == TransmitModel.ampPinsNoneText })
+        await radio(station, [("outputAmpInUse", true), ("outputAmpOn", false)])
+        #expect(await settle { transmit.ampPinsReason == nil && !transmit.ampPinsOn })
+        transmit.toggleAmpPins()
+        let asked = await station.waitForMessage(within: .seconds(30)) {
+            TransmitScreenTests.invoke($0)?.verb == "setOutputAmp"
+        }
+        #expect(asked.flatMap(TransmitScreenTests.invoke)?.args
+                == [LinkMessage.PropertyEntry(name: "on", value: .bool(true))])
+        // The Core's state, not the press.
+        #expect(!transmit.ampPinsOn)
+        await radio(station, [("outputAmpOn", true)])
+        #expect(await settle { transmit.ampPinsOn })
+        await radio(station, [("transmitting", true)])
+        #expect(await settle { transmit.ampPinsReason == TransmitModel.onAirText })
+        #expect(transmit.ampPinsOn)
+        // Still amber while it waits.
+        let amp = PanelButton(label: "AMP", lit: true, style: .amber, disabled: true, litWhileDisabled: true, action: {})
+        let tune = PanelButton(label: "TUNE", lit: true, style: .red, disabled: true, action: {})
+        #expect(amp.look == .litAmber && tune.look == .raised)
+        await model.disconnect()
+    }
+
+    // MARK: Inside
+
+    private func connected(_ capabilities: [String: MirrorValue]) async throws -> (AppModel, FakeStation) {
+        let station = try FakeStation(additions: [.remoteTx])
+        let defaults = try #require(UserDefaults(suiteName: "PulsedTuneAndAmpTests"))
+        let model = AppModel(displaySettings: BandDisplaySettingsStore(defaults: defaults))
+        await model.connect(to: station.endpoint, trust: station.trust, authenticator: station.authenticator,
+                            transportFactory: station.transportFactory)
+        #expect(await station.waitUntilLive())
+        #expect(await settle { model.connection == .connected && model.mirror.isSnapshotComplete })
+        if !capabilities.isEmpty {
+            await ModesTabBindingTests.deliverCapabilities(station, model: model, capabilities)
+        }
+        await TransmitScreenTests.fillTransmit(station)
+        return (model, station)
+    }
+
+    private func radio(_ station: FakeStation, _ values: [(String, Bool)]) async {
+        await station.deliver(.delta(.init(key: "radio", properties: values.map {
+            .init(name: $0.0, value: .bool($0.1))
+        })))
+    }
+
+    /// What the app wrote to one of `transmit`'s properties, once it reaches the Core.
+    private func written(_ station: FakeStation, _ property: String) async -> LinkMessage.PropertyValue? {
+        let message = await station.waitForMessage(within: .seconds(30)) {
+            guard case .propertyWrite(let write) = $0, write.key == "transmit" else {
+                return false
+            }
+            return write.properties.contains { $0.name == property }
+        }
+        guard case .propertyWrite(let write)? = message else {
+            return nil
+        }
+        return write.properties.first { $0.name == property }?.value
+    }
+
+    private func settle(seconds: Double = 30, _ condition: () -> Bool) async -> Bool {
+        let deadline = Date().addingTimeInterval(seconds)
+        while Date() < deadline {
+            if condition() {
+                return true
+            }
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        return condition()
+    }
+}

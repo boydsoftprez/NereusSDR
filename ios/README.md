@@ -109,6 +109,13 @@ time, so no Metal toolchain is needed. `NereusApp/Resources/Licenses.json`
 holds every `THIRD-PARTY.md` library's notice for the licences screen (Setup,
 Diagnostics, Licences); the provenance check keeps the two in step.
 
+CI keeps the pictures the tests take. A run of `.github/workflows/ios.yml`
+saves them as `iphone-pictures-1`, `iphone-pictures-2` and `ipad-pictures`,
+pass or fail; `gh run download <run id>` fetches them. `ReleaseTourUITests`
+opens the screens a release changes in every state they can reach, on an
+iPhone and once on an iPad, against the stand-in Core in
+`NereusApp/Shared/UITestReleaseTour.swift`; add a changed screen to both.
+
 When sharing this Mac with another build or crew lane, reserve
 `/tmp/nereus-ios-full.lock` with `mkdir` before building or booting a simulator.
 Record the owner's token, release only that owner's lock in an exit trap, and

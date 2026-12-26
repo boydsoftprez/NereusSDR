@@ -1,0 +1,442 @@
+// NereusSDR for iOS: opens each screen the release changes, in every state it can reach, and keeps a picture of it
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+
+import XCTest
+
+/// Release 2026.12.3's screens in the running app, against the stand-in Core
+/// ``UITestReleaseTour`` describes: as it is now, with no radio, and as a
+/// Core from before them. Each control is checked where it is pictured, and
+/// each picture stays in the result bundle under
+/// `release-<device>-<screen>-<state>`; `.github/workflows/ios.yml` saves
+/// them. Runs on an iPhone and, once, on an iPad. A later feature adds its
+/// screen as one more step in the state's test.
+final class ReleaseTourUITests: XCTestCase {
+    override func setUp() {
+        // A fault on one screen still leaves the other screens' pictures.
+        continueAfterFailure = true
+    }
+
+    override func tearDown() {
+        XCUIDevice.shared.orientation = .portrait
+    }
+
+    @MainActor
+    func testScreensOnACurrentCore() throws {
+        let app = launch("current")
+
+        // Modes: the CW peak filter, NNR's models, ANF's settings, the RX1 preamp.
+        tab(app, "Modes")
+        let type = app.buttons["modesApfType2"]
+        show(type, app, "APF type")
+        XCTAssertTrue(type.isEnabled)
+        type.tap()
+        XCTAssertTrue(waitUntil { type.isSelected }, "Gaussian did not light")
+        show(item(app, "modesApfGain"), app, "APF gain")
+        shoot("modes-cw-peak-filter-on")
+        let nnr = app.buttons["modesNnrSettings"]
+        show(nnr, app, "NNR settings")
+        nnr.tap()
+        show(app.buttons["modesNnrModel3"], app, "the fourth NNR model")
+        shoot("modes-nnr-models")
+        let mnr = app.buttons["modesMNRSettings"]
+        show(mnr, app, "MNR settings", up: true)
+        mnr.tap()
+        XCTAssertTrue(item(app, "modesMNRSettingsGroup").waitForExistence(timeout: 5), "MNR's settings did not open")
+        shoot("modes-mnr-labels")
+        let anf = app.buttons["modesANFSettings"]
+        show(anf, app, "ANF settings")
+        XCTAssertTrue(anf.isEnabled)
+        anf.tap()
+        show(item(app, "modesANFanfLeakage"), app, "ANF leak")
+        shoot("modes-anf-settings-open")
+        let preamp = app.buttons["modesRx1Preamp"]
+        show(preamp, app, "RX1 preamp")
+        XCTAssertFalse(preamp.isEnabled)
+        XCTAssertTrue(says(app, "This radio has no switchable RX1 preamp."))
+        shoot("modes-rx1-preamp-cannot-switch")
+
+        // Spot Hub's FreeDV page: its spots on the band, on and off.
+        // The TX panel: each slider's limit on 20 m, its mark and its choices.
+        txPanel(app)
+        let rfLimit = app.buttons["txRfPowerLimit"]
+        show(rfLimit, app, "the RF Power limit")
+        XCTAssertEqual(rfLimit.value as? String, "40")
+        XCTAssertEqual(item(app, "txRfPower").value as? String, "40, limit 40")
+        shoot("tx-panel-limits-set")
+        rfLimit.tap()
+        XCTAssertTrue(app.buttons["At the slider's place (80)"].waitForExistence(timeout: 5))
+        shoot("tx-panel-limit-choices")
+        app.buttons["Off"].firstMatch.tap()
+        XCTAssertTrue(waitUntil { rfLimit.value as? String == "Off" }, "Off left the limit at \(rfLimit.value ?? "nothing")")
+        XCTAssertEqual(item(app, "txRfPower").value as? String, "80")
+        shoot("tx-panel-limit-off")
+
+        tools(app)
+        open(app, "tools.spotHub")
+        shoot("spot-hub")
+        open(app, "spotHub.freeDv")
+        let spots = app.buttons["freedv.spotsOnBand"]
+        show(spots, app, "FreeDV Reporter spots")
+        shoot("freedv-spots-on")
+        spots.tap()
+        wait(0.5)
+        shoot("freedv-spots-off")
+        spots.tap()
+
+        // Setup: ANF's rows, the watt meter's correction, the PA calibration's place.
+        setup(app, "DSP", "NR/ANF")
+        show(app.staticTexts["Automatic Notch Filter"], app, "Setup's ANF rows", up: true)
+        shoot("setup-dsp-anf")
+        setup(app, "PA", "Watt Meter")
+        let band = item(app, "wattMeterCorrection.20m")
+        show(item(app, "wattMeterCorrection.160m"), app, "the 160m correction", up: true)
+        shoot("setup-watt-meter-defaults")
+        show(band, app, "the 20m correction")
+        XCTAssertEqual(band.value as? String, "0.96")
+        band.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -30, dy: 0)).tap()
+        XCTAssertTrue(waitUntil { band.value as? String == "0.97" }, "plus left 20m at \(band.value ?? "nothing")")
+        band.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -145, dy: 0)).tap()
+        XCTAssertTrue(item(app, "valuePad").waitForExistence(timeout: 5), "a tap on the number opened no pad")
+        shoot("setup-watt-meter-typing")
+        app.buttons["valuePadCancel"].tap()
+        let reset = app.buttons["wattMeterCorrection.reset"]
+        show(reset, app, "Reset to defaults")
+        shoot("setup-watt-meter-own-number")
+        reset.tap()
+        XCTAssertTrue(waitUntil { band.value as? String == "Default" }, "Reset left 20m at \(band.value ?? "nothing")")
+        shoot("setup-watt-meter-after-reset")
+        setup(app, "PA", "PA Gain")
+        paGainCalibration(app, "setup-pa-gain-calibration")
+
+        // Setup's limits for every band.
+        setup(app, "Transmit", "Power")
+        let twenty = app.buttons["powerLimits.tune.20m"]
+        show(item(app, "powerLimits.note"), app, "Power Limits", up: true)
+        shoot("setup-power-limits")
+        show(twenty, app, "the 20m Tune limit")
+        XCTAssertEqual(twenty.value as? String, "55")
+        twenty.tap()
+        app.buttons["Enter a number"].tap()
+        XCTAssertTrue(item(app, "valuePad").waitForExistence(timeout: 5), "Enter a number opened no pad")
+        shoot("setup-power-limits-typing")
+        app.buttons["valuePadCancel"].tap()
+        show(app.buttons["powerLimits.tune.2m"], app, "the last band's limits")
+        shoot("setup-power-limits-last-bands")
+    }
+
+    @MainActor
+    func testPulsedTuneAndAmp() throws {
+        let app = launch("current", keyed: true)
+
+        setup(app, "Transmit", "Power")
+        let option = app.switches["pulsedTune.on"]
+        show(option, app, "Pulsed tune", up: true)
+        XCTAssertEqual(option.value as? String, "0")
+        XCTAssertFalse(app.buttons["pulsedTune.pulsedTuneRate"].isEnabled)
+        shoot("setup-pulsed-tune-off")
+        option.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -25, dy: 0)).tap()
+        XCTAssertTrue(waitUntil { option.value as? String == "1" }, "Pulsed tune stayed off")
+        let fit = item(app, "pulsedTune.fit")
+        XCTAssertTrue(fit.label.contains("It fits."), fit.label)
+        let onTime = item(app, "pulsedTune.pulsedTuneOnPercent")
+        show(onTime, app, "On time")
+        shoot("setup-pulsed-tune-on")
+        onTime.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -145, dy: 0)).tap()
+        XCTAssertTrue(item(app, "valuePad").waitForExistence(timeout: 5), "a tap on the number opened no pad")
+        shoot("setup-pulsed-tune-typing")
+        app.buttons["valuePadCancel"].tap()
+        // Two 80 ms ramps are longer than the tenth of a second a pulse has.
+        let ramp = item(app, "pulsedTune.pulsedTuneRampMs")
+        show(ramp, app, "Ramp")
+        ramp.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -145, dy: 0)).tap()
+        XCTAssertTrue(item(app, "valuePad").waitForExistence(timeout: 5), "a tap on the number opened no pad")
+        for digit in ["8", "0"] {
+            item(app, "valuePad").buttons[digit].tap()
+        }
+        app.buttons["valuePadEnter"].tap()
+        XCTAssertTrue(waitUntil { ramp.value as? String == "80 ms" }, "the ramp stayed at \(ramp.value ?? "nothing")")
+        show(fit, app, "whether the pulse fits")
+        XCTAssertTrue(fit.label.contains("It does not fit, so TUNE sends a steady carrier."), fit.label)
+        shoot("setup-pulsed-tune-does-not-fit")
+
+        txPanel(app)
+        let amp = app.buttons["txAmpPins"]
+        XCTAssertTrue(amp.waitForExistence(timeout: 10) && amp.isEnabled)
+        shoot("tx-panel-amp-off")
+        amp.tap()
+        XCTAssertTrue(waitUntil { amp.isSelected }, "AMP stayed off")
+        shoot("tx-panel-amp-on")
+        let tune = app.buttons["txTune"]
+        tune.tap()
+        XCTAssertTrue(waitUntil { tune.label == "PULSING..." }, "TUNE says \(tune.label)")
+        XCTAssertFalse(amp.isEnabled)
+        shoot("tx-panel-pulsing")
+        tune.tap()
+        XCTAssertTrue(waitUntil { tune.label == "TUNE" && amp.isEnabled }, "TUNE says \(tune.label)")
+    }
+
+    @MainActor
+    func testWattMeterWithNoRadio() throws {
+        let app = launch("noRadio")
+        setup(app, "PA", "Watt Meter")
+        let first = item(app, "wattMeterCorrection.160m")
+        show(first, app, "the 160m correction", up: true)
+        XCTAssertFalse(first.isEnabled)
+        XCTAssertTrue(says(app, "Connect to a radio to change this."))
+        shoot("setup-watt-meter-no-radio")
+    }
+
+    @MainActor
+    func testScreensOnAnOlderCore() throws {
+        let app = launch("older")
+
+        tab(app, "Modes")
+        let type = app.buttons["modesApfType2"]
+        show(type, app, "APF type")
+        XCTAssertFalse(type.isEnabled)
+        show(item(app, "modesApfGain"), app, "APF gain")
+        XCTAssertFalse(item(app, "modesApfGain").isEnabled)
+        XCTAssertFalse(item(app, "modesApfBandwidth").isEnabled)
+        XCTAssertTrue(says(app, "This Core does not have these CW peak filter settings."))
+        shoot("modes-cw-peak-filter-older-core")
+        let anf = app.buttons["modesANFSettings"]
+        show(anf, app, "ANF settings")
+        XCTAssertFalse(anf.isEnabled)
+        XCTAssertTrue(says(app, "This Core does not have these ANF settings."))
+        shoot("modes-anf-settings-older-core")
+        let preamp = app.buttons["modesRx1Preamp"]
+        show(preamp, app, "RX1 preamp")
+        XCTAssertFalse(preamp.isEnabled)
+        XCTAssertTrue(says(app, "Update the Core to change this."))
+        shoot("modes-rx1-preamp-older-core")
+
+        txPanel(app)
+        show(app.buttons["txRfPowerLimit"], app, "the RF Power limit")
+        XCTAssertFalse(app.buttons["txRfPowerLimit"].isEnabled)
+        XCTAssertTrue(says(app, "This Core cannot set power limits for this app."))
+        shoot("tx-panel-limits-older-core")
+        XCTAssertFalse(app.buttons["txAmpPins"].isEnabled)
+        show(item(app, "txAmpPinsReason"), app, "why AMP is grayed out")
+        XCTAssertTrue(says(app, "This Core cannot switch amplifier pins for this app."))
+        shoot("tx-panel-amp-older-core")
+
+        tools(app)
+        open(app, "tools.spotHub")
+        let freedv = app.buttons["spotHub.freeDv"]
+        XCTAssertTrue(freedv.waitForExistence(timeout: 10))
+        XCTAssertFalse(freedv.isEnabled)
+        shoot("spot-hub-older-core")
+
+        setup(app, "DSP", "NR/ANF")
+        show(app.staticTexts["Automatic Notch Filter"], app, "Setup's ANF rows", up: true)
+        shoot("setup-dsp-anf-older-core")
+        setup(app, "PA", "Watt Meter")
+        let first = item(app, "wattMeterCorrection.160m")
+        show(first, app, "the 160m correction", up: true)
+        XCTAssertFalse(first.isEnabled)
+        XCTAssertEqual(first.value as? String, "1.00")
+        XCTAssertTrue(says(app, "This Core does not have a watt meter correction for each band."))
+        shoot("setup-watt-meter-older-core")
+        setup(app, "PA", "PA Gain")
+        paGainCalibration(app, "setup-pa-gain-calibration-older-core")
+        setup(app, "Transmit", "Power")
+        show(app.switches["pulsedTune.on"], app, "Pulsed tune", up: true)
+        XCTAssertFalse(app.switches["pulsedTune.on"].isEnabled)
+        XCTAssertTrue(says(app, "This Core cannot pulse TUNE for this app."))
+        shoot("setup-pulsed-tune-older-core")
+        show(item(app, "powerLimits.reason"), app, "Power Limits", up: true)
+        XCTAssertFalse(app.buttons["powerLimits.rfPower.160m"].isEnabled)
+        XCTAssertTrue(says(app, "This Core cannot set power limits for this app."))
+        shoot("setup-power-limits-older-core")
+    }
+
+    // MARK: Going places
+
+    @MainActor
+    private func launch(_ state: String, keyed: Bool = false) -> XCUIApplication {
+        XCUIDevice.shared.orientation = pad ? .landscapeLeft : .portrait
+        let app = XCUIApplication()
+        app.launchArguments = ["-NereusShowBand", "-NereusFlagsOnBand"] + (keyed ? ["-NereusKeyedFixture"] : [])
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent()
+        app.launchEnvironment["NEREUS_UITEST_CATALOGUE"] = root
+            .appendingPathComponent("tests/data/link/v1/sessions/catalog-anan-g2.json").path
+        app.launchEnvironment["NEREUS_UITEST_TOUR"] = state
+        app.launchEnvironment["NEREUS_UITEST_TOUR_SETUP"] = root.appendingPathComponent("resources/setup").path
+        app.launchFresh()
+        return app
+    }
+
+    @MainActor
+    private var pad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
+    @MainActor
+    private func item(_ app: XCUIApplication, _ id: String) -> XCUIElement {
+        app.descendants(matching: .any)[id].firstMatch
+    }
+
+    @MainActor
+    private func tab(_ app: XCUIApplication, _ name: String) {
+        let button = app.otherElements["Sections"].buttons[name]
+        XCTAssertTrue(button.waitForExistence(timeout: 30), "no \(name) tab")
+        button.tap()
+        wait(0.5)
+    }
+
+    @MainActor
+    private func open(_ app: XCUIApplication, _ id: String) {
+        let row = app.buttons[id].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "no row \(id)")
+        show(row, app, id)
+        row.tap()
+        wait(0.7)
+    }
+
+    /// The TX panel: a drawer over the band on an iPhone; on an iPad it is
+    /// always in the right column.
+    @MainActor
+    private func txPanel(_ app: XCUIApplication) {
+        tab(app, "Panadapter")
+        let button = app.buttons["txPanel"]
+        if button.waitForExistence(timeout: pad ? 1 : 10) {
+            button.tap()
+        }
+        XCTAssertTrue(item(app, "txPanelDrawer").waitForExistence(timeout: 10), "no TX panel")
+        wait(0.7)
+    }
+
+    /// The Tools list, back out of the page the app kept from last time.
+    @MainActor
+    private func tools(_ app: XCUIApplication) {
+        tab(app, "Tools")
+        leave(app) { app.buttons["connectBack"].firstMatch }
+    }
+
+    /// A page under Setup: the category, then the page. An iPhone goes back
+    /// to Setup's list first; an iPad keeps its list beside the page.
+    @MainActor
+    private func setup(_ app: XCUIApplication, _ category: String, _ page: String) {
+        tab(app, "Setup")
+        if !pad {
+            leave(app) { app.navigationBars.buttons.firstMatch }
+        }
+        if !app.buttons[page].firstMatch.exists {
+            open(app, category)
+        }
+        open(app, page)
+    }
+
+    /// Taps the page's way back until there is none.
+    @MainActor
+    private func leave(_ app: XCUIApplication, _ back: () -> XCUIElement) {
+        for _ in 0..<4 {
+            let button = back()
+            guard button.exists, button.isHittable else {
+                return
+            }
+            // Tapped by its place: the page can still be on its way out when
+            // the button is read, and be gone when XCTest looks again.
+            let frame = button.frame
+            let window = app.windows.firstMatch
+            window.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: frame.midX - window.frame.minX, dy: frame.midY - window.frame.minY)).tap()
+            wait(0.7)
+        }
+    }
+
+    @MainActor
+    private func paGainCalibration(_ app: XCUIApplication, _ picture: String) {
+        let start = app.buttons["paGainCalibration.start"]
+        show(item(app, "paGainCalibration.reason"), app, "the PA gain calibration")
+        XCTAssertFalse(start.isEnabled)
+        shoot(picture)
+    }
+
+    // MARK: Looking
+
+    /// Scrolls until `element` can be seen, by the page's margin, so no
+    /// slider under the finger moves; `up` then brings it near the top.
+    @MainActor
+    private func show(_ element: XCUIElement, _ app: XCUIApplication, _ name: String, up: Bool = false) {
+        let window = app.windows.firstMatch.frame
+        // The iPad's Setup page and applet column scroll by themselves.
+        let area = ["setupSplitPage", "appletColumn"].map { item(app, $0) }
+            .first { $0.exists && $0.isHittable }?.frame ?? window
+        let low = window.minY + window.height * 0.72
+        let high = window.minY + window.height * 0.22
+        // Down the page from its middle, clear of the title bar.
+        let middle = window.minY + window.height * 0.4
+        var stuck = 0
+        func drag(from: CGFloat, to: CGFloat, fling: Bool = false) {
+            let origin = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
+            let x = area.minX - window.minX + 5
+            origin.withOffset(CGVector(dx: x, dy: from - window.minY))
+                .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: x, dy: to - window.minY)),
+                       withVelocity: .fast, thenHoldForDuration: fling ? 0 : 0.1)
+        }
+        for _ in 0..<40 {
+            guard element.exists else {
+                drag(from: low, to: high)
+                continue
+            }
+            let frame = element.frame
+            if frame.maxY > low + 30 {
+                // Far off, the page may glide on, about 400 points.
+                drag(from: low, to: max(high, low - (frame.maxY - low) - 20), fling: frame.maxY - low > low - high + 500)
+            } else if frame.minY < high - 60 {
+                drag(from: middle, to: min(low, middle + (high - frame.minY)))
+            } else if up, frame.minY > high + 40 {
+                drag(from: low, to: max(high, low - (frame.minY - high)))
+            } else {
+                return
+            }
+            // The page's end: it is as near as it comes. A busy simulator can
+            // also miss a drag, so an element out of sight gets two more.
+            if abs(element.frame.minY - frame.minY) < 4 {
+                if element.isHittable {
+                    return
+                }
+                stuck += 1
+                if stuck == 3 {
+                    break
+                }
+            } else {
+                stuck = 0
+            }
+        }
+        XCTFail("could not bring \(name) into view")
+        shoot("could-not-show-" + name.replacingOccurrences(of: " ", with: "-"))
+    }
+
+    @MainActor
+    private func says(_ app: XCUIApplication, _ words: String) -> Bool {
+        app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch.waitForExistence(timeout: 5)
+    }
+
+    @MainActor
+    private func wait(_ seconds: TimeInterval) {
+        RunLoop.current.run(until: Date().addingTimeInterval(seconds))
+    }
+
+    @MainActor
+    private func waitUntil(_ condition: () -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(10)
+        while Date() < deadline {
+            if condition() {
+                return true
+            }
+            wait(0.2)
+        }
+        return condition()
+    }
+
+    @MainActor
+    private func shoot(_ name: String) {
+        wait(0.3)
+        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        picture.name = "release-\(pad ? "ipad" : "iphone")-\(name)"
+        picture.lifetime = .keepAlways
+        add(picture)
+    }
+}

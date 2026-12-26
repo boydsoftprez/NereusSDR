@@ -115,6 +115,10 @@ struct DescribedPage: View {
                                 DisplayPhoneGroupRows(group: phone, main: main)
                             }
                         }
+                        if let main, category == "transmit", pageId == PulsedTuneRows.pageId,
+                           section.title == PulsedTuneRows.section {
+                            PulsedTuneRows(transmit: main.transmit)
+                        }
                         if let note = section.note {
                             Text(note).font(.footnote).foregroundStyle(WorkspacePalette.textSecondary)
                         }
@@ -124,11 +128,22 @@ struct DescribedPage: View {
                                             tag: section.owner.map { $0 == .station ? .core : .thisPhone })
                         }
                     }
+                    if let main, category == "transmit", pageId == PowerLimitsSection.pageId,
+                       section.title == PowerLimitsSection.after {
+                        PowerLimitsSection(transmit: main.transmit)
+                    }
                     if let main {
                         ForEach(phoneGroups(.after(section.title)), id: \.title) { phone in
                             DisplayPhoneGroupSection(group: phone, main: main)
                         }
                     }
+                }
+                // The two PA groups the Core does not describe, below its rows.
+                if category == "pa", pageId == PaGainCalibrationSection.pageId {
+                    PaGainCalibrationSection()
+                }
+                if category == "pa", pageId == WattMeterCorrectionModel.pageId, let model = specialized.wattMeter {
+                    WattMeterCorrectionSection(model: model)
                 }
                 if let main {
                     ForEach(phoneGroups(.end), id: \.title) { phone in

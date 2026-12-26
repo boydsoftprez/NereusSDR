@@ -10,7 +10,10 @@
 # two parts on two runners at once (see the app job): each builds the app
 # and its tests for the simulator, then boots the simulator and waits for
 # the runner to go quiet (ios/scripts/sim-settle.sh), then runs its part
-# of the tests. They run on
+# of the tests. Part 1 then takes the release's pictures once more on an
+# iPad simulator. Each part saves the pictures its tests kept, pass or
+# fail, in the run's artifacts: iphone-pictures-1 and -2 and ipad-pictures.
+# They run on
 # changes to the app, to the conformance fixtures the app's tests read, to
 # the station's media transport, pairing and console and the helpers, and
 # to this workflow. The provenance check over ios/ runs in ci.yml's
@@ -188,14 +191,16 @@ jobs:
     # picture and to waiting 20 s for a heartbeat (both fixed in the
     # tests), so the parts are now:
     #
-    #   1. the app's unit tests and NereusKit's, and the build for devices,
-    #   2. the app's UI tests (NereusSDRUITests).
+    #   1. the app's unit tests and NereusKit's, the build for devices, and
+    #      one UI test class, the release pictures, on an iPad simulator,
+    #   2. the app's UI tests (NereusSDRUITests) on an iPhone's.
     #
     # Each part pays about 13 minutes to build and to wait out the first
     # boot before its first test, so a third part would cost more runner
     # time than it saves. Part 1 skips the UI test bundle and part 2 runs
     # only it, so every test runs in exactly one part with no lists to
-    # keep, and a part that runs no tests fails. With the package and
+    # keep, and a part that runs no tests fails. The iPad pictures are in
+    # part 1 because it is the shorter by half an hour. With the package and
     # interop jobs, and ci.yml's Apple Silicon build on a pull request that
     # touches ios/, that is five macOS jobs, the account's limit.
     strategy:
@@ -281,6 +286,7 @@ jobs:
           fi
 
       - name: Test on an iPhone 17 simulator
+        id: app-tests
         # Also after the step above fails, so its failure hides no other,
         # but not after a build or boot failure: that step runs only when
         # every step before it succeeded. Part 1 runs without
@@ -291,7 +297,13 @@ jobs:
         shell: bash
         env:
           PART: ${{ matrix.part }}
+          # Where part 1's Modes picture tests write what they draw; they
+          # draw and check the same without it. NEREUS_MAIN_SHOTS writes
+          # every other screen the same way, 1.4 GB of them, so it is left
+          # for a run that needs them.
+          TEST_RUNNER_NEREUS_MODES_SHOTS: ${{ runner.temp }}/drawn
         run: |
+          mkdir -p "$RUNNER_TEMP/drawn"
           case "$PART" in
             1) selection=(-skip-testing:NereusSDRUITests -skip-testing:NereusSDRTests/ScrollViewIdentifierTests) ;;
             2) selection=(-only-testing:NereusSDRUITests) ;;
@@ -315,3 +327,80 @@ jobs:
             echo "::error title=iOS test parts::Part $PART ran no tests"
             exit 1
           fi
+
+      - name: Take the release's pictures on an iPad simulator
+        # The same screens at an iPad's size. The iPhone simulator goes
+        # first: this runner has no memory for two. The wait after the boot
+        # is sim-settle's own: cut to five minutes, the runner was still at
+        # a load of 405 and the test app hung before its first test.
+        if: ${{ !cancelled() && matrix.part == 1 && steps.app-tests.outcome != 'skipped' }}
+        timeout-minutes: 70
+        shell: bash
+        run: |
+          xcrun simctl shutdown all || true
+          ipad=$(xcrun simctl list devices available -j | python3 -c '
+          import json, re, sys
+          found = []
+          for runtime, devices in json.load(sys.stdin)["devices"].items():
+              version = re.search(r"\.iOS-([0-9-]+)$", runtime)
+              for device in devices if version else []:
+                  if device["name"].startswith("iPad Pro 13"):
+                      found.append(([int(part) for part in version.group(1).split("-")], device["name"]))
+          print(max(found)[1] if found else "")')
+          if [ -z "$ipad" ]; then
+            echo "::error title=iPad pictures::This runner image has no iPad Pro 13-inch simulator"
+            xcrun simctl list devices available
+            exit 1
+          fi
+          ios/scripts/sim-settle.sh "$ipad"
+          result="$RUNNER_TEMP/ipad.xcresult"
+          xcodebuild -project ios/NereusSDR.xcodeproj -scheme NereusSDR \
+            -destination "platform=iOS Simulator,name=$ipad" \
+            -resultBundlePath "$result" \
+            -only-testing:NereusSDRUITests/ReleaseTourUITests \
+            test-without-building
+          count=$(xcrun xcresulttool get test-results summary --path "$result" |
+            python3 -c 'import json, sys; print(json.load(sys.stdin).get("passedTests", 0))')
+          echo "The iPad passed $count picture tests"
+          if [ "$count" -eq 0 ]; then
+            echo "::error title=iPad pictures::No picture test ran on the iPad"
+            exit 1
+          fi
+
+      - name: Collect the pictures the tests kept
+        # xcresulttool names each file by an id; its manifest has the test's
+        # own name for it.
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          for pair in "part-$PART:iphone" "ipad:ipad"; do
+            result="$RUNNER_TEMP/${pair%%:*}.xcresult"
+            [ -d "$result" ] || continue
+            raw="$RUNNER_TEMP/raw-${pair##*:}"
+            xcrun xcresulttool export attachments --path "$result" --output-path "$raw" || continue
+            python3 ios/scripts/name-pictures.py "$raw" "$RUNNER_TEMP/pictures/${pair##*:}"
+          done
+          if [ -d "$RUNNER_TEMP/drawn" ] && [ -n "$(ls -A "$RUNNER_TEMP/drawn")" ]; then
+            mkdir -p "$RUNNER_TEMP/pictures/iphone"
+            mv "$RUNNER_TEMP/drawn" "$RUNNER_TEMP/pictures/iphone/drawn"
+          fi
+
+      - name: Save the iPhone pictures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: iphone-pictures-${{ matrix.part }}
+          path: ${{ runner.temp }}/pictures/iphone
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Save the iPad pictures
+        if: ${{ !cancelled() && matrix.part == 1 }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ipad-pictures
+          path: ${{ runner.temp }}/pictures/ipad
+          if-no-files-found: warn
+          retention-days: 14

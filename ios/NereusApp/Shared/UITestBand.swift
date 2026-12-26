@@ -19,6 +19,8 @@
 // AI-assisted via Claude Code.
 // 2026-12-12: Isolate the two-pan UI fixture from saved pan layouts.
 // J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
+// 2026-12-25: The release pictures' Core (UITestReleaseTour). J.J. Boyd
+// (KG4VCF), AI-assisted via Claude Code.
 
 #if DEBUG
 import Combine
@@ -197,9 +199,10 @@ enum UITestBand {
         }
         regionDocument = (json: bandStack ?? "", revision: 1)
         let roundtableFrequency = roundtable && arguments.contains(roundtableFrequencyArgument)
+        let tour = UITestReleaseTour(environment)
         app.useBandFixturePropertySender { [weak mirror] write in
             guard write.properties.count == 1, let entry = write.properties.first,
-                  write.key == "slice:0" && entry.name == "afGain"
+                  tour != nil || write.key == "slice:0" && entry.name == "afGain"
                     || twoPans && write.key.hasPrefix("slice:") && entry.name == "panKey"
                     || roundtableFrequency && write.key == "slice:0" && entry.name == "frequency" else {
                 throw LinkSendError.notConnected
@@ -234,6 +237,9 @@ enum UITestBand {
           + (recordings == nil ? [] : [.init(ordinal: 16, name: RecordingsClient.capabilityName, value: .i64(3))])
           + (general == nil ? [] : [.init(ordinal: 4, name: "setupDescriptionVersion", value: .i64(31)),
                                     .init(ordinal: 15, name: "transmitSettingsVersion", value: .i64(9))]))))
+        if let tour {
+            mirror.apply(.capabilities(LinkMessage.Capabilities(properties: tour.capabilities)))
+        }
         if let bandStack {
             mirror.apply(.objectCreate(LinkMessage.ObjectCreate(key: BandStack.objectKey, className: "BandStackFacade",
                                                                properties: [
@@ -263,6 +269,7 @@ enum UITestBand {
                 json = json.replacingOccurrences(of: #""id":"rotor","label":"Rotor","offered":false"#,
                                                  with: #""id":"rotor","label":"Rotor","offered":true"#)
             }
+            json = tour?.catalogue(json) ?? json
             mirror.apply(.objectCreate(LinkMessage.ObjectCreate(key: CatalogFeed.objectKey, className: "StationCatalog",
                                                                properties: [
                 .init(ordinal: 0, name: "json", value: .utf8(json)),
@@ -286,6 +293,12 @@ enum UITestBand {
             .init(ordinal: 35, name: "locked", value: .bool(false)),
         ] + (bandMenu ? [.init(ordinal: 30, name: "band", value: .i64(3))] : [])
           + (twoPans ? [.init(ordinal: 36, name: "panKey", value: .utf8("pan-0"))] : []))))
+        if let tour {
+            mirror.apply(.delta(tour.slice))
+            for message in tour.objects(setup: environment[UITestReleaseTour.setupEnvironment]) {
+                mirror.apply(message)
+            }
+        }
         if twoPans {
             mirror.apply(.objectCreate(LinkMessage.ObjectCreate(key: "slice:1", className: "SliceModel", properties: [
                 .init(ordinal: 1, name: "frequency", value: .f64(secondSliceHz)),
@@ -365,6 +378,7 @@ enum UITestBand {
             linkForBandMenu(app, keyed: keyed, takesRegion: general != nil,
                             reports: roundtableFrequency && keyed ? app.records : nil)
         }
+        tour?.link(app)
         if keyed {
             app.useBandFixtureLinkUpForTransmit()
         }

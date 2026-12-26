@@ -7,7 +7,8 @@ import SwiftUI
 /// fourth phone): the desktop's FreeDV tab. The reporter's state with
 /// Connect or Disconnect and its auto-start, and "Hide my station from the
 /// dashboard", all at the Core, so your station stays listed while the phone
-/// is away; then this phone's miles and kHz; then the reporter's console.
+/// is away; then this phone's own: its spots on the band, miles and kHz;
+/// then the reporter's console.
 /// Everything that can't act says why.
 struct FreeDVSourcePage: View {
     @ObservedObject var freedv: FreeDVReporterModel
@@ -40,6 +41,13 @@ struct FreeDVSourcePage: View {
             }
             SpotHubPage.Heading(text: "On this phone", tag: .thisPhone).padding(.top, 8)
             SpotHubPage.Card {
+                // The same choice as the FreeDV pill under Spot Hub > Display.
+                SpotHubPage.SettingRow(title: "FreeDV Reporter spots", detail: spots.freeDvBandDetail) {
+                    SpotHubPage.OnOff(isOn: spots.showsOnBand(.freeDv), identifier: "freedv.spotsOnBand") {
+                        spots.toggleBandSource(.freeDv)
+                    }
+                }
+                SpotHubPage.Line()
                 SpotHubPage.SettingRow(title: "Distances in miles", detail: "Off: kilometres") {
                     SpotHubPage.OnOff(isOn: freedv.miles, identifier: "freedv.miles") {
                         freedv.setMiles(!freedv.miles)

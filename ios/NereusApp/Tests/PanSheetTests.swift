@@ -19,7 +19,10 @@ import Testing
 @MainActor
 struct PanSheetTests {
     private func settle(_ condition: () -> Bool) async -> Bool {
-        for _ in 0..<50_000 {
+        // By the clock: on a loaded machine a count of turns runs out before
+        // the fake Core's answer comes back.
+        let deadline = Date().addingTimeInterval(30)
+        while Date() < deadline {
             if condition() {
                 return true
             }
@@ -288,10 +291,16 @@ struct PanSheetTests {
         #expect(await settle { !self.invokes(station, PanSheetModel.addNotchVerb).isEmpty })
         let sent = try #require(invokes(station, PanSheetModel.addNotchVerb).first)
         #expect(sent.args == [.init(name: "sliceId", value: .i64(0))])
+        // The fake keeps a request before it answers it, so a refusal queued
+        // on sight of the first could fall on that one, and the second's
+        // answer would then clear the words. The link is ordered: once the
+        // fake has answered this, it has answered the first.
+        try await LinkBarrier.roundTrip(model.commands)
         // The Core's words, as the suite's verbs-notch-at-slice carries them.
         station.refuseNext(PanSheetModel.addNotchVerb, reason: "A notch already exists within 10 Hz")
         pan.addNotch()
-        #expect(await settle { pan.note == "A notch already exists within 10 Hz" })
+        #expect(await settle { pan.note == "A notch already exists within 10 Hz" },
+                "the note reads \(pan.note ?? "nothing"); \(invokes(station, PanSheetModel.addNotchVerb).count) requests arrived")
         await model.disconnect()
     }
 

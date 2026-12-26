@@ -194,6 +194,9 @@ import Testing
             ("hfAuto.control", "hfAutoControlVersion", 1, ["request"], ["utf8"]),
             ("notifyStationSpotClick", "stationTciVersion", 3,
              ["sliceId", "spotIndex", "call", "hz"], ["i64", "i64", "utf8", "f64"]),
+            ("startPaGainCalibration", "paGainCalibrationVersion", 1, ["bands"], ["utf8"]),
+            ("paGainCalibration", "paGainCalibrationVersion", 1, ["action"], ["utf8"]),
+            ("setPowerLimit", "powerLimitsVersion", 1, ["slider", "band", "watts"], ["utf8", "utf8", "i64"]),
         ]
         for entry in expected {
             let command = try #require(commands.first { $0["verb"] as? String == entry.verb })

@@ -302,6 +302,37 @@ on a radio.
   display.
 - The HF-Auto panel shows the tuner's frequency and antenna in bypass too.
 
+### iPhone and iPad app
+
+These reach phones and iPads with the app's next build. The new settings need
+an updated Core. With an older one they stay in place, grayed out, and say why.
+
+- **ANF settings.** The **Modes** tab has an **ANF** button beside the noise
+  reduction settings: Taps, Delay, Gain, Leak and Position for the active
+  slice. The same settings are in **Setup > DSP > NR/ANF**.
+- **The CW peak filter's type, bandwidth and gain** are on the **Modes** tab
+  below **APF tune**.
+- **Watt Meter Correction by Band** is in **Setup > PA > Watt Meter**, as on
+  the desktop. A band you have not set reads **Default**, the number the radio
+  starts with.
+- **Power limits for each band.** The TX panel has a **Limit** row under **RF
+  Power** and **Tune Pwr** for the band you transmit on, and a red mark on the
+  slider shows where the limit is. **Setup > Transmit > Power** lists both
+  limits for every band.
+- **Pulsed tune** is in **Setup > Transmit > Power**, in the Tune group, with
+  its pulses per second, on time and ramp. The app's **TUNE** button reads
+  **PULSING...** while it sends pulses.
+- **AMP** beside **TUNE** on the TX panel lets the output pins you ticked for
+  an amplifier switch, or not. You tick the pins in NereusSDR on a computer.
+- **RX1 preamp** on the **Modes** tab is grayed out and says why on a radio
+  that cannot switch it.
+- **FreeDV Reporter spots** can be turned on or off on the band from
+  **Tools > Spot Hub > FreeDV**.
+- The names beside the noise reduction settings on the **Modes** tab no longer
+  break in the middle of a word.
+- **PA Gain Calibration** has its place in **Setup > PA > PA Gain**. The app
+  does not run it; the page says where to run it on a computer.
+
 ## [2026.12.2] - 2026-12-19
 
 Update the desktop and Core together. See the

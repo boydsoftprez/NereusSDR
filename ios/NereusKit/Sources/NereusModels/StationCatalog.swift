@@ -167,6 +167,9 @@ public struct StationCatalog: Equatable, Sendable {
         /// the radio shows it and cannot switch it; nil otherwise, and from a
         /// Core that does not say.
         public let rx1PreampReason: String?
+        /// Whether the Core says anything of that reason. One that does not
+        /// is from before it, and its switch did nothing at the radio.
+        public let rx1PreampReasonSent: Bool
         /// The antenna relays the radio has; nil from a Core that does not say.
         public let relays: Relays?
         /// RX2's own input attenuator in dB (link 7.4, `rx2AttenuatorVersion`
@@ -217,6 +220,7 @@ public struct StationCatalog: Equatable, Sendable {
             transmit = StationCatalog.later(Transmit.self, in: container, forKey: .transmit)
             rx1Preamp = StationCatalog.later(Bool.self, in: container, forKey: .rx1Preamp)
             rx1PreampReason = StationCatalog.later(String.self, in: container, forKey: .rx1PreampReason)
+            rx1PreampReasonSent = container.contains(.rx1PreampReason)
             relays = StationCatalog.later(Relays.self, in: container, forKey: .relays)
             rx2Attenuator = StationCatalog.later(Range.self, in: container, forKey: .rx2Attenuator)
             rx2PreampItems = StationCatalog.later([Choice].self, in: container, forKey: .rx2PreampItems)
@@ -504,8 +508,9 @@ public struct StationCatalog: Equatable, Sendable {
     /// The noise-reduction quick controls, slot by slot (link 7.4). The
     /// same on every radio.
     public struct NoiseReduction: Equatable, Sendable {
-        /// The slots in the VFO flag's order, as the catalogue keys them.
-        public static let slotKeys = ["nr1", "nr2", "nr3", "nr4", "dfnr", "mnr", "nnr"]
+        /// The slots in the VFO flag's order, as the catalogue keys them,
+        /// then the automatic notch's.
+        public static let slotKeys = ["nr1", "nr2", "nr3", "nr4", "dfnr", "mnr", "nnr", "anf"]
 
         /// Each slot's controls in the flag's order, by its key; a slot the
         /// Core does not describe, or describes unreadably, is absent.
