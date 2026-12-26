@@ -7,6 +7,8 @@
 //                status order, averaging, slow readings and a chosen
 //                alignment of pulse and reading. J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - A TUNE that goes steady is followed on to the trip.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 #include <QtGlobal>
 
@@ -68,16 +70,19 @@ struct Protection {
 
 struct Outcome {
     double tripMs = -1.0;           // when the protection tripped
-    double wentSteadyMs = -1.0;     // when TUNE went steady instead
-    int fullPowerReadings = 0;      // until then
+    double wentSteadyMs = -1.0;     // when TUNE went steady, if before that
+    int fullPowerReadings = 0;      // until the trip
     double lowestSwr = 99.0;        // read with 5 W or more
     double highestSwr = 0.0;
-    double endMs() const { return std::max(tripMs, wentSteadyMs); }
+    // The end of the pulsing: the trip, or going steady.
+    double endMs() const { return wentSteadyMs >= 0.0 ? wentSteadyMs : tripMs; }
 };
 
-// Feeds `train` for `forMs`. The load changes at `changeMs`. `Picker` is the
-// app's choice of readings: start(train), accept(f, r, newPair, ms) and
-// wentSteady().
+// Feeds `train` for `forMs`, or until the protection trips. The load changes
+// at `changeMs`. `Picker` is the app's choice of readings: start(train),
+// accept(f, r, newPair, ms), shouldGoSteady() and goSteady(ms). When it goes
+// steady the carrier does as SetTXAPostGenPulseHold makes it: the pulse that is
+// on stays on, or else the next one.
 template <typename Picker>
 Outcome run(const Train& train, const Load& before, const Load& after, double changeMs,
             double forMs, const Protection& settings = {})
@@ -87,13 +92,18 @@ Outcome run(const Train& train, const Load& before, const Load& after, double ch
     const auto count = static_cast<std::size_t>(forMs / kStepMs) + 1;
     std::vector<double> forward(count);     // volts
     std::vector<double> reflected(count);
-    for (std::size_t i = 0; i < count; ++i) {
-        const double ms = double(i) * kStepMs;
-        const Load& load = ms < changeMs ? before : after;
-        forward[i] = (train.steady ? 1.0 : train.pulse.level(ms)) * std::sqrt(load.forwardW);
-        reflected[i] = forward[i] * load.rho();
-    }
-    if (train.averageMs > 0.0) {
+    double steadyFromMs = train.steady ? 0.0 : forMs + 1.0;
+    const auto levelAt = [&](double ms) {
+        return ms >= steadyFromMs ? 1.0 : train.pulse.level(ms);
+    };
+    const auto fill = [&] {
+        for (std::size_t i = 0; i < count; ++i) {
+            const double ms = double(i) * kStepMs;
+            const Load& load = ms < changeMs ? before : after;
+            forward[i] = levelAt(ms) * std::sqrt(load.forwardW);
+            reflected[i] = forward[i] * load.rho();
+        }
+        if (train.averageMs <= 0.0) { return; }
         const auto average = [&](std::vector<double>& volts) {
             const auto width = static_cast<std::size_t>(train.averageMs / kStepMs);
             const std::vector<double> in = volts;
@@ -105,7 +115,8 @@ Outcome run(const Train& train, const Load& before, const Load& after, double ch
         };
         average(forward);
         average(reflected);
-    }
+    };
+    fill();
     const auto watts = [](const std::vector<double>& volts, double ms) {
         const double v = volts[std::min(volts.size() - 1, std::size_t(ms / kStepMs))];
         return v * v;
@@ -119,13 +130,17 @@ Outcome run(const Train& train, const Load& before, const Load& after, double ch
     Outcome out;
     // False: done.
     const auto feed = [&](double ms, double f, double r, bool newPair) {
-        if (ms >= changeMs && (train.steady || train.pulse.level(ms) > 0.999)) {
+        if (ms >= changeMs && levelAt(ms) > 0.999) {
             ++out.fullPowerReadings;
         }
         const bool counts = train.steady || picker.accept(f, r, newPair, ms);
-        if (!train.steady && picker.wentSteady()) {
+        if (!train.steady && out.wentSteadyMs < 0.0 && picker.shouldGoSteady()) {
             out.wentSteadyMs = ms;
-            return false;
+            picker.goSteady(ms);
+            for (steadyFromMs = ms; train.pulse.level(steadyFromMs) < 0.9999;) {
+                steadyFromMs += kStepMs;
+            }
+            fill();
         }
         if (!counts) { return true; }
         protection.ingest(float(f), float(r), true);

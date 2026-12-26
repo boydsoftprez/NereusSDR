@@ -38,6 +38,8 @@
 //   2026-10-22 - PR 604 second pass: cite lines corrected (26030, 26039),
 //                by J.J. Boyd (KG4VCF), with AI-assisted transformation via
 //                Claude Code.
+//   2026-12-25 - couldTripTune, for pulsed TUNE, by J.J. Boyd (KG4VCF), with
+//                AI-assisted transformation via Claude Code.
 // =================================================================
 
 // --- From console.cs ---
@@ -201,6 +203,12 @@ public:
 
     /// Power output scale factor [0.01..1.0]. 1.0 = full power, 0.01 = foldback.
     float protectFactor() const noexcept;
+
+    /// Whether ingest() could ever trip a steady TUNE whose forward power is
+    /// `forwardW` at the most, with the settings as they are now. False when
+    /// protection is off, with the HF PA off, at or under the alex_fwd_limit
+    /// floor, and in the range "Ignore when Tune Pwr <" passes.
+    bool couldTripTune(double forwardW) const noexcept;
 
     /// True when SWR exceeded the limit on the most recent ingest().
     bool  highSwr() const noexcept;

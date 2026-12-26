@@ -4796,8 +4796,10 @@ Notes on the keys:
   TUNE goes on, so a change waits for the next TUNE. A PA gain calibration is
   always steady. A value outside its range is refused, as other transmit
   settings are. `tunePulsing` is true while the TUNE on now is pulsing. It goes
-  false during a TUNE when the radio's power readings do not show the pulses:
-  the carrier is then steady, so that SWR protection reads it. Sent
+  false during a TUNE when the radio's power readings do not show the pulses
+  and SWR protection could act on this TUNE (it is on, does not ignore this
+  tune power, and the power is above the least it trips at): the carrier is
+  then steady, so that SWR protection reads it. Sent
   only to a peer that declared `pulsedTune` 1; a write from another is
   answered "Update this app to change pulsed TUNE on this Core.".
 - **Whose each slice is** (iPhone app plan Task 73; the several-devices

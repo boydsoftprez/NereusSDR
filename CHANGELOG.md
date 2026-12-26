@@ -90,9 +90,10 @@ into a dummy load or an antenna.
   pulses per second, the on time and the ramp; Setup says whether they fit, and
   TUNE stays steady when they do not, or when a pulse is too short for the
   radio to read the SWR in it. The button reads **PULSING...** while it runs.
-  If the radio's power readings are too slow or too smooth to show the pulses,
-  TUNE goes steady by itself so that SWR protection still sees a bad antenna,
-  and the button reads **TUNING...** as usual. It starts off. PA Gain
+  If SWR protection is on and the radio's power readings are too slow or too
+  smooth to show it the pulses, TUNE goes steady by itself so that a bad antenna
+  is still seen, and the button reads **TUNING...** as usual. With protection
+  off, or at a power too low for it to act on, TUNE keeps pulsing. It starts off. PA Gain
   Calibration always uses a steady carrier. A remote window sets it once its
   Core is updated.
 - The **TX** gain slider on the VAX panel now sets the level of the audio you

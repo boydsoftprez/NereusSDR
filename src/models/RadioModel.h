@@ -18,6 +18,8 @@
 //   2026-12-25 - Pulsed TUNE (Thetis SetupTunePulse): the option when TUNE
 //                 starts, and SWR protection on the pulse's readings alone.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - Pulsed TUNE goes steady only while SWR protection could act.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - Power limits for each band: requestPowerLimit and why not.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - The PA gain calibration ends with Stop All TX and with any
@@ -8118,6 +8120,9 @@ private:
     // The radio's readings do not show the pulses, so SWR protection would
     // not see a bad load: this TUNE goes on with a steady carrier.
     void goOnWithSteadyTune();
+    // After each PA reading of a pulsing TUNE: whether that is needed.
+    void checkPulsedTuneReadings();
+    double commandedTuneWatts() const;
     // This radio's TransmitModel::pulsedTuneMinOnMs. Not in a remote window.
     void refreshPulsedTuneMinOnMs();
 
@@ -9014,6 +9019,9 @@ private:
     safety::SwrProtectionController m_swrProt{this};
     // Picks the PA readings a pulsed TUNE took with its pulse on.
     safety::PulsedTuneSampleGate m_pulsedTuneGate;
+    bool m_tuneTonePulses{false};       // the tone is the pulse generator's, held on or not
+    bool m_swrCouldTripTune{true};      // at the last reading of a pulsing TUNE
+    double m_tuneMostWatts{0.0};        // set so far in this TUNE
     quint32 m_lastPaTelemetryNumber{0};
     safety::TxInhibitMonitor        m_txInhibit{this};
     safety::BandPlanGuard           m_bandPlan;

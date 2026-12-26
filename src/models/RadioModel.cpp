@@ -26,6 +26,9 @@
 //   2026-12-25 - Pulsed TUNE goes steady when the power readings do not show
 //                 the pulses; PA readings carry the time they came. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - Only while SWR protection could act on this TUNE. A TUNE
+//                 pressed again always restarts a tone left pulsing. J.J.
+//                 Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - wireRadioStatusForwards: a main thread that is held collects
 //                 one posted event per kind, not one per packet, from the
 //                 PureSignal feedback, PA readings and radio PTT. Wideband
@@ -25875,10 +25878,8 @@ void RadioModel::handlePaTelemetry(quint16 fwdRaw, quint16 revRaw,
     // pulse on. Those from the gaps leave them as they were.
     const bool pulseReading = !inTx || !m_pulsedTuneGate.active()
         || m_pulsedTuneGate.accept(fwdW, revW, newPowerPair, takenNs);
-    // A latched wind-back holds the power down until the key is released,
-    // whatever is read.
-    if (inTx && m_pulsedTuneGate.shouldGoSteady() && !m_swrProt.windBackLatched()) {
-        goOnWithSteadyTune();
+    if (inTx && m_pulsedTuneGate.active()) {
+        checkPulsedTuneReadings();
     }
     if (pulseReading) {
         m_paMeasuredForwardWatts = inTx ? fwdW : 0.0;
@@ -34555,6 +34556,9 @@ void RadioModel::startTuneTone(double signedFreqHz, double magnitude)
 {
     refreshPulsedTuneMinOnMs();
     const bool pulse = tuneShouldPulse();
+    m_tuneTonePulses = pulse;
+    m_tuneMostWatts = 0.0;
+    m_swrCouldTripTune = true;
     if (m_txChannel) {
         if (pulse) {
             m_txChannel->setTunePulse(signedFreqHz, magnitude, m_transmitModel.pulsedTuneRate(),
@@ -34576,6 +34580,49 @@ void RadioModel::startTuneTone(double signedFreqHz, double magnitude)
     m_transmitModel.setTunePulsing(pulse);
 }
 
+// What the tune power is set to, before any limit, so it is never less than
+// what is sent. SetPowerUsingTargetDBM's txMode 1 (TransmitModel::
+// setPowerUsingTargetDbm). The Hermes Lite 2's Tune slider is not in watts; it
+// is a radio of 5 W, so the number is not below its watts either.
+double RadioModel::commandedTuneWatts() const
+{
+    switch (m_transmitModel.tuneDrivePowerSource()) {
+        case DrivePowerSource::DriveSlider: return m_transmitModel.power();
+        case DrivePowerSource::TuneSlider:  return m_transmitModel.tunePowerForBand(driveTxBand());
+        case DrivePowerSource::Fixed:       break;
+    }
+    return m_transmitModel.tunePower();
+}
+
+// A pulsing TUNE whose readings cannot be believed goes steady, so that SWR
+// protection reads it as it reads any TUNE. It goes on pulsing where a steady
+// TUNE would get nothing from the protection either (couldTripTune):
+//   - protection is off, or the HF PA is: ingest() never trips;
+//   - "Ignore when Tune Pwr <" covers it: ingest() passes any SWR;
+//   - its power is no more than the trip floor, 5 W (2 x PWR on an
+//     ANAN-8000D): ingest() takes no SWR there as high.
+// The power for the last two is the larger of the highest set in this TUNE,
+// which no reading can get wrong, and the highest the readings allow, for a
+// radio that sends more than was set. Every setting is read each time, so the
+// first reading after a change decides.
+void RadioModel::checkPulsedTuneReadings()
+{
+    m_tuneMostWatts = std::max(m_tuneMostWatts, commandedTuneWatts());
+    m_swrProt.setAlexFwdLimit(swrAlexFwdLimit(m_hardwareProfile.model, m_transmitModel.power()));
+    const bool could =
+        m_swrProt.couldTripTune(std::max(m_tuneMostWatts, m_pulsedTuneGate.mostPulseWatts()));
+    if (could && !m_swrCouldTripTune) {
+        // The drive may only now have come up.
+        m_pulsedTuneGate.countNoPowerAgain();
+    }
+    m_swrCouldTripTune = could;
+    // A latched wind-back holds the power down until the key is released,
+    // whatever is read.
+    if (could && m_pulsedTuneGate.shouldGoSteady() && !m_swrProt.windBackLatched()) {
+        goOnWithSteadyTune();
+    }
+}
+
 void RadioModel::goOnWithSteadyTune()
 {
     qCInfo(lcDsp) << "Pulsed TUNE: the power readings do not show the pulses; the carrier goes steady";
@@ -34588,6 +34635,7 @@ void RadioModel::goOnWithSteadyTune()
 
 void RadioModel::endTunePulsing()
 {
+    m_tuneTonePulses = false;
     m_pulsedTuneGate.stop();
     m_transmitModel.setTunePulsing(false);
 }
@@ -34750,8 +34798,10 @@ void RadioModel::setTune(bool on)
             applyDriveSliderPower();
             if (!lifetime || !tuneCycleCurrent(serial)) { return; }
             // Pressed again before the last TUNE had wound down: a new TUNE,
-            // so it takes the pulse option as it is now.
-            if (pendingOff && (tuneShouldPulse() || m_transmitModel.tunePulsing())) {
+            // so it takes the pulse option as it is now. A pulse generator
+            // held on (goOnWithSteadyTune) that the unkey has stopped sends
+            // nothing when keyed again, so its tone is always put on again.
+            if (pendingOff && (tuneShouldPulse() || m_tuneTonePulses)) {
                 const bool levelInTone = m_hardwareProfile.model == HPSDRModel::HERMESLITE
                     && m_transmitModel.tuneDrivePowerSource() == DrivePowerSource::TuneSlider;
                 startTuneTone(signedTuneToneHz(m_savedTxDspMode, m_tunePitchHz),

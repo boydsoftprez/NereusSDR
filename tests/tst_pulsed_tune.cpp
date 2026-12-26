@@ -17,6 +17,10 @@
 //                pulses on Protocol 1, slow and averaged readings, no power;
 //                a held main thread. J.J. Boyd (KG4VCF), AI-assisted via
 //                Anthropic Claude Code.
+//   2026-12-25 - From going steady on to the trip; TUNE that goes on pulsing
+//                while SWR protection could do nothing; breaks in the readings;
+//                Protocol 1's words in the held thread rows. J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -83,6 +87,8 @@ class MockConnection : public RadioConnection {
 public:
     MockConnection() { setState(ConnectionState::Connected); }
     QList<int> drive;
+    bool newPair = true;    // the connection thread's
+    bool paPowersAreNewPair() const override { return newPair; }
     void init() override {}
     void connectToRadio(const NereusSDR::RadioInfo&) override {}
     void disconnect() override {}
@@ -217,14 +223,16 @@ struct Picker {
     {
         return gate.accept(forwardW, reflectedW, newPair, qint64(ms * double(kMsNs)));
     }
-    bool wentSteady() const { return gate.shouldGoSteady(); }
+    bool shouldGoSteady() const { return gate.shouldGoSteady(); }
+    void goSteady(double ms) { gate.carrierGoesSteady(qint64(ms * double(kMsNs))); }
 };
 
 // Every reading, as before pulsed TUNE.
 struct NoPicker {
     void start(const Train&) {}
     bool accept(double, double, bool, double) { return true; }
-    bool wentSteady() const { return false; }
+    bool shouldGoSteady() const { return false; }
+    void goSteady(double) {}
 };
 
 // `train` with the pulse and the readings lined up in kAlignments ways.
@@ -259,6 +267,45 @@ RadioInfo radioOn(ProtocolVersion protocol)
     info.protocol = protocol;
     return info;
 }
+
+// What `b`'s radio reads of a TUNE, fed to the model on a clock of its own.
+struct Readings {
+    Bench& b;
+    double watts = 50.0;        // of the pulse
+    double swr = 1.0;
+    double averageMs = 0.0;
+    double readingMs = 1.0;
+    Pulse pulse{10, 25.0, 9.0};
+    double ms = 0.0;
+    double steadyFromMs = -1.0;
+
+    double level(double at) const
+    {
+        return steadyFromMs >= 0.0 && at >= steadyFromMs ? 1.0 : pulse.level(at);
+    }
+    // For `forMs`, or until TUNE stops pulsing if `untilSteady`.
+    void feed(double forMs, bool untilSteady = false)
+    {
+        const double rho = (swr - 1.0) / (swr + 1.0);
+        for (const double until = ms + forMs; ms < until; ms += readingMs) {
+            double volts = level(ms);
+            if (averageMs > 0.0) {
+                volts = 0.0;
+                for (int i = 0; i < int(averageMs); ++i) { volts += level(ms - i) / averageMs; }
+            }
+            const double w = watts * volts * volts;
+            b.model.setPaTelemetryNowNsForTest(qint64(ms * double(kMsNs)));
+            b.model.handlePaTelemetryForTest(w > 0.0 ? forwardRaw(w) : quint16(0),
+                                             w > 0.0 ? reflectedRaw(w * rho * rho) : quint16(0),
+                                             0, 0, 0, 0);
+            if (steadyFromMs < 0.0 && !b.tx().tunePulsing()) {
+                // The generator holds the next pulse on.
+                for (steadyFromMs = ms; pulse.level(steadyFromMs) < 0.9999;) { steadyFromMs += 0.1; }
+                if (untilSteady) { return; }
+            }
+        }
+    }
+};
 
 qint64 steadyNs()
 {
@@ -350,7 +397,7 @@ private slots:
 
     // A bad load that trips a steady TUNE trips a pulsed one within a few
     // pulses, from the start and when it goes bad later, or that TUNE goes
-    // steady. A good load never trips.
+    // steady and trips as a steady one does. A good load never trips.
     void swrProtection()
     {
         QFETCH(Train, train);
@@ -371,6 +418,11 @@ private slots:
         double slowestLater = 0.0;
         double low = 99.0;
         double high = 0.0;
+        // From going steady to the trip: the next pulse, the time allowed for
+        // it to be on the air, and a few readings, new ones on Protocol 1.
+        double slowestAfter = 0.0;
+        const double afterMs = periodMs + 250.0 + train.averageMs
+            + 5.0 * (train.paired ? train.readingMs : 6.5625);
         for (const Train& pulsed : alignments(train)) {
             Train steady = pulsed;
             steady.steady = true;
@@ -379,8 +431,11 @@ private slots:
             steadyReadings = std::max(steadyReadings, reference.fullPowerReadings);
 
             const Outcome start = run<Picker>(pulsed, bad, bad, 0.0, forMs);
-            QCOMPARE(start.tripMs >= 0.0, trips);
+            QCOMPARE(start.tripMs >= 0.0, w > 0.0);
             QCOMPARE(start.wentSteadyMs >= 0.0, !trips);
+            if (start.wentSteadyMs >= 0.0) {
+                slowestAfter = std::max(slowestAfter, start.tripMs - start.wentSteadyMs);
+            }
             slowest = std::max(slowest, start.endMs());
             pulsedReadings = std::max(pulsedReadings, start.fullPowerReadings);
 
@@ -396,13 +451,19 @@ private slots:
                 const Outcome later = run<Picker>(pulsed, good, Load{w / 2.0, 5.0}, change,
                                                   change + forMs);
                 QVERIFY(later.endMs() >= change);
+                QVERIFY(later.tripMs >= later.endMs());
+                if (later.wentSteadyMs >= 0.0) {
+                    slowestAfter = std::max(slowestAfter, later.tripMs - later.wentSteadyMs);
+                }
                 slowestLater = std::max(slowestLater, (later.endMs() - change) / periodMs);
             }
         }
         qInfo("%s in %.0f ms at the most, after %d readings at full power (a steady TUNE %d); a "
-              "load going bad within %.2f pulses; a good load reads %.2f to %.2f",
+              "load going bad within %.2f pulses; from steady to the trip %.0f ms; a good load "
+              "reads %.2f to %.2f",
               trips ? "trips" : "goes steady", slowest, pulsedReadings, steadyReadings,
-              slowestLater, low, high);
+              slowestLater, slowestAfter, low, high);
+        QVERIFY(slowestAfter <= afterMs);
         QVERIFY(slowest <= withinMs);
         QVERIFY(readings == 0 || pulsedReadings <= readings);
         QVERIFY(slowestLater <= withinPulses);
@@ -471,6 +532,7 @@ private slots:
         QFETCH(double, readingMs);
         QFETCH(double, forwardW);
         QFETCH(bool, steady);
+        AppSettings::instance().setValue(QStringLiteral("SwrProtectionEnabled"), QStringLiteral("True"));
         Bench b;
         TxApplet applet(&b.model);
         b.model.setLastRadioInfoForTest(radioOn(ProtocolVersion::Protocol2));
@@ -521,6 +583,166 @@ private slots:
         QTRY_VERIFY(!b.model.isTune());
     }
 
+    // The same as far as the trip, and the wind-back when it is on: a bad load
+    // on a radio that averages its readings, too low in power to trip while
+    // TUNE pulses.
+    void aBadLoadIsFollowedThroughSteadyToTheTrip()
+    {
+        AppSettings::instance().setValue(QStringLiteral("SwrProtectionEnabled"), QStringLiteral("True"));
+        for (const bool windBack : {false, true}) {
+            Bench b;
+            b.model.setLastRadioInfoForTest(radioOn(ProtocolVersion::Protocol2));
+            QVERIFY(b.model.applySwrProtectionSetting(QStringLiteral("WindBackPowerSwr"),
+                                                      windBack ? QStringLiteral("True")
+                                                               : QStringLiteral("False")));
+            b.model.setPaTelemetryNowNsForTest(0);
+            b.tx().setPulsedTune(true);
+            b.model.setTune(true);
+            pump();
+            Readings r{b, 30.0, 5.0, 100.0};
+            r.feed(5000.0, true);
+            QVERIFY(!b.tx().tunePulsing());
+            QVERIFY(!b.model.swrProt().highSwr());
+            const double steadyMs = r.ms;
+            while (!b.model.swrProt().highSwr() && r.ms < steadyMs + 1000.0) { r.feed(1.0); }
+            qInfo("steady at %.0f ms, tripped at %.0f ms", steadyMs, r.ms);
+            QVERIFY(b.model.swrProt().highSwr());
+            QCOMPARE(b.model.swrProt().windBackLatched(), windBack);
+            QCOMPARE(b.tx().swrProtectFactor() < 0.02f, windBack);
+            QVERIFY(b.model.isTune());
+            b.model.setTune(false);
+            QTRY_VERIFY(!b.model.isTune());
+        }
+    }
+
+    // Where a steady TUNE would get nothing from SWR protection either, a
+    // pulsing one goes on, whatever its readings look like. It goes steady in
+    // the same TUNE once the protection could act.
+    void itPulsesWhileTheProtectionCouldDoNothing_data()
+    {
+        QTest::addColumn<bool>("enabled");
+        QTest::addColumn<bool>("ignore");      // "Ignore when Tune Pwr <", 35 W
+        QTest::addColumn<bool>("paOff");
+        QTest::addColumn<int>("setW");
+        QTest::addColumn<double>("sentW");
+        QTest::addColumn<bool>("pulses");
+        QTest::newRow("protection off") << false << false << false << 50 << 50.0 << true;
+        QTest::newRow("ignored at this power") << true << true << false << 30 << 30.0 << true;
+        QTest::newRow("above what is ignored") << true << true << false << 40 << 40.0 << false;
+        QTest::newRow("sends more than is ignored") << true << true << false << 30 << 45.0 << false;
+        QTest::newRow("HF PA off") << true << false << true << 50 << 50.0 << true;
+        QTest::newRow("under 5 W") << true << false << false << 4 << 4.0 << true;
+        QTest::newRow("set under 5 W, sends more") << true << false << false << 4 << 8.0 << false;
+        QTest::newRow("set above 5 W, sends less") << true << false << false << 10 << 3.0 << false;
+        QTest::newRow("on") << true << false << false << 50 << 50.0 << false;
+    }
+    void itPulsesWhileTheProtectionCouldDoNothing()
+    {
+        QFETCH(bool, enabled);
+        QFETCH(bool, ignore);
+        QFETCH(bool, paOff);
+        QFETCH(int, setW);
+        QFETCH(double, sentW);
+        QFETCH(bool, pulses);
+        const auto text = [](bool on) { return on ? QStringLiteral("True") : QStringLiteral("False"); };
+        // Averaged, and one reading in each gap.
+        for (const bool averaged : {true, false}) {
+            if (!averaged && sentW != double(setW)) { continue; }    // it is never read
+            Bench b;
+            b.model.setLastRadioInfoForTest(radioOn(ProtocolVersion::Protocol2));
+            b.tx().setPower(setW);
+            b.model.applySwrProtectionSetting(QStringLiteral("SwrProtectionEnabled"), text(enabled));
+            b.model.applySwrProtectionSetting(QStringLiteral("SwrTuneProtectionEnabled"), text(ignore));
+            b.model.applySwrProtectionSetting(QStringLiteral("TunePowerSwrIgnore"), QStringLiteral("35"));
+            b.model.swrProt().setHfPaDisabled(paOff);
+            b.model.setPaTelemetryNowNsForTest(0);
+            b.tx().setPulsedTune(true);
+            b.model.setTune(true);
+            pump();
+            QVERIFY(b.tx().tunePulsing());
+            Readings r{b, sentW, 1.0, averaged ? 100.0 : 0.0, averaged ? 1.0 : 100.0};
+            r.feed(3000.0);
+            QCOMPARE(b.tx().tunePulsing(), pulses);
+            if (pulses) {
+                // Now it could.
+                b.model.applySwrProtectionSetting(QStringLiteral("SwrProtectionEnabled"), text(true));
+                b.model.applySwrProtectionSetting(QStringLiteral("SwrTuneProtectionEnabled"), text(false));
+                b.model.swrProt().setHfPaDisabled(false);
+                if (setW < 5) {
+                    b.tx().setPower(50);
+                    r.watts = 50.0;
+                }
+                const double from = r.ms;
+                r.feed(3000.0, true);
+                QVERIFY(!b.tx().tunePulsing());
+                qInfo("steady %.0f ms later", r.ms - from);
+                QVERIFY(r.ms - from <= 600.0);
+            }
+            QVERIFY(b.model.isTune());
+            b.model.setTune(false);
+            QTRY_VERIFY(!b.model.isTune());
+        }
+    }
+
+    // Almost no power, then the drive comes up on a radio whose readings are
+    // good: it goes on pulsing, and a bad load trips.
+    void theDriveComingUpDoesNotEndGoodPulses()
+    {
+        Bench b;
+        b.model.setLastRadioInfoForTest(radioOn(ProtocolVersion::Protocol2));
+        b.model.applySwrProtectionSetting(QStringLiteral("SwrProtectionEnabled"), QStringLiteral("True"));
+        b.tx().setPower(1);
+        b.model.setPaTelemetryNowNsForTest(0);
+        b.tx().setPulsedTune(true);
+        b.model.setTune(true);
+        pump();
+        Readings r{b, 0.0};
+        r.feed(2005.0);
+        QVERIFY(b.tx().tunePulsing());
+        b.tx().setPower(50);
+        r.watts = 50.0;
+        r.feed(3000.0);
+        QVERIFY(b.tx().tunePulsing());
+        QVERIFY(!b.model.swrProt().highSwr());
+        r.swr = 5.0;
+        r.feed(500.0);
+        QVERIFY(b.model.swrProt().highSwr());
+        b.model.setTune(false);
+        QTRY_VERIFY(!b.model.isTune());
+    }
+
+    // Nothing comes from the radio for a while, and then readings with the
+    // pulse off: that is no reason to go steady, nor a reading to believe.
+    void aBreakInTheReadingsDoesNotEndThePulses()
+    {
+        for (const Pulse& pulse : {Pulse{10, 25.0, 9.0}, Pulse{1, 25.0, 9.0}, Pulse{1, 3.0, 9.0},
+                                   Pulse{50, 50.0, 4.0}}) {
+            for (const bool paired : {true, false}) {
+                for (const double breakMs : {40.0, 150.0, 600.0, 1500.0}) {
+                    const double everyMs = paired ? 1.0 : 6.5625;
+                    for (int i = 0; i < 32; ++i) {
+                        const double breakAt = 3.0 * std::max(pulse.periodMs(), 300.0)
+                            + pulse.periodMs() * i / 32.0;
+                        Picker picker;
+                        picker.start(Train{pulse, paired});
+                        for (double ms = 0.0; ms < breakAt + breakMs + 4.0 * pulse.periodMs() + 400.0;
+                             ms += everyMs) {
+                            if (ms > breakAt && ms < breakAt + breakMs) { continue; }
+                            const double w = 50.0 * pulse.level(ms) * pulse.level(ms);
+                            const bool counts = picker.accept(w, 0.4 * w, true, ms);
+                            if (ms > breakAt && w < 1.0) {
+                                QVERIFY2(!counts, qPrintable(QString::number(ms)));
+                            }
+                            QVERIFY2(!picker.shouldGoSteady(),
+                                     qPrintable(QStringLiteral("%1 a second, break %2 ms at %3, now %4")
+                                                    .arg(pulse.perSecond).arg(breakMs).arg(breakAt).arg(ms)));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // A bad load has tripped the protection when the main thread is held.
     // The readings that waited count by when they were taken: the gaps among
     // them do not put the warning out, with some lost or none.
@@ -530,8 +752,9 @@ private slots:
         QTest::addColumn<int>("heldMs");
         QTest::newRow("none lost, Protocol 2") << true << 450;
         QTest::newRow("the oldest lost, Protocol 2") << true << 1600;
+        // Protocol 1 passes on fewer readings, so it takes longer to lose any.
         QTest::newRow("none lost, Protocol 1") << false << 450;
-        QTest::newRow("the oldest lost, Protocol 1") << false << 1600;
+        QTest::newRow("the oldest lost, Protocol 1") << false << 4000;
     }
     void aHeldMainThreadDoesNotPutTheWarningOut()
     {
@@ -552,23 +775,56 @@ private slots:
         const quint16 reflected = reflectedRaw(bad.forwardW * bad.rho() * bad.rho());
         const qint64 startNs = steadyNs();
         const Pulse pulse{10, 25.0, 9.0};
+        quint16 heldForward = 0;
+        quint16 heldReflected = 0;
         // From the radio's side: one reading a ms, each as the pulse is then.
+        // On Protocol 1 a status word per USB frame, as PulsedTuneReadings.h
+        // has it: the powers come in turn and are held between.
+        int readings = 0;
+        int word = 0;
+        bool news = false;
+        const auto usbFrames = [&](int forMs) {
+            constexpr qint64 kFrameNs = 1312500;
+            const qint64 until = steadyNs() + forMs * kMsNs;
+            for (qint64 next = steadyNs(); next < until; next += kFrameNs, ++word) {
+                while (steadyNs() < next) { std::this_thread::yield(); }
+                const double level = pulse.level(double(steadyNs() - startNs) / double(kMsNs));
+                if (word % 5 == 1) { heldForward = quint16(level * forward); }
+                if (word % 5 == 2) {
+                    heldReflected = quint16(level * reflected);
+                    b.conn.newPair = true;
+                }
+                news |= word % 5 >= 1 && word % 5 <= 3;
+                if (word % 2 == 0 || !news) { continue; }
+                emit b.conn.paTelemetryUpdated(heldForward, heldReflected, 0, 0, 0, 0);
+                ++readings;
+                b.conn.newPair = false;
+                news = false;
+            }
+        };
         const auto radio = [&](int forMs) {
+            if (!paired) {
+                usbFrames(forMs);
+                return;
+            }
             const qint64 until = steadyNs() + forMs * kMsNs;
             for (qint64 next = steadyNs(); next < until; next += kMsNs) {
                 while (steadyNs() < next) { std::this_thread::yield(); }
                 const double level = pulse.level(double(steadyNs() - startNs) / double(kMsNs));
                 emit b.conn.paTelemetryUpdated(quint16(level * forward), quint16(level * reflected),
                                                0, 0, 0, 0);
+                ++readings;
             }
         };
-        std::thread first(radio, 250);
+        std::thread first(radio, 350);
         QTRY_VERIFY(b.model.swrProt().highSwr());
         first.join();
         QCoreApplication::sendPostedEvents();
         QVERIFY(b.model.swrProt().highSwr());
         QSignalSpy warning(&b.model.swrProt(), &SwrProtectionController::highSwrChanged);
+        readings = 0;
         std::thread(radio, heldMs).join();
+        QCOMPARE(readings > 1024, heldMs > 1000);    // kStatusFramesHeld
         QCoreApplication::sendPostedEvents();
         QCOMPARE(warning.count(), 0);
         QVERIFY(b.model.swrProt().highSwr());
