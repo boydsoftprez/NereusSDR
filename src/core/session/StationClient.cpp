@@ -772,6 +772,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 
 namespace NereusSDR {
 
@@ -4886,6 +4887,17 @@ void StationClient::compareSchema(const QByteArray& className,
         localNames.insert(prop.name);
     }
 
+    // The Core's version of a feature whose properties an older Core leaves
+    // out; the largest number for any other, which is never older.
+    const auto olderCoreVersion = [this](const char* feature) {
+        const QByteArray asked(feature);
+        if (asked == "powerLimits") { return m_capabilities.powerLimitsVersion; }
+        if (asked == "pulsedTune") { return m_capabilities.pulsedTuneVersion; }
+        if (asked == "outputPins") { return m_capabilities.outputPinsVersion; }
+        if (asked == "paGainCalibration") { return m_capabilities.paGainCalibrationVersion; }
+        return std::numeric_limits<int>::max();
+    };
+
     int onlyStation = 0;
     int onlyLocal = 0;
     for (const QByteArray& name : stationNames) {
@@ -4926,6 +4938,18 @@ void StationClient::compareSchema(const QByteArray& className,
             // Nor the CW peak filter's shape (apfShapeVersion).
             if (gate != nullptr && qstrcmp(gate->feature, "apfShape") == 0
                 && m_capabilities.apfShapeVersion < gate->minVersion) {
+                continue;
+            }
+            // Nor the power limits, pulsed TUNE, the output pins that follow
+            // the band and the PA gain calibration, each of which the window
+            // disables with the reason on that Core.
+            if (gate != nullptr && gate->minVersion > olderCoreVersion(gate->feature)) {
+                continue;
+            }
+            // An older Core has two NNR models; the extra slots have no
+            // version of their own, and stay as unavailable as they start.
+            if (className == "SliceModel"
+                && (name == "nnrModel2Available" || name == "nnrModel3Available")) {
                 continue;
             }
             // The Core speaker's properties come only from a Core that has

@@ -7550,6 +7550,28 @@ void StationServer::onTransportText(SessionTransport* transport, const QByteArra
                 break;
             }
         }
+        // A band's power limit and the band's tune power can raise the power
+        // TUNE and MOX send, so they need transmit permission as the same
+        // settings do when written (takesTransmitSettingsOnAir): a
+        // receive-only Core takes them from a peer offered its transmit
+        // settings.
+        if ((message.commandVerb == "setPowerLimit"
+             || message.commandVerb == "setTunePowerForTxBand")
+            && !m_radioModel.isNull()) {
+            QString refusal;
+            if (m_radioModel->receiveOnlyStationPolicy()) {
+                if (!transmitSettingsOffered(peerKey(transport))) {
+                    refusal = QString::fromLatin1(kReceiveOnlyTransmitReason);
+                }
+            } else if (const TxDecision decision = txDecisionFor(transport); !decision.permitted) {
+                refusal = decision.refusal.text;
+            }
+            if (!refusal.isEmpty()) {
+                send(transport, SessionMessages::commandResult(
+                    message.commandVerb, message.commandId, false, refusal, {}));
+                break;
+            }
+        }
         // Level Cal (radioHardwareVersion 12): the calibration run retunes
         // a slice, switches the preamp and step attenuator and rewrites the
         // station's calibration, so it is for a paired device, and it

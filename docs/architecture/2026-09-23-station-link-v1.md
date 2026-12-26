@@ -7797,8 +7797,12 @@ These command groups need a sentence beyond the table:
   `powerByBandJson`; `watts` i64, 0 to 100, 100 for no limit) sets one band's
   limit on the Core, which saves it and holds its drive to it at once when
   that is the transmit band. It follows the rules of `setTunePowerForTxBand`:
-  while another device holds transmit it is refused, and on the air it is
-  taken from a peer that may change transmit settings. It keys nothing.
+  both need transmit permission, since a higher limit or tune power lets the
+  radio send more, and without it they are refused with the reason a key
+  press would get. A receive-only Core, which cannot transmit, takes them
+  from a peer it offers its transmit settings. While another device holds
+  transmit both are refused, and on the air they are taken from a peer that
+  may change transmit settings. Neither keys anything.
   "Choose a power limit from 0 to 100." answers another value. A `tune` limit
   is refused while the PA gain calibration runs ("PA gain calibration is
   running. Set the Tune limit when it has finished."), because the
