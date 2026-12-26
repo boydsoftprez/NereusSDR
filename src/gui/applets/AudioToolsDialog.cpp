@@ -13,6 +13,7 @@
 #include "core/AppSettings.h"
 #include "gui/containers/ContainerContentRegistry.h"
 #include "gui/containers/MmioEndpointsDialog.h"
+#include "gui/meters/CrossNeedleArt.h"
 #include "gui/meters/ResponsiveText.h"
 #include "gui/meters/presets/CrossNeedleItem.h"
 #include <QApplication>
@@ -224,18 +225,7 @@ void guards(QWidget* parent, RadioModel* model, AudioTools* tools)
 // The meter face without the white paper around its rounded corners.
 QPixmap crossNeedleArt()
 {
-    // The corner of the face printed in the 1104 x 928 picture.
-    constexpr double kCornerPx = 62;
-    const QPixmap printed(QStringLiteral(":/meters/cross-needle.png"));
-    if (printed.isNull()) { return printed; }
-    QPixmap face(printed.size());
-    face.fill(Qt::transparent);
-    QPainter p(&face);
-    p.setRenderHint(QPainter::Antialiasing);
-    p.setPen(Qt::NoPen);
-    p.setBrush(QBrush(printed));
-    p.drawRoundedRect(QRectF(printed.rect()), kCornerPx, kCornerPx);
-    return face;
+    return QPixmap::fromImage(withoutPaperCorners(QImage(QStringLiteral(":/meters/cross-needle.png"))));
 }
 
 // The meters found. Where the whole name does not fit, the box shows the

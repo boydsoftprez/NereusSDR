@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - The cross needle meter shows no white corners. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-26 - PR 677 review fix wave: MeterItem records the colours
 //                 the user picked (I6); BarItem::calibratedX places the
 //                 red transition (meters M1); a needle's saved ratios and
@@ -262,6 +264,7 @@ mw0lge@grange-lane.co.uk
 
 #include "core/ControlRanges.h"
 #include "MeterItem.h"
+#include "CrossNeedleArt.h"
 #include "ItemColourLook.h"
 #include "gui/styles/WorkspacePreview.h"
 #include "MeterPoller.h"  // MeterBinding namespace
@@ -806,6 +809,8 @@ void ImageItem::setImagePath(const QString& path)
         m_image = QImage();
     } else {
         m_image.load(path);
+        // The cross needle's pictures stand on white paper: no white corners.
+        if (isCrossNeedleArt(path)) { m_image = withoutPaperCorners(m_image); }
     }
     m_loadedPath = path;
 }
