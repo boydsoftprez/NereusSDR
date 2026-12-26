@@ -8,6 +8,10 @@
 // NereusSDR-original. See PaGainCalibrationService.h.
 //
 // Modification history (NereusSDR):
+//   2026-12-25 - Full power is the radio's rating, not the profile's Max W,
+//                 and the tune settings are free while the run only asks
+//                 whether to keep its profile. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - holdsTuneSettings: the Tune limit cannot be set meanwhile.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - Fixes after the feature's review. See the header.
@@ -52,7 +56,6 @@ namespace NereusSDR {
 namespace {
 
 constexpr int kHfBandCount = 11;  // Band160m .. Band6m
-constexpr float kMaxPowerUnset = 0.5f;
 // The tune slider's top on every radio but the HL2 (TransmitModel::
 // setTunePowerForBand clamps to 100); Thetis calibrates at most at 100 W
 // too (console.cs:10283 [v2.10.3.15] max_pwr).
@@ -123,14 +126,11 @@ public:
         const HPSDRModel model = m_model->hardwareProfile().model;
         for (int i = 0; i < kHfBandCount; ++i) {
             const Band b = static_cast<Band>(i);
-            const float stored = source->getMaxPower(b);
-            const double maxPower = stored > kMaxPowerUnset
-                ? double(stored)
-                : PaGainCalibrationService::defaultMaxPowerWatts(model, b);
-            // Never above the radio's own rating: a 10 W radio's profile
-            // holds no Max Power, and the default is the 100 W radios'.
-            m_maxPower[size_t(i)] = std::min(
-                {maxPower, kTuneSliderMaxWatts, static_cast<double>(paMaxWattsFor(model))});
+            // The radio's own power, as Thetis's fixed table does; the
+            // profile's Max W is another limit, grayed while its box is
+            // clear, and a low one would leave the band half calibrated. A
+            // 10 W radio is held to its rating: the table is for 100 W.
+            m_maxPower[size_t(i)] = PaGainCalibrationService::fullStepWatts(model, b);
         }
 
         // The copy: as the PA page's Copy (setup.cs:23055-23070 [v2.10.3.15]),
@@ -582,6 +582,12 @@ double PaGainCalibrationService::defaultMaxPowerWatts(HPSDRModel model, Band ban
     return is6m ? 75.0 : 100.0;
 }
 
+double PaGainCalibrationService::fullStepWatts(HPSDRModel model, Band band)
+{
+    return std::min({defaultMaxPowerWatts(model, band), kTuneSliderMaxWatts,
+                     static_cast<double>(paMaxWattsFor(model))});
+}
+
 double PaGainCalibrationService::calibrationFrequencyHz(safety::Region region, Band band,
                                                         bool extended)
 {
@@ -749,7 +755,10 @@ void PaGainCalibrationService::abandon(const QString& reason)
 
 bool PaGainCalibrationService::holdsTuneSettings() const
 {
-    return m_run->isActive() || m_modelHost->restorePending();
+    // The run put the tune settings back before it asks whether to keep the
+    // calibration profile, and the question can wait for hours.
+    return (m_run->isActive() && m_run->state() != PaGainCalibrationRun::State::AskKeep)
+        || m_modelHost->restorePending();
 }
 
 bool PaGainCalibrationService::interceptKey()

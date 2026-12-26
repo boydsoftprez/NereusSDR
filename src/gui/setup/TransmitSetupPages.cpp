@@ -52,6 +52,9 @@
 //============================================================================================//
 
 // Modification history (NereusSDR):
+//   2026-12-25 - Power page: the power limit and Pulsed tune boxes ignore the
+//                 wheel until clicked and keep a number being typed. J.J.
+//                 Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - Power page: Pulsed tune (Thetis chkPulsedTune,
 //                 grpPulsedTune and updateTunePulseInfo).
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -230,6 +233,7 @@
 #include "gui/setup/SetupFit.h"
 #include "gui/StyleConstants.h"
 #include "gui/styles/WorkspacePreview.h"
+#include "gui/widgets/NumberBoxGuard.h"
 #include "core/AppSettings.h"
 #include "core/MicProfileManager.h"
 #include "models/RadioModel.h"
@@ -805,6 +809,9 @@ void PowerPage::buildPulsedTuneRows(QFormLayout* form)
         box->setRange(lo, hi);
         box->setSuffix(suffix);
         box->setKeyboardTracking(false);
+        NumberBoxGuard::attach(box);
+        // A number typed and left as it was: any refresh it held back.
+        connect(box, &QSpinBox::editingFinished, this, &PowerPage::refreshPulsedTune);
         form->addRow(label, box);
         return box;
     };
@@ -847,9 +854,12 @@ void PowerPage::refreshPulsedTune()
         const QSignalBlocker b3(m_pulsedTuneOnPercent);
         const QSignalBlocker b4(m_pulsedTuneRampMs);
         m_chkPulsedTune->setChecked(tx.pulsedTune());
-        m_pulsedTuneRate->setValue(tx.pulsedTuneRate());
-        m_pulsedTuneOnPercent->setValue(tx.pulsedTuneOnPercent());
-        m_pulsedTuneRampMs->setValue(tx.pulsedTuneRampMs());
+        const auto show = [](QSpinBox* box, int value) {
+            if (!NumberBoxGuard::isBeingTyped(box)) { box->setValue(value); }
+        };
+        show(m_pulsedTuneRate, tx.pulsedTuneRate());
+        show(m_pulsedTuneOnPercent, tx.pulsedTuneOnPercent());
+        show(m_pulsedTuneRampMs, tx.pulsedTuneRampMs());
 
         // Thetis's four figures and its verdict, in words.
         const TransmitModel::PulsedTuneTiming t = tx.pulsedTuneTiming();
@@ -921,6 +931,8 @@ public:
         setSingleStep(m_tune ? tuneSliderStepFor(radio) : rfPowerSliderStepFor(radio));
         updateGeometry();
     }
+
+    HPSDRModel radio() const { return m_radio; }
 
     // What TransmitModel stores: the slider's top is no limit.
     int storedLimit() const { return value() >= maximum() ? TransmitModel::kPowerLimitOff : value(); }
@@ -1028,6 +1040,7 @@ void PowerPage::buildPowerLimitsGroup()
         grid->addWidget(new QLabel(bandLabel(band), group), row, column);
         for (const bool tune : {false, true}) {
             auto* spin = new PowerLimitSpin(tune, group);
+            NumberBoxGuard::attach(spin);
             spin->setObjectName((tune ? QStringLiteral("tuneLimit_%1") : QStringLiteral("rfPowerLimit_%1"))
                                     .arg(bandKeyName(band)));
             const QString what = (tune ? tr("The most the Tune slider can send on %1.")
@@ -1045,6 +1058,8 @@ void PowerPage::buildPowerLimitsGroup()
                     applyPowerLimitsGate();
                 }
             });
+            // A number typed and left as it was: any refresh it held back.
+            connect(spin, &QSpinBox::editingFinished, this, &PowerPage::refreshPowerLimits);
         }
     }
     addContent(group);
@@ -1077,6 +1092,9 @@ void PowerPage::refreshPowerLimits()
         for (const bool tune : {false, true}) {
             auto* spin = static_cast<PowerLimitSpin*>((tune ? m_tuneLimitSpins
                                                             : m_rfPowerLimitSpins).at(slot));
+            if (NumberBoxGuard::isBeingTyped(spin) && spin->radio() == radio) {
+                continue;
+            }
             const QSignalBlocker blocker(spin);
             spin->applyRadio(radio);
             spin->setValue(tune ? tx.limitTunePowerForBand(band) : tx.limitPowerForBand(band));

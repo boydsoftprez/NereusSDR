@@ -24,6 +24,8 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 
+#include "NumberBoxTesting.h"
+
 #include <memory>
 
 #include "OperatorWording.h"
@@ -388,6 +390,27 @@ private slots:
         QCOMPARE(box(page, "20m")->value(), 1.00);
         QCOMPARE(makeRadio(HPSDRModel::ANVELINAPRO3)->calibrationController()
                      .wattMeterCorrection(Band::Band20m), 1.00);
+    }
+
+    void theWheelAndARefreshLeaveTheNumbersAlone()
+    {
+        auto radio = makeRadio(HPSDRModel::ANVELINAPRO3);
+        PaWattMeterPage page(radio.get());
+        QDoubleSpinBox* spin = box(page, "160m");
+        QVERIFY(NumberBoxTesting::activate(page));
+        page.setFocus();
+        QCOMPARE(spin->focusPolicy(), Qt::StrongFocus);
+        NumberBoxTesting::wheelOver(spin);
+        QCOMPARE(spin->value(), 0.91);
+
+        NumberBoxTesting::enter(spin);
+        QTest::keyClicks(spin, QStringLiteral("0.8"));
+        radio->calibrationControllerMutable().setWattMeterCorrection(Band::Band20m, 1.05);
+        QCOMPARE(box(page, "20m")->value(), 1.05);
+        QCOMPARE(spin->text(), QStringLiteral("0.8"));
+        QTest::keyClicks(spin, QStringLiteral("7"));
+        QTest::keyClick(spin, Qt::Key_Return);
+        QCOMPARE(radio->calibrationController().wattMeterCorrection(Band::Band160m), 0.87);
     }
 
     void withNoRadioThePageSaysSo()

@@ -443,6 +443,7 @@ protected:
     /// Installed on the application only while that run can be stopped.
     bool eventFilter(QObject* watched, QEvent* event) override;
     /// Leaving the page or closing Setup stops a running calibration.
+    void showEvent(QShowEvent* event) override;
     void hideEvent(QHideEvent* event) override;
 
 private:

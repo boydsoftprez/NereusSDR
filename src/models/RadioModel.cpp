@@ -20,6 +20,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - The window at the radio answers a PA gain calibration's
+//                 "Keep or Revert?" whoever started it, and the Tune limits
+//                 can be set while it waits. J.J. Boyd (KG4VCF), AI-assisted
+//                 via Anthropic Claude Code.
 //   2026-12-25 - Pulsed TUNE (Thetis SetupTunePulse): the option when TUNE
 //                 starts, and SWR protection on the pulse's readings alone.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -8604,7 +8608,9 @@ QString RadioModel::powerLimitUnavailableReason(bool tune) const
     // stored for the bands, and the transmit band has its own in use again
     // when it ends (PaGainCalibrationService). A change made in between would
     // put a limit in use on the band being keyed, under the power it needs.
-    if (tune && (paGainCalibrationStatus().isActive()
+    // Not while the question waits: the operator's own is in use again.
+    const PaGainCalibrationStatus run = paGainCalibrationStatus();
+    if (tune && ((run.isActive() && run.state != PaGainCalibrationStatus::State::AskKeep)
                  || (m_paGainCalService && m_paGainCalService->holdsTuneSettings()))) {
         return QStringLiteral(
             "PA gain calibration is running. Set the Tune limit when it has finished.");
@@ -22820,7 +22826,9 @@ void RadioModel::answerPaGainCalibrationKeep(bool keep)
 {
     if (m_role == Role::Remote) {
         sendPaGainCalibrationAction(keep ? QStringLiteral("keep") : QStringLiteral("revert"));
-    } else if (paGainCalibrationMine()) {
+    } else if (m_paGainCalService) {
+        // Whoever started it, as Stop: the one who did may be gone, and
+        // nothing is keyed while the question waits.
         m_paGainCalService->answerKeep(keep);
     }
 }

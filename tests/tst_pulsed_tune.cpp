@@ -28,6 +28,8 @@
 #include <QSpinBox>
 #include <QTemporaryDir>
 
+#include "NumberBoxTesting.h"
+
 #include <cmath>
 #include <memory>
 #include <numbers>
@@ -38,6 +40,7 @@
 #include "core/PaGainCalibrationRun.h"
 #include "core/PaGainCalibrationService.h"
 #include "core/PaProfileManager.h"
+#include "core/PaTelemetryScaling.h"
 #include "core/RadioStatus.h"
 #include "core/safety/PulsedTuneSampleGate.h"
 #include "core/RadioConnection.h"
@@ -556,6 +559,43 @@ private slots:
         QTRY_VERIFY(!b.tx().tunePulsing());
     }
 
+    // A finished calibration waiting for "Keep or Revert?" has given the
+    // tune settings back: TUNE pulses, and the tune limits can be set.
+    void tunePulsesWhileTheCalibrationAsksToKeep()
+    {
+        Bench b(HPSDRModel::ANAN10);
+        b.tx().setPulsedTune(true);
+        PaGainCalibrationService* run = b.model.paGainCalibrationService();
+        PaGainCalibrationRun::Timings timings;
+        timings.pollMs = 5;
+        timings.capMs = 600000;
+        timings.pauseMs = 0;
+        run->setTimingsForTest(timings);
+        // A 10 W radio has one step a band, done in one reading.
+        QCOMPARE(run->start({Band::Band20m, Band::Band17m}), QString());
+        QVERIFY(!b.model.powerLimitUnavailableReason(true).isEmpty());
+        run->go();
+        pump();
+        QVERIFY(b.model.isTune() && !b.tx().tunePulsing());
+        quint16 raw = 0;
+        while (raw < 4095 && scaleFwdPowerWatts(HPSDRModel::ANAN10, raw) < 10.0) { ++raw; }
+        for (int i = 0; i < 6 && run->run().currentBand() == Band::Band20m; ++i) {
+            b.model.handlePaTelemetryForTest(raw, 0, 0, 0, 0, 0);
+            QTest::qWait(30);
+        }
+        QCOMPARE(run->run().currentBand(), Band::Band17m);
+        run->stop();
+        QCOMPARE(run->run().state(), PaGainCalibrationRun::State::AskKeep);
+        QTRY_VERIFY(!run->holdsTuneSettings());
+        QCOMPARE(b.model.powerLimitUnavailableReason(true), QString());
+        b.model.setTune(true);
+        QTRY_VERIFY(b.tx().tunePulsing());
+        b.model.setTune(false);
+        QTRY_VERIFY(!b.tx().tunePulsing());
+        QCOMPARE(run->run().state(), PaGainCalibrationRun::State::AskKeep);
+        run->answerKeep(false);
+    }
+
     void setupSaysWhetherThePulseFits()
     {
         Bench b;
@@ -586,6 +626,30 @@ private slots:
         b.tx().setPulsedTuneRate(5);
         QCOMPARE(r.rate->value(), 5);
         QVERIFY(r.info->text().endsWith(QStringLiteral("It fits.")));
+    }
+
+    void theWheelAndARefreshLeaveTheNumbersAlone()
+    {
+        Bench b;
+        b.tx().setPulsedTune(true);
+        PowerPage page(&b.model);
+        const Rows r(page);
+        QVERIFY(NumberBoxTesting::activate(page));
+        page.setFocus();
+        for (QSpinBox* box : r.numbers()) {
+            const int before = box->value();
+            QCOMPARE(box->focusPolicy(), Qt::StrongFocus);
+            NumberBoxTesting::wheelOver(box);
+            QCOMPARE(box->value(), before);
+        }
+        NumberBoxTesting::enter(r.on);
+        QTest::keyClicks(r.on, QStringLiteral("4"));
+        b.tx().setPulsedTuneRate(12);
+        QCOMPARE(r.rate->value(), 12);
+        QCOMPARE(r.on->cleanText(), QStringLiteral("4"));
+        QTest::keyClicks(r.on, QStringLiteral("0"));
+        QTest::keyClick(r.on, Qt::Key_Return);
+        QCOMPARE(b.tx().pulsedTuneOnPercent(), 40);
     }
 
     void aRemoteWindowSetsTheCores()

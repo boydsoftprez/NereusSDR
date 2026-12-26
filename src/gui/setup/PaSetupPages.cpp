@@ -11,6 +11,13 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-25 - PA gain calibration: the window at the radio can answer
+//                 "Keep or Revert?" for a remote starter, and opening the
+//                 page scrolls to a waiting question. Copy Bands copies
+//                 nothing when the active profile changed or a calibration
+//                 started meanwhile. The watt meter correction boxes ignore
+//                 the wheel until clicked and keep a number being typed.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - PA gain calibration: one Esc stops the run with a profile
 //                 rail open too. J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
@@ -270,6 +277,7 @@
 #include "core/PaCalProfile.h"
 #include "core/PaGainProfile.h"
 #include "core/PaGainCalibrationRun.h"
+#include "core/PaGainCalibrationService.h"
 #include "core/PaGainCalibrationStatus.h"
 #include "core/AntennaLabels.h"
 #include "core/accessories/AlexAntennaFacade.h"
@@ -285,6 +293,7 @@
 #include "gui/StyleConstants.h"
 #include "gui/setup/hardware/PaCalibrationGroup.h"
 #include "gui/widgets/MetricLabel.h"
+#include "gui/widgets/NumberBoxGuard.h"
 #include "models/Band.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
@@ -308,6 +317,8 @@
 #include <QLabel>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QScrollArea>
+#include <QShowEvent>
 #include <QSignalBlocker>
 #include <QTableWidget>
 #include <QString>
@@ -316,6 +327,7 @@
 #include <QTimer>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <cmath>
 
 namespace NereusSDR {
@@ -1543,8 +1555,7 @@ QList<Band> PaGainByBandPage::differingBands(const PaProfile& source, const PaPr
 void PaGainByBandPage::onCopyBands()
 {
     if (!m_paProfileManager || !m_profileCombo) { return; }
-    const PaProfile* active = m_paProfileManager->activeProfile();
-    if (!active) { return; }
+    if (!m_paProfileManager->activeProfile()) { return; }
     const QString activeName = m_paProfileManager->activeProfileName();
 
     // The sources are the profiles the list shows, less the active one.
@@ -1613,11 +1624,14 @@ void PaGainByBandPage::onCopyBands()
             }
             okButton->setEnabled(any);
         };
-        auto tickDiffering = [this, &checks, sourceCombo, active, updateOk]() {
+        // Both profiles looked up each time: the manager may replace its
+        // whole table while the dialog is open.
+        auto tickDiffering = [this, &checks, sourceCombo, activeName, updateOk]() {
             const PaProfile* source =
                 m_paProfileManager->profileByName(sourceCombo->currentText());
+            const PaProfile* target = m_paProfileManager->profileByName(activeName);
             const QList<Band> differing =
-                source ? differingBands(*source, *active) : QList<Band>{};
+                source && target ? differingBands(*source, *target) : QList<Band>{};
             for (int n = 0; n < kPaBandCount; ++n) {
                 checks[n]->setChecked(differing.contains(static_cast<Band>(n)));
             }
@@ -1640,10 +1654,24 @@ void PaGainByBandPage::onCopyBands()
         }
     }
 
-    // The dialog was modal: the radio may have gone on the air, or the
-    // active profile changed, meanwhile.
-    if (m_onAir) { return; }
-    active = m_paProfileManager->activeProfile();
+    // The dialog was modal: a calibration may have started, the radio gone
+    // on the air, or another profile become active, meanwhile.
+    QString refused;
+    if (model() && model()->paGainCalibrationStatus().isActive()) {
+        refused = tr("A PA gain calibration started while Copy Bands was open. "
+                     "Nothing was copied.");
+    } else if (m_onAir) {
+        refused = tr("The radio went on the air while Copy Bands was open. "
+                     "Nothing was copied.");
+    } else if (m_paProfileManager->activeProfileName() != activeName) {
+        refused = tr("The active profile changed while Copy Bands was open. "
+                     "Nothing was copied.");
+    }
+    if (!refused.isEmpty()) {
+        QMessageBox::information(this, tr("Copy Bands"), refused);
+        return;
+    }
+    const PaProfile* active = m_paProfileManager->activeProfile();
     const PaProfile* source = m_paProfileManager->profileByName(sourceName);
     if (!active || !source || sourceName == activeName || bands.isEmpty()) {
         return;
@@ -1771,7 +1799,8 @@ void PaGainByBandPage::buildCalibrationPanel()
 
     auto* intro = new QLabel(tr(
         "Keys TUNE on each ticked band into a dummy load, from low to high power: "
-        "each 10 W drive step first, then Max Power after a second Go. Each step is "
+        "each 10 W drive step first, then the radio's rated power, 100 W at most, after "
+        "a second Go. Each step is "
         "keyed again until it reads right. Results go into a new copy of the active "
         "PA profile."), m_calPanel);
     intro->setWordWrap(true);
@@ -1927,9 +1956,15 @@ QString PaGainByBandPage::calibrationLoadQuestion(const QVector<Band>& bands)
     // the same before its run, naming no port.
     const QString port = ports.isEmpty() ? QString()
                                          : tr(" (%1)").arg(ports.join(QStringLiteral("; ")));
+    double watts = 0.0;
+    for (const Band band : bands) {
+        watts = std::max(watts, PaGainCalibrationService::fullStepWatts(
+                                    radio ? radio->hardwareProfile().model : HPSDRModel::HERMES,
+                                    band));
+    }
     return tr("Is a 50 ohm dummy load connected to the correct antenna port%1?\n\n"
-              "The radio will transmit at full power on each ticked band. Without a "
-              "dummy load rated for that power the radio could be damaged.").arg(port);
+              "The radio will transmit at up to %2 W on each ticked band. Without a "
+              "dummy load rated for that power the radio could be damaged.").arg(port).arg(watts);
 }
 
 bool PaGainByBandPage::confirmCalibrationLoad(const QVector<Band>& bands)
@@ -1981,6 +2016,8 @@ void PaGainByBandPage::refreshCalUi()
     const bool mine = radio != nullptr && radio->paGainCalibrationMine();
     // This window at the radio may stop anyone's run.
     const bool mayStop = mine || (active && radio != nullptr && radio->ownsLocalDsp());
+    // And answer it too: the question waits for whoever is here.
+    const bool mayAnswer = mayStop;
     const QString blocked = active ? QString() : calibrationBlockedReason();
     const QString others = tr("Another device is running the PA gain calibration.");
     const bool prompt = state == CalState::AwaitSteps || state == CalState::AwaitFull;
@@ -2014,8 +2051,8 @@ void PaGainByBandPage::refreshCalUi()
     m_calWatchesEscape = watchEscape;
     m_calKeepButton->setVisible(askKeep);
     m_calRevertButton->setVisible(askKeep);
-    m_calKeepButton->setEnabled(mine);
-    m_calRevertButton->setEnabled(mine);
+    m_calKeepButton->setEnabled(mayAnswer);
+    m_calRevertButton->setEnabled(mayAnswer);
     const QString idleTip = tr("Press Start first.");
     for (QPushButton* button : {m_calGoButton, m_calSkipButton}) {
         button->setToolTip(prompt && mine ? QString()
@@ -2025,7 +2062,7 @@ void PaGainByBandPage::refreshCalUi()
                                                 : idleTip);
     }
     for (QPushButton* button : {m_calKeepButton, m_calRevertButton}) {
-        button->setToolTip(mine ? QString() : others);
+        button->setToolTip(mayAnswer ? QString() : others);
     }
     m_calStopButton->setToolTip(
         m_calStopButton->isEnabled() ? tr("Unkey and stop the calibration (Esc).")
@@ -2042,10 +2079,13 @@ void PaGainByBandPage::refreshCalUi()
             break;
         case CalState::AwaitSteps:
             text = tr("%1: drive steps. Press Go to key TUNE from 10 W up to the last step "
-                      "below Max Power, or Skip band to leave this band out.").arg(band);
+                      "below %2 W, or Skip band to leave this band out.")
+                       .arg(band)
+                       .arg(PaGainCalibrationService::fullStepWatts(
+                           radio->hardwareProfile().model, run.band));
             break;
         case CalState::AwaitFull:
-            text = tr("%1: full power. Press Go to key TUNE at %2 W, or Skip band to leave "
+            text = tr("%1: last step. Press Go to key TUNE at %2 W, or Skip band to leave "
                       "this band out; its PA gain values are written only after this step.")
                        .arg(band).arg(run.targetWatts);
             break;
@@ -2070,7 +2110,7 @@ void PaGainByBandPage::refreshCalUi()
     if (prompt && !reason.isEmpty()) {
         text = reason + QLatin1Char('\n') + text;
     }
-    if (active && !mine) {
+    if (active && !mine && !(askKeep && mayAnswer)) {
         // Its prompts are for the one who started it.
         text = askKeep && !reason.isEmpty() ? others + QLatin1Char('\n') + reason : others;
     } else if (active && !m_calMessage.isEmpty()) {
@@ -2079,7 +2119,7 @@ void PaGainByBandPage::refreshCalUi()
     m_calPromptLabel->setText(text);
 
     if (keying) {
-        const QString phase = state == CalState::FullKeying ? tr("full power") : tr("drive steps");
+        const QString phase = state == CalState::FullKeying ? tr("last step") : tr("drive steps");
         m_calProgressLabel->setText(
             tr("%1 | %2 | target %3 W | forward %4 W | SWR %5 | reading %6")
                 .arg(band, phase)
@@ -2147,6 +2187,23 @@ bool PaGainByBandPage::eventFilter(QObject* watched, QEvent* event)
         }
     }
     return SetupPage::eventFilter(watched, event);
+}
+
+void PaGainByBandPage::showEvent(QShowEvent* event)
+{
+    SetupPage::showEvent(event);
+    // A calibration waiting for its answer: the question is at the bottom of
+    // the page, below the table, so bring it into view once it is laid out.
+    QTimer::singleShot(0, this, [this] {
+        if (!m_calKeepButton || !m_calKeepButton->isVisible()) { return; }
+        for (QWidget* up = m_calPanel; up != nullptr; up = up->parentWidget()) {
+            if (auto* area = qobject_cast<QScrollArea*>(up)) {
+                area->ensureWidgetVisible(m_calPromptLabel);
+                area->ensureWidgetVisible(m_calKeepButton);
+                return;
+            }
+        }
+    });
 }
 
 void PaGainByBandPage::hideEvent(QHideEvent* event)
@@ -2414,6 +2471,7 @@ void PaWattMeterPage::buildBandCorrection(RadioModel* radio)
         spin->setSingleStep(PaBandCorrection::kStep);
         spin->setDecimals(PaBandCorrection::kDecimals);
         spin->setKeyboardTracking(false);
+        NumberBoxGuard::attach(spin);
         spin->setAccessibleName(tr("Watt meter correction, %1").arg(bandLabel(band)));
         const int row = i / kBandsPerRow;
         const int column = (i % kBandsPerRow) * 2;
@@ -2428,6 +2486,9 @@ void PaWattMeterPage::buildBandCorrection(RadioModel* radio)
             ctrl->setWattMeterCorrection(band, k);
             ctrl->save();
         });
+        // A number typed and left as it was: any refresh it held back.
+        connect(spin, &QDoubleSpinBox::editingFinished, this,
+                &PaWattMeterPage::refreshBandCorrection);
     }
     grid->setColumnStretch(kBandsPerRow * 2, 1);
     layout->addLayout(grid);
@@ -2467,8 +2528,10 @@ void PaWattMeterPage::refreshBandCorrection()
         QDoubleSpinBox* spin = m_correctionSpins[static_cast<std::size_t>(i)];
         const Band band = static_cast<Band>(i);
         const QSignalBlocker blocker(spin);
-        // An older Core corrects nothing.
-        spin->setValue(coreHasIt ? ctrl.wattMeterCorrection(band) : PaBandCorrection::kNone);
+        // An older Core corrects nothing. A number being typed stays.
+        if (!reason.isEmpty() || !NumberBoxGuard::isBeingTyped(spin)) {
+            spin->setValue(coreHasIt ? ctrl.wattMeterCorrection(band) : PaBandCorrection::kNone);
+        }
         spin->setEnabled(reason.isEmpty());
         // The band's name dims with its box, as the rows above do.
         m_correctionLabels[static_cast<std::size_t>(i)]->setEnabled(reason.isEmpty());

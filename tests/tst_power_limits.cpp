@@ -28,6 +28,8 @@
 #include <QSpinBox>
 #include <QTemporaryDir>
 
+#include "NumberBoxTesting.h"
+
 #include <memory>
 
 #include "OperatorWording.h"
@@ -342,6 +344,50 @@ private slots:
         QCOMPARE(rf40->text(), QStringLiteral("Off"));
     }
 
+    // Scrolling the page with the pointer over a box moves no limit.
+    void theWheelLeavesALimitAloneUntilItsBoxIsPicked()
+    {
+        Bench b;
+        PowerPage page(&b.model);
+        auto* rf = page.findChild<QSpinBox*>(QStringLiteral("rfPowerLimit_40m"));
+        rf->setValue(35);
+        QVERIFY(NumberBoxTesting::activate(page));
+        page.setFocus();
+        QVERIFY(!rf->hasFocus());
+        QCOMPARE(rf->focusPolicy(), Qt::StrongFocus);   // the wheel does not pick it
+        NumberBoxTesting::wheelOver(rf);
+        QCOMPARE(rf->value(), 35);
+        QCOMPARE(b.tx().limitPowerForBand(Band::Band40m), 35);
+        rf->setFocus();
+        QVERIFY(rf->hasFocus());
+        NumberBoxTesting::wheelOver(rf);
+        QCOMPARE(rf->value(), 36);
+    }
+
+    // The page refreshes when another band's limit moves; a number half
+    // typed stays, and the refreshed one shows if it is not entered.
+    void aLimitBeingTypedSurvivesARefresh()
+    {
+        Bench b;
+        PowerPage page(&b.model);
+        auto* rf = page.findChild<QSpinBox*>(QStringLiteral("rfPowerLimit_40m"));
+        auto* other = page.findChild<QSpinBox*>(QStringLiteral("rfPowerLimit_20m"));
+        rf->setValue(80);
+        QVERIFY(NumberBoxTesting::activate(page));
+        NumberBoxTesting::enter(rf);
+        QVERIFY(rf->hasFocus());
+        QTest::keyClicks(rf, QStringLiteral("3"));
+        QCOMPARE(b.model.requestPowerLimit(false, Band::Band20m, 60), QString());
+        QCOMPARE(other->value(), 60);
+        QCOMPARE(rf->cleanText(), QStringLiteral("3"));
+        QTest::keyClicks(rf, QStringLiteral("5"));
+        QTest::keyClick(rf, Qt::Key_Return);
+        QCOMPARE(b.tx().limitPowerForBand(Band::Band40m), 35);
+        // Entered, so the box follows the station again.
+        QCOMPARE(b.model.requestPowerLimit(false, Band::Band40m, 70), QString());
+        QCOMPARE(rf->value(), 70);
+    }
+
     void theHermesLiteShowsItsDecibels()
     {
         Bench b(HPSDRModel::HERMESLITE);
@@ -376,12 +422,42 @@ private slots:
         QCOMPARE(s.core.model.requestPowerLimit(true, Band::Band40m, 20), QString());
         auto* tune40 = page.findChild<QSpinBox*>(QStringLiteral("tuneLimit_40m"));
         QTRY_COMPARE(tune40->value(), 20);
+        // A receive-only Core, which cannot transmit, takes both from a peer
+        // it offers its transmit settings.
+        QVERIFY(s.core.model.receiveOnlyStationPolicy());
+        QVERIFY(s.client->requestTunePowerForTxBand(33).sent);
+        QTRY_COMPARE(s.core.tx().tunePowerForBand(Band::Band20m), 33);
         // A value the Core does not take is told, and changes nothing.
         QSignalSpy refused(&s.window, &RadioModel::powerLimitRefused);
         QCOMPARE(s.window.requestPowerLimit(true, Band::Band40m, 150), QString());
         QTRY_COMPARE(refused.count(), 1);
         QVERIFY(OperatorWording::isPlain(refused.first().first().toString()));
         QCOMPARE(s.core.tx().limitTunePowerForBand(Band::Band40m), 20);
+    }
+
+    // Raising a limit, taking it away, or raising the tune power lets the
+    // radio send more, so a session without transmit permission is refused.
+    void aSessionWithoutTransmitMayNotChangeThePower()
+    {
+        Session s(m_securityDir.path(), this);
+        s.core.model.setReceiveOnlyStationPolicy(false);
+        QCOMPARE(s.core.model.requestPowerLimit(false, Band::Band20m, 30), QString());
+        s.core.tx().setTunePowerForBand(Band::Band20m, 10);
+        QVERIFY(s.connect());
+        QVERIFY(!s.client->capabilities().txPermitted);
+        QTRY_COMPARE(s.window.powerLimitUnavailableReason(false), QString());
+        QSignalSpy refused(&s.window, &RadioModel::powerLimitRefused);
+        QCOMPARE(s.window.requestPowerLimit(false, Band::Band20m, 100), QString());
+        QTRY_COMPARE(refused.count(), 1);
+        QVERIFY(OperatorWording::isPlain(refused.first().first().toString()));
+        QCOMPARE(s.core.tx().limitPowerForBand(Band::Band20m), 30);
+
+        // Answered in order, so once the second limit is refused the tune
+        // power before it has been too.
+        QVERIFY(s.client->requestTunePowerForTxBand(90).sent);
+        QCOMPARE(s.window.requestPowerLimit(true, Band::Band20m, 50), QString());
+        QTRY_COMPARE(refused.count(), 2);
+        QCOMPARE(s.core.tx().tunePowerForBand(Band::Band20m), 10);
     }
 
     void anOlderCoreLeavesThemDisabledWithTheReason()

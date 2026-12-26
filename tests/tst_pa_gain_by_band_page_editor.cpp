@@ -38,9 +38,12 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QDialog>
 #include <QLabel>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QSignalSpy>
+#include <QTimer>
 
 #include "core/AppSettings.h"
 #include "core/PaProfile.h"
@@ -122,6 +125,7 @@ private slots:
     void on_air_follows_the_transmitting_band_through_a_band_change();
     void copy_bands_merges_two_calibration_profiles();
     void copy_bands_cancel_and_self_change_nothing();
+    void copy_bands_copies_nothing_once_the_profile_changed();
 };
 
 // ---------------------------------------------------------------------------
@@ -829,6 +833,53 @@ void TstPaGainByBandPageEditor::copy_bands_cancel_and_self_change_nothing()
     page.copyBandsButtonForTest()->click();
 
     QVERIFY(PaGainByBandPage::differingBands(*mgr->activeProfile(), before).isEmpty());
+}
+
+// The manager loads its whole table again while the dialog is open (a
+// connect does), and another profile becomes active. The dialog still works,
+// and its Copy changes nothing and says why.
+void TstPaGainByBandPageEditor::copy_bands_copies_nothing_once_the_profile_changed()
+{
+    RadioModel model;
+    primeModelWithProfiles(model);
+    PaProfileManager* mgr = model.paProfileManager();
+    makeBaseActive(mgr);
+    saveCalibrationCopy(mgr, QStringLiteral("Cal17"), Band::Band17m, 47.1f, -0.4f);
+    saveCalibrationCopy(mgr, QStringLiteral("Cal40"), Band::Band40m, 46.2f, 0.6f);
+    PaGainByBandPage page(&model);
+    const PaProfile base = *mgr->profileByName(QStringLiteral("Base"));
+    const PaProfile cal40 = *mgr->profileByName(QStringLiteral("Cal40"));
+
+    bool copied = false;
+    QTimer::singleShot(0, &page, [&] {
+        auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+        QVERIFY(dialog);
+        mgr->load(HPSDRModel::ANAN8000D);
+        QVERIFY(mgr->setActiveProfile(QStringLiteral("Cal40")));
+        auto* source = dialog->findChild<QComboBox*>();
+        QVERIFY(source);
+        source->setCurrentText(QStringLiteral("Cal40"));
+        source->setCurrentText(QStringLiteral("Cal17"));
+        copied = true;
+        dialog->accept();
+    });
+    QString told;
+    QTimer answer;
+    connect(&answer, &QTimer::timeout, &page, [&] {
+        if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+            told = box->text();
+            box->accept();
+        }
+    });
+    answer.start(5);
+    page.copyBandsButtonForTest()->click();
+    QVERIFY(copied);
+    QCOMPARE(told, QStringLiteral("The active profile changed while Copy Bands was open. "
+                                  "Nothing was copied."));
+    QVERIFY(PaGainByBandPage::differingBands(*mgr->profileByName(QStringLiteral("Base")), base)
+                .isEmpty());
+    QVERIFY(PaGainByBandPage::differingBands(*mgr->profileByName(QStringLiteral("Cal40")), cal40)
+                .isEmpty());
 }
 
 QTEST_MAIN(TstPaGainByBandPageEditor)

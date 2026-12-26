@@ -201,6 +201,9 @@ private slots:
     void panel_open_on_anvelina_disabled_on_hl2();
     void the_question_names_the_antenna_ports();
     void another_devices_run_is_shown_but_not_answered();
+    void another_devices_question_is_answered_here();
+    void opening_the_page_shows_the_question();
+    void the_words_name_the_watts_of_every_radio();
     void use_max_boxes_sit_under_their_heading();
     void pa_pages_fit_the_smallest_window();
     void captures();
@@ -289,7 +292,7 @@ void TstPaGainByBandPageAutoCal::full_power_prompt_names_the_power()
     QVERIFY(waitState(b.run(), State::AwaitFull));
     QCOMPARE(b.page->calSkipButtonForTest()->text(), QStringLiteral("Skip band"));
     QVERIFY(b.page->calPromptLabelForTest()->text().startsWith(
-        QStringLiteral("20m: full power. Press Go to key TUNE at 100 W")));
+        QStringLiteral("20m: last step. Press Go to key TUNE at 100 W")));
     QVERIFY(b.page->calGoButtonForTest()->isEnabled());
 }
 
@@ -571,6 +574,71 @@ void TstPaGainByBandPageAutoCal::another_devices_run_is_shown_but_not_answered()
     QVERIFY(b.page->calStopButtonForTest()->isEnabled());
     b.page->calStopButtonForTest()->click();
     QVERIFY(!b.run().isActive());
+}
+
+// Its operator may be gone, so the question is answered at the radio too.
+void TstPaGainByBandPageAutoCal::another_devices_question_is_answered_here()
+{
+    Bench b;
+    b.host.trueGain[int(Band::Band20m)] = 48.0;
+    KeyerIdentity phone;
+    phone.deviceId = QByteArrayLiteral("some-device");
+    phone.source = PttMode::Manual;
+    PaGainCalibrationService* service = b.model.paGainCalibrationService();
+    QCOMPARE(service->startFor(phone, {Band::Band20m, Band::Band17m}), QString());
+    service->go();
+    QVERIFY(waitState(b.run(), State::AwaitFull));
+    service->go();
+    QVERIFY(waitState(b.run(), State::AwaitSteps));
+    service->stop();
+    QCOMPARE(b.run().state(), State::AskKeep);
+    QVERIFY(!b.model.paGainCalibrationMine());
+    QVERIFY2(b.page->calPromptLabelForTest()->text().contains(
+                 QStringLiteral("Keep the calibration profile active")),
+             qPrintable(b.page->calPromptLabelForTest()->text()));
+    QVERIFY(b.page->calKeepButtonForTest()->isEnabled());
+    QVERIFY(b.page->calRevertButtonForTest()->isEnabled());
+    b.page->calKeepButtonForTest()->click();
+    QCOMPARE(b.run().state(), State::Done);
+    QCOMPARE(*b.host.outcome, PaGainCalibrationHost::CopyOutcome::Keep);
+}
+
+// The question sits below the table; opening PA Gain scrolls to it.
+void TstPaGainByBandPageAutoCal::opening_the_page_shows_the_question()
+{
+    DialogBench b;
+    b.runOneBand();
+    b.dialog->selectPage(QStringLiteral("Hardware Config"));
+    for (QScrollArea* area : b.page()->findChildren<QScrollArea*>()) {
+        area->verticalScrollBar()->setValue(0);
+    }
+    b.dialog->hide();
+    b.dialog->selectPage(QStringLiteral("PA Gain"));
+    b.dialog->show();
+    QPushButton* const keep = b.page()->calKeepButtonForTest();
+    QTRY_VERIFY(keep->isVisible());
+    QTRY_VERIFY(!keep->visibleRegion().isEmpty());
+}
+
+// The run stops at 100 W on a 200 W radio, and at a 10 W radio's rating.
+void TstPaGainByBandPageAutoCal::the_words_name_the_watts_of_every_radio()
+{
+    const auto asked = [](HPSDRModel radio, Band band) {
+        RadioModel model;
+        model.setHpsdrModelForTest(radio);
+        primeModelWithProfiles(model);
+        PaGainByBandPage page(&model);
+        return page.calibrationLoadQuestionForTest({band});
+    };
+    QVERIFY(asked(HPSDRModel::ANAN8000D, Band::Band20m).contains(QStringLiteral("up to 100 W")));
+    QVERIFY(asked(HPSDRModel::ANVELINAPRO3, Band::Band6m).contains(QStringLiteral("up to 75 W")));
+    QVERIFY(asked(HPSDRModel::ANAN10, Band::Band20m).contains(QStringLiteral("up to 10 W")));
+
+    Bench b;
+    b.model.setHpsdrModelForTest(HPSDRModel::ANAN8000D);
+    b.startOn({Band::Band20m});
+    const QString prompt = b.page->calPromptLabelForTest()->text();
+    QVERIFY2(prompt.contains(QStringLiteral("the last step below 100 W")), qPrintable(prompt));
 }
 
 void TstPaGainByBandPageAutoCal::use_max_boxes_sit_under_their_heading()

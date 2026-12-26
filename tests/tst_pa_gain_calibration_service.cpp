@@ -146,23 +146,19 @@ QString expectedCopy(const QString& source)
         .arg(QDate::currentDate().toString(QStringLiteral("yyyy-MM-dd")), source);
 }
 
-// Finishes 20 m in one reading: with a Max Power of 10 W the band has only
-// its full-power step, and the meter reads 10 W. 17 m stays to do, so a stop
-// has something to keep or revert.
+// Finishes 20 m in one reading: on a 10 W radio (Fixture f(ANAN10)) the band
+// has only its last step, and the meter reads 10 W. 17 m stays to do, so a
+// stop has something to keep or revert. (This used to set the profile's Max W
+// to 10, which no longer moves the run: the radio's own rating does.)
 void finishTwentyMeters(Fixture& f, PaGainCalibrationService* s)
 {
-    PaProfileManager* bank = f.bank();
-    PaProfile source = *bank->activeProfile();
-    source.setMaxPower(Band::Band20m, 10.0f);
-    QVERIFY(bank->saveProfile(bank->activeProfileName(), source));
-
     QCOMPARE(s->start({Band::Band20m, Band::Band17m}), QString());
     QCOMPARE(s->run().state(), State::AwaitFull);
     s->go();
     pump();
     QVERIFY(f.model.isTune());
     quint16 raw = 0;
-    while (raw < 4095 && scaleFwdPowerWatts(HPSDRModel::ANVELINAPRO3, raw) < 10.0) {
+    while (raw < 4095 && scaleFwdPowerWatts(HPSDRModel::ANAN10, raw) < 10.0) {
         ++raw;
     }
     for (int i = 0; i < 6 && s->run().currentBand() == Band::Band20m; ++i) {
@@ -393,7 +389,7 @@ private slots:
 
     void declineToKeepRestoresTheSourceUnchanged()
     {
-        Fixture f;
+        Fixture f(HPSDRModel::ANAN10);
         const QString source = f.bank()->activeProfileName();
         PaGainCalibrationService* s = f.service();
         finishTwentyMeters(f, s);
@@ -404,6 +400,9 @@ private slots:
         s->stop();
         pump();
         QCOMPARE(s->run().state(), State::AskKeep);
+        // Only the question is left: the tune settings are the operator's.
+        QVERIFY(!s->holdsTuneSettings());
+        QCOMPARE(f.model.powerLimitUnavailableReason(true), QString());
         s->answerKeep(false);
         QCOMPARE(f.bank()->activeProfileName(), source);
         QVERIFY(f.bank()->profileNames().contains(copy));
@@ -505,7 +504,7 @@ private slots:
     // still has its radio: the next connect drives with the source profile.
     void disconnectAfterAFinishedBandRevertsToTheSource()
     {
-        Fixture f;
+        Fixture f(HPSDRModel::ANAN10);
         const QString source = f.bank()->activeProfileName();
         PaGainCalibrationService* s = f.service();
         finishTwentyMeters(f, s);
@@ -513,7 +512,7 @@ private slots:
         f.model.disconnectFromRadio();
         QCOMPARE(s->run().state(), State::Done);
         f.bank()->setMacAddress(QStringLiteral("AABBCCDDEEFF"));
-        f.bank()->load(HPSDRModel::ANVELINAPRO3);
+        f.bank()->load(HPSDRModel::ANAN10);
         QCOMPARE(f.bank()->activeProfileName(), source);
         QVERIFY(f.bank()->profileNames().contains(expectedCopy(source)));
     }
@@ -693,6 +692,28 @@ private slots:
         s->stop();
     }
 
+    // The profile's Max W, grayed while its box is clear, does not move the
+    // run: a low one would leave the band's higher steps uncalibrated.
+    void theProfilesMaxWattsDoesNotMoveTheRun()
+    {
+        Fixture f;
+        PaProfile source = *f.bank()->activeProfile();
+        source.setMaxPower(Band::Band20m, 30.0f);
+        QVERIFY(f.bank()->saveProfile(f.bank()->activeProfileName(), source));
+        PaGainCalibrationService* s = f.service();
+        QCOMPARE(s->start({Band::Band20m}), QString());
+        QCOMPARE(s->run().state(), State::AwaitSteps);
+        s->go();
+        pump();
+        // The tune power stays at the last step's.
+        QCOMPARE(f.model.transmitModel().tunePowerForBand(Band::Band20m), 100);
+        s->stop();
+        // The words on the page say the same watts, for every radio.
+        QCOMPARE(PaGainCalibrationService::fullStepWatts(HPSDRModel::ANAN8000D, Band::Band20m), 100.0);
+        QCOMPARE(PaGainCalibrationService::fullStepWatts(HPSDRModel::ANAN10, Band::Band20m), 10.0);
+        QCOMPARE(PaGainCalibrationService::fullStepWatts(HPSDRModel::ANVELINAPRO3, Band::Band6m), 75.0);
+    }
+
     // Every band is calibrated where the operator's region may transmit.
     void calibrationFrequencyFollowsTheRegion()
     {
@@ -751,7 +772,7 @@ private slots:
     {
         QFETCH(bool, moveSlice);
         QFETCH(bool, bandFinished);
-        Fixture f;
+        Fixture f(bandFinished ? HPSDRModel::ANAN10 : HPSDRModel::ANVELINAPRO3);
         TransmitModel& tx = f.model.transmitModel();
         SliceModel* slice = f.slice();
         const double before = slice->frequency();
