@@ -8834,6 +8834,8 @@ nereus_add_test(tst_legacy_iq_tap_is_stream_zero)
 
 # 2026-12-25: a held main thread collects a bounded number of posted events.
 nereus_add_test(tst_event_backlog)
+# 2026-12-26: a handler that blocks the loop is a hold-up under every dispatcher.
+nereus_add_test(tst_held_loop_watch CORE_ONLY)
 nereus_add_test(tst_radio_status_backlog)
 target_compile_definitions(tst_radio_status_backlog PRIVATE NEREUS_BUILD_TESTS)
 nereus_add_test(tst_radio_ptt_stall)

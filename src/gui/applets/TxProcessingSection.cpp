@@ -1,6 +1,7 @@
 #include "TxProcessingSection.h"
 
 #include "gui/StyleConstants.h"
+#include "gui/hotkeys/TransmitButtonGuard.h"
 
 #include <QHBoxLayout>
 #include <QLabel>
@@ -22,6 +23,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - A click made while the window was held up does not key
+//                 (TransmitButtonGuard). J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-10-25 - The row's parts (SectionParts), which a container copy
 //                 hides and orders from its entry config. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -130,6 +134,7 @@ void TxProcessingSection::buildUI(int rowSpacing)
         // delay live inside TwoToneController::setActive (Phase I.3) so the
         // button itself just dispatches setActive(checked).
         m_twoToneBtn = new QPushButton(QStringLiteral("2-Tone"), this);
+        TransmitButtonGuard::mark(m_twoToneBtn, QStringLiteral("tx.twotone"));
         m_twoToneBtn->setCheckable(true);
         m_twoToneBtn->setFixedHeight(22);
         m_twoToneBtn->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);

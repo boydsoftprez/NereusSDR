@@ -1113,6 +1113,7 @@ set(CORE_SOURCES
     src/core/RadioLinkStats.cpp
     src/core/TciProtocol.cpp
     src/core/EventBacklog.cpp
+    src/core/HeldLoopWatch.cpp
     src/core/ProgramStopWatch.cpp
     src/core/TciSendQueue.cpp
     src/core/TciVfoCoalescer.cpp
@@ -2067,7 +2068,7 @@ set(GUI_SOURCES
     src/gui/SpectrumIntelPresent.cpp
     src/gui/WaterfallImpulseBlanker.cpp
     src/gui/WheelStepAccumulator.cpp
-    src/gui/hotkeys/HeldLoopWatch.cpp
+    src/gui/hotkeys/TransmitButtonGuard.cpp
     src/gui/hotkeys/HotKeyDispatcher.cpp
     src/gui/hotkeys/KeyboardRouter.cpp
     src/gui/hotkeys/MainWindowHotKeyTargets.cpp

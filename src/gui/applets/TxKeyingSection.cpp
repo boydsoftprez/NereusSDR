@@ -1,6 +1,7 @@
 #include "TxKeyingSection.h"
 
 #include "gui/StyleConstants.h"
+#include "gui/hotkeys/TransmitButtonGuard.h"
 
 #include <QHBoxLayout>
 #include <QLabel>
@@ -24,6 +25,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - A click made while the window was held up does not key
+//                 (TransmitButtonGuard). J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-12-25 - AMP, beside TUNE: the output pins ticked for an amplifier
 //                 (RadioModel::requestOutputAmp). J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
@@ -133,6 +137,7 @@ const QString btnStyle = Style::buttonBaseStyle()
 const QString redChecked = Style::redCheckedStyle();
 
 m_tuneBtn = new QPushButton(QStringLiteral("TUNE"), this);
+TransmitButtonGuard::mark(m_tuneBtn, QStringLiteral("tx.tune"));
 m_tuneBtn->setCheckable(true);
 m_tuneBtn->setFixedHeight(22);
 m_tuneBtn->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
@@ -160,6 +165,7 @@ m_ampBtn->setAccessibleName(QStringLiteral("Amplifier pins"));
 row->addWidget(m_ampBtn, 4);
 
 m_moxBtn = new QPushButton(QStringLiteral("MOX"), this);
+TransmitButtonGuard::mark(m_moxBtn, QStringLiteral("tx.mox"));
 m_moxBtn->setCheckable(true);
 m_moxBtn->setFixedHeight(22);
 m_moxBtn->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);

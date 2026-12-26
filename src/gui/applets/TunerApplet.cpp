@@ -14,6 +14,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - A click made while the window was held up does not key
+//                 (TransmitButtonGuard). J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-04-18  Ported/adapted in C++20/Qt6 for NereusSDR by
 //                 J.J. Boyd (KG4VCF), with AI-assisted transformation
 //                 via Anthropic Claude Code.
@@ -90,6 +93,7 @@
 #include "TunerApplet.h"
 #include "core/AppSettings.h"
 #include "core/MoxController.h"
+#include "gui/hotkeys/TransmitButtonGuard.h"
 #include "gui/RelayBar.h"
 #include "gui/applets/AccessoryReadouts.h"
 #include "gui/instruments/BarInstrument.h"
@@ -260,6 +264,7 @@ void TunerApplet::buildUI()
     // TUNE button -- non-toggle; shows "TUNING..." in red while active.
     // From AetherSDR src/gui/TunerApplet.cpp:buildUI() m_tuneBtn [@0cd4559]
     m_tuneBtn = new QPushButton(QStringLiteral("TUNE"), this);
+    TransmitButtonGuard::mark(m_tuneBtn, QStringLiteral("tuner.tune"));
     m_tuneBtn->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Expanding);
     m_tuneBtn->setStyleSheet(QStringLiteral(
         "QPushButton { background: #1a3a5a; border: 1px solid #205070; "

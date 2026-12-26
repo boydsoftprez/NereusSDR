@@ -26,6 +26,7 @@
 #include "gui/NereusGuiExport.h"
 #include "gui/hotkeys/HotKeyStateFeed.h"
 #include "gui/hotkeys/HotKeyTargets.h"
+#include "gui/meters/OtherButtonItem.h"
 
 #include <QElapsedTimer>
 #include <QList>
@@ -101,6 +102,9 @@ public:
     // reason until `window` has the slots.
     static QString bandStackReason(const QObject* window, const QString& id);
     static bool runBandStack(QObject* window, const QString& id);
+    // The hot key action a container's MOX, TUNE or 2TONE button is. Empty for
+    // the others.
+    static QString transmitActionOf(OtherButtonItem::ButtonId button);
 
 private:
     VfoWidget* flagOf(const SliceModel* slice) const;

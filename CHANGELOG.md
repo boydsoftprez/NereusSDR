@@ -310,10 +310,12 @@ the time of writing nobody had tried them on the equipment they are meant for:
   program or the computer stops or sleeps, a press that is already over no
   longer keys the radio. This goes for the radio's own PTT, a
   foot switch on a serial port, MIDI and USB controller buttons and pedals,
-  deck keys, a front panel, the space bar and the transmit hot keys. If you are
-  still holding it, it keys, and letting go always unkeys at once. A **MOX**,
+  deck keys, a front panel, the space bar and the transmit hot keys, and for
+  **MOX** or **TUNE** pressed on another device while the Core was held up. If you
+  are still holding it, it keys, and letting go always unkeys at once. A **MOX**,
   **TUNE**, **2-TONE** or **VOX** key pressed during the freeze can turn
-  transmit off but never on. A key, PTT or front panel press from during the
+  transmit off but never on, and so can a click on a button in the window that
+  transmits. A click, key, PTT or front panel press from during the
   freeze still ends a PA gain calibration. **VOX** does not key on sound from during the
   freeze. CAT and TCI programs work as before. After a long pause, the
   waterfall jumps over the missed time instead of replaying it.
