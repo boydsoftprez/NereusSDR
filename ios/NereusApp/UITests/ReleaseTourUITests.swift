@@ -470,9 +470,18 @@ final class ReleaseTourUITests: XCTestCase {
     private func show(_ element: XCUIElement, _ app: XCUIApplication, _ name: String, up: Bool = false) {
         let window = app.windows.firstMatch.frame
         // The iPad's Setup page and applet column, and an iPhone's TX panel
-        // over the band, scroll by themselves.
-        let area = ["setupSplitPage", "appletColumn", "txPanelDrawer"].map { item(app, $0) }
-            .first { $0.exists && $0.isHittable }?.frame ?? window
+        // over the band, scroll by themselves. Each look for one takes
+        // seconds on a busy runner, so only a drag asks, and once.
+        var foundArea: CGRect?
+        func area() -> CGRect {
+            if let foundArea {
+                return foundArea
+            }
+            let ids = pad ? ["setupSplitPage", "appletColumn"] : ["txPanelDrawer"]
+            let frame = ids.map { item(app, $0) }.first { $0.exists && $0.isHittable }?.frame ?? window
+            foundArea = frame
+            return frame
+        }
         let low = window.minY + window.height * 0.72
         let high = window.minY + window.height * 0.22
         // Down the page from its middle, clear of the title bar.
@@ -491,7 +500,7 @@ final class ReleaseTourUITests: XCTestCase {
         }
         func drag(from: CGFloat, to: CGFloat, fling: Bool = false) {
             let origin = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
-            let x = area.minX - window.minX + 5
+            let x = area().minX - window.minX + 5
             origin.withOffset(CGVector(dx: x, dy: from - window.minY))
                 .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: x, dy: to - window.minY)),
                        withVelocity: .fast, thenHoldForDuration: fling ? 0 : 0.1)
