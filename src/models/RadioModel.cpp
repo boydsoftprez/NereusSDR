@@ -3106,6 +3106,12 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     // held behind another's filter. Recompute at once rather than at the
     // next slice or band change.
     connect(&m_ocMatrix, &OcMatrix::changed, this, &RadioModel::syncOutputAmp);
+    // A table read again during a hold can bring a new amp tick.
+    connect(&m_ocMatrix, &OcMatrix::changed, this, [this]() {
+        if (m_ocMatrix.ampHeldOff()) {
+            m_anvelinaDxOutputs.setHeld(true, m_ocMatrix.dxAmpBits());
+        }
+    });
     connect(&m_pennyLaneController, &PennyLaneController::extCtrlEnabledChanged,
             this, &RadioModel::syncOutputPinsOff);
     connect(this, &RadioModel::infoChanged, this, &RadioModel::syncOutputAmp);
@@ -8904,7 +8910,7 @@ void RadioModel::syncOutputAmp()
 void RadioModel::holdAmpPins(bool held)
 {
     // The hand switches first: AMP and the pages follow the matrix.
-    m_anvelinaDxOutputs.setHeld(held);
+    m_anvelinaDxOutputs.setHeld(held, m_ocMatrix.dxAmpBits());
     m_ocMatrix.setAmpHeldOff(held);
 }
 

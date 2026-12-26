@@ -45,6 +45,7 @@
 #include "core/MoxController.h"
 #include "core/OcMatrix.h"
 #include "core/PaProfileManager.h"
+#include "core/StepAttenuatorController.h"
 #include "core/TxChannel.h"
 #include "core/accessories/AlexAntennaFacade.h"
 #include "core/accessories/PennyLaneController.h"
@@ -1011,6 +1012,65 @@ private slots:
                 QTRY_COMPARE(w->isEnabled(), !followsBand);
                 QVERIFY(w->toolTip() != kTicksHeld);
             }
+        }
+    }
+
+    // An output on by hand with an amp tick is off at the radio meanwhile.
+    // Its box keeps the choice, and the page says why, here and in a remote
+    // window. Without such an output the page says nothing more.
+    void thePageSaysWhenACalibrationHoldsAHandSwitchedOutputOff()
+    {
+        const auto noteOf = [](OcOutputsTab* tab) {
+            for (QLabel* label : tab->findChildren<QLabel*>()) {
+                if (label->text() == kTicksHeld) { return !label->isHidden(); }
+            }
+            return false;
+        };
+        for (const bool ticked : {true, false}) {
+            StepAttenuatorController att;   // a Core with it takes the DX outputs
+            Session s(m_securityDir.path(), this, /*coreUsesProcessSettings=*/true);
+            s.core.model.setStepAttController(&att);
+            s.core.loadPaProfiles();
+            OcMatrix& oc = s.core.model.ocMatrixMutable();
+            oc.setDxFollowsBand(false);
+            for (const int out : {0, 1, 2, 3}) {
+                for (const bool tx : {false, true}) {
+                    oc.setAmpPin(OcMatrix::PinGroup::Hf, OcMatrix::kPinCount + out, tx,
+                                 ticked && out == 0);
+                }
+            }
+            AnvelinaDxOutputs& dx = s.core.model.anvelinaDxOutputsMutable();
+            dx.setAll(false);
+            dx.setOutputOn(7, true);
+            dx.setOutputOn(8, true);
+            QVERIFY(s.connectWithTransmit());
+            s.window.alexAntennaFacade()->setWindowAvailability(true, {});
+            HardwarePage here(&s.core.model);
+            here.onCurrentRadioChanged(anvelina());
+            HardwarePage there(&s.window);
+            auto* hereTab = here.findChild<OcOutputsTab*>();
+            auto* thereTab = there.findChild<OcOutputsTab*>();
+            // The window's own copies, as its reload timer reads them.
+            s.window.ocMatrixMutable().setMacAddress(kMac);
+            s.window.ocMatrixMutable().load();
+            s.window.anvelinaDxOutputsMutable().setMacAddress(kMac);
+            s.window.anvelinaDxOutputsMutable().load();
+            s.window.setConnectionStateForTest(ConnectionState::Connected);
+            QTRY_VERIFY2(thereTab->dxCheckboxForTest(7)->isEnabled(),
+                         qPrintable(thereTab->dxCheckboxForTest(7)->toolTip()));
+            QTRY_VERIFY(thereTab->dxCheckboxForTest(7)->isChecked());
+            QVERIFY(!noteOf(hereTab) && !noteOf(thereTab));
+            QCOMPARE(int(dx.wireByte()), 0x06);
+            QCOMPARE(s.core.model.requestStartPaGainCalibration({Band::Band40m}), QString());
+            QCOMPARE(int(dx.wireByte()), ticked ? 0x04 : 0x06);
+            QTRY_VERIFY(!thereTab->dxCheckboxForTest(7)->isEnabled());
+            for (OcOutputsTab* tab : {hereTab, thereTab}) {
+                QVERIFY(tab->dxCheckboxForTest(7)->isChecked());
+                QTRY_COMPARE(noteOf(tab), ticked);
+            }
+            s.core.model.requestPaGainCalibrationStop();
+            QTRY_COMPARE(int(dx.wireByte()), 0x06);
+            for (OcOutputsTab* tab : {hereTab, thereTab}) { QTRY_VERIFY(!noteOf(tab)); }
         }
     }
 

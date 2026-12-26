@@ -64,6 +64,7 @@
 #include <utility>
 
 #include "gui/AmpViewChart.h"
+#include "gui/ComboStyle.h"
 #include "gui/SpinBoxStyle.h"
 #include "gui/SpectrumOverlayPanel.h"
 #include "gui/StyleConstants.h"
@@ -590,6 +591,31 @@ private slots:
         // Translating a translated sheet changes nothing.
         const QString once = WorkspacePreview::lookQss(setup);
         QCOMPARE(WorkspacePreview::lookQss(once), once);
+    }
+
+    // Its arrow too, where the sheet draws the app's own (the transmit
+    // panel's profile list), at the same size and place.
+    void disabledDropDownArrowIsGrey()
+    {
+        WorkspaceApp look;
+        QWidget host;
+        host.resize(300, 60);
+        auto* combo = new QComboBox(&host);   // empty, so only the arrow is drawn on it
+        applyComboStyle(combo);
+        combo->setGeometry(10, 10, 200, combo->height());
+        WorkspacePreview::themeSubtree(&host);
+        const QRect arrow(combo->width() - 18, 4, 14, combo->height() - 8);
+        const auto shown = [&] { return combo->grab(arrow).toImage(); };
+        const QImage live = shown();
+        QVERIFY(brightest(live) > 150);
+        combo->setEnabled(false);
+        const int gray = qGray(QColor(QString::fromLatin1(Workspace::kDisabledText)).rgb());
+        QVERIFY(brightest(shown()) <= gray + 1);
+        QVERIFY(brightest(shown()) > gray / 2);
+        combo->setEnabled(true);
+        QVERIFY(shown() == live);
+        const QString once = combo->styleSheet();
+        QCOMPARE(WorkspacePreview::lookQss(once, combo), once);
     }
 
     // So are a check box, a round choice, a number box with its arrows and a
