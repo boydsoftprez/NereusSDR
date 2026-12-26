@@ -202,6 +202,11 @@ and its local volume if MON is silent. With **PHONES** selected, no open
 headphone device means no audible monitor. Turn MON off after the check to
 avoid unexpected audio or feedback.
 
+To hear your processed audio without transmitting, use
+[TX Audio Check](09-tools.md#read-the-eq-spectrum-and-check-the-microphone-off-the-air)
+in the TX equalizer. It never keys the radio, and transmit is blocked while it
+runs.
+
 Keep the evidence distinct: **Test Mic** is local capture before transmit;
 the TX applet **MON** is a local listen to audio during transmit; TX mic/ALC
 meters show only the values that the connected radio/Core supplies; and an
@@ -286,7 +291,6 @@ for an amplifier switch. It keys nothing. It is not in the capture above; see
 [Switch an amplifier with AMP](17-hardware-antennas-calibration.md#switch-an-amplifier-with-amp).
 
 <!-- LAST PASS: pulsed tune -->
-<!-- LAST PASS: processed audio check and CFC live audio -->
 
 **Show audio stage lights**, in the applet's **⋯** menu, adds a row of five
 lights under **LEV**, **EQ** and **CFC**: LEV, EQ, CFC, COMP and ALC. It is

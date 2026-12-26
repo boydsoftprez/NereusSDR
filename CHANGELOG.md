@@ -18,7 +18,9 @@ simulated radio. The HF-Auto buttons have not been tried on a real tuner, or
 the serial port foot switch on a real port. Pulsed tune has not been keyed
 into a dummy load or an antenna. **AMP**, DX OUT 7 to 10 following the band,
 the shortwave output pins, the frozen window fix, the rule for old PTT presses
-and the new controls on the phone have not been tried on a radio either.
+and the new controls on the phone have not been tried on a radio either. TX
+Audio Check has not been tried on a real radio or by ear, nor the CFC spectrum
+on a radio.
 
 ### WDSP 2.2.0
 
@@ -77,6 +79,20 @@ and the new controls on the phone have not been tried on a radio either.
 
 ### Transmit
 
+- **TX Audio Check now plays your processed audio**, so you can hear your
+  equalizer, CFC and compressor without transmitting. It is in the parametric
+  view of the TX equalizer. It plays at the monitor volume on the monitor's
+  output, whether or not **MON** is on, so use headphones. It never keys the
+  radio. Transmit is blocked while it runs, so what you are listening to cannot
+  go on the air, and a key pressed during it tells you how to turn it off. A
+  microphone button still held when you turn it off then keys. It needs VOX
+  off, stops when you close the window or disconnect, and works only on the
+  computer that runs the radio. It has not been tried on a real radio or by
+  ear. Thanks to Joe Torrey (WD5Y).
+- **The CFC window can show your live transmit spectrum** behind both curves,
+  with peak hold and a floor, as the TX equalizer does. It works from a remote
+  window too, once its Core is updated. It has not been tried on a radio.
+  Thanks to Joe Torrey (WD5Y).
 - **Watt Meter Correction by Band** in **Setup > PA > Watt Meter** sets what
   the watts shown are multiplied by on each band, 160 to 6 m, from 0.50 to
   2.00. The Anvelina PRO III reads high on the low bands and now starts with
@@ -92,7 +108,6 @@ and the new controls on the phone have not been tried on a radio either.
   every band starts with none. A remote window sets the Core's limits; an
   older Core needs an update first.
 <!-- LAST PASS: pulsed tune -->
-<!-- LAST PASS: processed audio check and CFC live audio -->
 
 - **Pulsed tune.** Turn it on in Setup > Transmit > Power and **TUNE** sends
   short pulses instead of a steady carrier, which keeps the average power, and

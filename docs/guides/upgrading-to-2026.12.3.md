@@ -109,7 +109,13 @@ All of these start off.
   [DX outputs](../manual/17-hardware-antennas-calibration.md#let-the-anvelinas-dx-outputs-follow-the-band).
 
 <!-- LAST PASS: pulsed tune -->
-<!-- LAST PASS: processed audio check and CFC live audio -->
+- **TX Audio Check now plays your processed audio** through the monitor, even
+  with **MON** off, so use headphones. It never keys the radio. Transmit is
+  blocked while it runs, so what you are listening to cannot go on the air. If
+  you still hold the microphone button when you turn it off, the radio then
+  keys. See
+  [the check](../manual/09-tools.md#read-the-eq-spectrum-and-check-the-microphone-off-the-air).
+- **The CFC window can show your live transmit spectrum** behind both curves.
 
 ## After a slow spell on your computer
 
@@ -200,6 +206,8 @@ test.
   PTT presses** has not been tried on a radio.
 - **Power limits and AMP on the phone** have not been tried on a real phone or
   radio.
+- **TX Audio Check** has not been tried on a real radio or by ear. **The CFC
+  spectrum** has not been tried on a radio.
 - **The HF-Auto buttons** have not been tried on a real tuner. Watch the
   tuner's own front panel.
 - **The serial port foot switch** has been tried only on a test port, not with
