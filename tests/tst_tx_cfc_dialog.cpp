@@ -72,6 +72,7 @@ int CloseChannel(int);
 #include "core/AppSettings.h"
 #include "gui/applets/TxCfcDialog.h"
 #include "gui/widgets/ParametricEqWidget.h"
+#include "gui/styles/AppTheme.h"
 #include "gui/styles/WorkspacePreview.h"
 #include "models/AudioTools.h"
 #include "models/RadioModel.h"
@@ -1669,9 +1670,17 @@ private slots:
         const QString dir = qEnvironmentVariable("NEREUS_CAPTURE_DIR");
         if (dir.isEmpty()) { QSKIP("NEREUS_CAPTURE_DIR is not set"); }
         WorkspacePreview::setEnabledForTest(true);
+        // The look main.cpp sets at start, scroll bars included.
+        qApp->setStyle(QStringLiteral("Fusion"));
+        applyDarkPalette(*qApp);
+        applyAppBaselineQss(*qApp);
+        applyWorkspacePalette(*qApp);
         RadioModel rm;
         auto* tools = rm.findChild<AudioTools*>();
         CfcEditProfile profile = pairedProfile(10);
+        // Both gain arrows level with -40 dBFS, beside a number.
+        profile.compression.globalGainDb = 8.0;
+        profile.postEq.globalGainDb = 0.0;
         rm.transmitModel().setCfcProfile(profile);
         TxCfcDialog dlg(&rm.transmitModel(), nullptr);
         dlg.setLiveSpectrumSource(&rm);

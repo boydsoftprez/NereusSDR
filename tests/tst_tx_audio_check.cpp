@@ -55,6 +55,7 @@
 #include "fakes/ConnectableRadioModel.h"
 #include "fakes/FakeAudioBus.h"
 #include "gui/applets/TxEqDialog.h"
+#include "gui/styles/AppTheme.h"
 #include "gui/styles/WorkspacePreview.h"
 #include "models/AudioTools.h"
 #include "models/RadioModel.h"
@@ -492,6 +493,11 @@ private slots:
         if (dir.isEmpty()) { QSKIP("NEREUS_CAPTURE_DIR is not set"); }
 #ifdef HAVE_WDSP
         WorkspacePreview::setEnabledForTest(true);
+        // The look main.cpp sets at start, scroll bars included.
+        qApp->setStyle(QStringLiteral("Fusion"));
+        applyDarkPalette(*qApp);
+        applyAppBaselineQss(*qApp);
+        applyWorkspacePalette(*qApp);
         const auto back = qScopeGuard([] { WorkspacePreview::setEnabledForTest(false); });
         const auto save = [&dir](QWidget& w, const char* name) {
             QCoreApplication::processEvents();
