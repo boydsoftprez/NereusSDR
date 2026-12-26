@@ -50,6 +50,10 @@ Joe Torrey (WD5Y) contributed the following approaches in
 | [WD5Y calcc.c, lines 1221–1231](https://github.com/boydsoftprez/NereusSDR/blob/c018c3b03bbf56b85f3f498ff7a912bdc8cc7536/third_party/wdsp/src/calcc.c#L1221-L1231) | Only wake and join a correction worker that started. Check for IQC during shutdown. The Nereus regression test also exposed a second access on the worker itself, which now has the same guard. |
 | [WD5Y impulse_cache.c, lines 236–247](https://github.com/boydsoftprez/NereusSDR/blob/ce659fe1e4fdf90263acdffe84357fa8511e7030/third_party/wdsp/src/impulse_cache.c#L236-L247) | Validate bucket counts and coefficient lengths. A failed restore clears all entries through one cleanup path. The active cache remains the implementation carried from 2.10. |
 
+`SetTXAPostGenPulseHold` in `gen.c` is a NereusSDR addition (2026-12-25): it
+keeps the test generator's pulse on, so that a pulsed TUNE can go on as a
+steady carrier with no step in level or phase.
+
 The receiver keeps TAPR 2.2.0 gain selection in `RXAbp1Check` and
 `bp1_gain`. The native recovery test measures the filtered tone before
 AGC, including both one-sided and zero-crossing passbands.

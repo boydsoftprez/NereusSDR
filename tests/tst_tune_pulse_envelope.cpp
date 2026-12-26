@@ -6,11 +6,15 @@
 //
 // What a real WDSP transmit channel sends for TUNE: the pulse's rate, on time
 // and ramp, nothing left after it stops, and a steady TUNE that is sample for
-// sample the one from before pulsed TUNE existed. No radio, no RF.
+// sample the one from before pulsed TUNE existed. The shortest ramp does not
+// overshoot, and a pulsed TUNE goes steady without a step in level or phase.
+// No radio, no RF.
 //
 // =================================================================
 // Modification history (NereusSDR):
 //   2026-12-25 - Written by J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - The 1 ms ramp, and going steady. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -19,6 +23,7 @@
 #include <cmath>
 #include <functional>
 #include <memory>
+#include <numbers>
 #include <vector>
 
 #include "core/DspControlThread.h"
@@ -41,6 +46,8 @@ class MockConnection : public RadioConnection {
 public:
     MockConnection() { setState(ConnectionState::Connected); }
     std::vector<float> iq;
+    int protocol = 1;    // 2 turns WDSP's transmit CIC filter on
+    int protocolVersion() const override { return protocol; }
     void init() override {}
     void connectToRadio(const NereusSDR::RadioInfo&) override {}
     void disconnect() override {}
@@ -71,6 +78,8 @@ public:
 };
 
 #ifdef HAVE_WDSP
+constexpr int kP2RateHz = 192000;    // the I/Q a Protocol 2 radio is sent
+
 struct ChannelRig {
     DspControlThread lane{DspLane::Transmit};
     WdspEngine engine;
@@ -89,7 +98,8 @@ struct ChannelRig {
         markInitialized(engine);
         engine.setTransmitLane(&lane);
         tx = engine.createTxChannel(kTxId, kTxInSize, WdspEngine::kTxDspBufferSize, kRateHz,
-                                    WdspEngine::kTxDspSampleRate, kRateHz);
+                                    WdspEngine::kTxDspSampleRate,
+                                    conn.protocol == 2 ? kP2RateHz : kRateHz);
         if (tx == nullptr || !lane.waitIdleForTest(kLaneIdleTimeoutMs)) { return false; }
         analyzer->setBlockSize(tx->dspBlockFrames());
         tx->setConnection(&conn);
@@ -196,6 +206,85 @@ private slots:
         rig.send(400);
         const std::vector<double> after = envelope(rig.send(300));
         QVERIFY(*std::max_element(after.begin(), after.end()) < 1e-4 * full);
+    }
+
+    void theShortestRampDoesNotOvershoot()
+    {
+        for (const int protocol : {1, 2}) {
+            ChannelRig rig;
+            rig.conn.protocol = protocol;
+            QVERIFY(up(rig));
+            rig.tx->setTuneTone(true, 600.0);
+            QVERIFY(rig.settle());
+            rig.send(400);
+            const std::vector<double> steady = envelope(rig.send(200));
+            const double full = *std::max_element(steady.begin(), steady.end());
+            QVERIFY(full > 0.5);
+            rig.tx->setTunePulse(600.0, TxChannel::kMaxToneMag, 10, 0.25, 0.001);
+            QVERIFY(rig.settle());
+            rig.send(400);
+            const std::vector<double> e = envelope(rig.send(2000));
+            const double peak = *std::max_element(e.begin(), e.end()) / full;
+            qInfo("Protocol %d, 1 ms ramp: peak %.5f of steady", protocol, peak);
+            QVERIFY2(peak > 0.999 && peak < 1.005, qPrintable(QString::number(peak, 'f', 5)));
+        }
+    }
+
+    // At any point of a pulse: no overshoot, no faster change than the ramp's
+    // own, no jump in phase, and full power without a break from the next
+    // pulse on.
+    void goingSteadyIsSmooth()
+    {
+        for (const double rampMs : {1.0, 9.0}) {
+            ChannelRig rig;
+            QVERIFY(up(rig));
+            rig.tx->setTuneTone(true, 600.0);
+            QVERIFY(rig.settle());
+            rig.send(400);
+            const std::vector<double> steady = envelope(rig.send(200));
+            const double full = *std::max_element(steady.begin(), steady.end());
+            double peak = 0.0;
+            double fastest = 0.0;
+            double phaseError = 0.0;
+            for (int atMs = 0; atMs < 100; atMs += 6) {
+                rig.tx->setTunePulse(600.0, TxChannel::kMaxToneMag, 10, 0.25, rampMs / 1000.0);
+                QVERIFY(rig.settle());
+                rig.send(300 + atMs);
+                std::vector<float> iq = rig.send(20);
+                rig.tx->holdTunePulse();
+                QVERIFY(rig.settle());
+                const std::vector<float> after = rig.send(300);
+                iq.insert(iq.end(), after.begin(), after.end());
+                const std::vector<double> e = envelope(iq);
+                peak = std::max(peak, *std::max_element(e.begin(), e.end()) / full);
+                for (std::size_t i = 1; i < e.size(); ++i) {
+                    fastest = std::max(fastest, std::abs(e[i] - e[i - 1]) / full);
+                    if (e[i] < 0.5 * full || e[i - 1] < 0.5 * full) { continue; }
+                    // The turn from one sample to the next is 600 Hz's.
+                    const double cross = double(iq[2 * i - 2]) * iq[2 * i + 1]
+                        - double(iq[2 * i - 1]) * iq[2 * i];
+                    const double dot = double(iq[2 * i - 2]) * iq[2 * i]
+                        + double(iq[2 * i - 1]) * iq[2 * i + 1];
+                    phaseError = std::max(phaseError, std::abs(std::abs(std::atan2(cross, dot))
+                                              - 2.0 * std::numbers::pi * 600.0 / kRateHz));
+                }
+                // The next pulse is at full power 100 ms later at the most,
+                // and there is some delay in the channel.
+                const auto tail = e.end() - 150 * kRateHz / 1000;
+                QVERIFY(*std::min_element(tail, e.end()) > 0.999 * full);
+            }
+            const double ramp = std::numbers::pi / 2.0 / (rampMs * kRateHz / 1000.0);
+            qInfo("%.0f ms ramp: peak %.5f of steady, fastest change %.2f of the ramp's, "
+                  "phase within %.5f rad", rampMs, peak, fastest / ramp, phaseError);
+            QVERIFY(peak < 1.005);
+            QVERIFY(fastest < 1.1 * ramp);
+            QVERIFY(phaseError < 0.002);
+            rig.tx->setTuneTone(false);
+            QVERIFY(rig.settle());
+            rig.send(400);
+            const std::vector<double> off = envelope(rig.send(300));
+            QVERIFY(*std::max_element(off.begin(), off.end()) < 1e-4 * full);
+        }
     }
 
     // The same calls TUNE made before pulsed TUNE, and TUNE's now.

@@ -27,9 +27,12 @@ warren@pratt.one
 // Modification history (NereusSDR):
 //   2026-12-20 - J.J. Boyd (KG4VCF), with OpenAI Codex assistance.
 //   Integrated with TAPR WDSP 2.2.0 [@92e842f]. See WDSP-PROVENANCE.md.
+//   2026-12-25 - J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   SetTXAPostGenPulseHold: a pulsed TUNE goes steady without a step.
 
 #include "comm.h"
 #include <float.h>
+#include <limits.h>
 
 
 
@@ -990,6 +993,21 @@ void SetTXAPostGenPulseIQout(int channel, int IQout)
 	if (!unit_open (channel, 1)) return;
 	EnterCriticalSection(&ch[channel].csDSP);
 	txa[channel].gen1.p->pulse.IQout = IQout;
+	LeaveCriticalSection(&ch[channel].csDSP);
+}
+
+// NereusSDR: the pulse that is on, or else the next one, stays on (for INT_MAX
+// samples, over 6 hours at 96 kHz). The tone's phase and the ramps are kept,
+// so nothing steps. Any other SetTXAPostGenPulse* timing call starts pulses
+// again.
+PORT
+void SetTXAPostGenPulseHold(int channel)
+{
+	if (!unit_open (channel, 1)) return;
+	EnterCriticalSection(&ch[channel].csDSP);
+	txa[channel].gen1.p->pulse.pnon = INT_MAX;
+	if (txa[channel].gen1.p->pulse.state == ON)
+		txa[channel].gen1.p->pulse.pcount = INT_MAX;
 	LeaveCriticalSection(&ch[channel].csDSP);
 }
 

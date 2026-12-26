@@ -9,6 +9,8 @@
 // Modification history (NereusSDR):
 //   2026-12-25 - The Anvelina DX byte sent is reported (dxOutputsComposed).
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - paPowersAreNewPair, for SWR protection during a pulsed TUNE.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-12 - #864. Snapshot diversity once per EP6 frame without
 //                delaying any slot. J.J. Boyd (KG4VCF) with OpenAI Codex.
 //   2026-10-26: "Gnd BPF2 on Tx" (setBpf2GndOnTx, bpf2GndOnTx). J.J. Boyd
@@ -280,6 +282,11 @@ public:
     // override.  Override in P1RadioConnection (returns 1) is provided for
     // explicit symmetry with P2RadioConnection (returns 2).
     virtual int protocolVersion() const { return 1; }
+
+    // While paTelemetryUpdated is being emitted, on its thread: whether both
+    // powers are new since the last one, the reflected power after the forward
+    // power. Protocol 2 sends both in every packet; Protocol 1 in turn.
+    virtual bool paPowersAreNewPair() const { return true; }
 
     // Rolling-window throughput accessors. **Returns Mbps** (not bytes/sec
     // — the "ByteRate" name predates the implementation, kept for ABI

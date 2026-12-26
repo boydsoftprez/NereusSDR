@@ -832,6 +832,7 @@ void PowerPage::buildPulsedTuneRows(QFormLayout* form)
         connect(&tx, &Tx::pulsedTuneRateChanged, this, &PowerPage::refreshPulsedTune);
         connect(&tx, &Tx::pulsedTuneOnPercentChanged, this, &PowerPage::refreshPulsedTune);
         connect(&tx, &Tx::pulsedTuneRampMsChanged, this, &PowerPage::refreshPulsedTune);
+        connect(&tx, &Tx::pulsedTuneMinOnMsChanged, this, &PowerPage::refreshPulsedTune);
         connect(model(), &RadioModel::pulsedTuneAvailabilityChanged,
                 this, &PowerPage::applyPulsedTuneGate);
     }
@@ -859,10 +860,14 @@ void PowerPage::refreshPulsedTune()
                                     .arg(double(t.totalRamp), 0, 'f', 0)
                                     .arg(double(t.window), 0, 'f', 2);
         m_pulsedTuneInfo->setText(figures + QLatin1Char('\n')
-            + (t.fits() ? tr("It fits.") : tr("It does not fit, so TUNE sends a steady carrier.")));
+            + (!t.fits() ? tr("It does not fit, so TUNE sends a steady carrier.")
+               : !t.longEnough()
+                   ? tr("The on time is too short. This radio needs %1 ms to read the SWR, "
+                        "so TUNE sends a steady carrier.").arg(tx.pulsedTuneMinOnMs())
+                   : tr("It fits.")));
         m_pulsedTuneInfo->setStyleSheet(
             QStringLiteral("QLabel:enabled { color: %1; }")
-                .arg(QLatin1String(t.fits() ? Style::kGreenText : Style::kRedBorder)));
+                .arg(QLatin1String(t.pulses() ? Style::kGreenText : Style::kRedBorder)));
     }
     applyPulsedTuneGate();
 }

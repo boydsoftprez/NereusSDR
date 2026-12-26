@@ -657,6 +657,7 @@ mw0lge@grange-lane.co.uk
 #include <cstring>    // memset
 #include <optional>
 #include <thread>
+#include <utility>
 #include <vector>
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -6263,6 +6264,7 @@ void P1RadioConnection::serviceStatusTick(bool hasMicPtt, bool pttEmitted)
             m_statusTelemetryPending = false;
             emit paTelemetryUpdated(m_paFwdRaw, m_paRevRaw, m_paExciterRaw,
                                     m_paUserAdc0Raw, m_paUserAdc1Raw, m_paSupplyRaw);
+            m_paPowersAreNewPair = false;
         }
         if (m_statusSupplyPending) {
             m_statusSupplyPending = false;
@@ -6460,6 +6462,7 @@ void P1RadioConnection::parseEp6Frame(const QByteArray& pkt)
             const quint16 fwd     = static_cast<quint16>((c3 << 8) | c4);
             m_paExciterRaw = exciter;
             m_paFwdRaw     = fwd;
+            m_paForwardIsNew = true;
             telemetryDirty = true;
             break;
         }
@@ -6469,6 +6472,7 @@ void P1RadioConnection::parseEp6Frame(const QByteArray& pkt)
             // From Thetis networkproto1.c:346 [@501e3f5] — user_adc0 AIN3 MKII PA Volts
             const quint16 userAdc0 = static_cast<quint16>((c3 << 8) | c4);
             m_paRevRaw      = rev;
+            m_paPowersAreNewPair |= std::exchange(m_paForwardIsNew, false);
             m_paUserAdc0Raw = userAdc0;
             telemetryDirty  = true;
             // Shell-chrome sub-PR-2 B.3: emit userAdc0Changed for MKII-class boards.
