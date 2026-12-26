@@ -395,6 +395,7 @@ QList<RadioInfo> GuiSessionCoordinator::radiosThatAnswered() const
             radio = RadioIdentityCheck::withAnswer(m_lostRadio, radio);
         } else if (radio.macAddress.compare(m_lostRadio.macAddress, Qt::CaseInsensitive) == 0) {
             radio.modelOverride = m_lostRadio.modelOverride;   // the model it ran as
+            if (!m_lostRadio.name.isEmpty()) { radio.name = m_lostRadio.name; }   // the operator's name
         }
         radios.append(radio);
     }

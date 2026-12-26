@@ -499,6 +499,8 @@ private slots:
             QTRY_VERIFY_WITH_TIMEOUT(rig.fake.moxAssertedCount() > 0, 5000);
         }
         rig.pttHeld = keyed == QLatin1String("ptt");
+        const QString name = model->currentRadioInfo().name;
+        QVERIFY(!name.isEmpty());
         const QPointer<RadioConnection> lost(model->connection());
         bool sawLinkLost = false;
         bool retransmitted = false;
@@ -526,9 +528,13 @@ private slots:
         QCOMPARE(rig.fake.totalEgressDatagrams(), sent);
 
         rig.fake.resumeIngress();
-        rig.scanHears({rig.info});
+        RadioInfo answer = rig.info;
+        answer.name = QStringLiteral("ANAN-7000DLE/8000DLE (OrionMkII)");   // as the search names it
+        QVERIFY(answer.name != name);
+        rig.scanHears({answer});
         QTRY_VERIFY_WITH_TIMEOUT(model->isConnected(), 15000);
         QCOMPARE(model->currentRadioMac(), rig.info.macAddress);
+        QCOMPARE(model->currentRadioInfo().name, name);
         QCOMPARE(model->activeSlice(), slice);
         QCOMPARE(slice->frequency(), 14225000.0);
         QVERIFY(!model->isRadioLinkDown());
