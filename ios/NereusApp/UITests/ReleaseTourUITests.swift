@@ -515,7 +515,9 @@ final class ReleaseTourUITests: XCTestCase {
             wentDown = down
             return distance * share
         }
-        func drag(from: CGFloat, to: CGFloat, fling: Bool = false) {
+        // A drag that did nothing is made again from another place, and longer.
+        func drag(from start: CGFloat, to: CGFloat, fling: Bool = false) {
+            let from = start + (to < start ? 1 : -1) * CGFloat(stuck) * 40
             let origin = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
             let x = area().minX - window.minX + 5
             origin.withOffset(CGVector(dx: x, dy: from - window.minY))
