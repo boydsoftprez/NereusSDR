@@ -38,7 +38,13 @@ final class TxPanelUITests: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any)["txAmpNotSetUp"].exists)
         XCTAssertFalse(app.descendants(matching: .any)["txTunerNotSetUp"].exists)
         let timing = app.buttons["txVoiceTiming"]
-        for _ in 0..<8 where !timing.isHittable { drawer.swipeUp() }
+        // A third of the panel at a time, by its margin: a whole swipe can
+        // carry Timing past the part that shows.
+        for _ in 0..<16 where !timing.isHittable {
+            let from = drawer.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.8)).withOffset(CGVector(dx: 4, dy: 0))
+            from.press(forDuration: 0.05, thenDragTo: drawer.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.47))
+                .withOffset(CGVector(dx: 4, dy: 0)), withVelocity: .fast, thenHoldForDuration: 0.1)
+        }
         XCTAssertTrue(timing.isHittable)
         XCTAssertFalse(app.descendants(matching: .any)["txVoxDelay"].exists)
         timing.tap()

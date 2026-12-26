@@ -310,7 +310,7 @@ final class ReleaseTourUITests: XCTestCase {
     @MainActor
     private func tools(_ app: XCUIApplication) {
         tab(app, "Tools")
-        leave { app.buttons["connectBack"].firstMatch }
+        leave(app) { app.buttons["connectBack"].firstMatch }
     }
 
     /// A page under Setup: the category, then the page. An iPhone goes back
@@ -319,7 +319,7 @@ final class ReleaseTourUITests: XCTestCase {
     private func setup(_ app: XCUIApplication, _ category: String, _ page: String) {
         tab(app, "Setup")
         if !pad {
-            leave { app.navigationBars.buttons.firstMatch }
+            leave(app) { app.navigationBars.buttons.firstMatch }
         }
         if !app.buttons[page].firstMatch.exists {
             open(app, category)
@@ -329,13 +329,18 @@ final class ReleaseTourUITests: XCTestCase {
 
     /// Taps the page's way back until there is none.
     @MainActor
-    private func leave(_ back: () -> XCUIElement) {
+    private func leave(_ app: XCUIApplication, _ back: () -> XCUIElement) {
         for _ in 0..<4 {
             let button = back()
             guard button.exists, button.isHittable else {
                 return
             }
-            button.tap()
+            // Tapped by its place: the page can still be on its way out when
+            // the button is read, and be gone when XCTest looks again.
+            let frame = button.frame
+            let window = app.windows.firstMatch
+            window.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: frame.midX - window.frame.minX, dy: frame.midY - window.frame.minY)).tap()
             wait(0.7)
         }
     }
@@ -360,12 +365,15 @@ final class ReleaseTourUITests: XCTestCase {
             .first { $0.exists && $0.isHittable }?.frame ?? window
         let low = window.minY + window.height * 0.72
         let high = window.minY + window.height * 0.22
-        func drag(from: CGFloat, to: CGFloat) {
+        // Down the page from its middle, clear of the title bar.
+        let middle = window.minY + window.height * 0.4
+        var stuck = 0
+        func drag(from: CGFloat, to: CGFloat, fling: Bool = false) {
             let origin = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
             let x = area.minX - window.minX + 5
             origin.withOffset(CGVector(dx: x, dy: from - window.minY))
                 .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: x, dy: to - window.minY)),
-                       withVelocity: .fast, thenHoldForDuration: 0.1)
+                       withVelocity: .fast, thenHoldForDuration: fling ? 0 : 0.1)
         }
         for _ in 0..<40 {
             guard element.exists else {
@@ -374,20 +382,27 @@ final class ReleaseTourUITests: XCTestCase {
             }
             let frame = element.frame
             if frame.maxY > low + 30 {
-                drag(from: low, to: max(high, low - (frame.maxY - low) - 20))
+                // Far off, the page may glide on, about 400 points.
+                drag(from: low, to: max(high, low - (frame.maxY - low) - 20), fling: frame.maxY - low > low - high + 500)
             } else if frame.minY < high - 60 {
-                drag(from: high, to: min(low, high + (high - frame.minY)))
+                drag(from: middle, to: min(low, middle + (high - frame.minY)))
             } else if up, frame.minY > high + 40 {
                 drag(from: low, to: max(high, low - (frame.minY - high)))
             } else {
                 return
             }
-            // The page's end: it is as near as it comes.
+            // The page's end: it is as near as it comes. A busy simulator can
+            // also miss a drag, so an element out of sight gets two more.
             if abs(element.frame.minY - frame.minY) < 4 {
                 if element.isHittable {
                     return
                 }
-                break
+                stuck += 1
+                if stuck == 3 {
+                    break
+                }
+            } else {
+                stuck = 0
             }
         }
         XCTFail("could not bring \(name) into view")
