@@ -58,7 +58,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
   what it is, have been tried only against a simulated radio, and not against
   a Protocol 2 one.
 - **Reconnecting by itself after a lost link** has been tried only against a
-  simulated radio, and not with a computer that sleeps or a pulled cable.
+  simulated radio, and not with a computer that sleeps or a pulled cable. The
+  same goes for **transmit ending after a stop of 1 second or more**.
 - **The new controls on the iPhone and iPad** have not been tried on a real
   phone or radio.
 - **macOS and Linux:** the new screens had been tried only on Windows.
@@ -309,7 +310,17 @@ the time of writing nobody had tried them on the equipment they are meant for:
   it again, and VOX is off until you turn it back on. **Cancel retry** in
   **Connections**, **Radio > Disconnect** or connecting to something else ends
   the wait. A radio that another program is using is left alone until it is
-  free.
+  free. The title bar says **Waiting for radio** meanwhile. If the lost link
+  opened **Connections** and you have not used it, it closes again when the
+  radio is back. A Protocol 1 radio already came back by itself; VOX is now off
+  there too, and the radio's own PTT needs a new press.
+- **If the whole program or the computer stops or sleeps for 1 second or more
+  while you transmit, that transmission is over.** The radio stays on receive
+  when the program goes on, on Protocol 1 and 2, in the window and on a Core.
+  It used to key again by itself. Let go and press again to transmit, and turn
+  VOX back on if you use it.
+- **Fixed:** a **TUNE** started on the Tuner Genius itself while its link was
+  down no longer makes the radio key when the link comes back.
 - The radio lists show the **model you chose**, or the one the radio
   reports, instead of the name of its board. A radio you added by address
   and the same radio found on the network are one row, with your name and

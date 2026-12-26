@@ -88,6 +88,12 @@ calibration. VOX does not key on sound from during the stall. A CAT or
 TCI command can still act late, and so can a click on a button in the window.
 This rule has not been tried on a radio.
 
+If the whole program or the computer stops or sleeps for 1 second or more while
+you transmit, that transmission is over, whatever keyed it. The radio stays on
+receive when the program goes on. Let go and press again to transmit, and turn
+**VOX** back on if you use it. A shorter stop changes nothing. This has been
+tried only against a simulated radio.
+
 ## Set drive and read the meters
 
 The TX applet's **RF Power** slider sets transmit drive. **Tune Pwr** stores the transmit band's tune drive. TUNE and 2-Tone each have a selectable drive source; check that source before keying. Their numerical labels are relative drive values unless a supported PA profile is configured with **MAX watts @ 100%**. Do not read either slider as watts by default. Hardware-specific scales differ; Hermes Lite 2 uses fewer drive steps and displays its own dB values. The **Power** page can expose radio/PA limits and controls according to hardware and permissions. Use the station's verified output meter, not the slider number, to establish RF power. If the watts NereusSDR shows disagree with that meter on some bands, set [Watt Meter Correction by Band](17-hardware-antennas-calibration.md#correct-the-watt-meter-band-by-band).
