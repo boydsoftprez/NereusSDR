@@ -675,7 +675,8 @@ struct BandButtonColumn: View {
             }
         }
         .padding(BandColumnLayout.padding)
-        .accessibilityElement(children: .contain)
+        // Hiding the group alone leaves its buttons in reach, so under a panel it has none.
+        .accessibilityElement(children: underPanel ? .ignore : .contain)
         .accessibilityLabel(pan.title)
         .accessibilityIdentifier("bandColumn")
         // Here and not around the whole view: there the group took in the reasons
@@ -776,7 +777,6 @@ struct BandButtonColumn: View {
                         .offset(x: BandColumnLayout.columnWidth(columns: columns) - 2 * BandColumnLayout.padding + 6)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
-                        .accessibilityIdentifier("bandColumnReason")
                 }
             }
     }
