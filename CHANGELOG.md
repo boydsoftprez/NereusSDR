@@ -419,7 +419,7 @@ an updated Core. With an older one they stay in place, grayed out, and say why.
   sends pulses, and **TUNE** again if the Core turns that TUNE steady.
 - **AMP** beside **TUNE** on the TX panel lets the output pins you ticked for
   an amplifier switch, or not. You tick the pins in NereusSDR on a computer.
-    It works on amplifiers keyed from an open-collector pin.
+  It works on amplifiers keyed from an open-collector pin.
 - **While a PA gain calibration runs** at the Core, the Tune limits and **AMP**
   are grayed out on the phone and say why.
 - **Gain** and **Leak** of NR1 and ANF in **Setup > DSP > NR/ANF** count from 1
@@ -433,7 +433,7 @@ an updated Core. With an older one they stay in place, grayed out, and say why.
 - The names beside the noise reduction settings on the **Modes** tab no longer
   break in the middle of a word.
 - **PA Gain Calibration** has its place in **Setup > PA > PA Gain**. The app
-    does not run it; the page says where to run it on a computer.
+  does not run it; the page says where to run it on a computer.
 - **When another device has the transmitter,** the TX panel says which one just
   below **TUNE**, **AMP**, **MOX** and **2-Tone**, with **Take transmit** under
   it. Both used to be at the foot of the panel.
