@@ -160,8 +160,7 @@ final class ReleaseTourUITests: XCTestCase {
         XCTAssertTrue(item(app, "valuePad").waitForExistence(timeout: 5), "a tap on the number opened no pad")
         shoot("setup-pulsed-tune-typing")
         // A twentieth of 100 ms is less than this radio's 8 ms.
-        item(app, "valuePad").buttons["5"].tap()
-        app.buttons["valuePadEnter"].tap()
+        type("5", over: 2, app)
         XCTAssertTrue(waitUntil { (onTime.value as? String)?.hasPrefix("5") == true && fit.label.contains("too short") },
                       "the on time stayed at \(onTime.value ?? "nothing")")
         show(fit, app, "why TUNE is steady")
@@ -172,10 +171,7 @@ final class ReleaseTourUITests: XCTestCase {
         show(ramp, app, "Ramp")
         ramp.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)).withOffset(CGVector(dx: -145, dy: 0)).tap()
         XCTAssertTrue(item(app, "valuePad").waitForExistence(timeout: 5), "a tap on the number opened no pad")
-        for digit in ["8", "0"] {
-            item(app, "valuePad").buttons[digit].tap()
-        }
-        app.buttons["valuePadEnter"].tap()
+        type("80", over: 1, app)
         XCTAssertTrue(waitUntil { ramp.value as? String == "80 ms" }, "the ramp stayed at \(ramp.value ?? "nothing")")
         show(fit, app, "whether the pulse fits")
         XCTAssertTrue(fit.label.contains("It does not fit, so TUNE sends a steady carrier."), fit.label)
@@ -232,7 +228,8 @@ final class ReleaseTourUITests: XCTestCase {
     func testWattMeterWithNoRadio() throws {
         let app = launch("noRadio")
         setup(app, "PA", "Watt Meter")
-        let first = item(app, "wattMeterCorrection.160m")
+        // The grayed row speaks as a disabled button.
+        let first = app.buttons["wattMeterCorrection.160m"]
         show(first, app, "the 160m correction", up: true)
         XCTAssertFalse(first.isEnabled)
         XCTAssertTrue(says(app, "Connect to a radio to change this."))
@@ -289,7 +286,8 @@ final class ReleaseTourUITests: XCTestCase {
         show(app.staticTexts["Automatic Notch Filter"], app, "Setup's ANF rows", up: true)
         shoot("setup-dsp-anf-older-core")
         setup(app, "PA", "Watt Meter")
-        let first = item(app, "wattMeterCorrection.160m")
+        // The grayed row speaks as a disabled button.
+        let first = app.buttons["wattMeterCorrection.160m"]
         show(first, app, "the 160m correction", up: true)
         XCTAssertFalse(first.isEnabled)
         XCTAssertEqual(first.value as? String, "1.00")
@@ -411,6 +409,19 @@ final class ReleaseTourUITests: XCTestCase {
         shoot(picture)
     }
 
+    /// Types on the open pad in place of its `count` digits, and enters it.
+    @MainActor
+    private func type(_ digits: String, over count: Int, _ app: XCUIApplication) {
+        let keys = item(app, "valuePad")
+        for _ in 0..<count {
+            keys.buttons["Delete"].tap()
+        }
+        for digit in digits {
+            keys.buttons[String(digit)].tap()
+        }
+        app.buttons["valuePadEnter"].tap()
+    }
+
     // MARK: Looking
 
     /// Scrolls until `element` can be seen, by the page's margin, so no
@@ -418,8 +429,9 @@ final class ReleaseTourUITests: XCTestCase {
     @MainActor
     private func show(_ element: XCUIElement, _ app: XCUIApplication, _ name: String, up: Bool = false) {
         let window = app.windows.firstMatch.frame
-        // The iPad's Setup page and applet column scroll by themselves.
-        let area = ["setupSplitPage", "appletColumn"].map { item(app, $0) }
+        // The iPad's Setup page and applet column, and an iPhone's TX panel
+        // over the band, scroll by themselves.
+        let area = ["setupSplitPage", "appletColumn", "txPanelDrawer"].map { item(app, $0) }
             .first { $0.exists && $0.isHittable }?.frame ?? window
         let low = window.minY + window.height * 0.72
         let high = window.minY + window.height * 0.22
