@@ -294,6 +294,10 @@ jobs:
         # where an earlier suite has turned accessibility on, it can only
         # cancel itself.
         if: ${{ success() || steps.scroll-view-identifiers.outcome == 'failure' }}
+        # Part 1's tests take about 40 minutes and part 2's up to two hours.
+        # On 2026-12-26 one of part 1's never ended, and with no limit here it
+        # held the runner for three hours and took the iPad pictures with it.
+        timeout-minutes: ${{ matrix.part == 1 && 70 || 180 }}
         shell: bash
         env:
           PART: ${{ matrix.part }}
@@ -313,6 +317,19 @@ jobs:
               ;;
           esac
           echo "Part $PART of 2: ${selection[*]}"
+          if [ "$PART" = 1 ]; then
+            # Still going after an hour: say where the app is stuck, while
+            # there is time before the limit.
+            (
+              sleep 3600 > /dev/null 2>&1
+              pid=$(pgrep -x NereusSDR | head -1)
+              echo "The tests are still running after an hour. The app is at:"
+              sample "$pid" 5 -file "$RUNNER_TEMP/stuck.txt" > /dev/null 2>&1
+              head -200 "$RUNNER_TEMP/stuck.txt"
+            ) &
+            watch=$!
+            trap 'kill "$watch" 2> /dev/null || true' EXIT
+          fi
           result="$RUNNER_TEMP/part-$PART.xcresult"
           xcodebuild -project ios/NereusSDR.xcodeproj -scheme NereusSDR \
             -destination 'platform=iOS Simulator,name=iPhone 17' \
