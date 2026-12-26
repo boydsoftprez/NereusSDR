@@ -16,6 +16,8 @@
 //              (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-26 The height is fixed to what the words and the button need.
 //              J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-26 A message without a button is as tall as in 2026.12.2 again.
+//              J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 //
 // no-port-check: NereusSDR-original
@@ -95,8 +97,11 @@ StatusToast::StatusToast(const QString& message,
     setFixedWidth(kToastWidth);
     // Height follows the wrapped text rather than a fixed value: the
     // messages range from "TX > Slice B" to a two-line auto-connect
-    // explanation, and one height for all would clip the long ones.
-    fitHeight();
+    // explanation, and one height for all would clip the long ones. This
+    // leaves a little room around them: it wraps the words narrower than
+    // the message ends up. Then fixed, as fitHeight says.
+    adjustSize();
+    setFixedHeight(height());
 
     m_dismissTimer.setSingleShot(true);
     connect(&m_dismissTimer, &QTimer::timeout, this, &QWidget::close);
@@ -156,6 +161,7 @@ void StatusToast::fitHeight()
 {
     // Fixed, not only set: a window whose height is free can be resized from
     // outside, and a toast then stands as a tall empty column.
+    if (!m_actionButton) { return; }
     layout()->invalidate();
     const int needed = layout()->totalHeightForWidth(kToastWidth);
     if (needed <= 0 || (minimumHeight() == needed && maximumHeight() == needed)) { return; }

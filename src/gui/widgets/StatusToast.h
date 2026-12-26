@@ -33,6 +33,8 @@
 //              Code.
 //   2026-12-26 The height is fixed to what the words and the button need.
 //              J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-26 A message without a button is as tall as in 2026.12.2 again.
+//              J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 //
 // no-port-check: NereusSDR-original
@@ -106,8 +108,9 @@ protected:
     void paintEvent(QPaintEvent* event) override;
 
 private:
-    // As tall as the wrapped words and the button need, and nothing else may
-    // make it another height.
+    // With a button: as tall as the wrapped words and the button need. Without
+    // one it keeps the height it was made with. Nothing else may make either
+    // another height.
     void fitHeight();
 
     QString m_message;

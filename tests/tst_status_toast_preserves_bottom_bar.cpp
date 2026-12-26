@@ -78,7 +78,48 @@ private:
         return tallest + edge.top() + edge.bottom();
     }
 
+    // The height 2026.12.2 gave a message: the same words, frame and margins
+    // sized by adjustSize().
+    static int heightIn2026_12_2(const StatusToast& toast)
+    {
+        QWidget plain(nullptr, Qt::FramelessWindowHint | Qt::Tool);
+        auto* layout = new QHBoxLayout(&plain);
+        layout->setContentsMargins(12, 8, 12, 8);
+        auto* shown = toast.findChild<QLabel*>();
+        auto* words = new QLabel(shown->text(), &plain);
+        words->setWordWrap(true);
+        words->setStyleSheet(shown->styleSheet());
+        layout->addWidget(words, 1);
+        plain.setFixedWidth(380);
+        plain.adjustSize();
+        return plain.height();
+    }
+
 private slots:
+
+    // A message with no button keeps the size it had in 2026.12.2.
+    void a_plain_toast_keeps_its_old_size_data()
+    {
+        QTest::addColumn<QString>("words");
+        QTest::newRow("one line") << u"Transmit moved to slice B."_s;
+        QTest::newRow("two lines")
+            << u"Your radio did not answer. NereusSDR keeps trying for a minute and connects when it does."_s;
+    }
+    void a_plain_toast_keeps_its_old_size()
+    {
+        QFETCH(QString, words);
+        StatusToast toast(words, ToastSeverity::Info, StatusToast::kUntilClosed);
+        toast.setAttribute(Qt::WA_DeleteOnClose, false);
+        const int height = heightIn2026_12_2(toast);
+        QCOMPARE(toast.size(), QSize(380, height));
+        toast.show();
+        QCoreApplication::processEvents();
+        QCOMPARE(toast.size(), QSize(380, height));
+        // Still nothing else can stretch it.
+        toast.resize(380, 869);
+        QCoreApplication::processEvents();
+        QCOMPARE(toast.size(), QSize(380, height));
+    }
 
     // Every message with a button, as MainWindow raises it: shown first, its
     // button after. As tall as its words need, then and later, whatever
