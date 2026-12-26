@@ -5,6 +5,9 @@
 // implemented from the Thetis console.cs interface specification.
 //
 // Modification history (NereusSDR):
+//   2026-12-26 - noteSending: the first send after a stop of the whole
+//                program cuts the transmit. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-26 - letPostedCallsRunBeforeNextRead, so an unkey never waits
 //                behind received packets. J.J. Boyd (KG4VCF), AI-assisted
 //                via Anthropic Claude Code.
@@ -29,6 +32,7 @@
 #include "LogCategories.h"
 
 #include <QAbstractEventDispatcher>
+#include <QThread>
 
 #include <algorithm>
 
@@ -69,6 +73,45 @@ void RadioConnection::cutTransmit()
     }
     QMetaObject::invokeMethod(this, [this]() { applyTransmitCut(); },
                               Qt::QueuedConnection);
+}
+
+void RadioConnection::noteSending()
+{
+    using Time = ProgramStopWatch::Time;
+    if (!isConnected()) {
+        m_lastSend.store(kNotSent, std::memory_order_relaxed);
+        return;
+    }
+    const Time::rep now = m_sendClock().time_since_epoch().count();
+    const auto gapSince = [now](Time::rep last) {
+        return last == kNotSent ? Time::duration::zero() : Time::duration(now - last);
+    };
+    if (gapSince(m_lastSend.load(std::memory_order_acquire)) < kSendGapEndsTransmit) {
+        m_lastSend.store(now, std::memory_order_release);
+        return;
+    }
+    Time::duration gap;
+    bool cutHere = false;
+    {
+        // The other sending thread may have found the gap too. The cut is set
+        // before the time, so a thread that reads the new time sees the cut.
+        const std::lock_guard lock(m_sendGapMutex);
+        gap = gapSince(m_lastSend.load(std::memory_order_relaxed));
+        if (gap < kSendGapEndsTransmit) { return; }
+        cutHere = !m_transmitCut.exchange(true, std::memory_order_acq_rel);
+        m_lastSend.store(now, std::memory_order_release);
+    }
+    qCInfo(lcConnection) << "Nothing went to the radio for about"
+                         << std::chrono::duration_cast<std::chrono::milliseconds>(gap).count()
+                         << "ms; it goes on unkeyed";
+    if (cutHere) {
+        if (QThread::currentThread() == thread()) {
+            applyTransmitCut();
+        } else {
+            QMetaObject::invokeMethod(this, [this]() { applyTransmitCut(); }, Qt::QueuedConnection);
+        }
+    }
+    emit transmitCutAfterSendGap();
 }
 
 std::shared_ptr<RemoteCwSafetyState> RadioConnection::remoteCwSafetyState() const

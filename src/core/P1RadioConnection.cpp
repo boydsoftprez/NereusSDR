@@ -17,6 +17,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - Every send looks for a stop of the whole program first
+//                (noteSending), so none goes out keyed after one.
+//                J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - The output pins' band is found with the SWL bands
 //                (BandDefaults::outputPinBandFromFrequency), so the SWL
 //                tab's ticks are sent. J.J. Boyd (KG4VCF), AI-assisted via
@@ -2674,6 +2678,7 @@ void P1RadioConnection::setTxStepAttenuation(int dB)
 // ---------------------------------------------------------------------------
 void P1RadioConnection::setMox(bool enabled)
 {
+    if (enabled) { noteSending(); }   // a key from before a stop is refused below
     // Codex P2 safety effect: force bank 0 on next frame so the MOX bit
     // is emitted within ≤1 frame of this call.
     // Source: deskhpsdr/src/old_protocol.c:3595-3599 [@120188f]
@@ -5292,6 +5297,7 @@ int P1RadioConnection::serviceEp2Send(qint64 nowNs, Ep2FrameSink sink, void* ctx
 {
     int burst = 0;
     while (burst < kEp2MaxBurstPerTick) {
+        noteSending();
         quint8 frame[kEp2FrameBytes];
         // The HL2 I2C OUT lines this frame composed, printed below with the
         // frame lock released; with them the other compose diagnostics

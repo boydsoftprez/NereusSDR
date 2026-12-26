@@ -10,6 +10,10 @@
 // the stops waited for as long as the flood lasted (up to 117 s measured
 // 2026-12-26).
 //
+// And after a stop of the whole program (2026-12-26): the connection's clock
+// jumps, as it does when every thread stood still, and the wire is unkeyed
+// from the first send on.
+//
 // Loopback only: no radio, no RF, no audio device.
 
 #include <QtTest/QtTest>
@@ -52,6 +56,13 @@ qint64 nowNs()
     return std::chrono::duration_cast<std::chrono::nanoseconds>(
                std::chrono::steady_clock::now().time_since_epoch())
         .count();
+}
+
+// The connection's clock, moved on by a stop of the whole program.
+std::atomic<int> g_stoppedMs{0};
+ProgramStopWatch::Time clockWithStops()
+{
+    return ProgramStopWatch::timeWithSleep() + std::chrono::milliseconds(g_stoppedMs.load());
 }
 
 // A connection on its own thread, connected to a loopback stand-in of its
@@ -114,6 +125,7 @@ public:
                              }
                          },
                          Qt::DirectConnection);
+        m_conn->setSendClockForTest(&clockWithStops);
         m_conn->moveToThread(&m_thread);
         QObject::connect(&m_thread, &QThread::started, m_conn, &RadioConnection::init);
         QObject::connect(&m_thread, &QThread::finished, m_conn, &QObject::deleteLater);
@@ -346,6 +358,56 @@ private slots:
         qInfo("unkeyed on the wire after %.1f ms", ms);
         QVERIFY2(ms <= kLimitMs, qPrintable(QStringLiteral("unkeyed after %1 ms").arg(ms)));
         QVERIFY2(!keyedAgain, "a packet after the unkey carried MOX again");
+    }
+
+    void aStopOfTheWholeProgram_data()
+    {
+        QTest::addColumn<int>("protocol");
+        QTest::addColumn<int>("stopMs");
+        for (const int protocol : {1, 2}) {
+            for (const int stopMs : {2050, 600}) {
+                QTest::addRow("Protocol %d, %d ms", protocol, stopMs) << protocol << stopMs;
+            }
+        }
+    }
+
+    void aStopOfTheWholeProgram()
+    {
+        QFETCH(int, protocol);
+        QFETCH(int, stopMs);
+        const bool ends = stopMs >= 1000;
+        Link link(protocol);
+        QVERIFY(link.start());
+        RadioConnection* const conn = link.conn();
+        Station station(conn);
+        MoxController* const mox = station.model.moxController();
+        mox->setMox(true);
+        QTRY_VERIFY_WITH_TIMEOUT(link.keyedNow(), 3000);
+        QTest::qWait(300);
+        link.clearWire();
+
+        g_stoppedMs.fetch_add(stopMs);
+        const qint64 wentOnNs = nowNs();
+        // A key that waited for the connection's thread through the stop.
+        QMetaObject::invokeMethod(conn, [conn] { conn->setMox(true); });
+        QTest::qWait(500);
+        QCOMPARE(link.keyedNow(), !ends);
+        QCOMPARE(station.model.mox(), !ends);
+        if (!ends) {
+            QCOMPARE(link.firstUnkeyedNs(), 0);
+            mox->setMox(false);
+            QTRY_VERIFY(!link.keyedNow());
+            return;
+        }
+        const double ms = (link.firstUnkeyedNs() - wentOnNs) / 1e6;
+        QVERIFY2(ms <= kLimitMs, qPrintable(QStringLiteral("unkeyed after %1 ms").arg(ms)));
+        QVERIFY(!link.keyedAfterUnkey());
+        QTRY_VERIFY(!conn->transmitCut());
+        // A new press keys.
+        mox->setMox(true);
+        QTRY_VERIFY_WITH_TIMEOUT(link.keyedNow(), 3000);
+        mox->setMox(false);
+        QTRY_VERIFY(!link.keyedNow());
     }
 };
 

@@ -89,8 +89,12 @@
 //   2026-10-26: CW transmit early fix wave I1: onTransmitCutCleared, a
 //               hook clearTransmitCut runs when it clears the latch.
 //               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+//   2026-12-26: noteSending: a stop of the whole program cuts the transmit
+//               before the next packet. J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
 
 #include "core/NereusCoreExport.h"
+#include "core/ProgramStopWatch.h"
 #include "ConnectionState.h"
 #include "CwKeyLine.h"
 #include "core/TxChannel.h"
@@ -1083,6 +1087,17 @@ public:
     // the wire reads it as unkeyed. setMox(false) never clears it.
     void cutTransmit();
     bool transmitCut() const noexcept { return m_transmitCut.load(std::memory_order_acquire); }
+    // A gap this long between two packets to the radio, while connected,
+    // cuts the transmit: the whole program was stopped, or the computer
+    // slept. A busy main thread leaves no gap, the sending threads go on. No
+    // radio states its own limit, so 1 s is a choice: well under the 2 s the
+    // stand-in radio waits, well over a hiccup in the middle of an over.
+    static constexpr std::chrono::milliseconds kSendGapEndsTransmit{1000};
+    // Any sending thread, before each packet to a connected radio: whichever
+    // wakes first after the gap makes the cut, so its packet is unkeyed.
+    void noteSending();
+    // Before connecting. The default also counts sleep.
+    void setSendClockForTest(ProgramStopWatch::Clock clock) { m_sendClock = clock; }
     // Immutable connection-owned value; state flags are NOT RF-output proof.
     std::shared_ptr<RemoteCwSafetyState> remoteCwSafetyState() const;
     bool setRemoteCwHold(quint32 expectedEpoch, TxChannel::RfHold reason, bool held);
@@ -1158,6 +1173,10 @@ protected:
     std::shared_ptr<CwKeyLine> m_cwKeyLine{std::make_shared<CwKeyLine>()};
 
 signals:
+    // noteSending() cut the transmit. From the thread that found the gap; the
+    // receiver stops what keyed and clears the cut.
+    void transmitCutAfterSendGap();
+
     // --- Telemetry ---
     // Emitted when a C&C round-trip completes. rttMs is the elapsed time
     // in milliseconds between notePingSent() and notePingReceived().
@@ -1477,6 +1496,12 @@ private:
     std::atomic<float> m_lastUserAdc0Volts{-1.0f};
     // The transmit cut latch (cutTransmit / clearTransmitCut).
     std::atomic<bool> m_transmitCut{false};
+    // noteSending(): when a sending thread last ran, in ticks.
+    static constexpr ProgramStopWatch::Time::rep kNotSent =
+        ProgramStopWatch::Time::min().time_since_epoch().count();
+    ProgramStopWatch::Clock m_sendClock{&ProgramStopWatch::timeWithSleep};
+    std::atomic<ProgramStopWatch::Time::rep> m_lastSend{kNotSent};
+    std::mutex m_sendGapMutex;   // taken only once a gap was found
     // setOcTxModes: the TUNE and two-tone flags the OC byte reads (atomic,
     // read by whichever thread composes the frame).
     std::atomic<bool> m_ocTune{false};
