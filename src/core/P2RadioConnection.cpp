@@ -40,6 +40,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - Every send looks for a stop of the whole program first
+//                (noteSending), so none goes out keyed after one.
+//                J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - The output pins' band is found with the SWL bands
 //                (BandDefaults::outputPinBandFromFrequency), so the SWL
 //                tab's ticks are sent. J.J. Boyd (KG4VCF), AI-assisted via
@@ -1667,6 +1671,7 @@ void P2RadioConnection::setTxDrive(int level)
 
 void P2RadioConnection::setMox(bool enabled)
 {
+    if (enabled) { noteSending(); }   // a key from before a stop is refused below
     // Once a generation is terminal, late queued control work may still call
     // this slot. It must neither emit another packet nor latch keyed state
     // that a later connection generation could inherit.
@@ -2888,6 +2893,7 @@ void P2RadioConnection::noteTxIqPadding(qint64 nowNs, int underrunSamples)
 
 int P2RadioConnection::serviceTxIqSend(qint64 nowNs, TxIqFrameSink sink, void* ctx)
 {
+    noteSending();
     // The transmit cut (2026-10-15) reads as unkeyed.
     const bool keyed = wireMox();
     qint64 gapNs = 0;
@@ -5118,6 +5124,7 @@ QByteArray P2RadioConnection::buildCmdGeneralPacket()
 
 void P2RadioConnection::sendCmdGeneral()
 {
+    noteSending();
     const QByteArray pkt = buildCmdGeneralPacket();
     // From Thetis network.c:910
     // sendPacket(listenSock, packetbuf, sizeof(packetbuf), prn->base_outbound_port);
@@ -5152,6 +5159,7 @@ QByteArray P2RadioConnection::buildCmdHighPriorityPacket()
 
 void P2RadioConnection::sendCmdHighPriority()
 {
+    noteSending();
     const QByteArray pkt = buildCmdHighPriorityPacket();
     // From Thetis network.c:1062
     // sendPacket(listenSock, packetbuf, BUFLEN, prn->base_outbound_port + 3);
@@ -5187,6 +5195,7 @@ QByteArray P2RadioConnection::buildCmdRxPacket()
 
 void P2RadioConnection::sendCmdRx()
 {
+    noteSending();
     const QByteArray pkt = buildCmdRxPacket();
     // From Thetis network.c:1178
     m_socket->writeDatagram(pkt, m_radioInfo.address, m_baseOutboundPort + 1);
@@ -5206,6 +5215,7 @@ QByteArray P2RadioConnection::buildCmdTxPacket()
 
 void P2RadioConnection::sendCmdTx()
 {
+    noteSending();
     const QByteArray pkt = buildCmdTxPacket();
     // From Thetis network.c:1247
     m_socket->writeDatagram(pkt, m_radioInfo.address, m_baseOutboundPort + 2);

@@ -38,6 +38,9 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-26: requireNewMicPress: the radio's PTT held through a lost
+//               link keys only on a new press. J.J. Boyd (KG4VCF), with
+//               AI-assisted implementation via Anthropic Claude Code.
 //   2026-12-25: reportAudioCheckPress: a mic, CAT, TCI or CW key press the
 //               TX Audio Check refuses says why. The block is unchanged.
 //               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
@@ -901,6 +904,12 @@ public slots:
     // only while the radio is on (console.cs:25465 [v2.10.3.15]), and no
     // source reports a release after the connection is gone.
     void clearPttSources();
+
+    // requireNewMicPress: the link to the radio was lost and is being
+    // rebuilt. The rebuilt link's first PTT report decides: a PTT that is
+    // down then was held through the loss, and keys nothing until it is let
+    // go and pressed again.
+    void requireNewMicPress() { m_micNeedsNewPress = true; }
 
     // setTxInhibited: Thetis console.TXInhibit (console.cs:15341-15363
     // [v2.10.3.15]). RadioModel feeds it from TxInhibitMonitor. While set,
@@ -2029,6 +2038,7 @@ private:
     // waits on (kRefused* bits). A bit clears when its source is no longer
     // held (sweepStopAllTxWait); pollPtt skips only the sources still in it.
     quint8 m_stopAllTxWait{0};
+    bool m_micNeedsNewPress{false};   // requireNewMicPress
     // The kRefused* bits of the sources whose levels are held now.
     quint8 heldSourceBits() const noexcept;
     // Drops from m_stopAllTxWait every source that is no longer held.

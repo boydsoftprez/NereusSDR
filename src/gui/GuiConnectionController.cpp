@@ -25,6 +25,10 @@
 // 2026-12-25: A radio saved without ever answering is asked what it is before
 // it is connected to. Found by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF),
 // AI-assisted via Anthropic Claude Code.
+// 2026-12-26: The Connections window says when a lost radio is being looked
+// for, and Cancel retry ends that. Opened by a lost link and not used, it
+// closes when the radio is back. J.J. Boyd (KG4VCF), AI-assisted via
+// Anthropic Claude Code.
 // 2026-12-25: A window started with --station for a Core that is not saved
 // connects with the command line's options. J.J. Boyd (KG4VCF), AI-assisted
 // via Anthropic Claude Code.
@@ -203,6 +207,8 @@ GuiConnectionController::GuiConnectionController(QObject* parent)
     }, Qt::QueuedConnection);
     connect(m_selector.get(), &QDialog::finished, this,
             &GuiConnectionController::cancelSelectorDismissal);
+    connect(m_selector.get(), &QDialog::finished, this,
+            [this] { setSelectorOpenedByLostLink(false); });
     connect(m_selector.get(), &ConnectionSelector::connectRequested,
             this, &GuiConnectionController::queueConnect);
     connect(m_selector.get(), &ConnectionSelector::disconnectRequested,
@@ -256,6 +262,7 @@ void GuiConnectionController::shutdown()
     m_shuttingDown = true;
     ++m_request;
     cancelSelectorDismissal();
+    setSelectorOpenedByLostLink(false);
     m_selector->hide();
     m_selector->setCoreManagementAvailable(false);
     m_coreSettings.reset();
@@ -294,6 +301,18 @@ void GuiConnectionController::attachWindow(MainWindow* window)
     m_windowConnections.append(connect(model, &RadioModel::connectionStateChanged, this, update));
     m_windowConnections.append(connect(model, &RadioModel::infoChanged, this, update));
     m_windowConnections.append(connect(model, &RadioModel::stationLinkStateChanged, this, update));
+    m_windowConnections.append(connect(model, &RadioModel::stationRadioWaitingChanged, this, update));
+    m_windowConnections.append(connect(model, &RadioModel::radioLinkDownChanged, this,
+        [this, generation, model](bool down) {
+            if (generation != m_sessions.generation() || m_shuttingDown) { return; }
+            m_lostLinkOpensSelector = down && !m_selector->isVisible();
+            if (!down && m_selectorOpenedByLostLink
+                && model->connectionState() == ConnectionState::Connected) {
+                m_selector->hide();
+            }
+            if (!down) { setSelectorOpenedByLostLink(false); }
+            refresh();
+        }));
     m_windowConnections.append(connect(window, &MainWindow::startupRadioWaitChanged, this, update));
     m_windowConnections.append(connect(window, &MainWindow::setupDialogCreated, this,
         [this, generation](SetupDialog* dialog) {
@@ -581,6 +600,9 @@ void GuiConnectionController::refresh()
             m_remoteControls->canDisconnect(), m_remoteControls->state() == ConnectionState::LinkLost);
     } else if (const QString waiting = window->startupRadioWaitText(); !waiting.isEmpty()) {
         m_selector->setCurrentConnection(waiting, {}, true, true);
+    } else if (model->isRadioLinkDown() && !model->stationRadioWaiting().isEmpty()) {
+        // The lost radio is being looked for: Cancel retry ends it.
+        m_selector->setCurrentConnection(model->stationRadioWaiting(), {}, true, true);
     } else {
         const bool active = model->connectionState() != ConnectionState::Disconnected;
         m_selector->setCurrentConnection(model->isConnected() ? tr("Connected using this computer's Core")
@@ -813,11 +835,33 @@ void GuiConnectionController::showConnections()
     // A queued local disconnect notification can raise an already-visible
     // selector while its newly requested connection is still starting.
     if (!m_selector->isVisible()) { cancelSelectorDismissal(); }
+    if (std::exchange(m_lostLinkOpensSelector, false)) { setSelectorOpenedByLostLink(true); }
     refresh();
     m_selector->show();
     m_selector->raise();
     m_selector->activateWindow();
     scan();
+}
+
+void GuiConnectionController::setSelectorOpenedByLostLink(bool opened)
+{
+    if (m_selectorOpenedByLostLink == opened) { return; }
+    m_selectorOpenedByLostLink = opened;
+    if (opened) {
+        qApp->installEventFilter(this);   // the operator's first press or key
+    } else {
+        qApp->removeEventFilter(this);
+    }
+}
+
+bool GuiConnectionController::eventFilter(QObject* watched, QEvent* event)
+{
+    if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::KeyPress
+        || event->type() == QEvent::Wheel) {
+        const auto* widget = qobject_cast<QWidget*>(watched);
+        if (widget && widget->window() == m_selector.get()) { setSelectorOpenedByLostLink(false); }
+    }
+    return QObject::eventFilter(watched, event);
 }
 
 void GuiConnectionController::scan()

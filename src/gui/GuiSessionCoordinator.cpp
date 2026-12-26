@@ -9,10 +9,15 @@
 //              RF-Kit for the windows and phones signed in to it
 //              (enableStationAccessoryIdentity, typed address). J.J. Boyd
 //              (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-26 - Every Local window looks for its Protocol 2 radio again after a
+//              lost link, not only one with Remote Access on, and a retry
+//              connects only to a radio that answered since the loss.
+//              J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 #include "core/cat/CatService.h"
 #include "gui/GuiSessionCoordinator.h"
 
 #include "core/AppSettings.h"
+#include "core/RadioIdentityCheck.h"
 #include "core/settings/SettingsProxy.h"
 #include "core/session/StationServer.h"
 #include "core/station/StationRadios.h"
@@ -36,9 +41,15 @@ GuiSessionCoordinator::GuiSessionCoordinator(QObject* parent) : QObject(parent)
     // Match the discovery monitor's five-second scan interval.
     m_hostedDiscoveryRetry.setInterval(5000);
     connect(&m_hostedDiscoveryRetry, &QTimer::timeout, this, [this] {
-        if (m_hostedStartupPending && !m_quitPrepared && m_window && m_desktopRuntime
-            && m_desktopRuntime->controller()->enabled()) {
-            m_window->radioModel()->discovery()->startDiscovery();
+        if (m_hostedStartupPending && !m_quitPrepared && m_window && radioRecoveryRuns()) {
+            RadioDiscovery* const discovery = m_window->radioModel()->discovery();
+            m_answeredRadios.clear();
+            // Ask at its last address too: a broadcast may not reach a radio
+            // that was typed in or is on another network.
+            if (!m_lostRadio.address.isNull()) {
+                discovery->probeAddress(m_lostRadio.address, m_lostRadio.port);
+            }
+            discovery->startDiscovery();
         }
     });
     m_hostedInPlaceDeadline.setSingleShot(true);
@@ -218,6 +229,9 @@ void GuiSessionCoordinator::retireWindow()
     m_hostedStartupPending = false;
     m_hostedRadioRecovery = false;
     m_hostedRadioAttempted = false;
+    m_localRadioRecovery = false;
+    m_lostRadio = {};
+    m_answeredRadios.clear();
     m_hostedDiscoveryRetry.stop();
     m_hostedInPlaceDeadline.stop();
     if (m_window && m_desktopRuntime) {
@@ -281,6 +295,12 @@ void GuiSessionCoordinator::installDesktopStation()
     connect(model, &RadioModel::radioDisconnectRequested, this, [this] {
         if (m_retiringHostedRadio) { return; }
         m_hostedRadioRecovery = false;
+        m_localRadioRecovery = false;
+        if (!m_lostRadio.macAddress.isEmpty()) {
+            m_lostRadio = {};
+            m_answeredRadios.clear();
+            m_stationRadios->setWaiting({});
+        }
         m_hostedStartupPending = false;
         m_hostedDiscoveryRetry.stop();
         m_hostedInPlaceDeadline.stop();
@@ -292,6 +312,17 @@ void GuiSessionCoordinator::installDesktopStation()
         if (state != current->connectionState()) { return; }
         if (state == ConnectionState::Connected) {
             m_hostedInPlaceDeadline.stop();
+            m_lostRadio = {};
+            m_answeredRadios.clear();
+            // JJ, 2026-12-26: a Protocol 2 radio that was connected is looked
+            // for again after a lost link, however it was connected. Protocol
+            // 1 recovers in place and keeps its own rule.
+            m_localRadioRecovery =
+                current->currentRadioInfo().protocol == ProtocolVersion::Protocol2;
+            if (m_localRadioRecovery) {
+                m_hostedRadioRecovery = true;
+                m_hostedRadioAttempted = true;   // the rebuilt link keeps the slices
+            }
         } else if (state == ConnectionState::LinkLost
                    || (state == ConnectionState::Disconnected && current->connection())) {
             // Issue #351: a link that recovers in place keeps its
@@ -318,6 +349,13 @@ void GuiSessionCoordinator::installDesktopStation()
     connect(model->discovery(), &RadioDiscovery::radioDiscovered, this, refresh);
     connect(model->discovery(), &RadioDiscovery::radioUpdated, this, refresh);
     connect(model->discovery(), &RadioDiscovery::radioLost, this, refresh);
+    const auto answered = [this, generation](const RadioInfo& radio) {
+        if (generation == m_generation && !m_lostRadio.macAddress.isEmpty()) {
+            m_answeredRadios.insert(radio.macAddress, radio);
+        }
+    };
+    connect(model->discovery(), &RadioDiscovery::radioDiscovered, this, answered);
+    connect(model->discovery(), &RadioDiscovery::radioUpdated, this, answered);
     refreshStationRadios();
     const QPointer<GuiSessionCoordinator> self(this);
     const QPointer<RadioModel> localModel(model);
@@ -334,11 +372,34 @@ void GuiSessionCoordinator::installDesktopStation()
     model->beginStationHandoverEditTracking();
 }
 
+bool GuiSessionCoordinator::radioRecoveryRuns() const
+{
+    return m_desktopRuntime
+        && (m_localRadioRecovery || m_desktopRuntime->controller()->enabled());
+}
+
+// What a retry may choose from. The discovery list keeps a saved radio after
+// it stops answering, so only what answered since the loss counts. A radio
+// typed in without a MAC is known by its address.
+QList<RadioInfo> GuiSessionCoordinator::radiosThatAnswered() const
+{
+    QList<RadioInfo> radios;
+    const bool typedIn = m_lostRadio.macAddress.startsWith(QLatin1String("MANUAL:"));
+    for (RadioInfo radio : m_answeredRadios) {
+        if (typedIn && RadioIdentityCheck::isAnswerFor(m_lostRadio, radio)) {
+            radio = RadioIdentityCheck::withAnswer(m_lostRadio, radio);
+        } else if (radio.macAddress.compare(m_lostRadio.macAddress, Qt::CaseInsensitive) == 0) {
+            radio.modelOverride = m_lostRadio.modelOverride;   // the model it ran as
+        }
+        radios.append(radio);
+    }
+    return radios;
+}
+
 void GuiSessionCoordinator::finishHostedDiscovery(quint64 generation)
 {
     if (generation != m_generation || !m_hostedStartupPending || !m_window
-        || !m_stationRadios || !m_desktopRuntime || m_quitPrepared
-        || !m_desktopRuntime->controller()->enabled()) { return; }
+        || !m_stationRadios || m_quitPrepared || !radioRecoveryRuns()) { return; }
     RadioModel* model = m_window->radioModel();
     if (model->isConnected() || model->localConnectionSetupActive()
         || model->connectionState() == ConnectionState::Probing
@@ -349,7 +410,8 @@ void GuiSessionCoordinator::finishHostedDiscovery(quint64 generation)
     }
     const QList<RadioInfo> found = model->discovery()->discoveredRadios();
     m_stationRadios->setVisible(found);
-    const StationRadios::Choice choice = StationRadios::choose(found,
+    const StationRadios::Choice choice = StationRadios::choose(
+        m_lostRadio.macAddress.isEmpty() ? found : radiosThatAnswered(),
         m_stationRadios->target(), m_stationRadios->savedChoice(),
         m_desktopRuntime->config().radioMac);
     if (choice.pick != StationRadios::Pick::Radio) {
@@ -394,8 +456,7 @@ void GuiSessionCoordinator::connectHostedRadio(const RadioInfo& radio)
 void GuiSessionCoordinator::retryHostedRadio(quint64 generation)
 {
     if (generation != m_generation || !m_hostedRadioRecovery || m_retiringHostedRadio
-        || !m_window || !m_desktopRuntime || m_quitPrepared
-        || !m_desktopRuntime->controller()->enabled()) { return; }
+        || !m_window || m_quitPrepared || !radioRecoveryRuns()) { return; }
     RadioModel* model = m_window->radioModel();
     if (model->localConnectionSetupActive()) {
         QTimer::singleShot(100, this, [this, generation] { retryHostedRadio(generation); });
@@ -406,7 +467,11 @@ void GuiSessionCoordinator::retryHostedRadio(quint64 generation)
     const QScopedValueRollback<bool> retiring(m_retiringHostedRadio, true);
     m_hostedInPlaceDeadline.stop();
     const QString attempted = model->currentRadioInfo().macAddress;
-    if (!attempted.isEmpty()) { m_stationRadios->setTarget(attempted); }
+    if (!attempted.isEmpty()) {
+        m_stationRadios->setTarget(attempted);
+        m_lostRadio = model->currentRadioInfo();
+    }
+    m_answeredRadios.clear();
     // TX safety fix round 2 (2026-09-30): the recovery retire keeps a
     // lost-link key lock until the rebuilt link is Connected.
     model->retireConnectionForRecovery();

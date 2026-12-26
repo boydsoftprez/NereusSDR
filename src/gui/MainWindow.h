@@ -1592,6 +1592,8 @@ private:
     void endStartupRadioWait();
     void leaveStartupRadioWait();
     void setStartupRadioWaitText(const QString& text);
+    // "Waiting for radio" in the title bar: at startup and after a lost link.
+    void updateRadioWaitPrompt();
     void connectStartupRadio(const RadioInfo& info);
     // An attempt got no answer: try again, or stop with `message`.
     void startupRadioDidNotAnswer(const QString& message);

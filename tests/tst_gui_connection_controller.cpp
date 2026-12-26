@@ -12,6 +12,8 @@
 // J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-12-25: a radio typed in with the model on Auto is asked what it is.
 // J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-26: Cancel retry ends the look for a lost radio. J.J. Boyd (KG4VCF),
+// AI-assisted via Anthropic Claude Code.
 // 2026-12-25: --station for a Core that is not saved. J.J. Boyd (KG4VCF),
 // AI-assisted via Anthropic Claude Code.
 // =================================================================
@@ -60,6 +62,7 @@
 #include "gui/GuiConnectionController.h"
 #include "gui/GuiSessionCoordinator.h"
 #include "gui/MainWindow.h"
+#include "gui/TitleBar.h"
 #include "gui/RemoteConnectionController.h"
 #include "core/BoardCapabilities.h"
 #include "core/RadioIdentityCheck.h"
@@ -192,6 +195,9 @@ private slots:
     void typedInRadioThatIsOffIsNotGuessed_data();
     void typedInRadioThatIsOffIsNotGuessed();
     void startupWaitsForARadioThatIsStillBooting();
+    void cancelRetryEndsTheLookForALostRadio();
+    void aLostLinkOpensConnectionsAndClosesIt_data();
+    void aLostLinkOpensConnectionsAndClosesIt();
     void theOperatorEndsTheStartupWait_data();
     void theOperatorEndsTheStartupWait();
     void stopWaitingEndsAConnectionUnderWay();
@@ -673,6 +679,69 @@ void TestGuiConnectionController::startupWaitsForARadioThatIsStillBooting()
     QTRY_COMPARE_WITH_TIMEOUT(window->radioModel()->connectionState(),
                               ConnectionState::Connected, 20000);
     QVERIFY(window->startupRadioWaitText().isEmpty());
+    controller.shutdown();
+}
+
+// A lost radio that is being looked for: Connections says so and can end it.
+void TestGuiConnectionController::cancelRetryEndsTheLookForALostRadio()
+{
+    GuiConnectionController controller;
+    keepRadioTrafficOnLoopback(controller);
+    controller.start({});
+    RadioModel* model = controller.sessions()->window()->radioModel();
+    controller.showConnections();
+    auto* summary = controller.selector()->findChild<QLabel*>(
+        QStringLiteral("connectionSelectorCurrentSummary"));
+    auto* disconnect = button(controller.selector(), QStringLiteral("connectionSelectorDisconnect"));
+    QVERIFY(summary && disconnect);
+    model->onConnectionStateChangedForTest(ConnectionState::LinkLost);
+    model->retireConnectionForRecovery();
+    const QString waiting = QStringLiteral("The Core is reconnecting to its radio.");
+    model->setStationRadioWaiting(waiting);
+    QTRY_COMPARE(summary->text(), waiting);
+    QCOMPARE(disconnect->text(), QStringLiteral("Cancel retry"));
+    QVERIFY(disconnect->isEnabled());
+    disconnect->click();
+    QVERIFY(!model->isRadioLinkDown());
+    QTRY_VERIFY(summary->text() != waiting);
+    controller.shutdown();
+}
+
+void TestGuiConnectionController::aLostLinkOpensConnectionsAndClosesIt_data()
+{
+    QTest::addColumn<QString>("operatorDoes");
+    QTest::newRow("not used") << QString();
+    QTest::newRow("used") << QStringLiteral("clicks");
+    QTest::newRow("open before") << QStringLiteral("opened it");
+}
+
+void TestGuiConnectionController::aLostLinkOpensConnectionsAndClosesIt()
+{
+    QFETCH(QString, operatorDoes);
+    GuiConnectionController controller;
+    keepRadioTrafficOnLoopback(controller);
+    controller.start({});
+    MainWindow* window = controller.sessions()->window();
+    RadioModel* model = window->radioModel();
+    auto* title = window->findChild<ConnectionSegment*>();
+    QVERIFY(title);
+    model->setNameForTest(QStringLiteral("Bench"));
+    controller.selector()->hide();
+    if (operatorDoes == QLatin1String("opened it")) { controller.showConnections(); }
+
+    model->onConnectionStateChangedForTest(ConnectionState::LinkLost);
+    model->retireConnectionForRecovery();
+    model->setStationRadioWaiting(QStringLiteral("The Core is reconnecting to its radio."));
+    QTRY_VERIFY(controller.selector()->isVisible());
+    QCOMPARE(title->remoteStatusText(), QStringLiteral("Waiting for radio"));
+    QTest::qWait(50);   // the loss asks for Connections twice; the radio is never back this soon
+    if (operatorDoes == QLatin1String("clicks")) {
+        QTest::mouseClick(controller.selector()->findChild<QTreeWidget*>()->viewport(), Qt::LeftButton);
+    }
+    model->onConnectionStateChangedForTest(ConnectionState::Connected);
+    QTest::qWait(50);
+    QCOMPARE(controller.selector()->isVisible(), !operatorDoes.isEmpty());
+    QVERIFY(title->remoteStatusText().isEmpty());
     controller.shutdown();
 }
 
@@ -1667,6 +1736,8 @@ int main(int argc, char** argv)
           {QStringLiteral("typedInRadioIsConnectedAsWhatItReports"),
            QStringLiteral("typedInRadioThatIsOffIsNotGuessed"),
            QStringLiteral("startupWaitsForARadioThatIsStillBooting"),
+           QStringLiteral("cancelRetryEndsTheLookForALostRadio"),
+           QStringLiteral("aLostLinkOpensConnectionsAndClosesIt"),
            QStringLiteral("theOperatorEndsTheStartupWait"),
            QStringLiteral("aRadioTypedInAndFoundIsOneRow")}}});
     return arguments ? QTest::qExec(&test, *arguments) : 1;

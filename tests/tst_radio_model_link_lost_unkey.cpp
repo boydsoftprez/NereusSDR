@@ -35,6 +35,12 @@
 //      The disconnect's save, made while still keyed, stores the RX value;
 //      a link loss saves nothing, and a disconnect after its unkey stores
 //      the RX value too.
+//  11. A link that comes back, rebuilt or in place as on Protocol 1, starts
+//      with nothing armed: the radio's own PTT held since before the loss
+//      keys only when it is pressed again, and VOX is off until the operator
+//      turns it on.
+//  12. A stop of the whole program (RadioConnection::noteSending) does the
+//      same to whatever is keyed; one while receiving changes nothing.
 
 #include <QtTest/QtTest>
 #include <QCoreApplication>
@@ -156,6 +162,10 @@ struct Rig {
             && !model.twoToneController()->isActivationInFlight();
     }
 };
+
+// The connection's clock for a stop of the whole program.
+ProgramStopWatch::Time g_now{std::chrono::hours(1)};
+ProgramStopWatch::Time testNow() { return g_now; }
 
 } // namespace
 
@@ -451,6 +461,116 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(rig.model.mox(), 5000);
         QCOMPARE(rejected.count(), rejectedBefore);
         mox->setMox(false);
+        QTRY_VERIFY_WITH_TIMEOUT(rig.allOff(), 5000);
+    }
+
+    void aRebuiltLinkKeysOnlyOnANewPress_data()
+    {
+        QTest::addColumn<bool>("held");
+        QTest::addColumn<bool>("inPlace");
+        QTest::newRow("PTT held through the loss") << true << false;
+        QTest::newRow("PTT up") << false << false;
+        QTest::newRow("PTT held through the loss, in place") << true << true;
+        QTest::newRow("PTT up, in place") << false << true;
+        QTest::newRow("PTT pressed during the loss, in place") << false << true;
+    }
+
+    void aRebuiltLinkKeysOnlyOnANewPress()
+    {
+        QFETCH(bool, held);
+        QFETCH(bool, inPlace);
+        MockConnection rebuilt;  // outlives the rig, which holds it last
+        Rig rig;
+        MoxController* const mox = rig.model.moxController();
+        rig.model.transmitModel().setVoxEnabled(true);
+        mox->onMicPttFromRadio(held);
+        QTRY_COMPARE_WITH_TIMEOUT(rig.model.mox(), held, 5000);
+
+        rig.conn.setStateForTest(ConnectionState::LinkLost);
+        rig.model.onConnectionStateChangedForTest(ConnectionState::LinkLost);
+        QTRY_VERIFY_WITH_TIMEOUT(rig.allOff(), 5000);
+        if (inPlace) {
+            // Protocol 1 repeats the last level it read.
+            mox->onMicPttFromRadio(held);
+        } else {
+            rig.model.retireConnectionForRecovery();
+            rig.model.injectConnectionForTest(&rebuilt);
+        }
+        pump();
+        QVERIFY(!rig.model.transmitModel().voxEnabled());
+        (inPlace ? rig.conn : rebuilt).setStateForTest(ConnectionState::Connected);
+        rig.model.onConnectionStateChangedForTest(ConnectionState::Connected);
+        if (QLatin1String(QTest::currentDataTag()).contains(QLatin1String("pressed during"))) {
+            held = true;
+        }
+
+        // The radio repeats its PTT level in every status packet.
+        for (int i = 0; i < 3; ++i) {
+            mox->onMicPttFromRadio(held);
+            pump();
+            QVERIFY(!rig.model.mox());
+        }
+        mox->onMicPttFromRadio(false);
+        pump();
+        QVERIFY(!rig.model.mox());
+        mox->onMicPttFromRadio(true);
+        QTRY_VERIFY_WITH_TIMEOUT(rig.model.mox(), 5000);
+        mox->onMicPttFromRadio(false);
+        QTRY_VERIFY_WITH_TIMEOUT(rig.allOff(), 5000);
+    }
+
+    void aStopOfTheWholeProgram_data()
+    {
+        QTest::addColumn<QString>("key");
+        QTest::addColumn<int>("stopMs");
+        for (const char* key : {"MOX", "TUNE", "2-tone", "PTT at the radio", "receiving"}) {
+            QTest::addRow("%s, 2050 ms", key) << QString(key) << 2050;
+            QTest::addRow("%s, 600 ms", key) << QString(key) << 600;
+        }
+    }
+
+    void aStopOfTheWholeProgram()
+    {
+        QFETCH(QString, key);
+        QFETCH(int, stopMs);
+        Rig rig;
+        MoxController* const mox = rig.model.moxController();
+        const bool keyed = key != QLatin1String("receiving");
+        const bool ptt = key == QLatin1String("PTT at the radio");
+        const bool ends = keyed && stopMs >= 1000;
+        rig.conn.setSendClockForTest(&testNow);
+        rig.conn.noteSending();
+        rig.model.transmitModel().setVoxEnabled(true);
+        if (key == QLatin1String("MOX")) { mox->setMox(true); }
+        if (key == QLatin1String("TUNE")) { rig.model.setTune(true); }
+        if (key == QLatin1String("2-tone")) { rig.model.twoToneController()->setActive(true); }
+        mox->onMicPttFromRadio(ptt);
+        QTRY_COMPARE_WITH_TIMEOUT(rig.model.mox(), keyed, 5000);
+        QSignalSpy stopped(&rig.model, &RadioModel::transmitStopped);
+
+        g_now += std::chrono::milliseconds(stopMs);
+        rig.conn.noteSending();
+        // Before anything on the main thread runs.
+        QCOMPARE(rig.conn.transmitCut(), stopMs >= 1000);
+        QTRY_VERIFY(!rig.conn.transmitCut());
+        for (int i = 0; i < 3; ++i) {
+            mox->onMicPttFromRadio(ptt);
+            QTest::qWait(20);
+        }
+        QCOMPARE(stopped.count(), ends ? 1 : 0);
+        QCOMPARE(rig.model.transmitModel().voxEnabled(), !ends);
+        if (!ends) {
+            QCOMPARE(rig.model.mox(), keyed);
+            return;
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(rig.allOff(), 5000);
+        // A new press keys.
+        mox->onMicPttFromRadio(false);
+        pump();
+        QVERIFY(!rig.model.mox());
+        mox->onMicPttFromRadio(true);
+        QTRY_VERIFY_WITH_TIMEOUT(rig.model.mox(), 5000);
+        mox->onMicPttFromRadio(false);
         QTRY_VERIFY_WITH_TIMEOUT(rig.allOff(), 5000);
     }
 

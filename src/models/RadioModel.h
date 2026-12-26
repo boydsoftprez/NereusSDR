@@ -8980,7 +8980,12 @@ private:
     // m_connection or m_txChannel is set, injected or cleared, before either
     // object can be destroyed (syncTransmitCutTargets).
     std::shared_ptr<TransmitCutLine> m_transmitCutLine{std::make_shared<TransmitCutLine>()};
-    void syncTransmitCutTargets() { m_transmitCutLine->setTargets(m_connection, m_txChannel); }
+    void syncTransmitCutTargets();
+    // RadioConnection::transmitCutAfterSendGap: a transmission the whole
+    // program was stopped in ends, as one whose link was lost does.
+    void onTransmitCutAfterSendGap();
+    // Anything keyed, but for a release already under way.
+    bool anythingKeyed() const;
 
     // I/Q DSP worker (owned, lives on m_dspThread). Fed by a queued
     // connection from ReceiverManager::iqDataForReceiverStamped (R-R3-40).

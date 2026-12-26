@@ -31,9 +31,12 @@
 //
 // Commands, on the console or as lines added to the --control file:
 //   swr 2.5 | gain 50.5 | gain auto | offset -1.5 | max 120 | digin 0
+//   ptt on|off (the radio's own PTT, held or let go)
 //   silent on|off (stop answering, as a radio that lost power) | status | quit
 //
 // Modification history (NereusSDR):
+//   2026-12-26: ptt on|off. J.J. Boyd (KG4VCF), with AI-assisted
+//               implementation via Anthropic Claude Code.
 //   2026-12-25: Created for release checks. J.J. Boyd (KG4VCF), with
 //               AI-assisted implementation via Anthropic Claude Code.
 // =================================================================
@@ -275,6 +278,10 @@ public:
         } else if (name == QLatin1String("digin") && number) {
             m_digitalInputs = static_cast<int>(v) & 0x1F;
             say(QStringLiteral("set  digital inputs %1").arg(m_digitalInputs));
+        } else if (name == QLatin1String("ptt")
+                   && (value == QLatin1String("on") || value == QLatin1String("off"))) {
+            m_ptt = value == QLatin1String("on");
+            say(QStringLiteral("set  ptt ") + onOff(m_ptt));
         } else if (name == QLatin1String("silent")
                    && (value == QLatin1String("on") || value == QLatin1String("off"))) {
             m_silent = value == QLatin1String("on");
@@ -658,6 +665,7 @@ private:
             put16(b + 51, r.userAdc1);
             put16(b + 53, r.userAdc0);
             b[55] = static_cast<quint8>(m_digitalInputs);
+            if (m_ptt) { b[0] |= 0x01; }
             m_p2.sendStatusBody(body);
         }
     }
@@ -677,7 +685,7 @@ private:
             auto* b = reinterpret_cast<quint8*>(frame.data());
             for (const int base : {11, 523}) {
                 quint8* c = b + base;
-                c[0] = static_cast<quint8>(m_p1Status << 3);
+                c[0] = static_cast<quint8>((m_p1Status << 3) | (m_ptt ? 1 : 0));
                 if (m_p1Status == 0) {
                     c[1] = static_cast<quint8>((m_digitalInputs & 0x0F) << 1);
                     c[4] = static_cast<quint8>(m_model.firmware);
@@ -753,6 +761,7 @@ private:
     QMap<QString, QString> m_shown;
 
     bool m_silent{false};
+    bool m_ptt{false};
     bool m_running{false};
     bool m_keyed{false};
     bool m_paEnabled{true};

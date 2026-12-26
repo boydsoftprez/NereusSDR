@@ -5,6 +5,8 @@
 #include "gui/StationStartupSelection.h"
 #include "gui/StationServiceManager.h"
 
+#include "core/RadioDiscovery.h"
+#include <QHash>
 #include <QObject>
 #include <QTimer>
 #include <memory>
@@ -94,6 +96,14 @@ private:
     bool m_hostedRadioRecovery = false;
     bool m_retiringHostedRadio = false;
     bool m_hostedRadioAttempted = false;
+    // A Protocol 2 radio this window was connected to: it is looked for again
+    // after a lost link whether or not Remote Access is on (2026-12-26).
+    bool m_localRadioRecovery = false;
+    // The radio a retry looks for, and what answered since the last scan began.
+    RadioInfo m_lostRadio;
+    QHash<QString, RadioInfo> m_answeredRadios;
+    bool radioRecoveryRuns() const;
+    QList<RadioInfo> radiosThatAnswered() const;
     QTimer m_hostedDiscoveryRetry;
     // Issue #351: how long a lost link that recovers in place (P1) has
     // before the hosted Core retires it, as DaemonApp waits.

@@ -149,7 +149,9 @@ All of these start off.
   whole program or computer stops or sleeps, a press that is already over no
   longer keys: the radio's own PTT, a foot switch,
   controller buttons, the space bar and transmit hot keys. VOX does not key on
-  sound from during the stall. The waterfall
+  sound from during the stall. If the whole program or computer stops for 1
+  second or more while you transmit, that transmission is over: let go and
+  press again, and turn VOX back on. The waterfall
   jumps over the missed time instead of replaying it.
 
 ## On the iPhone and iPad

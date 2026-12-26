@@ -2545,6 +2545,10 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
     // TX safety fix round 3 (2026-09-30): the lost-link lock lifts on the
     // operator's disconnect after the model has already reported
     // Disconnected, so Radio > Disconnect follows the lock itself too.
+    connect(m_radioModel, &RadioModel::stationRadioWaitingChanged, this,
+            &MainWindow::updateRadioWaitPrompt);
+    connect(m_radioModel, &RadioModel::radioLinkDownChanged, this,
+            &MainWindow::updateRadioWaitPrompt);
     connect(m_radioModel, &RadioModel::radioLinkDownChanged, this, [this]() {
         if (m_actDisconnect == nullptr || !m_radioModel->ownsLocalDsp()) {
             return;
@@ -24972,10 +24976,7 @@ void MainWindow::setStartupRadioWaitText(const QString& text)
     if (m_startupWaitText == text) { return; }
     m_startupWaitText = text;
     if (m_startupWaitToast) { m_startupWaitToast->close(); }
-    if (m_titleBar) {
-        m_titleBar->connectionSegment()->setStartupWaitText(
-            text.isEmpty() ? QString() : tr("Waiting for radio"));
-    }
+    updateRadioWaitPrompt();
     if (!text.isEmpty()) {
         m_startupWaitToast = showToast(text, ToastSeverity::Info, StatusToast::kUntilClosed);
         if (m_startupWaitToast) {
@@ -24986,6 +24987,14 @@ void MainWindow::setStartupRadioWaitText(const QString& text)
         m_actDisconnect->setEnabled(localDisconnectAvailable());
     }
     emit startupRadioWaitChanged();
+}
+
+void MainWindow::updateRadioWaitPrompt()
+{
+    if (!m_titleBar || !m_radioModel->ownsLocalDsp()) { return; }
+    const bool waits = !m_startupWaitText.isEmpty()
+        || (m_radioModel->isRadioLinkDown() && !m_radioModel->stationRadioWaiting().isEmpty());
+    m_titleBar->connectionSegment()->setStartupWaitText(waits ? tr("Waiting for radio") : QString());
 }
 
 void MainWindow::connectStartupRadio(const RadioInfo& info)

@@ -20,6 +20,15 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - A stop of the whole program ends a transmission as a lost
+//                link does, and Protocol 1 too comes back from one with
+//                VOX off and the radio's PTT waiting for a new press. A
+//                tuner's own TUNE from before its link is not keyed for.
+//                J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
+//   2026-12-26 - A link rebuilt after a loss starts with VOX off, and the
+//                radio's own PTT needs a new press. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-26 - A PA gain calibration holds the amp pins off until the
 //                 radio is unkeyed (syncAmpHold). J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
@@ -2366,6 +2375,9 @@ mw0lge@grange-lane.co.uk
 namespace NereusSDR {
 
 namespace {
+const QString kLinkLostStopText =
+    QStringLiteral("The link to the radio was lost, so transmitting stopped.");
+
 // The listed slice supplies both fields, including on a shared Core.
 // See freedv-gui src/ongui.cpp:2578-2594 [@810f8ae].
 QString reporterSideband(const SliceModel* slice)
@@ -33737,6 +33749,8 @@ void RadioModel::onConnectionStateChanged(ConnectionState state)
             m_radioLinkDown = true;
         } else if (state == ConnectionState::Connected) {
             m_radioLinkDown = false;
+            // Protocol 1 repeats the last level it read while the link is down.
+            if (wasRadioLinkDown) { m_moxController->requireNewMicPress(); }
         }
     }
 
@@ -33953,7 +33967,11 @@ void RadioModel::onConnectionStateChanged(ConnectionState state)
         // two-tone off, MOX and the relay off to the connection at once. It
         // does nothing when nothing is keyed.
         if (m_role == Role::Local) {
-            stopAllTx(QStringLiteral("The link to the radio was lost, so transmitting stopped."));
+            stopAllTx(kLinkLostStopText);
+            // JJ, 2026-12-26: the link comes back with nothing armed. The
+            // radio's own PTT needs a new press, VOX a new switch-on.
+            m_moxController->requireNewMicPress();
+            m_transmitModel.setVoxEnabled(false);
         }
         // Per-radio peripherals refactor (2026-05-26): same teardown as
         // Disconnected so peripheral sockets don't stay attached across a
@@ -34614,6 +34632,53 @@ void RadioModel::stopAllTx(const QString& message)
     emit transmitStopped(message);
 }
 
+bool RadioModel::anythingKeyed() const
+{
+    return mox() || (m_moxController && m_moxController->isManualMox())
+        || m_isTuning
+        || (m_twoToneController
+            && (m_twoToneController->isActive() || m_twoToneController->isActivationInFlight()))
+        || endOfOverTailActive()
+        // Early fix wave C1: the radio's keyer, which keys with MOX off.
+        || cwRadioMayBeKeyed()
+        // CW transmit: the CWX sender, which keys with MOX off too.
+        || (m_cwxSender && m_cwxSender->isSending())
+        // R-CW-36: and the serial key reader.
+        || (m_cwSerialKey && m_cwSerialKey->isKeying())
+        // Hot keys (R-HK-13): and comma and period.
+        || (m_cwSoftPaddle && m_cwSoftPaddle->isKeying());
+}
+
+void RadioModel::syncTransmitCutTargets()
+{
+    m_transmitCutLine->setTargets(m_connection, m_txChannel);
+    if (m_connection) {
+        connect(m_connection, &RadioConnection::transmitCutAfterSendGap,
+                this, &RadioModel::onTransmitCutAfterSendGap,
+                static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::UniqueConnection));
+    }
+}
+
+void RadioModel::onTransmitCutAfterSendGap()
+{
+    if (!m_connection || sender() != m_connection) { return; }
+    // A calibration, and a tuner's TUNE that waits for the amplifier, would
+    // key by themselves later.
+    const bool tunerWaits = m_tgxlAutotuneInProgress && !m_isTuning;
+    if (!anythingKeyed() && !transmitReleaseInProgress() && !tunerWaits
+        && !(m_paGainCalService && m_paGainCalService->isActive())) {
+        QMetaObject::invokeMethod(m_connection, &RadioConnection::clearTransmitCut,
+                                  Qt::QueuedConnection);
+        return;
+    }
+    const QPointer<RadioModel> self(this);
+    if (tunerWaits) { finishTgxlAutotuneCycle(kLinkLostStopText); }
+    if (self) { catchUpTransmitCut(kLinkLostStopText); }
+    if (!self) { return; }
+    if (m_moxController) { m_moxController->requireNewMicPress(); }
+    m_transmitModel.setVoxEnabled(false);
+}
+
 // ---------------------------------------------------------------------------
 // The transmit cut's catch-up (2026-10-15). NereusSDR-original.
 // A thread other than main cut the transmit through m_transmitCutLine (RF
@@ -34630,20 +34695,7 @@ void RadioModel::catchUpTransmitCut(const QString& stopText)
     // watchdog's say, started it) finishes by itself, and the cut has
     // already taken the radio off the air: stopping it again would only
     // report the stop twice. Anything else still keyed is stopped.
-    const bool stillKeyed = mox() || (m_moxController && m_moxController->isManualMox())
-        || m_isTuning
-        || (m_twoToneController
-            && (m_twoToneController->isActive() || m_twoToneController->isActivationInFlight()))
-        || endOfOverTailActive()
-        // Early fix wave C1: the radio's keyer, which keys with MOX off.
-        || cwRadioMayBeKeyed()
-        // CW transmit: the CWX sender, which keys with MOX off too.
-        || (m_cwxSender && m_cwxSender->isSending())
-        // R-CW-36: and the serial key reader.
-        || (m_cwSerialKey && m_cwSerialKey->isKeying())
-        // Hot keys (R-HK-13): and comma and period.
-        || (m_cwSoftPaddle && m_cwSoftPaddle->isKeying());
-    if (stillKeyed || !transmitReleaseInProgress()) {
+    if (anythingKeyed() || !transmitReleaseInProgress()) {
         stopAllTx(stopText);
     }
     // CW transmit (early re-review): the CWX sender is stopped and its key
@@ -41257,6 +41309,11 @@ QString RadioModel::beginTgxlAutotune(bool fromHardware)
     if (!m_tgxlConnection || !m_tgxlConnection->isConnected()) {
         qCWarning(lcConnection)
             << "TGXL autotune requested but TGXL not connected; ignoring";
+        return QString();
+    }
+    if (fromHardware && m_tgxlConnection->sweepOlderThanLink()) {
+        qCInfo(lcConnection) << "TGXL autotune: the tuner's TUNE began before its link came up;"
+                                " no carrier for it";
         return QString();
     }
 

@@ -73,12 +73,16 @@ public:
 public slots:
     void showConnections();
 
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
 private:
     void attachWindow(MainWindow*);
     void refresh();
     void scan();
     void queueConnect(const QString& key);
     void cancelSelectorDismissal();
+    void setSelectorOpenedByLostLink(bool opened);
     void stopStartupRadioWait();
     void armSelectorDismissal(const QString& localRadioMac = {});
     void reconnectFromSelector();
@@ -131,6 +135,11 @@ private:
     quint64 m_selectorConnectRequest = 0;
     quint64 m_executingConnectRequest = 0;
     QMetaObject::Connection m_selectorDismissal;
+    // The next showConnections() is the one a lost link asks for.
+    bool m_lostLinkOpensSelector = false;
+    // A lost link opened the window and the operator has not touched it: it
+    // closes when the radio is back.
+    bool m_selectorOpenedByLostLink = false;
     QString m_askingRadioMac;   // the radio askThenConnectRadio() is asking
     bool m_storeLoaded = false;
     bool m_shuttingDown = false;
