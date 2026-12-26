@@ -14458,6 +14458,25 @@ void appendReleaseWindowScenes(QVector<Scene>& scenes)
         });
         if (ctx.failure.isEmpty()) { captureWindow(ctx, QStringLiteral("flag-tab--dsp-cw-look")); }
     }, true});
+    // And with the peak filter on, which shows those three rows.
+    scenes.append({QStringLiteral("flag-tab--dsp-cw-apf-look"), QStringLiteral("2v"), false, [](SceneContext& ctx) {
+        runWindowScene(ctx, cwDigitalPoses(), 0, {}, [](SceneContext& c) {
+            SliceModel* slice = sliceOnPan(c.window, panIdAt(0));
+            VfoWidget* flag = flagA(c);
+            if (slice == nullptr || flag == nullptr) {
+                c.failure = QStringLiteral("no slice or flag");
+                return;
+            }
+            slice->setApfEnabled(true);
+            flag->showTab(VfoWidget::Tab::Dsp);
+            pump(kFinalSettleMs);
+            auto* gain = flag->findChild<QSlider*>(QStringLiteral("apfFlagGainSlider"));
+            if (gain == nullptr || !gain->isVisible()) {
+                c.failure = QStringLiteral("the peak filter's rows are not shown");
+            }
+        });
+        if (ctx.failure.isEmpty()) { captureWindow(ctx, QStringLiteral("flag-tab--dsp-cw-apf-look")); }
+    }, true});
     // The wheel tunes the digit under the pointer: 1 kHz lit.
     scenes.append({QStringLiteral("flag-digit-wheel-look"), QStringLiteral("1"), false, [](SceneContext& ctx) {
         VfoWidget::setWheelTunesDigits(true);
