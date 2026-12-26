@@ -188,6 +188,18 @@ public:
     // When the first packet without MOX came since clearWire(), 0 for none.
     qint64 firstUnkeyedNs() const { return m_firstUnkeyedNs; }
     bool keyedAfterUnkey() const { return m_keyedAfterUnkey; }
+    // Protocol 1.
+    int keyedFramesSince(qint64 ns)
+    {
+        const QList<QByteArray> cc = m_p1.ep2CcReceived();
+        const QList<qint64> at = m_p1.ep2ArrivalNs();
+        int keyed = 0;
+        for (int i = 0; i < int(std::min(cc.size(), at.size())); ++i) {
+            const bool mox = ((quint8(cc.at(i).at(0)) | quint8(cc.at(i).at(5))) & 0x01) != 0;
+            keyed += (mox && at.at(i) >= ns) ? 1 : 0;
+        }
+        return keyed;
+    }
 
     bool nothingWaiting()
     {
@@ -358,6 +370,29 @@ private slots:
         qInfo("unkeyed on the wire after %.1f ms", ms);
         QVERIFY2(ms <= kLimitMs, qPrintable(QStringLiteral("unkeyed after %1 ms").arg(ms)));
         QVERIFY2(!keyedAgain, "a packet after the unkey carried MOX again");
+    }
+
+    // The program stops while the Protocol 1 sender waits for the lock its
+    // frames are built under: the frame it then builds is unkeyed.
+    void aStopWhileTheSenderWaitsForItsLock()
+    {
+        Link link(1);
+        QVERIFY(link.start());
+        RadioConnection* const conn = link.conn();
+        Station station(conn);
+        station.model.moxController()->setMox(true);
+        QTRY_VERIFY_WITH_TIMEOUT(link.keyedNow(), 3000);
+        QTest::qWait(100);
+        qint64 wentOnNs = 0;
+        // The connection's thread holds that lock while a posted call runs.
+        QMetaObject::invokeMethod(conn, [&wentOnNs] {
+            QThread::msleep(50);
+            g_stoppedMs.fetch_add(2050);
+            wentOnNs = nowNs();
+        }, Qt::BlockingQueuedConnection);
+        QTest::qWait(300);
+        QVERIFY(!link.keyedNow());
+        QCOMPARE(link.keyedFramesSince(wentOnNs), 0);
     }
 
     void aStopOfTheWholeProgram_data()

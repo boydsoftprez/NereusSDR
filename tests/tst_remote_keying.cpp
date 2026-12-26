@@ -48,9 +48,11 @@
 //               Claude Code.
 // =================================================================
 
+#include "FakePaGainCalibrationHost.h"
 #include "MultiDeviceHarness.h"
 
 
+#include "core/PaGainCalibrationService.h"
 #include "core/PttSource.h"
 #include "core/RadioStatus.h"
 #include "core/TwoToneController.h"
@@ -1343,6 +1345,176 @@ private slots:
         old = true;
         send(offVerb, 903, off);
         QTRY_VERIFY(!p.mox->isMox());
+    }
+
+    // The calibration's keep question: a press ends nothing there, so an old
+    // one waits. In a run it goes at once, and ends it.
+    void anOldPressAndACalibration_data()
+    {
+        QTest::addColumn<bool>("question");
+        QTest::newRow("keep or revert") << true;
+        QTest::newRow("in a run") << false;
+    }
+    void anOldPressAndACalibration()
+    {
+        QFETCH(bool, question);
+        Pair p;
+        QVERIFY(admitted(p.appA));
+        PaGainCalTest::FakePaHost fake;
+        PaGainCalibrationService* const run = p.core.model->paGainCalibrationService();
+        run->setHostForTest(&fake);
+        const auto letGo = qScopeGuard([run] {
+            run->stop();
+            run->answerKeep(false);
+            run->setHostForTest(nullptr);
+        });
+        PaGainCalibrationRun::Timings fast;
+        fast.pollMs = 1;
+        fast.capMs = 40;
+        fast.pauseMs = 0;
+        fast.agreement = 0.02;
+        run->setTimingsForTest(fast);
+        fake.trueGain[int(Band::Band20m)] = 48.0;
+        using State = PaGainCalibrationRun::State;
+        QCOMPARE(run->start({Band::Band20m, Band::Band17m}), QString());
+        if (question) {
+            run->go();
+            QTRY_COMPARE(run->run().state(), State::AwaitFull);
+            run->go();
+            QTRY_COMPARE(run->run().state(), State::AwaitSteps);
+            run->stop();
+            QCOMPARE(run->run().state(), State::AskKeep);
+        }
+        bool old = true;
+        p.core.server->remoteKeying()->setOldPressCheck([&old] { return old; });
+        QSignalSpy keyUps(p.mox, &MoxController::txAboutToBegin);
+        const auto tune = [&p](quint32 id, bool on) {
+            p.appA->sendText(SessionMessages::encode(SessionMessages::commandInvoke("tx.tune", id, {boolean("on", on)})));
+        };
+        tune(960, true);
+        tune(961, false);
+        QTRY_COMPARE(resultsWithId(p.appA, 961).size(), 1);
+        QCOMPARE(resultsWithId(p.appA, 960).size(), 1);
+        old = false;
+        QTest::qWait(3 * RemoteKeying::kOldPressMs);
+        QCOMPARE(keyUps.count(), 0);
+        QCOMPARE(run->run().state(), question ? State::AskKeep : State::Done);
+        if (question) {
+            QVERIFY(refusedWith(resultsWithId(p.appA, 960).first(), TxRefusals::keyEnded()));
+        }
+    }
+
+    // A stop, or anything else that ends or forbids keying, while a press
+    // waits: it never keys.
+    void aStopDropsAWaitingPress_data()
+    {
+        QTest::addColumn<QString>("what");
+        QTest::addColumn<bool>("answered");
+        QTest::newRow("Stop All TX") << QStringLiteral("stop") << true;
+        QTest::newRow("Stop All TX before the press is read") << QStringLiteral("stop first") << true;
+        QTest::newRow("emergency stop") << QStringLiteral("emergency") << true;
+        QTest::newRow("link to the radio lost and back") << QStringLiteral("link") << true;
+        QTest::newRow("TX inhibit") << QStringLiteral("inhibit") << false;
+        QTest::newRow("another device takes transmit") << QStringLiteral("holder") << false;
+    }
+    void aStopDropsAWaitingPress()
+    {
+        QFETCH(QString, what);
+        QFETCH(bool, answered);
+        Pair p;
+        QVERIFY(admitted(p.appA));
+        QVERIFY(admitted(p.appB));
+        bool old = true;
+        p.core.server->remoteKeying()->setOldPressCheck([&old] { return old; });
+        QSignalSpy keyUps(p.mox, &MoxController::txAboutToBegin);
+        if (what == QLatin1String("stop first")) { p.core.model->stopAllTx(); }
+        for (int copy = 0; copy < 3; ++copy) {
+            p.appA->sendText(SessionMessages::encode(SessionMessages::commandInvoke("tx.tune", 970, {boolean("on", true)})));
+        }
+        QTest::qWait(2 * RemoteKeying::kOldPressMs);
+        if (what == QLatin1String("stop")) {
+            QCOMPARE(resultsWithId(p.appA, 970).size(), 0);
+            p.core.model->stopAllTx();
+        } else if (what == QLatin1String("emergency")) {
+            p.core.model->stopTransmitNow(QStringLiteral("test"));
+        } else if (what == QLatin1String("link")) {
+            p.core.model->onConnectionStateChangedForTest(ConnectionState::LinkLost);
+            p.core.model->onConnectionStateChangedForTest(ConnectionState::Connected);
+        } else if (what == QLatin1String("inhibit")) {
+            p.mox->setTxInhibited(true, QStringLiteral("test"));
+        } else if (what == QLatin1String("holder")) {
+            // A program's key goes at once, but takes nothing: B takes it.
+            QVERIFY(accepted(p.send(p.appB, "tx.take", {})));
+        }
+        if (answered) { QTRY_COMPARE(resultsWithId(p.appA, 970).size(), 3); }
+        old = false;
+        QTRY_COMPARE(resultsWithId(p.appA, 970).size(), 3);
+        QTest::qWait(3 * RemoteKeying::kOldPressMs);
+        QCOMPARE(keyUps.count(), 0);
+        for (const QJsonObject& r : resultsWithId(p.appA, 970)) {
+            QVERIFY2(answered ? refusedWith(r, TxRefusals::keyEnded()) : !accepted(r), qPrintable(describe(r)));
+        }
+        if (what == QLatin1String("stop") || what == QLatin1String("stop first")) {
+            // The next press is a new one.
+            QVERIFY(accepted(p.send(p.appA, "tx.tune", {boolean("on", true)})));
+            QCOMPARE(keyUps.count(), 1);
+        }
+    }
+
+    // An old voice key that has gone on to wait for its microphone.
+    void aStopDropsAnOldPressAtItsMicrophone()
+    {
+        Pair p;
+        QVERIFY(admitted(p.appA));
+        std::function<void(bool)> finish;
+        RemoteKeying::MicUplink mic;
+        mic.carriesMic = [](const QByteArray&) { return true; };
+        mic.prime = [&](const QByteArray&, std::function<void(bool)> done) { finish = std::move(done); };
+        mic.endPriming = [](const QByteArray&) {};
+        RemoteKeying* const keying = p.core.server->remoteKeying();
+        keying->setMicUplink(mic);
+        bool old = true;
+        keying->setOldPressCheck([&old] { return old; });
+        QSignalSpy keyUps(p.mox, &MoxController::txAboutToBegin);
+        p.appA->sendText(SessionMessages::encode(SessionMessages::commandInvoke("tx.key", 980, trigger("screen"))));
+        QTest::qWait(RemoteKeying::kOldPressMs);
+        old = false;
+        QTRY_VERIFY(finish);
+        p.core.model->stopAllTx();
+        finish(true);
+        QTRY_COMPARE(resultsWithId(p.appA, 980).size(), 1);
+        QVERIFY(refusedWith(resultsWithId(p.appA, 980).first(), TxRefusals::keyEnded()));
+        QCOMPARE(keyUps.count(), 0);
+        QVERIFY(!keying->keyPending());
+    }
+
+    // Two presses wait, and running the first ends both sessions.
+    void aSessionThatEndsAsAnotherPressRunsTakesItsOwnAlong()
+    {
+        Pair p;
+        QVERIFY(admitted(p.appA));
+        QVERIFY(admitted(p.appB));
+        RemoteKeying* const keying = p.core.server->remoteKeying();
+        bool old = true;
+        keying->setOldPressCheck([&old] { return old; });
+        int answers = 0;
+        QStringList sessions;
+        for (const Device* device : {&p.a, &p.b}) {
+            RemoteKeying::Command command;
+            command.verb = RemoteKeying::Verb::TwoTone;   // refused here: no channel
+            command.deviceId = device->key.fingerprint();
+            command.session = QStringLiteral("test:%1").arg(sessions.size());
+            command.commandId = 990;
+            sessions.append(command.session);
+            keying->handle(command, [&](const RemoteKeying::Result&) {
+                ++answers;
+                for (const QString& session : std::as_const(sessions)) { keying->forgetSession(session); }
+            });
+        }
+        QCOMPARE(answers, 0);
+        old = false;
+        QTest::qWait(3 * RemoteKeying::kOldPressMs);
+        QCOMPARE(answers, 1);
     }
 
     // A program's key goes at once, and a session that ends takes its press along.

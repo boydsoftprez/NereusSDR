@@ -5297,7 +5297,6 @@ int P1RadioConnection::serviceEp2Send(qint64 nowNs, Ep2FrameSink sink, void* ctx
 {
     int burst = 0;
     while (burst < kEp2MaxBurstPerTick) {
-        noteSending();
         quint8 frame[kEp2FrameBytes];
         // The HL2 I2C OUT lines this frame composed, printed below with the
         // frame lock released; with them the other compose diagnostics
@@ -5315,6 +5314,12 @@ int P1RadioConnection::serviceEp2Send(qint64 nowNs, Ep2FrameSink sink, void* ctx
             } else {
                 threadLock.emplace(*this);
             }
+            // With the lock held, so a stop of the program while this waited
+            // for it is found before the frame is built. noteSending holds
+            // its own lock only for a moment and takes no other inside it;
+            // the unkey it makes takes the frame lock on the connection
+            // thread alone, where that nests, and is posted from here.
+            noteSending();
             if (!ep2FrameDue(nowNs)) {
                 break;
             }

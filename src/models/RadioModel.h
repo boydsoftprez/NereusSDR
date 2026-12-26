@@ -7177,6 +7177,10 @@ signals:
     // CAT TX's replay stops nothing, so it emits no transmitStopBegan; a
     // CAT TX held for the end of that walk is dropped here.
     void stopAllTxRequested();
+    // The program had stopped (RadioConnection::transmitCutAfterSendGap) with
+    // nothing on the air: a CAT TX that waits for the end of a release is
+    // from before the stop and is dropped.
+    void sendGapWhileUnkeyed();
     // Remote transmit hold then cut: the hold mask went from no reason to
     // some (true) or back (false).
     void remoteRfHoldChanged(bool held);
