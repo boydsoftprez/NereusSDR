@@ -27,16 +27,17 @@
 # changes the app, the conformance fixtures or this workflow; a change to
 # only the Core's media, pairing or console code runs the package and
 # interop jobs and part 1. Run this by hand from the Actions tab for the
-# full run on main before a release, or with ipad_only for the iPad pictures
-# alone: one runner builds the app and takes them, with no other test. J.J. Boyd's rule, 2026-11-06
+# full run on main before a release, or with pictures_only for the
+# release's pictures alone: one runner builds the app and takes them on an
+# iPhone, then on an iPad, with no other test. J.J. Boyd's rule, 2026-11-06
 # (docs/development/fast-test-loop.md).
 name: iOS
 
 on:
   workflow_dispatch:
     inputs:
-      ipad_only:
-        description: Only take the release's pictures on an iPad (one runner)
+      pictures_only:
+        description: Only take the release's pictures, on an iPhone and an iPad (one runner)
         type: boolean
         default: false
   pull_request:
@@ -63,8 +64,8 @@ permissions:
   contents: read
 
 concurrency:
-  # The iPad pictures alone run beside a full run, not in place of it.
-  group: ios-${{ github.ref }}${{ inputs.ipad_only && '-ipad' || '' }}
+  # The pictures alone run beside a full run, not in place of it.
+  group: ios-${{ github.ref }}${{ inputs.pictures_only && '-pictures' || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -90,10 +91,10 @@ jobs:
         id: scope
         shell: bash
         env:
-          IPAD_ONLY: ${{ inputs.ipad_only }}
+          PICTURES_ONLY: ${{ inputs.pictures_only }}
         run: |
           parts='[1,2]'
-          if [ "$IPAD_ONLY" = true ]; then
+          if [ "$PICTURES_ONLY" = true ]; then
             parts='[1]'
           fi
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
@@ -111,7 +112,7 @@ jobs:
           echo "parts=$parts" >> "$GITHUB_OUTPUT"
 
   package:
-    if: ${{ !github.event.pull_request.draft && !inputs.ipad_only }}
+    if: ${{ !github.event.pull_request.draft && !inputs.pictures_only }}
     runs-on: macos-26
     name: NereusKit package tests
     steps:
@@ -126,7 +127,7 @@ jobs:
         run: ios/scripts/swift-test.sh
 
   interop:
-    if: ${{ !github.event.pull_request.draft && !inputs.ipad_only }}
+    if: ${{ !github.event.pull_request.draft && !inputs.pictures_only }}
     runs-on: macos-26
     name: Media and pairing interop with the Core
     env:
@@ -248,7 +249,7 @@ jobs:
 
       - name: Build for devices
         # Unsigned: CI holds no signing identity. Once, in part 1.
-        if: ${{ matrix.part == 1 && !inputs.ipad_only }}
+        if: ${{ matrix.part == 1 && !inputs.pictures_only }}
         run: |
           xcodebuild -project ios/NereusSDR.xcodeproj -scheme NereusSDR \
             -destination 'generic/platform=iOS' \
@@ -266,7 +267,6 @@ jobs:
         # A simulator's first boot keeps this runner busy for a quarter of
         # an hour. Tests run through it were three to five times as slow,
         # and waits in them ran out of time.
-        if: ${{ !inputs.ipad_only }}
         run: ios/scripts/sim-settle.sh 'iPhone 17'
 
       - name: Test the scroll view identifiers in a process of their own
@@ -279,7 +279,7 @@ jobs:
         # first, on the simulator sim-settle just booted, where the switch is
         # off, and it must pass: a cancel, or a name that matches no suite,
         # also ends in TEST EXECUTE SUCCEEDED, so the step counts the passes.
-        if: ${{ matrix.part == 1 && !inputs.ipad_only }}
+        if: ${{ matrix.part == 1 && !inputs.pictures_only }}
         timeout-minutes: 10
         shell: bash
         run: |
@@ -306,7 +306,7 @@ jobs:
         # ScrollViewIdentifierTests, which ran alone above: in a process
         # where an earlier suite has turned accessibility on, it can only
         # cancel itself.
-        if: ${{ !inputs.ipad_only && (success() || steps.scroll-view-identifiers.outcome == 'failure') }}
+        if: ${{ success() || steps.scroll-view-identifiers.outcome == 'failure' }}
         # Part 1's tests take about 40 minutes and part 2's up to two hours.
         # On 2026-12-26 one of part 1's never ended, and with no limit here it
         # held the runner for three hours and took the iPad pictures with it.
@@ -314,6 +314,7 @@ jobs:
         shell: bash
         env:
           PART: ${{ matrix.part }}
+          PICTURES_ONLY: ${{ inputs.pictures_only }}
           # Where part 1's Modes picture tests write what they draw; they
           # draw and check the same without it. NEREUS_MAIN_SHOTS writes
           # every other screen the same way, 1.4 GB of them, so it is left
@@ -329,6 +330,9 @@ jobs:
               exit 1
               ;;
           esac
+          if [ "$PICTURES_ONLY" = true ]; then
+            selection=(-only-testing:NereusSDRUITests/ReleaseTourUITests)
+          fi
           echo "Part $PART of 2: ${selection[*]}"
           if [ "$PART" = 1 ]; then
             # Still going after an hour: say where the app is stuck, while
@@ -363,7 +367,7 @@ jobs:
         # first: this runner has no memory for two. The wait after the boot
         # is sim-settle's own: cut to five minutes, the runner was still at
         # a load of 405 and the test app hung before its first test.
-        if: ${{ !cancelled() && matrix.part == 1 && (steps.app-tests.outcome != 'skipped' || (inputs.ipad_only && success())) }}
+        if: ${{ !cancelled() && matrix.part == 1 && steps.app-tests.outcome != 'skipped' }}
         timeout-minutes: 70
         shell: bash
         run: |
