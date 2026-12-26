@@ -20,6 +20,8 @@ enum UITestReleaseTour: String, Sendable {
     /// real Core, that computer holds transmit from the calibration's start
     /// to its end, so this device may not key.
     case calibrating
+    /// Another device holds transmit, and nothing else is going on.
+    case held
     /// A radio without output pins.
     case noPins
     /// A Core from before them: each control stays, greyed, with its reason.
@@ -41,17 +43,20 @@ enum UITestReleaseTour: String, Sendable {
         self = state
     }
 
+    /// Another device holds transmit.
+    private var holds: Bool { self == .calibrating || self == .held }
+
     // MARK: What the Core sends
 
     @MainActor
     var capabilities: [LinkMessage.PropertyEntry] {
-        var versions: [(String, Int64)] = [(BandSlicesModel.remoteTxCapability, self == .calibrating ? 2 : 1),
+        var versions: [(String, Int64)] = [(BandSlicesModel.remoteTxCapability, holds ? 2 : 1),
                                            ("propertyResultVersion", 1),
                                            ("stationCatalogVersion", 1), ("setupDescriptionVersion", 31),
                                            ("transmitSettingsVersion", 9),
                                            ("radioHardwareVersion", 12), ("paProfileVersion", 1),
                                            ("recordStreamVersion", 2)]
-        if self == .calibrating {
+        if holds {
             // It names who holds transmit, and lets this device take it.
             versions += [(TransmitTakeModel.holderCapability, TransmitTakeModel.holderVersion),
                          ("sessionHolderVersion", 1)]
@@ -62,8 +67,8 @@ enum UITestReleaseTour: String, Sendable {
                          ("stationFreedvVersion", 2)]
         }
         var entries: [LinkMessage.PropertyEntry] = versions.map { .init(name: $0.0, value: .i64($0.1)) }
-        entries.append(.init(name: "txPermitted", value: .bool(self != .calibrating)))
-        if self == .calibrating {
+        entries.append(.init(name: "txPermitted", value: .bool(!holds)))
+        if holds {
             entries += [.init(name: "txRefusalCode", value: .utf8("otherDeviceHolds")),
                         .init(name: "txRefusalReason", value: .utf8(Self.heldText)),
                         .init(name: "txRefusalFix", value: .utf8(TxRefusalInfo.takeTransmit))]
@@ -202,7 +207,7 @@ enum UITestReleaseTour: String, Sendable {
             .init(name: "keyed", value: .bool(false)), .init(name: "tuning", value: .bool(false)),
             .init(name: "twoTone", value: .bool(false)), .init(name: "txEnding", value: .bool(false)),
         ]
-        if self == .calibrating {
+        if holds {
             entries += [.init(name: "holderDeviceId", value: .utf8("station")),
                         .init(name: "holderName", value: .utf8(Self.holder)),
                         .init(name: "holderShortName", value: .utf8(Self.holder)),
@@ -253,7 +258,7 @@ enum UITestReleaseTour: String, Sendable {
         let commands = app.commands
         let mirror = app.mirror
         // The transmitter's settings are its holder's: the Core refuses a limit.
-        let refused = self == .calibrating ? PowerLimits.verb : ""
+        let refused = holds ? PowerLimits.verb : ""
         app.useBandFixtureCommandSender { [weak settings] message in
             switch message {
             case .settingsWrite(let write):

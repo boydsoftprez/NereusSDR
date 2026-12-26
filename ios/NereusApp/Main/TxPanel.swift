@@ -7,6 +7,9 @@
 //             reason; VOX, its level and delay, LEV, EQ and CFC greyed in CW
 //             with the desktop's words. J.J. Boyd (KG4VCF), AI-assisted via
 //             Claude Code.
+// 2026-12-26: Who holds transmit, and Take transmit, stand just below the keys
+//             while another device holds it. J.J. Boyd (KG4VCF), AI-assisted
+//             via Claude Code.
 
 import Foundation
 import NereusLink
@@ -37,8 +40,8 @@ struct TxPanel: View {
     /// The SSB Mod Monitor, in the same place while the transmitting slice
     /// is in USB or LSB.
     var ssbModMonitor: SsbModMonitorModel? = nil
-    /// Take transmit, under the holder's line while another device holds
-    /// transmit, as the desktop's TX applet offers it.
+    /// Take transmit, under the holder's line below the keys while another
+    /// device holds transmit, as the desktop's TX applet offers it.
     var take: TransmitTakeModel? = nil
 
     /// The visible route to the full Transmit section in Modes.
@@ -93,6 +96,13 @@ struct TxPanel: View {
 
     private var content: some View {
         VStack(alignment: .leading, spacing: 9) {
+            // Another device holds transmit: who, and Take transmit, just
+            // below the keys they gray out (JJ, 2026-12-26). They scroll with
+            // the settings: pinned with the keys they would leave those no
+            // room on a phone held sideways.
+            if Self.heldByAnother(transmit) {
+                transmitReason
+            }
             caption("RF")
             HStack(spacing: 6) {
                 LinearGauge(scale: .selectedPower(transmit.meterRule, meter: meters?.rfPower),
@@ -248,7 +258,7 @@ struct TxPanel: View {
             if let reason = transmit.cwNotUsedReason {
                 note("VOX, LEV, EQ and CFC: " + reason)
                     .accessibilityIdentifier("txCwNotUsedReason")
-            } else if let reason = Self.voxReason(transmit) {
+            } else if let reason = Self.voxReason(transmit), reason != holderReason {
                 note("VOX: " + reason)
                     .accessibilityIdentifier("txVoxReason")
             }
@@ -259,16 +269,8 @@ struct TxPanel: View {
             if !transmit.tunePowerAvailable {
                 note("Tune Pwr: " + TransmitModel.tunePowerOlderCoreText)
             }
-            if !transmit.offered {
-                note(TransmitModel.noRemoteTransmitText)
-                    .accessibilityIdentifier("txPanelReason")
-            } else if let reason = transmit.permission?.reason, !transmit.permitted {
-                note("TUNE, AMP, MOX, 2-Tone and VOX: " + reason)
-                    .accessibilityIdentifier("txPanelReason")
-            }
-            if let take, Self.offersTake(transmit) {
-                TakeTransmitButton(take: take, identifier: "txTakeTransmit")
-                    .padding(.top, 6)
+            if !Self.heldByAnother(transmit) {
+                transmitReason
             }
             if let reason = transmit.profileFlow?.problem(for: profileOwner) {
                 note(reason).accessibilityIdentifier("txPanelProfileNote")
@@ -337,6 +339,39 @@ struct TxPanel: View {
             .accessibilityHint(transmit.psaReason ?? "")
             .accessibilityIdentifier("txPsa")
         }
+    }
+
+    /// Why this phone may not transmit, and Take transmit under it where
+    /// that is the fix.
+    @ViewBuilder
+    private var transmitReason: some View {
+        if !transmit.offered {
+            note(TransmitModel.noRemoteTransmitText)
+                .accessibilityIdentifier("txPanelReason")
+        } else if let reason = transmit.permission?.reason, !transmit.permitted {
+            Text("TUNE, AMP, MOX, 2-Tone and VOX: " + reason)
+                .font(.system(size: textSize.isAccessibilitySize ? 18 : 11))
+                .foregroundStyle(ChromeColours.textFaint)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("txPanelReason")
+        }
+        if let take, Self.offersTake(transmit) {
+            TakeTransmitButton(take: take, identifier: "txTakeTransmit")
+                .padding(.top, 6)
+        }
+    }
+
+    /// Another device holds transmit, by the Core's report or its refusal.
+    static func heldByAnother(_ transmit: TransmitModel) -> Bool {
+        transmit.offered && (transmit.report.heldElsewhere
+            || (!transmit.permitted
+                && TransmitTakeModel.holderRefusalCodes.contains(transmit.permission?.code ?? "")))
+    }
+
+    /// The reason below the keys while another device holds transmit. It
+    /// names VOX and TUNE, so their own lines do not say it again.
+    private var holderReason: String? {
+        Self.heldByAnother(transmit) && !transmit.permitted ? transmit.permission?.reason : nil
     }
 
     /// Take transmit shows under the holder's line: another device holds
@@ -453,7 +488,7 @@ struct TxPanel: View {
             }
             tunerGeniusReadouts
             // The tuner's TUNE keys through the PTT (tx.tunerTune); greyed, its reason.
-            if let reason = transmit.tunerTuneReason {
+            if let reason = transmit.tunerTuneReason, reason != holderReason {
                 note("Tuner TUNE: " + reason)
                     .accessibilityIdentifier("tunerTuneReason")
             }

@@ -206,6 +206,8 @@ final class ReleaseTourUITests: XCTestCase {
     func testTuneLimitDuringCalibration() throws {
         let app = launch("calibrating")
         txPanel(app)
+        holderIsBelowTheKeys(app)
+        shoot("tx-panel-calibrating-who-holds-transmit")
         show(app.buttons["txTunePowerLimit"], app, "the Tune limit")
         XCTAssertFalse(app.buttons["txTunePowerLimit"].isEnabled)
         XCTAssertTrue(app.buttons["txRfPowerLimit"].isEnabled)
@@ -214,10 +216,6 @@ final class ReleaseTourUITests: XCTestCase {
             XCTAssertFalse(app.buttons[key].isEnabled, "\(key) looks usable while another device holds transmit")
         }
         shoot("tx-panel-limits-calibrating")
-        show(app.buttons["txTakeTransmit"], app, "Take transmit")
-        XCTAssertTrue(app.buttons["txTakeTransmit"].isEnabled)
-        XCTAssertTrue(says(app, "TUNE, AMP, MOX, 2-Tone and VOX: Shack PC has the transmitter."))
-        shoot("tx-panel-calibrating-who-holds-transmit")
         setup(app, "Transmit", "Power")
         show(item(app, "powerLimits.tuneReason"), app, "Power Limits", up: true)
         XCTAssertFalse(app.buttons["powerLimits.tune.160m"].isEnabled)
@@ -230,6 +228,25 @@ final class ReleaseTourUITests: XCTestCase {
         XCTAssertTrue(says(app, "Shack PC has the transmitter."))
         XCTAssertEqual(refused.value as? String, "Off")
         shoot("setup-power-limits-refused")
+    }
+
+    /// While another device holds transmit, who, and Take transmit, stand
+    /// just below the keys, and nowhere else in the panel.
+    @MainActor
+    func testTxPanelWhileAnotherDeviceHoldsTransmit() throws {
+        for size in [nil, "UICTContentSizeCategoryAccessibilityXXXL"] {
+            let app = launch("held", textSize: size)
+            let name = "tx-panel-held" + (size == nil ? "" : "-largest-type")
+            txPanel(app)
+            holderIsBelowTheKeys(app)
+            shoot(name)
+            if !pad {
+                XCUIDevice.shared.orientation = .landscapeLeft
+                wait(1.5)
+                holderIsBelowTheKeys(app)
+                shoot(name + "-sideways")
+            }
+        }
     }
 
     @MainActor
@@ -248,7 +265,7 @@ final class ReleaseTourUITests: XCTestCase {
     /// settings below them still show, held upright or on its side.
     @MainActor
     func testTxPanelAtLargeType() throws {
-        let app = launch("current", keyed: true, largeType: true)
+        let app = launch("current", keyed: true, textSize: "UICTContentSizeCategoryAccessibilityM")
         txPanel(app)
         keysTakeTwoRows(app)
         shoot("tx-panel-large-type")
@@ -348,11 +365,11 @@ final class ReleaseTourUITests: XCTestCase {
     // MARK: Going places
 
     @MainActor
-    private func launch(_ state: String, keyed: Bool = false, largeType: Bool = false) -> XCUIApplication {
+    private func launch(_ state: String, keyed: Bool = false, textSize: String? = nil) -> XCUIApplication {
         XCUIDevice.shared.orientation = pad ? .landscapeLeft : .portrait
         let app = XCUIApplication()
         app.launchArguments = ["-NereusShowBand", "-NereusFlagsOnBand"] + (keyed ? ["-NereusKeyedFixture"] : [])
-            + (largeType ? ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityM"] : [])
+            + (textSize.map { ["-UIPreferredContentSizeCategoryName", $0] } ?? [])
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent()
@@ -564,6 +581,32 @@ final class ReleaseTourUITests: XCTestCase {
         XCTAssertLessThan(abs(rows[0] - rows[2]), 10, "TUNE, AMP and MOX share the first row")
         XCTAssertLessThan(abs(rows[3] - rows[4]), 10, "2-Tone and PS-A share the second")
         XCTAssertGreaterThan(rows[3], rows[0] + 10)
+    }
+
+    /// Who holds transmit, and Take transmit under it: both whole on the
+    /// screen between the keys and the RF meter, with no scrolling on an
+    /// iPhone, and said once in the panel.
+    @MainActor
+    private func holderIsBelowTheKeys(_ app: XCUIApplication) {
+        let line = item(app, "txPanelReason")
+        let take = app.buttons["txTakeTransmit"]
+        if pad {
+            // The right column shows the TX panel only once it is scrolled to.
+            show(take, app, "Take transmit")
+        }
+        XCTAssertTrue(line.waitForExistence(timeout: 5) && take.exists, "no line for who holds transmit")
+        XCTAssertEqual(line.label, "TUNE, AMP, MOX, 2-Tone and VOX: Shack PC has the transmitter.")
+        XCTAssertTrue(line.isHittable && take.isHittable && take.isEnabled)
+        let foot = app.otherElements["Sections"].frame.minY
+        XCTAssertLessThanOrEqual(take.frame.maxY, foot + 0.5, "Take transmit is cut off at the panel's foot")
+        for key in ["txTune", "txAmpPins", "txMox", "txTwoTone", "txPsa"] {
+            XCTAssertGreaterThanOrEqual(line.frame.minY, app.buttons[key].frame.maxY - 0.5, "\(key) is below the line")
+        }
+        XCTAssertGreaterThanOrEqual(take.frame.minY, line.frame.maxY - 0.5)
+        XCTAssertLessThanOrEqual(take.frame.maxY, item(app, "txSelectedPower").frame.minY + 0.5)
+        let said = item(app, "txPanelDrawer").staticTexts
+            .matching(NSPredicate(format: "label CONTAINS %@", "Shack PC has the transmitter."))
+        XCTAssertEqual(said.count, 1, "the panel says who holds transmit \(said.count) times")
     }
 
     /// Why AMP is grayed out shows with the limits on the screen, before any

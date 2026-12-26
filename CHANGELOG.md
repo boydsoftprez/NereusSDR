@@ -380,6 +380,9 @@ an updated Core. With an older one they stay in place, grayed out, and say why.
   break in the middle of a word.
 - **PA Gain Calibration** has its place in **Setup > PA > PA Gain**. The app
   does not run it; the page says where to run it on a computer.
+- **When another device has the transmitter,** the TX panel says which one just
+  below **TUNE**, **AMP**, **MOX** and **2-Tone**, with **Take transmit** under
+  it. Both used to be at the foot of the panel.
 - **With VoiceOver on an iPhone,** the band under an open RX or TX panel no
   longer answers in place of the panel's own buttons.
 
