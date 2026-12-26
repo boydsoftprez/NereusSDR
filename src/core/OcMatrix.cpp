@@ -38,6 +38,9 @@
 //                through this table (dxFollowsBand, dxMaskFor). Idea by Joe
 //                Torrey (WD5Y). J.J. Boyd (KG4VCF), AI-assisted via
 //                Anthropic Claude Code.
+//   2026-12-26 - setAmpHeldOff: the amp pins off for a time, the AMP
+//                button's choice kept. J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 // =================================================================
 //
 // === Verbatim Thetis Console/HPSDR/Penny.cs header ===
@@ -210,11 +213,13 @@ int OcMatrix::bitsFor(Band band, bool tx, bool tune, bool twoTone) const
         if (m_pins[b][pin][tx ? 1 : 0]) { bits |= 1 << pin; }
     }
 
+    const bool amp = m_ampOn && !m_ampHeldOff;
+
     // adjust for pin action and/or PA
     if (tx) {
-        bits = adjustForTxAction(band, bits, tx, tune, twoTone, m_ampOn);
+        bits = adjustForTxAction(band, bits, tx, tune, twoTone, amp);
     } else {
-        bits = adjustForRx(band, bits, m_ampOn);
+        bits = adjustForRx(band, bits, amp);
     }
     //
     return bits;
@@ -287,6 +292,22 @@ void OcMatrix::setAmpOn(bool on)
         AppSettings::instance().setValue(
             QStringLiteral("%1/%2").arg(persistenceKey(), QLatin1String(kAmpOnKey)),
             on ? QStringLiteral("True") : QStringLiteral("False"));
+    }
+    emit changed();
+}
+
+bool OcMatrix::ampHeldOff() const
+{
+    QReadLocker locker(&m_lock);
+    return m_ampHeldOff;
+}
+
+void OcMatrix::setAmpHeldOff(bool held)
+{
+    {
+        QWriteLocker locker(&m_lock);
+        if (m_ampHeldOff == held) { return; }
+        m_ampHeldOff = held;
     }
     emit changed();
 }

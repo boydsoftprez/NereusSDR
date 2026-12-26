@@ -174,7 +174,9 @@ the time of writing nobody had tried them on the equipment they are meant for:
   radio's rated power. It never goes above 100 W, so a radio rated for 200 W is
   calibrated up to 100 W only. Each step has its own power limit, and the run unkeys and stops on
   high SWR, too much power, no power, or power that disappears. The results go
-  into a new profile, never the one you started from. **It has not yet been run
+  into a new profile, never the one you started from. While it runs, the output
+  pins you ticked under **Amp pins** stay off, and **AMP** goes back to how you
+  had it afterward. **It has not yet been run
   on a real radio.** Thanks to Simo (IU3QEZ).
 - Run **PA Gain Calibration** from a remote window that may transmit. The Core
   does the work and stops, unkeys and puts everything back if that window goes
@@ -252,7 +254,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
   Control** on a Hermes Lite 2), for receive and transmit. Until you tick one,
   the button is grayed out and nothing changes. It also shows grayed before you
   connect and on a radio with no output pins. It starts off, and only you turn
-  it on: TUNE never changes it. It waits while you transmit. It works on amplifiers keyed from an open-collector pin, not from
+  it on: TUNE never changes it. It waits while you transmit and while a PA gain
+  calibration runs. It works on amplifiers keyed from an open-collector pin, not from
   the PTT output jack or the network. A remote window needs an updated Core.
   While you transmit, the transmit pins, the **TX Pin Action mapping** boxes,
   **Penny Ext Control enabled**, the amp pin boxes, the DX output choice and the

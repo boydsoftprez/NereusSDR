@@ -44,6 +44,7 @@
 #include "core/HardwareProfile.h"
 #include "core/MoxController.h"
 #include "core/OcMatrix.h"
+#include "core/PaProfileManager.h"
 #include "core/TxChannel.h"
 #include "core/accessories/AlexAntennaFacade.h"
 #include "core/security/ClientDeviceIdentity.h"
@@ -67,6 +68,7 @@
 #include "gui/styles/WorkspacePreview.h"
 #include "models/Band.h"
 #include "models/RadioModel.h"
+#include "models/SliceModel.h"
 
 using namespace NereusSDR;
 using NereusSDR::Test::LoopbackTransport;
@@ -74,6 +76,8 @@ using NereusSDR::Test::LoopbackTransport;
 namespace {
 
 const QString kMac = QStringLiteral("AA:BB:CC:DD:EE:21");
+const QString kCalibrating = QStringLiteral(
+    "PA gain calibration keeps the amplifier pins off. AMP comes back when it ends.");
 constexpr int kOut7 = OcMatrix::kPinCount;
 constexpr int kOut10 = kOut7 + 3;
 
@@ -112,6 +116,14 @@ struct Bench {
     }
     ~Bench() { model.injectTxChannelForTest(nullptr); }
     void key(bool on) { model.moxController()->setMox(on); }
+    void loadPaProfiles()
+    {
+        model.paProfileManager()->setMacAddress(kMac);
+        model.paProfileManager()->load(model.hardwareProfile().model);
+        model.activeSlice()->setFrequency(14'200'000.0);
+        model.activeSlice()->setDspMode(DSPMode::USB);
+        model.setLastBandForTest(Band::Band20m);
+    }
 };
 
 // What a client from before the feature declares, and so what an older Core
@@ -842,6 +854,76 @@ private slots:
         QCOMPARE(pins->boxForTest(0, false)->toolTip(), reason);
     }
 
+    // A PA gain calibration holds the pins off: AMP goes gray and unlit with
+    // the reason from the first prompt, and comes back as it was.
+    void ampIsHeldOffDuringACalibration()
+    {
+        for (const bool on : {false, true}) {
+            Bench b;
+            b.loadPaProfiles();
+            b.model.ocMatrixMutable().setAmpPin(OcMatrix::PinGroup::Hf, 1, true, true);
+            TxApplet applet(&b.model);
+            QPushButton* const amp = applet.ampButton();
+            if (on) { amp->click(); }
+            QCOMPARE(amp->isChecked(), on);
+            QCOMPARE(b.model.requestStartPaGainCalibration({Band::Band40m}), QString());
+            QVERIFY(!amp->isEnabled() && !amp->isChecked());
+            QCOMPARE(amp->toolTip(), kCalibrating);
+            QVERIFY(OperatorWording::isPlain(amp->toolTip()));
+            b.model.requestPaGainCalibrationGo();
+            QTRY_VERIFY(b.model.isTune());
+            QCOMPARE(amp->toolTip(), kCalibrating);
+            QVERIFY(!amp->isEnabled() && !amp->isChecked());
+            QCOMPARE(b.model.ocMatrix().ampOn(), on);
+            b.model.requestPaGainCalibrationStop();
+            QTRY_VERIFY(amp->isEnabled());
+            QCOMPARE(amp->isChecked(), on);
+        }
+        // With no amp pin ticked nothing about the button changes.
+        AppSettings::instance().clear();
+        Bench plain;
+        plain.loadPaProfiles();
+        TxApplet applet(&plain.model);
+        const QString before = applet.ampButton()->toolTip();
+        QCOMPARE(plain.model.requestStartPaGainCalibration({Band::Band40m}), QString());
+        QCOMPARE(applet.ampButton()->toolTip(), before);
+        QVERIFY(!applet.ampButton()->isEnabled() && !applet.ampButton()->isChecked());
+        plain.model.requestPaGainCalibrationStop();
+    }
+
+    void aRemoteWindowsAmpIsHeldOffDuringACalibration()
+    {
+        Session s(m_securityDir.path(), this, /*coreUsesProcessSettings=*/true);
+        s.core.loadPaProfiles();
+        s.core.model.ocMatrixMutable().setAmpPin(OcMatrix::PinGroup::Hf, 1, true, true);
+        QCOMPARE(s.core.model.requestOutputAmp(true), QString());
+        QVERIFY(s.connectWithTransmit());
+        TxApplet applet(&s.window);
+        applet.setTransmitPermitted(true, QString());
+        QPushButton* const amp = applet.ampButton();
+        QTRY_VERIFY(amp->isEnabled() && amp->isChecked());
+        QTRY_COMPARE(s.window.paGainCalibrationUnavailableReason(), QString());
+        QCOMPARE(s.window.requestStartPaGainCalibration({Band::Band40m}), QString());
+        QTRY_VERIFY(!amp->isEnabled() && !amp->isChecked());
+        QCOMPARE(amp->toolTip(), kCalibrating);
+        // A press that reaches the Core all the same: refused, with why.
+        QSignalSpy told(s.client.get(), &StationClient::commandResult);
+        const auto asked = s.window.stationLink()->requestOutputAmp(false);
+        QVERIFY(asked.sent);
+        const auto answer = [&]() -> QVariantList {
+            for (const QVariantList& one : told) {
+                if (one.at(0).toUInt() == asked.commandId) { return one; }
+            }
+            return {};
+        };
+        QTRY_VERIFY(!answer().isEmpty());
+        QVERIFY(!answer().at(1).toBool());
+        QCOMPARE(answer().at(2).toString(), kCalibrating);
+        QVERIFY(s.core.model.ocMatrix().ampOn());
+        s.window.requestPaGainCalibrationStop();
+        QTRY_VERIFY(amp->isEnabled() && amp->isChecked());
+    }
+
     // Pictures for a design review, in the black workspace look.
     void captures()
     {
@@ -974,6 +1056,16 @@ private slots:
         QCOMPARE(b.model.requestOutputAmp(true), QString());
         panel(b.model, QStringLiteral("amp-on"));
         shoot(b.model, QStringLiteral("amp-pins-ticked"), true);
+        // A calibration with AMP on before it: at its prompt, keyed, after.
+        b.loadPaProfiles();
+        QCOMPARE(b.model.requestStartPaGainCalibration({Band::Band40m}), QString());
+        panel(b.model, QStringLiteral("amp-calibration-prompt"));
+        b.model.requestPaGainCalibrationGo();
+        QTest::qWait(100);
+        panel(b.model, QStringLiteral("amp-calibration-keyed"));
+        b.model.requestPaGainCalibrationStop();
+        QTRY_VERIFY(b.model.outputAmpOn());
+        panel(b.model, QStringLiteral("amp-calibration-over"));
         b.key(true);
         QTest::qWait(100);
         panel(b.model, QStringLiteral("amp-on-air"));

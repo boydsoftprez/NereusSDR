@@ -17,6 +17,9 @@
 //                RXPinPA and TXPinPA and their use in adjustForRX and
 //                adjustForTXAction. Idea by Joe Torrey (WD5Y). J.J. Boyd
 //                (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-26 - The amp pins can be held off without touching the AMP
+//                button (ampHeldOff). J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-04-20 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                (KG4VCF), with AI-assisted transformation via Anthropic
 //                Claude Code. Per-MAC persistence via AppSettings;
@@ -260,6 +263,11 @@ public:
     // setAmpOn, on the machine that runs the radio, saves it.
     bool ampOn() const;
     void setAmpOn(bool on);
+    // NereusSDR: while held, the ticked pins are off whatever ampOn() says,
+    // on receive and transmit. Never saved, and load() leaves it alone.
+    // RadioModel::syncAmpHold sets it, for a PA gain calibration.
+    bool ampHeldOff() const;
+    void setAmpHeldOff(bool held);
 
     // Shared-input filters, ruling (c) 2026-09-30: a band's index as
     // mi0bot's UpdateExtCtrl computes it, the order its HL2 receive arm
@@ -325,6 +333,7 @@ private:
     //   // group=0-2, 7 output pins = 0-6
     std::array<std::array<std::array<bool, 2>, kAllPinCount>, int(PinGroup::Count)> m_ampPins{};
     bool m_ampOn{false};
+    bool m_ampHeldOff{false};
 
     QString m_mac;
 

@@ -4230,6 +4230,12 @@ nereus_add_test(tst_pa_gain_calibration_run)
 # refusals, the profile copy, TUNE keying and the radio state put back.
 nereus_add_test(tst_pa_gain_calibration_service)
 
+# The output pins ticked for an amplifier stay off through a calibration and
+# until the radio is unkeyed, read from the packets two stand-in radios get.
+nereus_add_test(tst_pa_calibration_amp_pins
+    fakes/P1FakeRadio.cpp
+    fakes/P2FakeRadio.cpp)
+
 # PA gain calibration run by the Core for a paired device or a remote window:
 # who may start and answer it, and every way it ends (window closed or quiet,
 # permission lost, transmit taken, a key press, disconnect, Core closing).

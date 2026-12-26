@@ -300,6 +300,49 @@ private slots:
         }
     }
 
+    // Held off, every amp pin is off in every state on every radio, the pins
+    // without the tick are as they were, and the choice is kept.
+    void heldAmpPinsAreOffWhateverAmpSays_data() { bytesAreUnchanged_data(); }
+    void heldAmpPinsAreOffWhateverAmpSays()
+    {
+        QFETCH(int, model);
+        QFETCH(bool, p2);
+        const HPSDRModel radio = HPSDRModel(model);
+        const bool anvelina = radio == HPSDRModel::ANVELINAPRO3;
+        using Group = OcMatrix::PinGroup;
+        for (int amp = 0; amp < OcMatrix::kAllPinCount; ++amp) {
+            OcMatrix oc;
+            oc.setDxFollowsBand(true);
+            for (int pin = 0; pin < OcMatrix::kAllPinCount; ++pin) {
+                for (Band band : {Band::Band20m, Band::Band31m}) {
+                    oc.setPin(band, pin, false, true);
+                    oc.setPin(band, pin, true, true);
+                }
+            }
+            for (Group group : {Group::Hf, Group::Swl}) {
+                oc.setAmpPin(group, amp, false, true);
+                oc.setAmpPin(group, amp, true, true);
+            }
+            oc.setAmpOn(true);
+            const int bit = 1 << amp;
+            const int pinsHeld = 0x7F & ~bit;
+            const int dxHeld = ((0x780 & ~bit) >> 7) << 1;
+            QSignalSpy changed(&oc, &OcMatrix::changed);
+            oc.setAmpHeldOff(true);
+            QCOMPARE(changed.count(), 1);
+            QVERIFY(oc.ampOn());
+            for (quint64 hz : {k20m, k31m}) {
+                for (int state = 0; state < 4; ++state) {
+                    QCOMPARE(pinByte(p2, oc, hz, state, radio), pinsHeld);
+                    if (anvelina) { QCOMPARE(dxByte(p2, oc, hz, state), dxHeld); }
+                }
+            }
+            oc.setAmpHeldOff(false);
+            QCOMPARE(pinByte(p2, oc, k20m, 1, radio), 0x7F);
+            if (anvelina) { QCOMPARE(dxByte(p2, oc, k31m, 0), 0x1E); }
+        }
+    }
+
     // Each SWL band sends its own row on receive and on transmit, and the
     // Anvelina's DX outputs with it; GEN's row shows if one is missed.
     void everyShortwaveBandSendsItsOwnRow_data()

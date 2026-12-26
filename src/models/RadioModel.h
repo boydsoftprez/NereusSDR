@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - A PA gain calibration holds the amp pins off until the
+//                 radio is unkeyed (syncAmpHold). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-26 - stationOnAirLockChanged, so a page closed on the air
 //                 opens again when TUNE ends. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code.
@@ -5162,7 +5165,8 @@ public:
     // amp pin turns it off, as in Thetis. It never keys and changes no
     // drive. requestOutputAmp switches it, here or on the Core; it returns
     // why not, or empty. A refusal the Core sends later arrives as
-    // outputAmpRefused.
+    // outputAmpRefused. While a PA gain calibration holds the pins off,
+    // outputAmpOn is false and the choice waits (syncAmpHold).
     bool outputAmpInUse() const { return m_outputAmpInUse; }
     bool outputAmpOn() const { return m_outputAmpOn; }
     QString requestOutputAmp(bool on);
@@ -8146,6 +8150,13 @@ private:
     // Reads the two properties again from the OC table (local role), and
     // turns the button off once no pin is ticked for an amplifier.
     void syncOutputAmp();
+    // The one place that holds the amp pins off and lets them go: held from
+    // a PA gain calibration's first prompt until it has put the radio back
+    // and the radio is certainly unkeyed.
+    void syncAmpHold();
+    // A calibration runs or is still putting the radio back, here or on the
+    // Core. Not while only its keep-or-revert question is open.
+    bool paGainCalibrationHoldsTune() const;
     void resetBandOutputs();
 
     // Issue #177 — deferred completion of the TUN-off path.
@@ -9733,6 +9744,8 @@ private:
     // outputAmpInUse() and outputAmpOn(): the OC table's, or the Core's.
     bool m_outputAmpInUse{false};
     bool m_outputAmpOn{false};
+    bool m_outputAmpHeld{false};
+    quint64 m_ampHoldCheck{0};  // a newer syncAmpHold() ends an older check
     QSet<quint32> m_outputAmpCommandIds;
     // Level Cal: the Core's run (local role), created on first use.
     class LevelCalibrationService* levelCalibrationService();

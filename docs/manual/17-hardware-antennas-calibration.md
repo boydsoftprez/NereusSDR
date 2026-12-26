@@ -67,7 +67,7 @@ If an output pin keys your amplifier, the **AMP** button beside **TUNE** on the 
 2. Tick the pin's bands in the tables above as well. A pin ticked under **Amp pins** switches only while **AMP** is on and its band is ticked.
 3. Press **AMP**. It turns amber while on. Right-click it to open the tab with the pins.
 
-Pins you do not tick under **Amp pins** work as before. **AMP** starts off, NereusSDR keeps your last choice for each radio, and only you change it: TUNE, two-tone, a band change and loading a profile do not. It is locked while transmitting, and it goes off when you untick the last amp pin. It never keys the radio or changes power. It works on amplifiers keyed from an open-collector pin, not from the PTT output jack or the network.
+Pins you do not tick under **Amp pins** work as before. **AMP** starts off, NereusSDR keeps your last choice for each radio, and only you change it: TUNE, two-tone, a band change and loading a profile do not. It is locked while transmitting, and it goes off when you untick the last amp pin. While a [PA gain calibration](#calibrate-pa-gain-into-a-dummy-load) runs, the amp pins stay off and **AMP** is grayed out. It goes back to how you had it once the calibration is over and the radio has stopped transmitting. It never keys the radio or changes power. It works on amplifiers keyed from an open-collector pin, not from the PTT output jack or the network.
 
 **AMP** is always on the transmit panel. With no amp pin ticked, it is grayed out and its tooltip says so. Before you connect it says **Connect to a radio to switch the amplifier pins.**, and on a radio with no output pins it says **This radio has no output pins for an amplifier.** In a remote window it needs transmit permission and an updated Core. If another device, or the radio's own PTT, holds transmit, a press is refused with a message naming the holder; press **Take transmit** first. The iPhone and iPad app has an **AMP** button too, but you tick the pins on a computer. **AMP** has not been tried on a radio or with an amplifier.
 
@@ -162,7 +162,7 @@ In **PA Gain by Band (dB)**, each band row has **Gain (dB)**, nine drive-step ad
 
 Before you start:
 
-- Connect a 50 ohm dummy load rated for the radio's full power. Put an external amplifier in standby or take it out of line. Take an automatic antenna tuner out of line too, or, with an HF-Auto, turn off **Follow my transmit frequency**.
+- Connect a 50 ohm dummy load rated for the radio's full power. Put an external amplifier in standby or take it out of line. The calibration keeps the output pins ticked under **Amp pins** off by itself, but it cannot switch off an amplifier keyed from the PTT output jack or the network: put that one in standby by hand. This has not been tried with an amplifier. Take an automatic antenna tuner out of line too, or, with an HF-Auto, turn off **Follow my transmit frequency**.
 - The run trusts the radio's own power reading. Check that reading against a wattmeter you trust, and set [Watt Meter Correction by Band](#correct-the-watt-meter-band-by-band) first if it needs it.
 - Unlock the transmit slice.
 

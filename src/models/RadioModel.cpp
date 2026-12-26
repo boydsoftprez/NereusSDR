@@ -20,6 +20,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - A PA gain calibration holds the amp pins off until the
+//                 radio is unkeyed (syncAmpHold). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-26 - AMP's reason names the Setup tab this radio has, and
 //                 amModulationEnded. J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
@@ -3104,6 +3107,8 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     // next slice or band change.
     connect(&m_ocMatrix, &OcMatrix::changed, this, &RadioModel::syncOutputAmp);
     connect(this, &RadioModel::infoChanged, this, &RadioModel::syncOutputAmp);
+    connect(this, &RadioModel::transmittingChanged, this, &RadioModel::syncAmpHold);
+    connect(this, &RadioModel::connectionStateChanged, this, &RadioModel::syncAmpHold);
     connect(&m_ocMatrix, &OcMatrix::changed, this, [this]() {
         if (m_hardwareProfile.model == HPSDRModel::HERMESLITE) {
             republishAlexAdcSlices();
@@ -8638,9 +8643,7 @@ QString RadioModel::powerLimitUnavailableReason(bool tune) const
     // when it ends (PaGainCalibrationService). A change made in between would
     // put a limit in use on the band being keyed, under the power it needs.
     // Not while the question waits: the operator's own is in use again.
-    const PaGainCalibrationStatus run = paGainCalibrationStatus();
-    if (tune && ((run.isActive() && run.state != PaGainCalibrationStatus::State::AskKeep)
-                 || (m_paGainCalService && m_paGainCalService->holdsTuneSettings()))) {
+    if (tune && paGainCalibrationHoldsTune()) {
         return QStringLiteral(
             "PA gain calibration is running. Set the Tune limit when it has finished.");
     }
@@ -8779,6 +8782,12 @@ QString RadioModel::outputAmpUnavailableReason() const
             : QStringLiteral("No output pin is ticked for an amplifier. "
                              "Tick one in Setup, Hardware Config, OC Outputs.");
     }
+    // The rest of a hold is the wait for the radio to unkey; another key in
+    // that time has the reason below.
+    if (paGainCalibrationHoldsTune() || (m_ocMatrix.ampHeldOff() && !isCoreOnAir())) {
+        return QStringLiteral("PA gain calibration keeps the amplifier pins off. "
+                              "AMP comes back when it ends.");
+    }
     // Thetis locks the button while transmitting unless "Allow hot
     // switching" is on, which NereusSDR does not offer.
     // From Thetis console.cs:45875-45879 [v2.10.3.15]
@@ -8843,13 +8852,67 @@ void RadioModel::syncOutputAmp()
         requestSettingsSave();
         return;
     }
-    const bool on = m_ocMatrix.ampOn();
-    if (inUse == m_outputAmpInUse && on == m_outputAmpOn) {
+    // The button never shows on while the pins are held off; the choice
+    // itself stays in the table.
+    const bool held = m_ocMatrix.ampHeldOff();
+    const bool on = m_ocMatrix.ampOn() && !held;
+    if (inUse == m_outputAmpInUse && on == m_outputAmpOn && held == m_outputAmpHeld) {
         return;
     }
     m_outputAmpInUse = inUse;
     m_outputAmpOn = on;
+    m_outputAmpHeld = held;
     emit outputAmpChanged();
+}
+
+// NereusSDR-original. A calibration keys TUNE into a dummy load, so an
+// amplifier must not be switched in. Any doubt keeps the pins off.
+void RadioModel::syncAmpHold()
+{
+    const quint64 check = ++m_ampHoldCheck;
+    if (m_paGainCalService && m_paGainCalService->holdsTuneSettings()) {
+        m_ocMatrix.setAmpHeldOff(true);
+        return;
+    }
+    if (!m_ocMatrix.ampHeldOff()) {
+        return;
+    }
+    // A radio whose link dropped may still be keyed: wait until it is back,
+    // through every new connection made to reach it, or until the operator
+    // disconnects.
+    const auto mayBeKeyed = [this]() {
+        return stationOnAirRefusal(nullptr) || isCoreOnAir() || cwRadioMayBeKeyed()
+            || m_radioLinkDown || (m_connection != nullptr && !isConnected());
+    };
+    if (mayBeKeyed()) {
+        constexpr int kAmpHoldRecheckMs = 50;
+        QTimer::singleShot(kAmpHoldRecheckMs, this, [this, check]() {
+            if (check == m_ampHoldCheck) {
+                syncAmpHold();
+            }
+        });
+        return;
+    }
+    if (m_connection == nullptr) {
+        m_ocMatrix.setAmpHeldOff(false);
+        return;
+    }
+    // The connection reads the table on its own thread and gets the unkey
+    // queued. Its answer comes after that unkey has run there, so no packet
+    // carries the pins with the old key. A key press or a lost link in the
+    // meantime starts a new check.
+    QMetaObject::invokeMethod(m_connection, [this, check, mayBeKeyed]() {
+        QMetaObject::invokeMethod(this, [this, check, mayBeKeyed]() {
+            if (check != m_ampHoldCheck) {
+                return;
+            }
+            if (mayBeKeyed()) {
+                syncAmpHold();
+                return;
+            }
+            m_ocMatrix.setAmpHeldOff(false);
+        }, Qt::QueuedConnection);
+    }, Qt::QueuedConnection);
 }
 
 // ── R-R3-49 (parity Task 3): TX profiles and the RADE vocoder for a window ─
@@ -22795,6 +22858,11 @@ PaGainCalibrationService* RadioModel::paGainCalibrationService()
     }
     if (!m_paGainCalService) {
         m_paGainCalService = std::make_unique<PaGainCalibrationService>(this);
+        // First, so the amp pins are off before anything hears of the run.
+        connect(m_paGainCalService.get(), &PaGainCalibrationService::stateChanged,
+                this, &RadioModel::syncAmpHold);
+        connect(m_paGainCalService.get(), &PaGainCalibrationService::tuneSettingsReleased,
+                this, &RadioModel::syncAmpHold);
         connect(m_paGainCalService.get(), &PaGainCalibrationService::stateChanged,
                 this, &RadioModel::paGainCalStateChanged);
         connect(m_paGainCalService.get(), &PaGainCalibrationService::tuneSettingsReleased,
@@ -22910,6 +22978,13 @@ PaGainCalibrationStatus RadioModel::paGainCalibrationStatus() const
                               : PaGainCalibrationStatus{};
 }
 
+bool RadioModel::paGainCalibrationHoldsTune() const
+{
+    const PaGainCalibrationStatus run = paGainCalibrationStatus();
+    return (run.isActive() && run.state != PaGainCalibrationStatus::State::AskKeep)
+        || (m_paGainCalService && m_paGainCalService->holdsTuneSettings());
+}
+
 bool RadioModel::paGainCalibrationMine() const
 {
     if (m_role == Role::Remote) {
@@ -22946,11 +23021,15 @@ bool RadioModel::applyStationPaGainCalibration(const QString& json)
         return true;
     }
     const bool wasActive = paGainCalibrationStatus().isActive();
+    const bool heldAmp = paGainCalibrationHoldsTune();
     m_stationPaGainCal = json;
     if (wasActive && !paGainCalibrationStatus().isActive()) {
         m_stationPaGainCalMine = false;
     }
     emit paGainCalStateChanged();
+    if (paGainCalibrationHoldsTune() != heldAmp) {
+        emit outputAmpChanged();   // AMP's reason
+    }
     return true;
 }
 
@@ -22975,6 +23054,7 @@ void RadioModel::clearStationPaGainCalibration()
     if (!m_stationPaGainCal.isEmpty()) {
         m_stationPaGainCal.clear();
         emit paGainCalStateChanged();
+        emit outputAmpChanged();
     }
 }
 
