@@ -8,6 +8,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26: The ANF tab and the CW page's APF say in the page why their
+//               settings are disabled on an older Core. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 //   2026-12-25: The CW page's APF type, bandwidth and gain say why they are
 //               disabled on an older Core. J.J. Boyd (KG4VCF), AI-assisted
 //               via Anthropic Claude Code.
@@ -2044,6 +2047,13 @@ void NrAnfSetupPage::rebuildForActiveSlice()
         }
         grpLay->addWidget(anfEnableChk);
 
+        auto* tuningNote = new QLabel;
+        tuningNote->setObjectName(QStringLiteral("anfUnavailableNote"));
+        tuningNote->setStyleSheet(kInfoLbl);
+        tuningNote->setWordWrap(true);
+        tuningNote->hide();
+        grpLay->addWidget(tuningNote);
+
         // Taps, Delay, Gain, Leak and Position (issue 785), built as the NR1
         // tab's rows are, from ControlRanges.h.
         // Tooltips from Thetis setup.designer.cs:43633-43781 [v2.10.3.15].
@@ -2085,10 +2095,12 @@ void NrAnfSetupPage::rebuildForActiveSlice()
         postRdo->setChecked(isPost);
 
         // A Core without these settings leaves them disabled with the reason.
-        const auto showAvailable = [model, taps = taps, delay = delay, gain = gain,
+        const auto showAvailable = [model, tuningNote, taps = taps, delay = delay, gain = gain,
                                     leak = leak, tapsTip, delayTip, rateTip,
                                     preRdo = preRdo, postRdo = postRdo] {
             const QString reason = model ? model->anfTuningUnavailableReason() : QString();
+            tuningNote->setText(reason);
+            tuningNote->setVisible(!reason.isEmpty());
             const auto show = [&reason](QWidget* w, const QString& tip) {
                 w->setEnabled(reason.isEmpty());
                 w->setToolTip(reason.isEmpty() ? tip : reason);
@@ -2463,6 +2475,10 @@ NbSnbSetupPage::NbSnbSetupPage(RadioModel* model, QWidget* parent,
 // ranges and defaults are R-CW-01's (TransmitModel's constants, cited
 // there). Each control writes its TransmitModel property and follows it.
 //
+namespace {
+QLabel* cwNote(const QString& text);   // a small note on the CW page, below
+} // namespace
+
 CwSetupPage::CwSetupPage(RadioModel* model, QWidget* parent,
                          DspReceiverSelection* selection)
     : ReceiverDspSetupPage("CW", model, parent, selection)
@@ -2497,6 +2513,11 @@ CwSetupPage::CwSetupPage(RadioModel* model, QWidget* parent,
     apfCenter->setRange(apfPitchHz() - kApfCenterSpanHz, apfPitchHz() + kApfCenterSpanHz);
     auto* apfCenterValue = new QLabel;
     addLabeledSlider(apfLay, "Center Freq", apfCenter, apfCenterValue);
+
+    auto* apfShapeNote = cwNote(QString());
+    apfShapeNote->setObjectName(QStringLiteral("apfUnavailableNote"));
+    apfShapeNote->hide();
+    apfLay->addWidget(apfShapeNote);
 
     auto* apfType = new QComboBox;
     apfType->setObjectName(QStringLiteral("apfTypeCombo"));
@@ -2534,16 +2555,18 @@ CwSetupPage::CwSetupPage(RadioModel* model, QWidget* parent,
 
     bindToActiveSlice(this, model, receiverSelection(),
                       [model, apfPitchHz, apfEnable, apfCenter, apfCenterValue,
-                       apfType, apfBw, apfBwValue, apfGain, apfGainValue,
+                       apfShapeNote, apfType, apfBw, apfBwValue, apfGain, apfGainValue,
                        apfTypeTip, apfBwTip, apfGainTip](SliceModel* s) {
         SliceBindings conns;
         setSliceAvailable(apfEnable, s != nullptr);
         setSliceAvailable(apfCenter, s != nullptr);
         // A Core without the type, bandwidth and gain leaves them disabled
         // with the reason; Enable and Center Freq still work there.
-        const auto showShapeAvailable = [model, apfType, apfBw, apfGain, typeTip = apfTypeTip,
+        const auto showShapeAvailable = [model, apfShapeNote, apfType, apfBw, apfGain, typeTip = apfTypeTip,
                                          bwTip = apfBwTip, gainTip = apfGainTip](bool hasSlice) {
             const QString reason = model && hasSlice ? model->apfShapeUnavailableReason() : QString();
+            apfShapeNote->setText(reason);
+            apfShapeNote->setVisible(!reason.isEmpty());
             const auto show = [&reason, hasSlice](QWidget* w, const QString& tip) {
                 setSliceAvailable(w, hasSlice, tip);
                 if (!reason.isEmpty()) {

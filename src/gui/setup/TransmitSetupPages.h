@@ -227,6 +227,7 @@ private:
     // Section: Power limits. One pair for each band in kPerBandStateBands.
     QVector<QSpinBox*> m_rfPowerLimitSpins;
     QVector<QSpinBox*> m_tuneLimitSpins;
+    QLabel* m_powerLimitsReason{nullptr};   // why the limits cannot be set
     QCheckBox* m_chkPulsedTune{nullptr};
     QSpinBox*  m_pulsedTuneRate{nullptr};
     QSpinBox*  m_pulsedTuneOnPercent{nullptr};

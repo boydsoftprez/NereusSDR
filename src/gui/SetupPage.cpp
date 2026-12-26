@@ -1351,7 +1351,11 @@ QHBoxLayout* SetupPage::addLabeledToggle(QLayout* parent, const QString& label, 
         "border-radius: 3px; color: #c8d8e8; font-size: 11px; font-weight: bold; "
         "padding: 3px 10px; }"
         "QPushButton:checked { background: #1a5030; color: #00e060; "
-        "border: 1px solid #20a040; }");
+        "border: 1px solid #20a040; }"
+        // One that cannot be used looks it, as every other control does.
+        + QStringLiteral("QPushButton:disabled { color: %1; background: %2; border-color: %3; }")
+              .arg(QLatin1String(Style::kDisabledText), QLatin1String(Style::kDisabledBg),
+                   QLatin1String(Style::kDisabledBorder)));
     return makeLabeledRow(parent, label, toggle);
 }
 

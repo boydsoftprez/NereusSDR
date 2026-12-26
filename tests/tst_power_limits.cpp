@@ -474,6 +474,13 @@ private slots:
         auto* rf20 = page.findChild<QSpinBox*>(QStringLiteral("rfPowerLimit_20m"));
         QVERIFY(!rf20->isEnabled());
         QCOMPARE(rf20->toolTip(), reason);
+        // And in the page, not only on hover.
+        auto* note = page.findChild<QLabel*>(QStringLiteral("powerLimitsUnavailableNote"));
+        QVERIFY(note && !note->isHidden());
+        QCOMPARE(note->text(), reason);
+        Bench b(HPSDRModel::ANVELINAPRO3);
+        PowerPage current(&b.model);
+        QVERIFY(current.findChild<QLabel*>(QStringLiteral("powerLimitsUnavailableNote"))->isHidden());
         TxApplet applet(&s.window);
         applet.setTransmitChainSettingsPermitted(true, QString());
         QMenu menu;

@@ -381,6 +381,12 @@ private slots:
             QVERIFY(!w->isEnabled());
             QCOMPARE(w->toolTip(), reason);
         }
+        // And in the page, not only on hover.
+        auto* note = page.findChild<QLabel*>(QStringLiteral("anfUnavailableNote"));
+        QVERIFY(note && !note->isHidden());
+        QCOMPARE(note->text(), reason);
+        NrAnfSetupPage current(&core);
+        QVERIFY(current.findChild<QLabel*>(QStringLiteral("anfUnavailableNote"))->isHidden());
         // ANF itself still works there.
         auto* enable = page.findChild<QCheckBox*>(QStringLiteral("anfEnableCheck"));
         QVERIFY(enable && enable->isEnabled());

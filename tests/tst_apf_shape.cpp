@@ -13,6 +13,7 @@
 //                Anthropic Claude Code.
 
 #include <QtTest/QtTest>
+#include <QLabel>
 #include <QComboBox>
 #include <QDir>
 #include <QJsonDocument>
@@ -209,6 +210,12 @@ private slots:
             QVERIFY(!w->isEnabled());
             QCOMPARE(w->toolTip(), reason);
         }
+        // And in the page, not only on hover.
+        auto* note = page.findChild<QLabel*>(QStringLiteral("apfUnavailableNote"));
+        QVERIFY(note && !note->isHidden());
+        QCOMPARE(note->text(), reason);
+        CwSetupPage current(&harness->model());
+        QVERIFY(current.findChild<QLabel*>(QStringLiteral("apfUnavailableNote"))->isHidden());
         // The switch and the center still work there.
         auto* enable = page.findChild<QPushButton*>(QStringLiteral("apfEnableButton"));
         auto* center = page.findChild<QSlider*>(QStringLiteral("apfCenterSlider"));

@@ -52,6 +52,9 @@
 //============================================================================================//
 
 // Modification history (NereusSDR):
+//   2026-12-26 - Power page: Power Limits says in the page why they cannot
+//                 be set. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-12-25 - Power page: the power limit and Pulsed tune boxes ignore the
 //                 wheel until clicked and keep a number being typed. J.J.
 //                 Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -1022,6 +1025,12 @@ void PowerPage::buildPowerLimitsGroup()
     note->setWordWrap(true);
     layout->addWidget(note);
 
+    m_powerLimitsReason = new QLabel(group);
+    m_powerLimitsReason->setObjectName(QStringLiteral("powerLimitsUnavailableNote"));
+    m_powerLimitsReason->setWordWrap(true);
+    m_powerLimitsReason->hide();
+    layout->addWidget(m_powerLimitsReason);
+
     // The bands in two blocks side by side, so the page stays short.
     auto* grid = new QGridLayout;
     grid->setHorizontalSpacing(8);
@@ -1109,6 +1118,11 @@ void PowerPage::refreshPowerLimits()
 
 void PowerPage::applyPowerLimitsGate()
 {
+    // The window's own reason is said once for the whole page (SetupDialog).
+    const QString shown = m_settingsPermitted && model() ? model()->powerLimitUnavailableReason(true)
+                                                         : QString();
+    m_powerLimitsReason->setText(shown);
+    m_powerLimitsReason->setVisible(!shown.isEmpty());
     for (const bool tune : {false, true}) {
         const QString reason = !m_settingsPermitted ? m_settingsReason
             : model() ? model()->powerLimitUnavailableReason(tune) : QString();
