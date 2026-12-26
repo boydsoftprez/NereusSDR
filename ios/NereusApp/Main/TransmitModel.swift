@@ -127,6 +127,8 @@ final class TransmitModel: ObservableObject {
     @Published private(set) var paCalibrationSetsTune = false
     /// The Core's words for a limit it did not take.
     @Published private(set) var powerLimitProblem: String?
+    /// The band that limit is for; Setup shows the words under it.
+    @Published private(set) var powerLimitProblemBand: String?
     /// Pulsed TUNE as the Core keeps it (`pulsedTuneVersion` 1).
     @Published private(set) var pulsedTune = PulsedTune()
     /// Why pulsed TUNE cannot change; nil when it can.
@@ -1181,6 +1183,7 @@ final class TransmitModel: ObservableObject {
                 return
             }
             self.powerLimitProblem = outcome.reason
+            self.powerLimitProblemBand = band
         }
         // The next band's limit is built on this one.
         set(\.powerLimits, Self.powerLimits(mirror.object(Self.transmitKey)))

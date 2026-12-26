@@ -219,6 +219,13 @@ final class ReleaseTourUITests: XCTestCase {
         XCTAssertFalse(app.buttons["powerLimits.tune.160m"].isEnabled)
         XCTAssertTrue(app.buttons["powerLimits.rfPower.160m"].isEnabled)
         shoot("setup-power-limits-calibrating")
+        // A limit the Core refuses: the old number, and why, under its band.
+        let refused = app.buttons["powerLimits.rfPower.160m"]
+        refused.tap()
+        app.buttons["50"].firstMatch.tap()
+        XCTAssertTrue(says(app, "Pair this device with the Core to transmit through it."))
+        XCTAssertEqual(refused.value as? String, "Off")
+        shoot("setup-power-limits-refused")
     }
 
     @MainActor

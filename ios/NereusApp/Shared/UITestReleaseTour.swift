@@ -220,6 +220,8 @@ enum UITestReleaseTour: String, Sendable {
         let settings = app.settings
         let commands = app.commands
         let mirror = app.mirror
+        // In a calibration's pictures the Core refuses a limit, for its line.
+        let refused = self == .calibrating ? PowerLimits.verb : ""
         app.useBandFixtureCommandSender { [weak settings] message in
             switch message {
             case .settingsWrite(let write):
@@ -243,8 +245,10 @@ enum UITestReleaseTour: String, Sendable {
                             .init(name: "tune", value: .bool(on)), .init(name: "tunePulsing", value: .bool(on)),
                         ])))
                     }
+                    let accepted = invoke.verb != refused
                     await commands.handle(.message(.commandResult(.init(
-                        verb: invoke.verb, id: invoke.id, accepted: true, reason: "", affected: [],
+                        verb: invoke.verb, id: invoke.id, accepted: accepted,
+                        reason: accepted ? "" : "Pair this device with the Core to transmit through it.", affected: [],
                         values: tune && on ? [.init(name: "epoch", value: .i64(1))] : nil))))
                 }
             default:

@@ -114,6 +114,26 @@ struct PowerLimitsTests {
         await station.deliver(.commandResult(.init(verb: PowerLimits.verb, id: id, accepted: false, reason: words,
                                                    affected: [])))
         #expect(await settle { transmit.powerLimitProblem == words && transmit.limitInForce(.tune) == nil })
+        #expect(transmit.powerLimitProblemBand == "20m")
+        await model.disconnect()
+    }
+
+    @Test("without transmit permission the Core refuses a limit and the tune power: the old numbers and its reason")
+    func withoutPermission() async throws {
+        let (model, station) = try await connected()
+        let transmit = model.main.transmit
+        #expect(await settle { transmit.limitInForce(.rfPower) == 40 && transmit.tunePower == 10 })
+        let words = "Pair this device with the Core to transmit through it."
+        transmit.setPowerLimit(.rfPower, band: "20m", 90)
+        #expect(transmit.limitInForce(.rfPower) == 90)
+        #expect(await refuse(station, PowerLimits.verb, words))
+        // The TX panel shows `note`, Setup the band's own line.
+        #expect(await settle { transmit.limitInForce(.rfPower) == 40 && transmit.note == words })
+        #expect(transmit.powerLimitProblem == words && transmit.powerLimitProblemBand == "20m")
+        let others = "Take transmit on this device first."
+        transmit.setTunePower(80)
+        #expect(await refuse(station, "setTunePowerForTxBand", others))
+        #expect(await settle { transmit.tunePower == 10 && transmit.note == others })
         await model.disconnect()
     }
 
@@ -139,6 +159,15 @@ struct PowerLimitsTests {
     }
 
     // MARK: Inside
+
+    private func refuse(_ station: FakeStation, _ verb: String, _ words: String) async -> Bool {
+        let message = await station.waitForMessage(within: .seconds(30)) { TransmitScreenTests.invoke($0)?.verb == verb }
+        guard let id = message.flatMap(TransmitScreenTests.invoke)?.id else {
+            return false
+        }
+        await station.deliver(.commandResult(.init(verb: verb, id: id, accepted: false, reason: words, affected: [])))
+        return true
+    }
 
     private func calibration(_ station: FakeStation, _ state: String) async {
         await station.deliver(.delta(.init(key: "radio", properties: [

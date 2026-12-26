@@ -34,13 +34,13 @@ struct PowerLimitsSection: View {
             }
             ForEach(PowerLimits.bands, id: \.self) { band in
                 row(band)
-            }
-            if let problem = transmit.powerLimitProblem {
-                Text(problem)
-                    .font(.footnote)
-                    .foregroundStyle(ConnectChrome.badText)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("powerLimits.problem")
+                if let problem = transmit.powerLimitProblem, transmit.powerLimitProblemBand == band {
+                    Text(problem)
+                        .font(.footnote)
+                        .foregroundStyle(ConnectChrome.badText)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("powerLimits.problem")
+                }
             }
         } header: {
             SetupPanelTitle(title: PowerLimits.title, tag: .core)
