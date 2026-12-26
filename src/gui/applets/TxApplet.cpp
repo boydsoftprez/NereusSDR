@@ -630,6 +630,10 @@ void TxApplet::setStageLightsAvailable(bool available, const QString& reason)
     m_stageLightsAction->setToolTip(available
         ? tr("Shows five small lights for the leveler, EQ, CFC, compressor and ALC while you transmit.") : why);
     m_stageLights->setUnavailableReason(why);
+    // The CFC window's live spectrum comes from the same readings.
+    m_liveSpectrumReason = available ? QString()
+        : reason.isEmpty() ? tr("This Core does not send the transmit spectrum. Update the Core to use this.") : reason;
+    if (m_cfcDialog) { m_cfcDialog->setLiveSpectrumUnavailable(m_liveSpectrumReason); }
 }
 
 QString TxApplet::stageLightsNeedNewerCoreText()
@@ -2268,6 +2272,7 @@ void TxApplet::requestOpenCfcDialog()
             &m_model->transmitModel(),
             m_model->txChannel(),
             this);
+        m_cfcDialog->setLiveSpectrumSource(m_model);
         // Setup publication (CFC band editor): a remote window sends the
         // whole table to a Core that takes it, and hears the answer. The
         // link is looked up on every call, so a dialog built before the
@@ -2310,6 +2315,7 @@ void TxApplet::requestOpenCfcDialog()
         m_cfcDialog->setTxChannel(m_model->txChannel());
     }
     m_cfcDialog->setSettingsPermitted(m_txProcessingPermitted, m_txProcessingReason);
+    m_cfcDialog->setLiveSpectrumUnavailable(m_liveSpectrumReason);
     // Parity Task 33: a remote window's chart reads the Core's stream.
     if (m_stationCfcBarChart) {
         m_cfcDialog->setStationBarChart(m_stationCfcBarChart);

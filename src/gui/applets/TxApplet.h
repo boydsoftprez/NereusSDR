@@ -850,6 +850,7 @@ private:
     // requestOpenCfcDialog(). Owned by the retained applet across container
     // moves; explicit dialog destruction clears the cache for the next open.
     QPointer<TxCfcDialog> m_cfcDialog;
+    QString m_liveSpectrumReason;   // why the CFC window's spectrum is off; empty when it works
     // Parity Task 33: a remote window's CFC chart source and its note.
     std::function<void(bool)> m_stationCfcBarChart;
     QString m_stationCfcBarChartReason;

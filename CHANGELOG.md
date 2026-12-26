@@ -52,6 +52,9 @@
   a key pressed during it tells you how to turn it off. It needs VOX off, and
   it stops when you close the window or disconnect. Thanks to Joe Torrey
   (WD5Y).
+- **The CFC window can show your live transmit spectrum** behind both curves,
+  with peak hold and a floor, as the TX equalizer does. It works from a remote
+  window too, once its Core is updated. Thanks to Joe Torrey (WD5Y).
 - **Watt Meter Correction by Band** in **Setup > PA > Watt Meter** sets what
   the watts shown are multiplied by on each band, 160 to 6 m, from 0.50 to
   2.00. The Anvelina PRO III reads high on the low bands and now starts with
