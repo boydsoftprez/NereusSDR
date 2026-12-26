@@ -238,6 +238,8 @@ public:
     {
         return m_server.listen(at, 0);
     }
+    /// Answer `status` S<seq>|status <this>, when set.
+    QString status;
     /// Answer `autotune` R<seq>|1| (refused) instead of R<seq>|0|.
     bool rejectAutotune{false};
     quint16 port() const { return m_server.serverPort(); }
@@ -273,6 +275,10 @@ private:
             const QString command = line.mid(bar + 1);
             m_commands << command;
             emit commandReceived(command);
+            if (command == QLatin1String("status") && !status.isEmpty()) {
+                push(QStringLiteral("S%1|status %2").arg(line.mid(1, bar - 1), status));
+                continue;
+            }
             const bool refuse = rejectAutotune && command == QLatin1String("autotune");
             m_conn->write(QStringLiteral("R%1|%2|\n")
                               .arg(line.mid(1, bar - 1))
@@ -2550,6 +2556,34 @@ private slots:
         // TGXL tune lane (JJ, 2026-10-26): nobody held transmit before the
         // press, so nobody holds it after the cycle.
         QTRY_VERIFY(!core.server->transmitHolder()->holder().has_value());
+    }
+
+    // A front-panel TUNE from before the tuner's link came up (the radio's
+    // link was lost, which closes the tuner's too) gets no carrier, by the
+    // Tuner page or by the tuner's own request. The next press does.
+    void aSweepOlderThanTheLinkGetsNoCarrier()
+    {
+        TuningCore core;
+        allowTransmit(core);
+        FakeTuner tuner;
+        tuner.status = QStringLiteral("pttA=0 tuning=1");
+        QVERIFY(startTuner(core, tuner));
+        MoxController* mox = core.model->moxController();
+        QTRY_VERIFY(core.model->tunerModel()->isTuning());
+        core.model->startTgxlAutotune(/*fromHardware=*/true);
+        tuner.lan.send(QStringLiteral("transmit tune on"));
+        QTest::qWait(300);
+        QVERIFY(!mox->isMox());
+        QVERIFY(!core.model->isTgxlAutotuneInProgress());
+
+        tuner.status = QStringLiteral("pttA=0 tuning=0");
+        QTRY_VERIFY(!core.model->tunerModel()->isTuning());
+        tuner.status = QStringLiteral("pttA=0 tuning=1");
+        QTRY_VERIFY(core.model->tunerModel()->isTuning());
+        tuner.lan.send(QStringLiteral("transmit tune on"));
+        QTRY_VERIFY(mox->isMox());
+        tuner.lan.send(QStringLiteral("transmit tune off"));
+        QTRY_COMPARE(mox->state(), MoxState::Rx);
     }
 
     // Bug 1 replay (23:30:30.091): the tuner answers a device's autotune

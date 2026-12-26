@@ -41268,6 +41268,11 @@ QString RadioModel::beginTgxlAutotune(bool fromHardware)
             << "TGXL autotune requested but TGXL not connected; ignoring";
         return QString();
     }
+    if (fromHardware && m_tgxlConnection->sweepOlderThanLink()) {
+        qCInfo(lcConnection) << "TGXL autotune: the tuner's TUNE began before its link came up;"
+                                " no carrier for it";
+        return QString();
+    }
 
     // Suppress recursive call. When WE initiate (fromHardware=false), our
     // `autotune` command causes TGXL to send back `transmit tune on` (LAN

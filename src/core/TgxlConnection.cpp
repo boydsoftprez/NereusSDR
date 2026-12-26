@@ -9,6 +9,9 @@
 //   NereusSDR is also GPLv3. Attribution follows GPLv3 section 5 requirements.
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26  sweepOlderThanLink: the tuner was tuning before its link
+//                 came up. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-05-18  Ported in C++20/Qt6 for NereusSDR by J.J. Boyd (KG4VCF),
 //                 with AI-assisted transformation via Anthropic Claude Code.
 //                 Layout from AetherSDR src/core/TgxlConnection.{h,cpp} [@0cd4559].
@@ -190,6 +193,7 @@ bool TgxlConnection::admitIdentity(quint64 socketAttemptToken,
     m_retryPort = 0;
     m_connected = true;
     m_lastLoggedSFrameState.clear();
+    beginSweepWatch();
 
     // Native info uses `serial`; TunerModel's established direct-status
     // contract consumes `serial_num`. Publish the buffered identity only now,
@@ -765,6 +769,7 @@ void TgxlConnection::processLine(const QString& line,
 
         m_connected = true;
         m_lastLoggedSFrameState.clear();
+        beginSweepWatch();
         m_pollTimer.start();
         emit connected();
         return;
@@ -788,6 +793,7 @@ void TgxlConnection::processLine(const QString& line,
 
             // A refused `status` is answered here; the next one may go.
             m_statusGate.answered(rseq);
+            if (!m_statusGate.answerPending()) { m_firstStatusRead = true; }
 
             // Phase 3P-II bench-diagnostic logging (remove after pairing protocol confirmed)
             if (hexOk && hexCode != 0) {
@@ -1009,9 +1015,12 @@ void TgxlConnection::processLine(const QString& line,
 
         if (object == "state") {
             noteDeviceKeys(kvs);
+            noteSweepAge(kvs);
             emit stateUpdated(kvs);
         } else if (object == "status") {
             noteDeviceKeys(kvs);
+            noteSweepAge(kvs);
+            m_firstStatusRead = true;
             emit statusUpdated(kvs);
         }
         return;
@@ -1078,6 +1087,25 @@ void TgxlConnection::pollStatus()
 {
     if (m_connected) {
         sendCommand("status");
+    }
+}
+
+void TgxlConnection::beginSweepWatch()
+{
+    m_firstStatusRead = false;
+    m_sweepOlderThanLink = false;
+}
+
+// A sweep the tuner reports before or in its first status was started while
+// nobody here was listening.
+void TgxlConnection::noteSweepAge(const QMap<QString, QString>& kvs)
+{
+    const auto tuning = kvs.constFind(QStringLiteral("tuning"));
+    if (tuning == kvs.constEnd()) { return; }
+    if (tuning->toInt() != 1) {
+        m_sweepOlderThanLink = false;
+    } else if (!m_firstStatusRead) {
+        m_sweepOlderThanLink = true;
     }
 }
 
