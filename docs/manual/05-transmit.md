@@ -83,8 +83,12 @@ pedals, deck keys, a front panel, the space bar and the transmit hot keys. A
 key that switches MOX, TUNE, two-tone or VOX on and off can turn it off after a
 stall, but not on: press it again. A CW or voice message key pressed during the
 stall sends nothing. Any of these presses still ends a running PA gain
-calibration. VOX does not key on sound from during the stall. A CAT or
-TCI command can still act late, and so can a click on a button in the window.
+calibration. VOX does not key on sound from during the stall. A click on a
+button in the window that transmits follows the same rule: after a stall it can
+turn transmit off, but not on. A press on a remote device that the Core reads
+late waits until the Core has caught up, and keys only if you have not let go
+or switched it off by then. A CAT or TCI command can still act late, and so can
+CW sent from a remote device, and text typed while CWX keyboard sending is on.
 This rule has not been tried on a radio.
 
 ## Set drive and read the meters

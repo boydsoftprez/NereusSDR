@@ -106,6 +106,8 @@
 //               calibration a device runs keys TUNE as that device; its own
 //               key press ends the run. J.J. Boyd (KG4VCF), AI-assisted via
 //               Anthropic Claude Code.
+//   2026-12-26: Old presses: setOldPressCheck. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 // =================================================================
 #pragma once
 
@@ -115,6 +117,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QString>
+#include <QTimer>
 
 #include <functional>
 #include <optional>
@@ -200,6 +203,15 @@ public:
 
     using Reply = std::function<void(const Result& result)>;
 
+    /// Old presses (JJ, 2026-12-26): says the Core was held up or stopped
+    /// and may still be reading what waited (HeldLoopWatch, unless a test
+    /// sets its own). A device's tx.key, TUNE, two-tone or tuner tune on read
+    /// then waits kOldPressMs at a time until it has caught up. Its release
+    /// or off, read behind it, ends it (keyEnded) with nothing keyed; a press
+    /// still held keys then. A program's key goes at once, as before.
+    void setOldPressCheck(std::function<bool()> mayBeOld) { m_mayBeOld = std::move(mayBeOld); }
+    static constexpr int kOldPressMs = 50;
+
     /// The trigger names tx.key takes.
     static bool isTrigger(const QByteArray& trigger);
     static constexpr char kProgramTrigger[] = "tci";
@@ -254,6 +266,11 @@ signals:
 private:
     /// The key itself, after any wait: the gates, MOX, the epoch.
     Result keyNow(const Command& command);
+    /// True when `command` was an old press, or ends or copies one, and is
+    /// answered or will be.
+    bool handleOldPress(const Command& command, Reply& reply);
+    void onOldPressTimer();
+    void answerOldPress(const QByteArray& deviceId, const Result& result);
     /// Fix wave C1: tx.key in a mode that transmits the operator's voice.
     bool keyNeedsMicrophone(const Command& command) const;
     /// Whether this key waits for `command.deviceId`'s microphone line.
@@ -328,6 +345,14 @@ private:
         quint64 generation{0};
     };
     QHash<QByteArray, Waiting> m_waiting;
+    // Presses that may be old, one per device, until the Core has caught up.
+    struct OldPress {
+        Command command;
+        QList<Reply> replies;
+    };
+    QHash<QByteArray, OldPress> m_oldPresses;
+    QTimer m_oldPressTimer;
+    std::function<bool()> m_mayBeOld;
     quint64 m_waitGeneration{0};
     MicUplink m_mic;
     SessionGate m_sessionGate;

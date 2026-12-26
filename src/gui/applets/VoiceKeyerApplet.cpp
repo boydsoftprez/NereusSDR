@@ -10,6 +10,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - A click made while the window was held up does not key
+//                 (TransmitButtonGuard). J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-12-19 - Choose the gain for the next local voice message.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-11-16 - New for NereusSDR by J.J. Boyd (KG4VCF), with AI-assisted
@@ -51,6 +54,7 @@
 
 #include "core/recordings/VoiceKeyer.h"
 #include "gui/StyleConstants.h"
+#include "gui/hotkeys/TransmitButtonGuard.h"
 #include "gui/recordings/LocalMicClipRecorder.h"
 #include "gui/widgets/DimCover.h"
 #include "models/recordings/RecordingsAccess.h"
@@ -501,6 +505,9 @@ void VoiceKeyerApplet::refreshMessages()
         const bool recordingThis = m_recordingSlot == n;
         const bool sendingThis = s.has_value() && s->n == n;
         b->setText(m_snapshot.label(n));
+        // It keys only when a click would send: not to record, nor to stop.
+        const bool sends = !m_armed && m_recordingSlot <= 0 && !sendingThis && !slot.empty;
+        TransmitButtonGuard::mark(b, sends ? QStringLiteral("voice.msg%1").arg(n) : QString());
         const char* look = recordingThis ? "red"
             : sendingThis               ? "green"
             : slot.empty                ? "empty"

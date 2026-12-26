@@ -9,7 +9,8 @@
 //   2026-11-16 - J.J. Boyd (KG4VCF), recording plan Task 13: voice.* and
 //                msg.* go to runVoiceMessage.
 //                AI-assisted implementation via Anthropic Claude Code.
-//   2026-12-26 - J.J. Boyd (KG4VCF), old transmit presses (handleOldPress).
+//   2026-12-26 - J.J. Boyd (KG4VCF), old transmit presses (handleOldPress,
+//                takesOldPress).
 //                AI-assisted implementation via Anthropic Claude Code.
 // no-port-check: NereusSDR-original.
 #include "gui/hotkeys/HotKeyDispatcher.h"
@@ -215,6 +216,22 @@ void HotKeyDispatcher::turn(const QString& idUp, const QString& idDown, int step
     for (int i = 0; i < count; ++i) {
         execute(*action, slice);
     }
+}
+
+bool HotKeyDispatcher::takesOldPress(const QString& id, bool turnsOff)
+{
+    if (!pressMayBeOld()) {
+        return false;
+    }
+    if (id != QLatin1String(kGoesOn) && endCalibration()) {
+        qCInfo(lcHotKeys) << "Press from before the window went on: it ended the PA gain calibration:" << id;
+        return true;
+    }
+    if (turnsOff || m_targets->transmitPressTurnsOff(id)) {
+        return false;
+    }
+    qCInfo(lcHotKeys) << "Press not run: the window was held up when it was made:" << id;
+    return true;
 }
 
 bool HotKeyDispatcher::handleOldPress(const HotKeyAction& action, const HotKeySource& source)

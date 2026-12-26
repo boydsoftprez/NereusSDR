@@ -101,8 +101,8 @@
 //   2026-08-02: original implementation for NereusSDR by J.J. Boyd
 //               (KG4VCF), with AI-assisted implementation via Anthropic
 //               Claude Code.
-//   2026-12-26: ProgramStopWatch, so a press from a stop of the whole Core
-//               keys nothing. J.J. Boyd (KG4VCF), with AI assistance via
+//   2026-12-26: ProgramStopWatch and HeldLoopWatch, so a press from a
+//               stop or hold-up of the Core keys nothing. J.J. Boyd (KG4VCF), with AI assistance via
 //               Anthropic Claude Code.
 //   2026-09-20: make termination signal handling allocation-free.
 //               J.J. Boyd (KG4VCF), with AI assistance via OpenAI Codex.
@@ -137,6 +137,7 @@
 #include "core/CoreInit.h"
 #include "core/DspCacheLocation.h"
 #include "core/LogCategories.h"
+#include "core/HeldLoopWatch.h"
 #include "core/ProgramStopWatch.h"
 #include "core/RadioConnection.h"
 #include "core/BuildIdentity.h"
@@ -351,6 +352,8 @@ int main(int argc, char* argv[])
     // Before anything that can key, and gone after it.
     NereusSDR::ProgramStopWatch programStopWatch;
     programStopWatch.start();
+    NereusSDR::HeldLoopWatch heldLoopWatch;
+    heldLoopWatch.start();
     QCoreApplication::setApplicationName(QStringLiteral("nereusd"));
     QCoreApplication::setApplicationVersion(QStringLiteral(NEREUSSDR_VERSION));
 #ifdef NEREUSSDR_BUILD_TAG

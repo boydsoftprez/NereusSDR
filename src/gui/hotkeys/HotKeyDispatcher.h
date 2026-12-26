@@ -77,6 +77,14 @@ public:
     // RC-28 with its key set to stay on): its press ends a running PA gain
     // calibration. True when it did, and the press is used up.
     bool endCalibration() { return m_targets->endCalibration(); }
+    // For a button in the window that keys the radio, as `id` does where that
+    // is a hot key action. True when its press may be an old one: it ended a PA
+    // gain calibration, or it does nothing. False when the button is to have
+    // it: the press is new, or `turnsOff` (or the action says) it turns off.
+    bool takesOldPress(const QString& id, bool turnsOff = false);
+    // Such a button that only goes on with something: the calibration's own Go,
+    // the answer to a question. It ends no calibration.
+    static constexpr char kGoesOn[] = "goes.on";
 
     // A hold is keying the radio: the light for tx.hold.
     bool transmitHoldOn() const { return !m_holdSources.isEmpty() && m_holdKeyed; }

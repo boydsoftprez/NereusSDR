@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - A click made while the window was held up does not key
+//                 (TransmitButtonGuard). J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-12-26 - PA Gain: the table follows a profile saved elsewhere, such
 //                 as by a finished calibration, and leaves a number being
 //                 typed alone. J.J. Boyd (KG4VCF), AI-assisted via
@@ -301,6 +304,8 @@
 #include "core/session/IStationLink.h"
 #include "core/session/TransmitStateFacade.h"
 #include "gui/StyleConstants.h"
+#include "gui/hotkeys/HotKeyDispatcher.h"
+#include "gui/hotkeys/TransmitButtonGuard.h"
 #include "gui/setup/hardware/PaCalibrationGroup.h"
 #include "gui/widgets/MetricLabel.h"
 #include "gui/widgets/NumberBoxGuard.h"
@@ -1870,6 +1875,7 @@ void PaGainByBandPage::buildCalibrationPanel()
     auto* buttonRow = new QHBoxLayout();
     m_calStartButton = new QPushButton(tr("Start"), m_calPanel);
     m_calGoButton = new QPushButton(tr("Go"), m_calPanel);
+    TransmitButtonGuard::mark(m_calGoButton, QString::fromLatin1(HotKeyDispatcher::kGoesOn));
     m_calSkipButton = new QPushButton(tr("Skip band"), m_calPanel);
     m_calStopButton = new QPushButton(tr("Stop"), m_calPanel);
     m_calStopButton->setShortcut(QKeySequence(Qt::Key_Escape));

@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - A click made while the window was held up does not key
+//                 (TransmitButtonGuard). J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-10-13 — Bench instruments, Calibration/IMD workarea and diagnostics;
 //                 J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-05-06 — Phase 3M-4 Task 8: created by J.J. Boyd (KG4VCF),
@@ -109,6 +112,7 @@ mw0lge@grange-lane.co.uk
 #include "DspAssetDialog.h"
 #include "OperatorReasonText.h"
 #include "StyleConstants.h"
+#include "gui/hotkeys/TransmitButtonGuard.h"
 #include "core/AppSettings.h"
 #include "core/MoxController.h"
 #include "core/PureSignal.h"
@@ -370,6 +374,7 @@ void PsForm::buildUi()
     topRow->setRowMinimumHeight(1, 36);
 
     m_btnTwoTone = new QPushButton(tr("Two-tone"), this);
+    TransmitButtonGuard::mark(m_btnTwoTone, QStringLiteral("tx.twotone"));
     m_btnTwoTone->setObjectName(QStringLiteral("btnPSTwoToneGen"));
     m_btnTwoTone->setCheckable(true);
     m_btnTwoTone->setToolTip(tr("Generate and TX a Two Tone Signal"));

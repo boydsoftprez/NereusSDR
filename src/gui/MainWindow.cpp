@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - A click made while the window was held up does not key
+//                 (TransmitButtonGuard). J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-12-25 - Spectrum frames waiting for a held window stop at about 2 s
 //                 of them (FFTEngine::connectAutoAgcFrames, connectDbmFrames).
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -1786,6 +1789,7 @@ warren@wpratt.com
 #include <QJsonArray>
 #include "containers/ContainerWidget.h"
 #include "containers/ContainerButtonDispatcher.h"
+#include "core/HeldLoopWatch.h"
 #include "core/hotkeys/HotKeyBindings.h"
 #include "gui/hotkeys/ControllerHost.h"
 #include "gui/hotkeys/devices/AndromedaPanel.h"
@@ -1794,10 +1798,10 @@ warren@wpratt.com
 #include "core/accessories/UsbBcdOutput.h"
 #include "core/accessories/WaveNodeUsb.h"
 #include "gui/hotkeys/HotKeyStateFeed.h"
-#include "gui/hotkeys/HeldLoopWatch.h"
 #include "gui/hotkeys/HotKeyDispatcher.h"
 #include "gui/hotkeys/KeyboardRouter.h"
 #include "gui/hotkeys/MainWindowHotKeyTargets.h"
+#include "gui/hotkeys/TransmitButtonGuard.h"
 #include "containers/ContainerSettingsDialog.h"
 #include "meters/MeterWidget.h"
 #include "meters/FilterDisplayItem.h"
@@ -4869,6 +4873,9 @@ void MainWindow::handleDesktopTakeResult(
             ? tr("The other device is on the air. Taking over unkeys it before "
                  "the 2-tone test starts.")
             : tr("The other device holds transmit. Take it to start the 2-tone test."));
+    }
+    if (question.key != DesktopStationController::Key::Take) {
+        TransmitButtonGuard::mark(dialog->takeButton(), QString::fromLatin1(HotKeyDispatcher::kGoesOn));
     }
     m_desktopTakeDialog = dialog;
     const QPointer<DesktopStationController> controller = m_desktopStationController;
@@ -12162,6 +12169,8 @@ void MainWindow::buildUI()
     if (DeviceInput::realDevicesAllowed()) {
         m_heldLoopWatch->start();
     }
+    // Before the router, which sees a key first then and may take it.
+    m_transmitButtonGuard = std::make_unique<TransmitButtonGuard>(m_hotKeyDispatcher.get());
     // Before ArrangeHoldFilter below. Qt calls the last installed application
     // filter first, and that filter must see each key before the router eats it.
     m_keyboardRouter = std::make_unique<KeyboardRouter>(
@@ -20220,8 +20229,10 @@ void MainWindow::onContainerOtherButtonClicked(ContainerWidget* c, int buttonId)
         showContainerButtonReason(scopeReason);
         return;
     }
-    const QString reason = m_containerButtons->click(
-        static_cast<OtherButtonItem::ButtonId>(buttonId), containerControlRxSource(c));
+    const auto button = static_cast<OtherButtonItem::ButtonId>(buttonId);
+    const QString keys = MainWindowHotKeyTargets::transmitActionOf(button);
+    if (!keys.isEmpty() && m_hotKeyDispatcher && m_hotKeyDispatcher->takesOldPress(keys)) { return; }
+    const QString reason = m_containerButtons->click(button, containerControlRxSource(c));
     showContainerButtonReason(reason);
     // Targets with no change signal of their own (peak hold, VAX) light
     // from this refresh.

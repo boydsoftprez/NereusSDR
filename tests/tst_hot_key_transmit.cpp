@@ -13,6 +13,7 @@
 #include <QtTest/QtTest>
 
 #include <QApplication>
+#include <QDialog>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -53,10 +54,12 @@
 #include "gui/DesktopStationController.h"
 #include "gui/MainWindow.h"
 #include "gui/applets/TxApplet.h"
-#include "gui/hotkeys/HeldLoopWatch.h"
+#include "gui/containers/ContainerWidget.h"
+#include "core/HeldLoopWatch.h"
 #include "gui/hotkeys/HotKeyStateFeed.h"
 #include "gui/hotkeys/HotKeyDispatcher.h"
 #include "gui/hotkeys/MainWindowHotKeyTargets.h"
+#include "gui/hotkeys/TransmitButtonGuard.h"
 #include "gui/hotkeys/devices/AndromedaPanel.h"
 #include "gui/multidevice/TakeTransmitDialog.h"
 #include "gui/widgets/StatusToast.h"
@@ -441,6 +444,172 @@ private slots:
         pump();
         QVERIFY(!on());
         QTRY_VERIFY(!w.mox->isMox());
+    }
+
+    // A click, Space or Enter on the window's own buttons waits in the loop as
+    // a hot key does, and follows the same rule.
+    void localOldClicksOnlyTurnOff_data()
+    {
+        QTest::addColumn<QString>("id");
+        QTest::addColumn<QString>("how");
+        for (const QString& id : {kMox, kTune, kTwoTone}) {
+            for (const char* const how : {"click", "double click", "Space", "let go late", "Space let go late"}) {
+                QTest::addRow("%s, %s", qPrintable(id), how) << id << QString::fromLatin1(how);
+            }
+        }
+    }
+    void localOldClicksOnlyTurnOff()
+    {
+        QFETCH(QString, id);
+        QFETCH(QString, how);
+        LocalWindow w;
+        bool old = false;
+        w.keys->setOldPressCheck([&old] { return old; });
+        auto* const applet = w.window.findChild<TxApplet*>();
+        QVERIFY(applet);
+        QPushButton* const button = id == kMox ? applet->moxButton()
+            : id == kTune ? applet->tuneButton() : applet->twoToneButton();
+        QVERIFY(button);
+        button->setEnabled(true);
+        const auto on = [&] {
+            return id == kTune ? w.model->isTune()
+                 : id == kTwoTone ? w.model->twoToneController()->isActive() : w.mox->isMox();
+        };
+        const auto lateClick = [&] {
+            const bool byKey = how.startsWith(QLatin1String("Space"));
+            old = !how.endsWith(QLatin1String("let go late"));
+            if (byKey) { QTest::keyPress(button, Qt::Key_Space); }
+            else if (how == QLatin1String("double click")) { QTest::mouseDClick(button, Qt::LeftButton); }
+            else { QTest::mousePress(button, Qt::LeftButton); }
+            old = true;
+            if (byKey) { QTest::keyRelease(button, Qt::Key_Space); }
+            else { QTest::mouseRelease(button, Qt::LeftButton); }
+            old = false;
+            pump();
+        };
+        lateClick();
+        QVERIFY(!on());
+        QVERIFY(!w.mox->isMox());
+        QVERIFY(!button->isChecked());
+        QVERIFY(!button->isDown());
+
+        QTest::mouseClick(button, Qt::LeftButton);
+        QTRY_VERIFY(on());
+        if (how != QLatin1String("double click")) {
+            lateClick();
+        } else {
+            old = true;
+            QTest::mouseClick(button, Qt::LeftButton);
+            old = false;
+        }
+        QTRY_VERIFY(!on());
+        QTRY_VERIFY(!w.mox->isMox());
+    }
+
+    // The buttons drawn inside a meter are no widgets of their own.
+    void localOldMeterButtonsOnlyTurnOff_data()
+    {
+        QTest::addColumn<int>("button");
+        QTest::newRow("MOX") << static_cast<int>(OtherButtonItem::ButtonId::Mox);
+        QTest::newRow("TUNE") << static_cast<int>(OtherButtonItem::ButtonId::Tun);
+        QTest::newRow("2TONE") << static_cast<int>(OtherButtonItem::ButtonId::TwoTon);
+    }
+    void localOldMeterButtonsOnlyTurnOff()
+    {
+        QFETCH(int, button);
+        LocalWindow w;
+        bool old = true;
+        w.keys->setOldPressCheck([&old] { return old; });
+        auto* const container = w.window.findChild<ContainerWidget*>();
+        QVERIFY(container);
+        const auto on = [&] {
+            return w.mox->isMox() || w.model->isTune() || w.model->twoToneController()->isActive();
+        };
+        emit container->otherButtonClicked(button);
+        pump();
+        QVERIFY(!on());
+        old = false;
+        emit container->otherButtonClicked(button);
+        QTRY_VERIFY(on());
+        QTRY_VERIFY(w.mox->isMox());
+        old = true;
+        emit container->otherButtonClicked(button);
+        QTRY_VERIFY(!on());
+    }
+
+    void aLateClickEndsACalibration()
+    {
+        CountingConnection connection;
+        LocalWindow w;
+        w.model->setHpsdrModelForTest(HPSDRModel::ANVELINAPRO3);
+        w.model->injectConnectionForTest(&connection);
+        bool old = false;
+        w.keys->setOldPressCheck([&old] { return old; });
+        const auto letGo = qScopeGuard([&w]() {
+            w.model->requestPaGainCalibrationStop();
+            QTest::qWait(50);
+            w.model->injectConnectionForTest(nullptr);
+        });
+        w.mox->setMoxCheck({});
+        w.model->setTuneOffSettleMsForTest(0);
+        w.model->setLastBandForTest(Band::Band20m);
+        w.model->paProfileManager()->setMacAddress(QStringLiteral("AABBCCDDEEFF"));
+        w.model->paProfileManager()->load(HPSDRModel::ANVELINAPRO3);
+        PaGainCalibrationService* const run = w.model->paGainCalibrationService();
+        QCOMPARE(run->start({Band::Band40m}), QString());
+        QPushButton* const mox = w.window.findChild<TxApplet*>()->moxButton();
+        mox->setEnabled(true);
+        // The run's own Go, pressed late, neither keys nor ends it.
+        QPushButton go;
+        go.show();
+        int went = 0;
+        connect(&go, &QPushButton::clicked, &go, [&went] { ++went; });
+        TransmitButtonGuard::mark(&go, QString::fromLatin1(HotKeyDispatcher::kGoesOn));
+        old = true;
+        QTest::mouseClick(&go, Qt::LeftButton);
+        QCOMPARE(went, 0);
+        QVERIFY(run->run().isActive());
+        QTest::mouseClick(mox, Qt::LeftButton);
+        old = false;
+        QTRY_VERIFY(!run->run().isActive());
+        pump();
+        QVERIFY(!w.mox->isMox());
+        QVERIFY(!connection.moxCalls.contains(true));
+        QTest::mouseClick(&go, Qt::LeftButton);
+        QCOMPARE(went, 1);
+    }
+
+    // A button that keys while it is down always hears its release, and Enter
+    // in a dialog presses its default button without a click.
+    void otherButtonsThatKey()
+    {
+        LocalWindow w;
+        bool old = false;
+        w.keys->setOldPressCheck([&old] { return old; });
+        QDialog dialog;
+        QPushButton key(&dialog);
+        QPushButton take(&dialog);
+        take.move(0, 60);
+        take.setDefault(true);
+        QStringList heard;
+        connect(&key, &QPushButton::pressed, &key, [&] { heard << QStringLiteral("down"); });
+        connect(&key, &QPushButton::released, &key, [&] { heard << QStringLiteral("up"); });
+        connect(&take, &QPushButton::clicked, &take, [&] { heard << QStringLiteral("take"); });
+        TransmitButtonGuard::mark(&key, QStringLiteral("cwx.key"), TransmitButtonGuard::Keys::Press);
+        TransmitButtonGuard::mark(&take, QString::fromLatin1(HotKeyDispatcher::kGoesOn));
+        dialog.show();
+        QTest::mousePress(&key, Qt::LeftButton);
+        old = true;
+        QTest::mouseRelease(&key, Qt::LeftButton);
+        QCOMPARE(heard, QStringList({QStringLiteral("down"), QStringLiteral("up")}));
+        heard.clear();
+        QTest::mouseClick(&key, Qt::LeftButton);
+        QTest::keyClick(&dialog, Qt::Key_Return);
+        QTest::keyClick(&take, Qt::Key_Return);
+        QCOMPARE(heard, QStringList());
+        old = false;
+        QTest::keyClick(&dialog, Qt::Key_Return);
+        QCOMPARE(heard, QStringList({QStringLiteral("take")}));
     }
 
     // A press made in a hold-up of 300 ms never keys, but it ends a PA gain

@@ -430,6 +430,7 @@ class DeckLink;
 class HotKeyStateFeed;
 class HotKeyDispatcher;
 class HeldLoopWatch;
+class TransmitButtonGuard;
 class KeyboardRouter;
 class MainWindowHotKeyTargets;
 class AndromedaPanel;
@@ -2053,6 +2054,7 @@ private:
     std::unique_ptr<HeldLoopWatch> m_heldLoopWatch;
     std::unique_ptr<HotKeyDispatcher> m_hotKeyDispatcher;
     // Declared after what it calls, so it stops watching events before they go.
+    std::unique_ptr<TransmitButtonGuard> m_transmitButtonGuard;
     std::unique_ptr<KeyboardRouter> m_keyboardRouter;
     // Declared after the dispatcher, so its worker has stopped before that goes.
     std::unique_ptr<ControllerHost> m_controllerHost;

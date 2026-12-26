@@ -25,7 +25,7 @@
 
 #include "core/hotkeys/HotKeyBindings.h"
 #include "core/hotkeys/TuneCoalescer.h"
-#include "gui/hotkeys/HeldLoopWatch.h"
+#include "core/HeldLoopWatch.h"
 #include "gui/hotkeys/HotKeyDispatcher.h"
 #include "gui/hotkeys/HotKeyTargets.h"
 #include "models/SliceModel.h"

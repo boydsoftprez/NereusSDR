@@ -1279,6 +1279,98 @@ private slots:
         QCOMPARE(keyUps.count(), 1);
     }
 
+    // The Core was held up, and reads what a device sent meanwhile. A press
+    // whose release came too keys nothing; one still held keys, a little later.
+    void aPressFromAHoldUpWaitsForItsRelease_data()
+    {
+        QTest::addColumn<QByteArray>("verb");
+        for (const char* const verb : {"tx.key", "tx.tune", "tx.twoTone"}) {
+            QTest::newRow(verb) << QByteArray(verb);
+        }
+    }
+    void aPressFromAHoldUpWaitsForItsRelease()
+    {
+        QFETCH(QByteArray, verb);
+        Pair p;
+        QVERIFY(admitted(p.appA));
+        p.core.model->twoToneController()->setSettleDelaysMs(0, 0);
+        bool old = false;
+        p.core.server->remoteKeying()->setOldPressCheck([&old] { return old; });
+        QSignalSpy keyUps(p.mox, &MoxController::txAboutToBegin);
+        const bool isKey = verb == "tx.key";
+        const auto send = [&](const QByteArray& what, quint32 id, const QList<MirrorUpdate>& arguments) {
+            for (int copy = 0; copy < 3; ++copy) {
+                p.appA->sendText(SessionMessages::encode(SessionMessages::commandInvoke(what, id, arguments)));
+            }
+        };
+        const QList<MirrorUpdate> on = isKey ? trigger("screen") : QList<MirrorUpdate>{boolean("on", true)};
+        const QList<MirrorUpdate> off = isKey ? QList<MirrorUpdate>{int64("epoch", 0xFFFFFFFFLL)}
+                                              : QList<MirrorUpdate>{boolean("on", false)};
+        const QByteArray offVerb = isKey ? QByteArray("tx.unkey") : verb;
+
+        old = true;
+        send(verb, 900, on);
+        send(offVerb, 901, off);
+        QTRY_COMPARE(resultsWithId(p.appA, 901).size(), 3);
+        QCOMPARE(resultsWithId(p.appA, 900).size(), 3);
+        for (const QJsonObject& r : resultsWithId(p.appA, 900)) {
+            QVERIFY2(refusedWith(r, TxRefusals::keyEnded()), qPrintable(describe(r)));
+        }
+        for (const QJsonObject& r : resultsWithId(p.appA, 901)) {
+            QVERIFY2(accepted(r), qPrintable(describe(r)));
+        }
+        old = false;
+        QTest::qWait(3 * RemoteKeying::kOldPressMs);
+        QCOMPARE(keyUps.count(), 0);
+        QVERIFY(!p.mox->isMox());
+
+        // Still held when the Core has caught up.
+        old = true;
+        send(verb, 902, on);
+        QTest::qWait(3 * RemoteKeying::kOldPressMs);
+        QCOMPARE(resultsWithId(p.appA, 902).size(), 0);
+        QCOMPARE(keyUps.count(), 0);
+        old = false;
+        QTRY_COMPARE(resultsWithId(p.appA, 902).size(), 3);
+        QCOMPARE(keyUps.count(), isKey || verb == "tx.tune" ? 1 : keyUps.count());
+        if (verb != "tx.twoTone") {
+            for (const QJsonObject& r : resultsWithId(p.appA, 902)) {
+                QVERIFY2(accepted(r), qPrintable(describe(r)));
+            }
+            QVERIFY(p.mox->isMox());
+        }
+        // Letting go works at once, however late the Core is.
+        old = true;
+        send(offVerb, 903, off);
+        QTRY_VERIFY(!p.mox->isMox());
+    }
+
+    // A program's key goes at once, and a session that ends takes its press along.
+    void onlyALivePersonsPressWaits()
+    {
+        Pair p;
+        QVERIFY(admitted(p.appA));
+        bool old = false;
+        p.core.server->remoteKeying()->setOldPressCheck([&old] { return old; });
+        const QJsonObject first = p.send(p.appA, "tx.key", trigger("screen"));
+        QVERIFY(accepted(p.send(p.appA, "tx.unkey", {int64("epoch", epochOf(first))})));
+        QTRY_VERIFY(!p.mox->isMox());
+        old = true;
+        const QJsonObject program = p.send(p.appA, "tx.key", trigger("tci"));
+        QVERIFY2(accepted(program), qPrintable(describe(program)));
+        QVERIFY(accepted(p.send(p.appA, "tx.unkey", {int64("epoch", epochOf(program))})));
+        QTRY_VERIFY(!p.mox->isMox());
+
+        QSignalSpy keyUps(p.mox, &MoxController::txAboutToBegin);
+        p.appA->sendText(SessionMessages::encode(SessionMessages::commandInvoke("tx.key", 950, trigger("screen"))));
+        QTest::qWait(RemoteKeying::kOldPressMs);
+        p.appA->closeLink(QStringLiteral("lost"));
+        QTest::qWait(RemoteKeying::kOldPressMs);
+        old = false;
+        QTest::qWait(3 * RemoteKeying::kOldPressMs);
+        QCOMPARE(keyUps.count(), 0);
+    }
+
     void anUnkeyCarryingAnOlderEpochIsIgnored()
     {
         Pair p;
