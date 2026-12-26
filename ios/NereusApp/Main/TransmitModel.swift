@@ -1203,9 +1203,9 @@ final class TransmitModel: ObservableObject {
     static let ampVerb = "setOutputAmp"
     static let ampOnProperty = "outputAmpOn"
     static let ampInUseProperty = "outputAmpInUse"
-    static let ampOlderCoreText = "This Core cannot switch amplifier pins for this app. Update the Core to use it."
+    static let ampPinsOlderCoreText = "This Core cannot switch amplifier pins for this app. Update the Core to use it."
     /// The pins are ticked on the desktop's page, which this app does not have.
-    static let ampNoPinsText = "No output pin is ticked for an amplifier. Tick one in NereusSDR on a computer: "
+    static let ampPinsNoneText = "No output pin is ticked for an amplifier. Tick one in NereusSDR on a computer: "
         + "Setup > Hardware Config > OC Outputs."
 
     /// Why the AMP button cannot change them now; nil when it can.
@@ -1231,9 +1231,9 @@ final class TransmitModel: ObservableObject {
             return permission?.reason ?? Self.noRemoteTransmitText
         }
         if mirror.capabilityVersion(Self.ampCapability) < 1 {
-            return Self.ampOlderCoreText
+            return Self.ampPinsOlderCoreText
         }
-        return radio?[Self.ampInUseProperty].flag == true ? nil : Self.ampNoPinsText
+        return radio?[Self.ampInUseProperty].flag == true ? nil : Self.ampPinsNoneText
     }
 
     func toggleProc() {

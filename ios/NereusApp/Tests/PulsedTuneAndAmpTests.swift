@@ -59,18 +59,19 @@ struct PulsedTuneAndAmpTests {
         let transmit = model.main.transmit
         #expect(await settle {
             transmit.pulsedTuneReason == PulsedTune.olderCoreText
-                && transmit.ampPinsReason == TransmitModel.ampOlderCoreText
+                && transmit.ampPinsReason == TransmitModel.ampPinsOlderCoreText
         })
         transmit.setPulsedTune(true)
         transmit.setPulsedTune(.rate, 20)
         transmit.toggleAmpPins()
         await TransmitScreenTests.barrier(model, station)
-        #expect(!station.messages.contains {
-            if case .propertyWrite(let write) = $0 {
+        let sent = station.messages.contains { (message: LinkMessage) -> Bool in
+            if case .propertyWrite(let write) = message {
                 return write.properties.contains { $0.name.hasPrefix("pulsedTune") }
             }
-            return TransmitScreenTests.invoke($0)?.verb == TransmitModel.ampVerb
-        })
+            return TransmitScreenTests.invoke(message)?.verb == TransmitModel.ampVerb
+        }
+        #expect(!sent)
         await model.disconnect()
     }
 
@@ -78,7 +79,7 @@ struct PulsedTuneAndAmpTests {
     func amp() async throws {
         let (model, station) = try await connected([TransmitModel.ampCapability: .int(1)])
         let transmit = model.main.transmit
-        #expect(await settle { transmit.ampPinsReason == TransmitModel.ampNoPinsText })
+        #expect(await settle { transmit.ampPinsReason == TransmitModel.ampPinsNoneText })
         await radio(station, [("outputAmpInUse", true), ("outputAmpOn", false)])
         #expect(await settle { transmit.ampPinsReason == nil && !transmit.ampPinsOn })
         transmit.toggleAmpPins()
