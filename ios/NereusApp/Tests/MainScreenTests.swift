@@ -340,8 +340,8 @@ struct MainScreenTests {
         for (low, high, text) in [(-850, -350, "500"), (-900, -300, "600"), (-800, -400, "400"),
                                   // Not one of them: nearest 400.
                                   (-815, -390, "400"),
-                                  // Halfway between 600 and 500: the narrower.
-                                  (-875, -325, "500"),
+                                  // Halfway between 600 and 500: the first in the list.
+                                  (-875, -325, "600"),
                                   // Beyond every preset's tolerance.
                                   (-2000, -10, nil)] as [(Int64, Int64, String?)] {
             await station.deliver(.delta(LinkMessage.Delta(key: "slice:0", properties: [

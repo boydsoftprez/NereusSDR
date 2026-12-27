@@ -200,25 +200,23 @@ final class RxPanelModel: ObservableObject {
     static let presetToleranceHz: Int64 = 50
 
     /// The place in `presets` of the one the filter `low` to `high` is on:
-    /// the closest of those within ``presetToleranceHz``, the narrower of two
-    /// as close, or nil when none is. CW's narrow presets are closer together
-    /// than that, so several can be within it.
+    /// the closest of those within ``presetToleranceHz``, the first of two as
+    /// close, or nil when none is, as the desktop picks it. CW's narrow
+    /// presets are closer together than that, so several can be within it.
     static func closestPreset(_ presets: [StationCatalog.FilterPreset], low: Int64?, high: Int64?) -> Int? {
         guard let low, let high else {
             return nil
         }
-        var closest: (place: Int, off: Int64, width: Int64)?
+        var closest: (place: Int, off: Int64)?
         for (place, preset) in presets.enumerated() {
-            let presetLow = Int64(preset.lowHz.rounded()), presetHigh = Int64(preset.highHz.rounded())
-            let lowOff = abs(low - presetLow), highOff = abs(high - presetHigh)
+            let lowOff = abs(low - Int64(preset.lowHz.rounded())), highOff = abs(high - Int64(preset.highHz.rounded()))
             guard lowOff <= presetToleranceHz, highOff <= presetToleranceHz else {
                 continue
             }
-            let off = lowOff + highOff, width = presetHigh - presetLow
-            if let best = closest, (best.off, best.width) <= (off, width) {
+            if let best = closest, best.off <= lowOff + highOff {
                 continue
             }
-            closest = (place, off, width)
+            closest = (place, lowOff + highOff)
         }
         return closest?.place
     }
