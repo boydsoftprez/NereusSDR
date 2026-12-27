@@ -167,7 +167,7 @@ void StationPanel::showChosen(const QVector<QUuid>& contacts)
     LogbookAccess* const logbook = m_contact->logbook();
     if (!contacts.isEmpty() && logbook) {
         if (!m_chosen) {
-            m_actions = new ContactActions(logbook, this, {});
+            m_actions = new ContactActions(logbook, this);
             connect(m_actions, &ContactActions::said, this, &StationPanel::say);
             m_chosen = new ChosenContact(logbook, m_actions, m_sink, m_rotor, m_inside);
             connect(m_chosen, &ChosenContact::contactsWanted, this, &LogbookPanel::contactsWanted);

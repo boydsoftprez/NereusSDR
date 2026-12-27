@@ -143,7 +143,8 @@ void ContactEditor::Checking::look(const LogContact& contact, qint64 rev)
 }
 
 ContactEditor::ContactEditor(LogbookAccess* logbook, QWidget* parent, std::function<QDateTime()> now)
-    : QDialog(parent), m_logbook(logbook), m_now(std::move(now)), m_changer(new LogChanger(logbook, this))
+    : QDialog(parent), m_logbook(logbook), m_now(now ? std::move(now) : [] { return QDateTime::currentDateTimeUtc(); }),
+      m_changer(new LogChanger(logbook, this))
 {
     setObjectName(QStringLiteral("contactEditor"));
     setWindowTitle(tr("Edit contact"));
