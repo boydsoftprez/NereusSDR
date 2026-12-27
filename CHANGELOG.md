@@ -139,7 +139,9 @@ the time of writing nobody had tried them on the equipment they are meant for:
   plugin you chose is missing from the list. A plugin that is too slow or
   misbehaves is bypassed and FX says why, and FX is bypassed during RADE. One that
   crashes NereusSDR while it starts is skipped the next time, until you
-  choose it again. Transmit waits while a plugin starts. A remote
+  choose it again. A search for plugins that gets stuck, as on a network folder
+  that does not answer, is given up on after a minute, and Rescan tries again.
+  Transmit waits while a plugin starts. A remote
   window's FX runs the Core's plugins: choose one, turn it on and off and
   move its controls from there. The plugin is installed on the computer
   running the Core, and its own window opens only there. The iPhone and iPad

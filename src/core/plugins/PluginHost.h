@@ -14,6 +14,8 @@
 // Main thread only.
 //
 // Modification history (NereusSDR):
+//   2026-12-27 - kListTimeoutMs. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-12-23 - The helper is found from the Core inside the Mac app, and a
 //                 helper that does not start no longer leaves a search
 //                 running. J.J. Boyd (KG4VCF),
@@ -61,6 +63,8 @@ public:
     static constexpr const char* kExtraFolderKey = "PluginExtraFolder";
     // A module that takes longer than this to read is given up on.
     static constexpr int kDescribeTimeoutMs = 60000;
+    // And so is a search of the folders (a network folder that hangs).
+    static constexpr int kListTimeoutMs = 60000;
 
     explicit PluginCatalog(QObject* parent = nullptr);
     ~PluginCatalog() override;
@@ -89,6 +93,7 @@ public:
     void setHelperPathForTest(const QString& path) { m_helperPath = path; }
     void setIncludeStandardFolders(bool include) { m_includeStandard = include; }
     int describeRunsForTest() const { return m_describeRuns; }
+    void setListTimeoutMsForTest(int ms) { m_listTimeoutMs = ms; }
 
 private:
     struct CacheEntry {
@@ -121,6 +126,7 @@ private:
     QString m_helperPath;
     bool m_includeStandard{true};
     int m_describeRuns{0};
+    int m_listTimeoutMs{kListTimeoutMs};
 };
 
 } // namespace NereusSDR
