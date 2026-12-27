@@ -231,6 +231,37 @@ struct IPadLogbookPageTests {
 
     private static let isPad = UIDevice.current.userInterfaceIdiom == .pad
 
+    @Test("a contact that arrives while the first one is edited leaves the edit and what was typed",
+          .enabled("The iPad's page is drawn on an iPad simulator") { await MainActor.run { isPad } })
+    func editStays() async throws {
+        func field(_ view: UIView) -> UITextField? {
+            (view as? UITextField) ?? view.subviews.lazy.compactMap(field).first
+        }
+        let shack = try await Self.shack(), logbook = shack.logbook
+        try await LogbookWindow.open(shack, CGSize(width: 1180, height: 820)) { page in
+            let first = try #require(logbook.rows.first)
+            try await page.press("logbook.edit")
+            #expect(await ShotWait.until { page.window.rootViewController?.presentedViewController?.isBeingPresented == false })
+            let sheet = try #require(page.window.rootViewController?.presentedViewController)
+            let call = try #require(field(sheet.view))
+            #expect(call.text == first.call)
+            call.becomeFirstResponder()
+            call.insertText("/P")
+            // Another device logs one: it is the first of the list now, and is beside it.
+            try shack.log([["CALL": "W1QRA", "QSO_DATE": "20271222", "TIME_ON": "010203", "BAND": "20m", "MODE": "CW"]])
+            await shack.tell()
+            await page.settle()
+            #expect(logbook.rows.first?.uid != first.uid)
+            #expect(page.window.rootViewController?.presentedViewController === sheet && !sheet.isBeingDismissed)
+            #expect(logbook.editing?.uid == first.uid)
+            #expect(field(sheet.view)?.text == first.call + "/P")
+            #expect(sheet.isModalInPresentation, "a pull down would lose what was typed")
+            page.window.rootViewController?.dismiss(animated: false)
+            #expect(await ShotWait.until { page.window.rootViewController?.presentedViewController == nil })
+        }
+        await shack.app.disconnect()
+    }
+
     @Test("the page has the list and the station side by side; a dot of the map opens its contact beside the map",
           .enabled("The iPad's page is drawn on an iPad simulator") { await MainActor.run { isPad } })
     func page() async throws {

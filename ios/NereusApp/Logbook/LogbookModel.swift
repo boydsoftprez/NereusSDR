@@ -121,6 +121,8 @@ final class LogbookModel {
     private(set) var photos: [String: Data] = [:]
     /// The contact whose edit sheet is open.
     var editing: LogContact?
+    /// The question of a contact whose sheet is open.
+    var asking: LogQuestion?
     /// The delete just made, with its Undo.
     private(set) var done: Done?
     /// Why the last undo was not made.

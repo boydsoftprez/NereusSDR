@@ -18,7 +18,6 @@ struct StationPage: View {
     var close: () -> Void = {}
 
     @State private var station: LogbookModel.Station?
-    @State private var asked: LogQuestion?
     @State private var isAskingToDelete = false
     @State private var isBusy = false
     /// Why the last press here changed nothing.
@@ -69,13 +68,6 @@ struct StationPage: View {
         }
         // Asked again when there is a Core to ask.
         .task(id: model.reason) { await model.lookUp(call) }
-        .sheet(item: Bindable(model).editing) { contact in
-            ContactEditor(model: model, contact: contact)
-        }
-        .sheet(item: $asked) { question in
-            QuestionPage(model: model, question: question)
-        }
-        .onDisappear { model.editing = nil }
     }
 
     // MARK: Who
@@ -128,7 +120,7 @@ struct StationPage: View {
             if let question = model.openQuestions.first(where: { $0.contacts.contains(contact.uid) }) {
                 LogbookChrome.Notice(title: "Needs you", text: LogbookText.question(question).title, button: "Look",
                                      identifier: "logbook.needsYou") {
-                    asked = question
+                    model.asking = question
                 }
             }
         }

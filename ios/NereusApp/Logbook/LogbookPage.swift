@@ -190,6 +190,19 @@ struct LogbookScreen: View {
                         .padding(12)
                 }
             }
+            // Here and not on the contact's page: on an iPad a new contact puts
+            // another page beside the list, and what was typed would go with it.
+            // Each on a view of its own: one view holds one sheet.
+            .background {
+                Color.clear.sheet(item: Bindable(model).editing) { ContactEditor(model: model, contact: $0) }
+            }
+            .background {
+                Color.clear.sheet(item: Bindable(model).asking) { QuestionPage(model: model, question: $0) }
+            }
+            .onDisappear {
+                model.editing = nil
+                model.asking = nil
+            }
     }
 
     private var hasForm: Bool {

@@ -179,6 +179,8 @@ struct ContactEditor: View {
         .environment(\.colorScheme, .dark)
         .workspacePresentationRoot()
         .presentationDragIndicator(.visible)
+        // Close and Save end an edit; a pull down does not throw away what was typed.
+        .interactiveDismissDisabled(draft != ContactDraft(contact))
     }
 
     private func pair(@ViewBuilder _ first: @escaping () -> some View,
