@@ -92,6 +92,7 @@
 #include "gui/PanStatusText.h"
 #include "gui/PanadapterApplet.h"
 #include "gui/PanadapterStack.h"
+#include "SessionWait.h"
 #include "gui/RemoteMediaController.h"
 #include "gui/TxDisplaySource.h"
 #include "models/RadioModel.h"
@@ -489,7 +490,10 @@ struct RemoteWindow {
         stationLink->linkTo(clientLink);
         client->startSession(clientLink, server->token());
         server->acceptTransport(stationLink);
-        if (!QTest::qWaitFor([this] { return sourceMedia && sinkMedia; }, 5000)) {
+        // A process's first sign-in asks the system about every drive
+        // (RecordingDisks::volumes), and a network drive that does not
+        // answer holds it for seconds: 2.8 s on an idle PC.
+        if (!QTest::qWaitFor([this] { return sourceMedia && sinkMedia; }, Test::kNereusTryDefaultMs)) {
             return false;
         }
         sourceMedia->other = sinkMedia;
@@ -500,7 +504,7 @@ struct RemoteWindow {
             SliceModel* tx = remote.sliceById(txSliceId);
             return daemon->activeEndpointCount() == 2 && tx != nullptr
                 && tx->panKey() == station.sliceById(txSliceId)->panKey();
-        }, 5000);
+        }, Test::kNereusTryDefaultMs);
     }
 
     void feed()
