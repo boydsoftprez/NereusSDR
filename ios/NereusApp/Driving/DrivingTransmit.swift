@@ -85,7 +85,7 @@ final class DrivingTransmit: ObservableObject {
         let incarnation: Int64?
         let controlRevision: Int64?
         /// The mirror has shown transmit there since: anything else now is a move.
-        var arrived = false
+        var arrived: Bool
     }
 
     private let station: DrivingStation
@@ -493,7 +493,8 @@ final class DrivingTransmit: ObservableObject {
             return
         }
         chosen = Chosen(sliceId: sliceId, session: transmit.snapshotIdentity, holderEpoch: transmit.report.holderEpoch,
-                        incarnation: entry.access?.incarnation, controlRevision: entry.access?.controlRevision)
+                        incarnation: entry.access?.incarnation, controlRevision: entry.access?.controlRevision,
+                        arrived: isSettled(sliceId))
     }
 
     /// Forgets the Core's word once transmit may have moved: another
