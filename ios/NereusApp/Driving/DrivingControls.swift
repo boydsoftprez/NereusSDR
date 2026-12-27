@@ -15,9 +15,6 @@ enum DrivingLayout {
     /// The PTT across the foot, and its width at the side of a phone on its side.
     static let pttHeight: CGFloat = 68
     static let pttSideWidth: CGFloat = 104
-    /// The small band, and on a phone on its side.
-    static let bandHeight: CGFloat = 120
-    static let bandSideHeight: CGFloat = 80
     /// From this width the receive and transmit controls sit side by side.
     static let twoColumns: CGFloat = 640
     /// Below this height the PTT sits at the side.
@@ -220,16 +217,45 @@ struct DrivingLevelRow<Leading: View, Trailing: View>: View {
     }
 }
 
-/// The band's PTT as a wide bar: one tap keys and the next unkeys, with the
-/// same words, looks and rule that a swipe never keys (``PttButton``).
+/// The page's PTT, one large rectangle: one tap keys and the next unkeys
+/// (``DrivingTransmit``), with the band's PTT's words and looks, and its rule
+/// that a swipe never keys. Its second line names the slice a tap keys.
 struct DrivingPtt: View {
+    let driving: DrivingTransmit
     @ObservedObject var transmit: TransmitModel
+    @ObservedObject var station: DrivingStation
+    /// The slice transmit is on its way to; the page's view tells it.
+    let moving: DrivingTransmit.Moving?
     /// The session is up: PTT can be used.
     let linkUp: Bool
+    var labelPoints: CGFloat = 28
+    var subPoints: CGFloat = 15
     /// Whether the Driving tab is the one showing (`tabShown`).
     @Environment(\.bandOnScreen) private var onScreen
 
     static let identifier = "drivingPtt"
+    static let noLinkText = "No link"
+
+    /// `letter` is the slice in view's, nil without one.
+    static func words(_ ptt: PttController.Snapshot, clock: String, moving: DrivingTransmit.Moving?, letter: String?,
+                      linkUp: Bool) -> PttButton.Words {
+        guard linkUp else {
+            return PttButton.Words(label: "PTT", sub: noLinkText)
+        }
+        if let moving {
+            return PttButton.Words(label: "PTT", sub: "Moving to slice \(moving.letter)")
+        }
+        let words = PttButton.words(ptt, clock: clock)
+        guard words.sub == "Tap", let letter else {
+            return words
+        }
+        return PttButton.Words(label: words.label, sub: "Tap \u{B7} slice \(letter)")
+    }
+
+    /// The Core lets this phone transmit, as far as it has said.
+    private var allowed: Bool {
+        linkUp && transmit.offered && transmit.permission?.code != TransmitTakeModel.receiveOnlyCode
+    }
 
     var body: some View {
         // The page stays alive behind the other tabs, and there this bar would
@@ -244,18 +270,18 @@ struct DrivingPtt: View {
     }
 
     private var bar: some View {
-        let look = PttButton.look(transmit.ptt)
+        let look = linkUp && moving != nil ? .waiting : PttButton.look(transmit.ptt)
         return TimelineView(.periodic(from: .now, by: 1)) { _ in
-            let words = PttButton.words(transmit.ptt, clock: PttButton.clock(seconds: seconds))
-            VStack(spacing: 2) {
+            let words = words
+            VStack(spacing: 0) {
                 Text(words.label)
-                    .font(.system(size: 24, weight: .heavy))
-                    .tracking(1)
+                    .font(.system(size: labelPoints, weight: .heavy))
+                    .tracking(labelPoints * 0.03)
                 Text(words.sub)
-                    .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                    .font(.system(size: subPoints, weight: .semibold).monospacedDigit())
             }
             .lineLimit(1)
-            .minimumScaleFactor(0.6)
+            .minimumScaleFactor(0.5)
             .padding(.horizontal, 8)
             .foregroundStyle(Self.text(look))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -265,33 +291,31 @@ struct DrivingPtt: View {
                     WorkspaceFace(.keyed, radius: WorkspacePalette.panelRadius)
                 } else {
                     shape.fill(look == .ready ? ChromeColours.pttGround : ChromeColours.pttElsewhereGround)
-                        .overlay(shape.strokeBorder(Self.edge(look), lineWidth: 1.5))
+                        .overlay(shape.strokeBorder(Self.edge(look), lineWidth: 2))
                 }
             }
         }
         .overlay {
-            PttTapSurface(enabled: linkUp, round: false) { transmit.tapPtt() }
+            PttTapSurface(enabled: linkUp, round: false) { driving.tap() }
         }
         .disabled(!linkUp)
-        .opacity(linkUp && transmit.offered ? 1 : 0.4)
+        .opacity(allowed ? 1 : WorkspacePalette.disabledOpacity)
         .accessibilityRepresentation {
             Button("Push to talk, tap to key and tap again to unkey") {
-                transmit.tapPtt()
+                driving.tap()
             }
             .disabled(!linkUp)
         }
-        .accessibilityValue(spoken)
+        .accessibilityValue(words.label + ", " + words.sub)
         .accessibilityAddTraits(look == .keyed ? .isSelected : [])
         .accessibilityIdentifier(Self.identifier)
     }
 
-    private var seconds: Int {
-        PttButton.keyedSeconds(since: PttButton.keyedSince(transmit.ptt), fallback: Int(transmit.keyedForSeconds))
-    }
-
-    private var spoken: String {
-        let words = PttButton.words(transmit.ptt, clock: PttButton.clock(seconds: seconds))
-        return words.label + ", " + words.sub
+    private var words: PttButton.Words {
+        let seconds = PttButton.keyedSeconds(since: PttButton.keyedSince(transmit.ptt),
+                                             fallback: Int(transmit.keyedForSeconds))
+        return Self.words(transmit.ptt, clock: PttButton.clock(seconds: seconds), moving: moving,
+                          letter: station.inView?.slice.letter, linkUp: linkUp)
     }
 
     private static func text(_ look: PttButton.Look) -> Color {

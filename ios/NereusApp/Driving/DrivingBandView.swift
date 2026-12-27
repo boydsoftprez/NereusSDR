@@ -10,22 +10,40 @@ import SwiftUI
 /// under it, the slice's passband shaded, and the slice's frequency on a line
 /// that stays in the middle, in the slice's color. ``DrivingModel`` tells the
 /// band when the page comes and goes.
+///
+/// A drag moves the band with the finger and a tap goes to the finger, both
+/// through ``DrivingTuning``; VoiceOver moves it a step at a time.
 struct DrivingBandView: View {
     @ObservedObject private var band: DrivingBand
     @ObservedObject private var station: DrivingStation
+    /// What a finger tunes; nil on a band that is only looked at.
+    private let tuning: DrivingTuning?
+    /// A finger may tune here.
+    private let tunes: Bool
+    /// The picture is grayed: this phone transmits, or the link is lost.
+    private let dimmed: Bool
+    /// How far the drag had come at its last call; nil while there is none.
+    @State private var dragged: CGFloat?
+    @GestureState private var held = false
     /// Whether the page's tab is the one showing (`tabShown`).
     @Environment(\.bandOnScreen) private var onScreen
     @Environment(\.displayScale) private var displayScale
 
     static let spectrumShare: CGFloat = 0.4
+    /// A finger that moves less than this taps.
+    static let dragSlop: CGFloat = 8
     /// The most columns and rows made: enough for a phone's width, and no
     /// more work than that on a wide iPad.
     private static let mostColumns: CGFloat = 800
     private static let mostRows: CGFloat = 240
 
-    init(band: DrivingBand, station: DrivingStation) {
+    init(band: DrivingBand, station: DrivingStation, tuning: DrivingTuning? = nil, tunes: Bool = false,
+         dimmed: Bool = false) {
         self.band = band
         self.station = station
+        self.tuning = tuning
+        self.tunes = tunes
+        self.dimmed = dimmed
     }
 
     var body: some View {
@@ -45,6 +63,21 @@ struct DrivingBandView: View {
                 let down = min(size.height * (1 - Self.spectrumShare), Self.mostRows)
                 band.resize(columns: Int(across.rounded()), rows: Int(down.rounded()))
             }
+            .opacity(dimmed ? 0.35 : 1)
+            .contentShape(Rectangle())
+            .gesture(drag(width: proxy.size.width).exclusively(before: tap(width: proxy.size.width)),
+                     including: tunes ? .all : .none)
+        }
+        // A finger taken away by the system, and a band that stops tuning under it.
+        .onChange(of: held) { _, now in
+            if !now {
+                endDrag()
+            }
+        }
+        .onChange(of: tunes) { _, now in
+            if !now {
+                endDrag()
+            }
         }
         .background(ChromeColours.inset)
         .overlay {
@@ -58,14 +91,48 @@ struct DrivingBandView: View {
                     .background(ChromeColours.cover)
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: WorkspacePalette.chipRadius))
+        .clipShape(RoundedRectangle(cornerRadius: WorkspacePalette.panelRadius))
         .overlay {
-            RoundedRectangle(cornerRadius: WorkspacePalette.chipRadius).stroke(ChromeColours.insetBorder)
+            RoundedRectangle(cornerRadius: WorkspacePalette.panelRadius).stroke(ChromeColours.insetBorder)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Band view")
         .accessibilityValue(empty ?? slice?.frequencyText ?? "No slice")
+        .accessibilityAdjustableAction { way in
+            if tunes {
+                tuning?.step(up: way == .increment)
+            }
+        }
         .accessibilityIdentifier("drivingBand")
+    }
+
+    private func drag(width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: Self.dragSlop)
+            .updating($held) { _, state, _ in state = true }
+            .onChanged { move(to: $0.translation.width, width: width) }
+            .onEnded {
+                move(to: $0.translation.width, width: width)
+                endDrag()
+            }
+    }
+
+    private func tap(width: CGFloat) -> some Gesture {
+        SpatialTapGesture().onEnded { tuning?.tap(atX: $0.location.x, width: width) }
+    }
+
+    private func move(to x: CGFloat, width: CGFloat) {
+        if dragged == nil {
+            tuning?.dragBegan()
+        }
+        tuning?.drag(byPoints: x - (dragged ?? 0), width: width)
+        dragged = x
+    }
+
+    private func endDrag() {
+        if dragged != nil {
+            dragged = nil
+            tuning?.dragEnded()
+        }
     }
 
     private static func draw(_ picture: DrivingBandPicture, slice: BandSlice?, scale: ClosedRange<Double>,

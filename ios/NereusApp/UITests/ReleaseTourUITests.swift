@@ -318,6 +318,7 @@ final class ReleaseTourUITests: XCTestCase {
         // Driving Mode on, as Setup would.
         let app = launch("current", keyed: true, arguments: ["-phone.driving.enabled", "YES"])
         tab(app, "Driving")
+        app.buttons["drivingSettings"].tap()
         let drive = item(app, "drivingRfPower")
         XCTAssertTrue(drive.waitForExistence(timeout: 10))
         XCTAssertEqual(drive.value as? String, "40, limit 40")

@@ -21,6 +21,10 @@ struct TabBar: View {
     /// The logbook, whose questions put an amber dot on Tools (station
     /// logbook design, section 9.5). Read here, so that a question draws the bar again and no screen.
     var logbook: LogbookModel?
+    /// The Driving page is locked and showing: the other tabs are grayed, and
+    /// a tap on one only says so (``poke``).
+    var locked = false
+    var poke: () -> Void = {}
 
     static let accessibilityIdentifier = "Sections"
 
@@ -72,8 +76,13 @@ struct TabBar: View {
 
     private func item(_ tab: AppTab) -> some View {
         let chosen = tab == selection
+        let blocked = locked && !chosen
         return Button {
-            selection = tab
+            if blocked {
+                poke()
+            } else {
+                selection = tab
+            }
         } label: {
             Group {
                 if iPad {
@@ -102,6 +111,8 @@ struct TabBar: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .opacity(blocked ? WorkspacePalette.disabledOpacity : 1)
+        .accessibilityHint(blocked ? "Locked" : "")
         .accessibilityLabel(tab.title)
         .accessibilityValue(waiting(tab).map { "\($0) waiting" } ?? "")
         .accessibilityAddTraits(chosen ? [.isSelected, .isButton] : .isButton)

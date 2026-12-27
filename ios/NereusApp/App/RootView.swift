@@ -24,6 +24,8 @@
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-12-27: Driving Mode plan Task 3, the Driving tab only with its switch on.
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-27: Driving Mode plan Task 7, the Driving page's lock on the tab bar, and its own TX pill.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import NereusBand
 import SwiftUI
@@ -56,6 +58,8 @@ struct RootView: View {
     @State private var staysUnderKeyboard = false
     /// Driving Mode as the tabs are drawn with it; off, no Driving page is made.
     @State private var drivingMode = false
+    /// The Driving page's lock, as the page last said.
+    @State private var drivingLocked = false
 
     /// `selection` is the tab shown first, Panadapter unless a test asks
     /// otherwise; `setupRouter` stands in for the Setup tab's stack (the tests').
@@ -230,8 +234,9 @@ struct RootView: View {
                         content(for: tab)
                             .overlay(alignment: .topTrailing) {
                                 // While this phone transmits, every other tab's title
-                                // bar carries the TX pill; the Panadapter's PTT shows it.
-                                if tab != .panadapter {
+                                // bar carries the TX pill; the Panadapter's PTT shows it,
+                                // and the Driving page has its own.
+                                if tab != .panadapter && tab != .driving {
                                     TxPill(transmit: model.main.transmit)
                                         .padding(.top, 7)
                                         .padding(.trailing, 12)
@@ -243,7 +248,8 @@ struct RootView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 TabBar(selection: $selection, sideways: sideways, iPad: iPad, drivingMode: drivingMode,
-                       logbook: model.logbook)
+                       logbook: model.logbook, locked: drivingLocked && selection == .driving,
+                       poke: { model.driving?.poked() })
                     // The Core's open question, over whichever tab is showing (D85).
                     .background(ConfirmationWindowAnchor(app: model))
                     // Up from the tab bar, on the Panadapter tab (spec 11.3, S1); on an iPad
@@ -436,6 +442,7 @@ struct RootView: View {
         case .driving:
             if let driving = model.drivingModel() {
                 DrivingTab(app: model, main: model.main, flow: flow, driving: driving)
+                    .onReceive(driving.$locked) { drivingLocked = $0 }
             }
         case .setup:
             SetupTab(app: model, flow: flow, router: setupRouter)

@@ -22,6 +22,8 @@ extension EnvironmentValues {
 /// from key-down and Stop still ends everything.
 struct TxPill: View {
     @ObservedObject var transmit: TransmitModel
+    /// The Driving page's, as tall as the buttons it stands in for.
+    var large = false
 
     var body: some View {
         if transmit.ptt.transmitting {
@@ -32,16 +34,16 @@ struct TxPill: View {
                     let held = transmit.holdShown
                     HStack(spacing: 6) {
                         Circle().fill(held ? ChromeColours.buttonOnAmberText : ChromeColours.pttEdge)
-                            .frame(width: 8, height: 8)
+                            .frame(width: large ? 10 : 8, height: large ? 10 : 8)
                         Text(Self.title(held: held, seconds: seconds))
-                            .font(.system(size: 12, weight: .bold, design: .monospaced))
+                            .font(.system(size: large ? 15 : 12, weight: .bold, design: .monospaced))
                             .foregroundStyle(held ? ChromeColours.buttonOnAmberText : ChromeColours.txPillText)
                         Text("Stop")
-                            .font(.system(size: 11, weight: .bold))
+                            .font(.system(size: large ? 15 : 11, weight: .bold))
                             .foregroundStyle(held ? ChromeColours.buttonOnAmberText : ChromeColours.txPillStop)
                     }
-                    .padding(.horizontal, 10)
-                    .frame(height: 30)
+                    .padding(.horizontal, large ? 14 : 10)
+                    .frame(height: large ? 44 : 30)
                     .background(held ? ChromeColours.buttonOnAmber : ChromeColours.txPill, in: Capsule())
                     .overlay(Capsule().strokeBorder(held ? ChromeColours.buttonOnAmberBorder : ChromeColours.txPillBorder,
                                                     lineWidth: 1))

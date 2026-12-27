@@ -17,6 +17,8 @@ final class DrivingUITests: XCTestCase {
         XCTAssertTrue(app.buttons["ptt"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["drivingPtt"].exists, "the hidden tab's PTT lies over the band's")
         tab.tap()
+        XCTAssertTrue(app.buttons["drivingTuneUp"].waitForExistence(timeout: 10), "the road page did not open")
+        app.buttons["drivingSettings"].tap()
 
         // AGC-T, from the fixture's -80.
         let level = app.descendants(matching: .any)["drivingAgc"]
@@ -56,7 +58,7 @@ final class DrivingUITests: XCTestCase {
         // Back on the Panadapter the bar goes again.
         app.otherElements["Sections"].buttons["Panadapter"].tap()
         XCTAssertTrue(waitUntil { !app.buttons["drivingPtt"].exists }, "PTT stayed after its tab was left")
-        tab.tap()
+        app.otherElements["Sections"].buttons["Driving"].tap()
         XCTAssertTrue(ptt.waitForExistence(timeout: 10), "PTT did not come back with its tab")
 
         let shot = XCTAttachment(screenshot: app.screenshot())
@@ -74,6 +76,7 @@ final class DrivingUITests: XCTestCase {
     func testADragEndsAtTheLiftWithoutItsMoves() {
         let app = launch("-NereusDropTouchMoves")
         app.otherElements["Sections"].buttons["Driving"].tap()
+        app.buttons["drivingSettings"].tap()
         let level = app.descendants(matching: .any)["drivingAgc"]
         XCTAssertTrue(level.waitForExistence(timeout: 10))
         XCTAssertTrue(waitUntil { level.value as? String == "-80" }, "AGC-T reads \(String(describing: level.value))")

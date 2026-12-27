@@ -109,6 +109,11 @@ final class DrivingModel: ObservableObject {
         guard next != page, mayShow(next) else {
             return
         }
+        // These cover PTT, so nothing may key under them: a move of transmit
+        // and a key that waits for the microphone end here.
+        if next == .band || next == .slices || next == .steps {
+            transmit.cancel()
+        }
         show(next, overWheel: next == .steps && page == .wheel)
     }
 

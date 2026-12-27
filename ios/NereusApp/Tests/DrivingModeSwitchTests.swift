@@ -54,6 +54,14 @@ struct DrivingModeSwitchTests {
         // Its state hears the tab go and come back, and is the same one after.
         let page = try #require(rig.app.driving)
         #expect(await settle { page.band.owesView })
+        // Locked, the bar's other tabs open nothing.
+        page.lock()
+        await ShotWait.laidOut(window)
+        _ = try #require(IPadShotTests.element("tab.setup", in: window)).accessibilityActivate()
+        #expect(await settle { page.shakes == 1 })
+        #expect(selected(in: window) == ["driving"])
+        page.unlock()
+        await ShotWait.laidOut(window)
         page.open(.band)
         let setup = try #require(IPadShotTests.element("tab.setup", in: window))
         #expect(setup.accessibilityActivate())

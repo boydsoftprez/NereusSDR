@@ -189,17 +189,313 @@ struct DrivingTabTests {
         await model.disconnect()
     }
 
-    @Test("the Driving tab upright, on its side, on a small phone and on an iPad", .timeLimit(.minutes(5)))
-    func shots() async throws {
+    @Test("the noise reduction list on the Settings page")
+    func noiseList() async throws {
         let (model, _) = try await connected()
-        for (name, size) in [("upright", CGSize(width: 402, height: 778)), ("small", CGSize(width: 375, height: 647)),
-                             ("sideways", CGSize(width: 750, height: 382)), ("ipad", CGSize(width: 744, height: 1089))] {
-            try await shoot("driving-\(name)", DrivingShotRoot(model: model, sideways: name == "sideways",
-                                                              iPad: name == "ipad"), size: size)
-        }
         try await shoot("driving-nr", DrivingNrList(rx: model.main.rx) {}.background(ChromeColours.panel),
                         size: CGSize(width: 402, height: 700))
         await model.disconnect()
+    }
+
+    // MARK: The road page
+
+    typealias Rig = DrivingTransmitTests.Rig
+
+    private static var upright: DrivingScreen {
+        get throws { try #require(DrivingScreen.all.first { $0.description == "402-upright" }) }
+    }
+
+    private static func usable(_ id: String, _ window: DrivingWindow) throws -> Bool {
+        try !#require(window.element(id), "\(id)").accessibilityTraits.contains(.notEnabled)
+    }
+
+    /// Presses a control as VoiceOver does.
+    private static func press(_ id: String, _ window: DrivingWindow) async throws {
+        #expect(try #require(window.element(id), "\(id)").accessibilityActivate(), "\(id)")
+        await window.drawn()
+    }
+
+    /// The Core says `value` for slice A's `name`.
+    private static func core(_ rig: Rig, _ entries: [LinkMessage.PropertyEntry]) async {
+        await rig.fake.deliver(.delta(LinkMessage.Delta(key: "slice:0", properties: entries)))
+        await rig.settled()
+    }
+
+    /// What was written to `name`, each write answered as the Core does.
+    private static func written(_ rig: Rig, _ name: String) async -> [Double] {
+        await rig.settled()
+        var values: [Double] = []
+        for case .propertyWrite(let write) in rig.fake.messages {
+            for entry in write.properties where entry.name == name {
+                switch entry.value {
+                case .i64(let value): values.append(Double(value))
+                case .f64(let value): values.append(value)
+                default: break
+                }
+            }
+        }
+        return values
+    }
+
+    private static func accept(_ rig: Rig) async {
+        await rig.settled()
+        guard case .propertyWrite(let write)? = rig.fake.messages.last(where: {
+            if case .propertyWrite = $0 { return true }
+            return false
+        }) else {
+            return
+        }
+        await rig.fake.deliver(.delta(LinkMessage.Delta(key: write.key, properties: write.properties)))
+        if let id = write.writeId {
+            await rig.fake.deliver(.propertyResult(LinkMessage.PropertyResult(key: write.key, writeId: id, results:
+                write.properties.map { .init(property: $0.name, accepted: true, reason: "", value: $0) })))
+        }
+        await rig.settled()
+    }
+
+    @Test("the arrows move the slice to the next whole step", .timeLimit(.minutes(2)))
+    func arrows() async throws {
+        let rig = try await Rig()
+        await Self.core(rig, [.init(ordinal: 1, name: "frequency", value: .f64(7_236_400)),
+                              .init(ordinal: 6, name: "stepHz", value: .i64(1_000))])
+        let window = try await DrivingWindow(rig, screen: Self.upright)
+        await window.drawn()
+        try await Self.press("drivingTuneUp", window)
+        #expect(await Self.written(rig, "frequency") == [7_237_000])
+        await Self.accept(rig)
+        try await Self.press("drivingTuneDown", window)
+        #expect(await Self.written(rig, "frequency") == [7_237_000, 7_236_000])
+        await window.close()
+        await rig.end()
+    }
+
+    @Test("volume moves by 5 and stops at the Core's ends; up unmutes, down does not; mute is this phone's alone",
+          .timeLimit(.minutes(2)))
+    func volume() async throws {
+        let rig = try await Rig()
+        await Self.core(rig, [.init(ordinal: 7, name: "afGain", value: .i64(40))])
+        let window = try await DrivingWindow(rig, screen: Self.upright)
+        #expect(await Eventually.holds { rig.model.main.rx.afGain == 40 })
+        await window.drawn()
+        try await Self.press("drivingVolumeUp", window)
+        #expect(await Self.written(rig, "afGain") == [45])
+        await Self.accept(rig)
+        await Self.core(rig, [.init(ordinal: 7, name: "afGain", value: .i64(40))])
+        try await Self.press("drivingVolumeDown", window)
+        #expect(await Self.written(rig, "afGain") == [45, 35])
+        await Self.accept(rig)
+
+        // Muted.
+        let before = rig.fake.messages.count
+        try await Self.press("drivingMute", window)
+        #expect(rig.model.audioMuted)
+        let mute = try #require(window.element("drivingMute"))
+        #expect(mute.accessibilityLabel == "Muted" && mute.accessibilityTraits.contains(.selected))
+        await rig.settled()
+        #expect(!rig.fake.messages.dropFirst(before).contains {
+            if case .propertyWrite = $0 { return true }
+            return false
+        }, "mute wrote to the Core")
+        try await Self.press("drivingVolumeDown", window)
+        #expect(rig.model.audioMuted)
+        await Self.accept(rig)
+        try await Self.press("drivingVolumeUp", window)
+        #expect(!rig.model.audioMuted)
+        #expect(await Self.written(rig, "afGain") == [45, 35, 30, 35])
+        await Self.accept(rig)
+
+        // The ends.
+        let count = await Self.written(rig, "afGain").count
+        for (end, up) in [(100.0, true), (0.0, false)] {
+            await Self.core(rig, [.init(ordinal: 7, name: "afGain", value: .i64(Int64(end)))])
+            #expect(await Eventually.holds { rig.model.main.rx.afGain == end })
+            DrivingVolume(app: rig.model, station: rig.station).press(up: up)
+        }
+        #expect(await Self.written(rig, "afGain").count == count)
+        await window.close()
+        await rig.end()
+    }
+
+    @Test("a held button acts at once, again after half a second and then every 0.13 s, until it is let go")
+    func repeats() async {
+        let clock = HandClock()
+        let held = DrivingRepeat(clock: clock)
+        var count = 0
+        func pass(_ duration: Duration) async {
+            await MainQueue.drained()
+            clock.advance(by: duration)
+            await MainQueue.drained()
+            await MainQueue.drained()
+        }
+        held.begin { count += 1 }
+        #expect(count == 1)
+        await pass(.milliseconds(490))
+        #expect(count == 1)
+        await pass(.milliseconds(10))
+        #expect(count == 2)
+        for more in 3...5 {
+            await pass(.milliseconds(120))
+            #expect(count == more - 1)
+            await pass(.milliseconds(10))
+            #expect(count == more)
+        }
+        held.end()
+        await pass(.seconds(2))
+        #expect(count == 5)
+    }
+
+    @Test("PTT: a swipe does nothing, a tap in its corner keys, and the TX pill stands in the top row",
+          .timeLimit(.minutes(2)))
+    func ptt() async throws {
+        let rig = try await Rig()
+        try await rig.nameInView()
+        let window = try await DrivingWindow(rig, screen: Self.upright)
+        await window.drawn()
+        #expect(try #require(window.element("drivingPtt")).accessibilityValue == "PTT, Tap \u{B7} slice A")
+        #expect(window.element("txPill") == nil)
+        let surface = try #require(window.views(PttTapView.self).first)
+        surface.begin(at: CGPoint(x: 150, y: 40))
+        surface.move(to: CGPoint(x: 161, y: 40))
+        surface.lift()
+        await rig.expectKeys(0)
+        surface.begin(at: CGPoint(x: 2, y: 2))
+        surface.lift()
+        #expect(await rig.keyed())
+        await window.drawn()
+        #expect(try #require(window.element("drivingPtt")).accessibilityTraits.contains(.selected))
+        #expect(window.element("txPill") != nil)
+        for id in ["drivingLock", "drivingSettings", "drivingUnlock"] {
+            #expect(window.element(id) == nil, "\(id)")
+        }
+        #expect(try !Self.usable("drivingTuneUp", window) && !Self.usable("drivingTuneDown", window))
+        #expect(try !Self.usable("drivingBandButton", window) && !Self.usable("drivingSlice", window))
+        #expect(try Self.usable("drivingVolumeUp", window) && Self.usable("drivingMute", window))
+        #expect(try #require(window.element("drivingMeter")).accessibilityLabel == "Transmit power")
+        surface.begin(at: CGPoint(x: 2, y: 2))
+        surface.lift()
+        #expect(await Eventually.holds { !rig.fake.keyed })
+        await window.close()
+        await rig.end()
+    }
+
+    @Test("PTT's second line, in each state")
+    func pttWords() {
+        let ready = PttController.Snapshot()
+        let moving = DrivingTransmit.Moving(sliceId: 1, letter: "B")
+        func sub(_ moving: DrivingTransmit.Moving? = nil, letter: String? = "A", linkUp: Bool = true) -> String {
+            DrivingPtt.words(ready, clock: "0:12", moving: moving, letter: letter, linkUp: linkUp).sub
+        }
+        #expect(sub() == "Tap \u{B7} slice A")
+        #expect(sub(letter: nil) == "Tap")
+        #expect(sub(moving) == "Moving to slice B")
+        #expect(sub(moving, linkUp: false) == "No link")
+    }
+
+    @Test("a page behind another tab has no PTT for VoiceOver", .timeLimit(.minutes(2)))
+    func hiddenPtt() async throws {
+        let rig = try await Rig()
+        let window = try await DrivingWindow(rig, screen: Self.upright, onScreen: false)
+        #expect(window.element("drivingPtt") == nil && window.views(PttTapView.self).isEmpty)
+        await window.close()
+        await rig.end()
+    }
+
+    @Test("a locked page grays tuning and keeps PTT, volume and mute; one action of VoiceOver's unlocks",
+          .timeLimit(.minutes(2)))
+    func locked() async throws {
+        let rig = try await Rig()
+        let window = try await DrivingWindow(rig, screen: Self.upright)
+        await window.drawn()
+        try await Self.press("drivingLock", window)
+        #expect(rig.page.locked)
+        #expect(window.element("drivingLock") == nil && window.element("drivingSettings") == nil)
+        for id in ["drivingTuneUp", "drivingTuneDown", "drivingBandButton", "drivingFrequency", "drivingSlice"] {
+            #expect(try !Self.usable(id, window), "\(id)")
+        }
+        for id in ["drivingPtt", "drivingVolumeUp", "drivingVolumeDown", "drivingMute", "drivingUnlock"] {
+            #expect(try Self.usable(id, window), "\(id)")
+        }
+        try await Self.press("tab.setup", window)
+        #expect(rig.page.shakes == 1)
+        try await Self.press("drivingUnlock", window)
+        #expect(!rig.page.locked && window.element("drivingLock") != nil)
+        await window.close()
+        await rig.end()
+    }
+
+    @Test("a lost link: no reading, every radio control grayed, and PTT says so", .timeLimit(.minutes(2)))
+    func lostLink() async throws {
+        let rig = try await Rig()
+        let window = try await DrivingWindow(rig, screen: Self.upright)
+        await rig.loseLink()
+        await window.drawn()
+        for id in ["drivingPtt", "drivingTuneUp", "drivingTuneDown", "drivingVolumeUp", "drivingVolumeDown",
+                   "drivingBandButton", "drivingSlice", "drivingFrequency"] {
+            #expect(try !Self.usable(id, window), "\(id)")
+        }
+        #expect(try #require(window.element("drivingPtt")).accessibilityValue == "PTT, No link")
+        #expect(try #require(window.element("drivingMeter")).accessibilityValue == "No signal reading")
+        await window.close()
+        await rig.end()
+    }
+
+    @Test("a locked slice, and one another device controls: the arrows are grayed with the reason", .timeLimit(.minutes(2)))
+    func reasons() async throws {
+        let rig = try await Rig()
+        let window = try await DrivingWindow(rig, screen: Self.upright)
+        await Self.core(rig, [.init(ordinal: 35, name: "locked", value: .bool(true))])
+        #expect(await Eventually.holds { rig.page.tuning.reason != nil })
+        await window.drawn()
+        #expect(try !Self.usable("drivingTuneUp", window) && Self.usable("drivingVolumeUp", window))
+        #expect(window.element("drivingReason")?.accessibilityLabel == "Slice A is locked.")
+        await Self.core(rig, [.init(ordinal: 35, name: "locked", value: .bool(false))])
+        await rig.fake.deliver(SeveralDevicesScreenTests.access(0, incarnation: 40, controller: "shack-desktop", revision: 12))
+        await rig.setCapabilities([SliceAccess.capability: .i64(2)])
+        rig.model.main.slices.thisDeviceId = "phone-id"
+        #expect(await Eventually.holds { rig.station.inView?.listening == true })
+        await window.drawn()
+        let owner = try #require(rig.station.inView?.ownerLine)
+        #expect(try !Self.usable("drivingTuneUp", window) && !Self.usable("drivingBandButton", window))
+        #expect(window.element("drivingReason")?.accessibilityLabel == owner)
+        #expect(try #require(window.element("drivingBandButton")).accessibilityHint == owner)
+        await window.close()
+        await rig.end()
+    }
+
+    @Test("Settings opens the rows with PTT, and Done goes back", .timeLimit(.minutes(2)))
+    func settingsPage() async throws {
+        let rig = try await Rig()
+        let window = try await DrivingWindow(rig, screen: Self.upright)
+        await window.drawn()
+        try await Self.press("drivingSettings", window)
+        #expect(rig.page.page == .settings)
+        for id in ["drivingRfPower", "drivingAgc", "drivingPtt", "drivingSlice"] {
+            #expect(window.element(id) != nil, "\(id)")
+        }
+        try await Self.press("drivingDone", window)
+        #expect(rig.page.page == .road && window.element("drivingMeter") != nil)
+        await window.close()
+        await rig.end()
+    }
+
+    // MARK: The meter
+
+    @Test("the meter runs from S1 to 60 over S9, with every other S-unit and 20 dB marked")
+    func meterScale() throws {
+        let meter = try #require(BandFlagShotTests.catalogue()?.meters.sMeter)
+        #expect(DrivingMeter.fraction(-121, meter) == 0 && DrivingMeter.fraction(-13, meter) == 1)
+        #expect(DrivingMeter.fraction(-140, meter) == 0 && DrivingMeter.fraction(0, meter) == 1)
+        #expect(abs(DrivingMeter.fraction(-73, meter) - 48.0 / 108) < 1e-9)
+        let marks = DrivingMeter.marks(meter)
+        #expect(marks.map(\.label) == ["1", "3", "5", "7", "9", "+20", "+40", "+60"])
+        #expect(marks.filter(\.over).map(\.label) == ["+20", "+40", "+60"])
+        #expect(DrivingMeter.powerMarks(top: 120).map(\.label) == ["0", "25", "50", "75", "100 W"])
+        #expect(DrivingMeter.powerMarks(top: 2000).map(\.label) == ["0", "500", "1000", "1500", "2000"])
+        #expect(DrivingMeter.powerMarks(top: 0).isEmpty)
+        let dbm = DrivingMeter.words("-72.4 dBm")
+        #expect(dbm.value == "-72.4" && dbm.unit == "dBm")
+        let units = DrivingMeter.words("S9+13")
+        #expect(units.value == "S9+13" && units.unit == nil)
     }
 
     // MARK: Inside
@@ -263,23 +559,5 @@ struct DrivingTabTests {
            let data = image.pngData() {
             try data.write(to: URL(fileURLWithPath: directory).appendingPathComponent("\(name).png"))
         }
-    }
-}
-
-/// The page over the tab bar, as the app sets them.
-private struct DrivingShotRoot: View {
-    @ObservedObject var model: AppModel
-    let sideways: Bool
-    let iPad: Bool
-
-    var body: some View {
-        VStack(spacing: 0) {
-            if let driving = model.drivingModel() {
-                DrivingTab(app: model, main: model.main, flow: ConnectionFlow.live(app: model, kind: .phone),
-                           driving: driving)
-            }
-            TabBar(selection: .constant(.driving), sideways: sideways, iPad: iPad, drivingMode: true)
-        }
-        .background(ChromeColours.bar.ignoresSafeArea())
     }
 }

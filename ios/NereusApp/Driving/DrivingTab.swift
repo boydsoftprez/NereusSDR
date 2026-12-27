@@ -1,4 +1,4 @@
-// NereusSDR for iOS: the Driving tab: the few controls used on the road, large, on one page with PTT at its foot
+// NereusSDR for iOS: the Driving tab: the page it shows, and the Settings page's large controls with PTT at their foot
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 
 import NereusBand
@@ -6,34 +6,22 @@ import NereusMirror
 import NereusModels
 import SwiftUI
 
-/// The Driving tab: the active slice's frequency and its small band, then its
-/// step, RX width, AGC-T and noise, then mic gain, drive, tune power, TX width, VOX and
-/// anti-VOX, each a large − and + around its value, and PTT pinned at the
-/// foot. Every control is the Modes tab's or the TX panel's own, on the
-/// same models, so a change here shows there and one refused there is
-/// refused here. Wide screens set receive and transmit side by side; a
-/// phone on its side has PTT at the right.
+/// The Driving tab: the page ``DrivingModel`` says shows. It opens to the
+/// road page (``DrivingRoadPage``); Settings holds the receive and transmit rows.
 struct DrivingTab: View {
-    @ObservedObject var app: AppModel
-    @ObservedObject var main: MainScreenModel
-    @ObservedObject var flow: ConnectionFlow
-    @ObservedObject private var transmit: TransmitModel
-    @ObservedObject private var model: ModesTabModel
-    @ObservedObject private var rx: RxPanelModel
-    /// The page's own state, which the app keeps. Not observed here: only the
-    /// band's own view redraws with the band.
-    private let driving: DrivingModel
+    private let app: AppModel
+    private let main: MainScreenModel
+    private let flow: ConnectionFlow
+    /// The page's own state, which the app keeps. It says nothing when the
+    /// band draws: only the band's own view redraws with the band.
+    @ObservedObject private var driving: DrivingModel
     /// Whether this tab is the one showing (`tabShown`).
     @Environment(\.bandOnScreen) private var onScreen
-    @State private var nrListOpen = false
 
     init(app: AppModel, main: MainScreenModel, flow: ConnectionFlow, driving: DrivingModel) {
         self.app = app
         self.main = main
         self.flow = flow
-        transmit = main.transmit
-        model = main.modes
-        rx = main.rx
         self.driving = driving
         #if DEBUG
         app.drivingPagesMadeForTesting += 1
@@ -41,19 +29,67 @@ struct DrivingTab: View {
     }
 
     var body: some View {
-        let linkUp = app.connection == .connected
+        Group {
+            switch driving.page {
+            case .settings:
+                DrivingSettingsPage(app: app, main: main, flow: flow, driving: driving)
+            case .road, .wheel, .band, .slices, .steps:
+                // The last four have no page of their own yet, and nothing
+                // opens them (``DrivingRoadPage/built``).
+                DrivingRoadPage(app: app, main: main, flow: flow, model: driving)
+            }
+        }
+        .background(ChromeColours.panel.ignoresSafeArea(edges: [.top, .horizontal]))
+        .onChange(of: onScreen, initial: true) { _, shown in
+            if shown {
+                driving.appeared()
+            } else {
+                driving.disappeared()
+            }
+        }
+        .onDisappear { driving.disappeared() }
+    }
+}
+
+/// The controls set less often: the slice's step, RX width, AGC-T and noise,
+/// then mic gain, drive, tune power, TX width, VOX and anti-VOX, each a
+/// large − and + around its value, with PTT pinned at the foot. Every control
+/// is the Modes tab's or the TX panel's own, on the same models, so a change
+/// here shows there and one refused there is refused here. Wide screens set
+/// receive and transmit side by side; a phone on its side has PTT at the right.
+private struct DrivingSettingsPage: View {
+    @ObservedObject var app: AppModel
+    @ObservedObject var main: MainScreenModel
+    @ObservedObject var flow: ConnectionFlow
+    @ObservedObject var driving: DrivingModel
+    @ObservedObject private var transmit: TransmitModel
+    @ObservedObject private var model: ModesTabModel
+    @ObservedObject private var rx: RxPanelModel
+    @State private var nrListOpen = false
+
+    init(app: AppModel, main: MainScreenModel, flow: ConnectionFlow, driving: DrivingModel) {
+        self.app = app
+        self.main = main
+        self.flow = flow
+        self.driving = driving
+        transmit = main.transmit
+        model = main.modes
+        rx = main.rx
+    }
+
+    var body: some View {
         GeometryReader { proxy in
             let columns = proxy.size.width >= DrivingLayout.twoColumns
             let side = proxy.size.height < DrivingLayout.short && proxy.size.width > proxy.size.height
             VStack(spacing: 0) {
-                DrivingHeader(main: main, slices: model.slices, transmit: transmit,
-                              link: LinkState(connection: app.connection, roundTripMs: app.roundTripMs,
-                                              offline: flow.offline, relayed: app.linkRelayed),
-                              core: main.coreName ?? app.coreHost)
-                DrivingBandView(band: driving.band, station: driving.station)
-                    .frame(height: side ? DrivingLayout.bandSideHeight : DrivingLayout.bandHeight)
+                DrivingTopRow(model: driving, station: driving.station, transmit: transmit,
+                              link: DrivingRoadPage.link(app, flow), core: main.coreName ?? app.coreHost, settings: true)
                     .padding(.horizontal, 10)
-                    .padding(.top, 8)
+                    .frame(height: 60)
+                    .background(ChromeColours.bar)
+                    .overlay(alignment: .bottom) {
+                        Rectangle().fill(ChromeColours.barBorder).frame(height: 1)
+                    }
                 HStack(spacing: 0) {
                     ScrollView {
                         DrivingControls(model: model, slices: model.slices, rx: rx, transmit: transmit,
@@ -64,7 +100,7 @@ struct DrivingTab: View {
                     .scrollBounceBehavior(.basedOnSize)
                     .accessibilityIdentifier("drivingPage")
                     if side {
-                        DrivingPtt(transmit: transmit, linkUp: linkUp)
+                        ptt
                             .frame(width: DrivingLayout.pttSideWidth)
                             .padding(.vertical, 8)
                             .padding(.trailing, 10)
@@ -72,17 +108,10 @@ struct DrivingTab: View {
                 }
                 VStack(spacing: 8) {
                     // Why PTT did not key, and Take transmit where the Core offers it.
-                    TxNoticeCard(transmit: transmit, take: main.take)
-                    if let note = model.note ?? rx.note ?? transmit.note {
-                        Text(note)
-                            .font(.system(size: 14))
-                            .foregroundStyle(ChromeColours.refusalText)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .accessibilityIdentifier("drivingNote")
-                    }
+                    DrivingNotices(main: main, driving: driving.transmit, transmit: transmit,
+                                   slices: driving.station.slices, rx: rx, rowNote: model.note)
                     if !side {
-                        DrivingPtt(transmit: transmit, linkUp: linkUp)
+                        ptt
                             .frame(height: DrivingLayout.pttHeight)
                             .padding(.bottom, 8)
                     }
@@ -98,80 +127,11 @@ struct DrivingTab: View {
         }
         .environment(\.panelButtonHeight, DrivingLayout.rowHeight)
         .environment(\.panelTextScale, 1.25)
-        .background(ChromeColours.panel.ignoresSafeArea(edges: [.top, .horizontal]))
-        .onChange(of: onScreen, initial: true) { _, shown in
-            if shown {
-                driving.appeared()
-            } else {
-                driving.disappeared()
-            }
-        }
-        .onDisappear { driving.disappeared() }
     }
-}
 
-/// The frequency, large, with the slice, its mode, its signal and the link.
-private struct DrivingHeader: View {
-    @ObservedObject var main: MainScreenModel
-    @ObservedObject var slices: BandSlicesModel
-    @ObservedObject var transmit: TransmitModel
-    let link: LinkState
-    let core: String?
-
-    var body: some View {
-        let entry = slices.active
-        HStack(spacing: 10) {
-            Text(entry?.slice.frequencyText ?? "--")
-                .font(.system(size: 32, weight: .bold).monospacedDigit())
-                .foregroundStyle(ChromeColours.textBright)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                .accessibilityLabel("Frequency")
-                .accessibilityValue(entry?.slice.frequencyText ?? "None")
-                .accessibilityIdentifier("drivingFrequency")
-            Spacer(minLength: 0)
-            // The TX pill stands here while this phone transmits (RootView).
-            if !transmit.ptt.transmitting {
-                VStack(alignment: .trailing, spacing: 3) {
-                    HStack(spacing: 6) {
-                        if let entry {
-                            SliceLetterBadge(letter: entry.slice.letter, colour: BandColours.slice(entry.slice.colour))
-                            Text(entry.modeLabel)
-                                .font(.system(size: 15, weight: .bold))
-                                .foregroundStyle(ChromeColours.text)
-                        }
-                        LinkChip(link: link, core: core)
-                    }
-                    if let entry {
-                        DrivingSignal(readings: slices.readings, sliceId: entry.id, readout: main.meterReadout,
-                                      meter: slices.catalog?.meters.sMeter)
-                    }
-                }
-            }
-        }
-        .padding(.horizontal, 12)
-        .frame(height: 56)
-        .background(ChromeColours.bar)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(ChromeColours.barBorder).frame(height: 1)
-        }
-    }
-}
-
-/// The signal, in the S-meter's chosen unit; its own view, so a reading
-/// ten times a second redraws only this.
-private struct DrivingSignal: View {
-    @ObservedObject var readings: BandSlicesModel.Readings
-    let sliceId: Int
-    let readout: SMeterReadout
-    let meter: StationCatalog.Meters.SMeter?
-
-    var body: some View {
-        Text(readings[sliceId].signalDbm.flatMap { readout.text(dbm: $0, meter: meter) } ?? " ")
-            .font(.system(size: 14, weight: .semibold).monospacedDigit())
-            .foregroundStyle(ChromeColours.textDim)
-            .accessibilityLabel("Signal")
-            .accessibilityIdentifier("drivingSignal")
+    private var ptt: some View {
+        DrivingPtt(driving: driving.transmit, transmit: transmit, station: driving.station,
+                   moving: driving.transmit.moving, linkUp: app.connection == .connected)
     }
 }
 

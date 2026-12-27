@@ -180,6 +180,34 @@ struct DrivingBandTests {
         await rig.model.disconnect()
     }
 
+    @Test("frames that stop for 3 seconds give the words again, and the next frame takes them away")
+    func framesStop() async throws {
+        let rig = try await connected()
+        rig.band.receive(.context(try #require(Self.context(center: 7_240_000, span: 100_000))))
+        rig.small.appeared()
+        for frame in 1...5 {
+            await rig.clock.advance(by: 1_000)
+            rig.band.receive(.displayFrame(Self.frame(strong: 400, of: 1_000, sequence: UInt32(frame))))
+            #expect(rig.small.emptyText == nil)
+        }
+        await rig.clock.advance(by: 2_900)
+        #expect(rig.small.emptyText == nil)
+        await rig.clock.advance(by: 100)
+        #expect(rig.small.emptyText == "No band picture from the Core.")
+        rig.band.receive(.displayFrame(Self.frame(strong: 400, of: 1_000, sequence: 6)))
+        #expect(rig.small.emptyText == nil)
+        // While this phone transmits the band holds its frames, and that is no fault of the Core's.
+        rig.band.keyed = true
+        await rig.clock.advance(by: 20_000)
+        #expect(rig.small.emptyText == nil)
+        rig.band.keyed = false
+        await rig.clock.advance(by: 2_900)
+        #expect(rig.small.emptyText == nil)
+        await rig.clock.advance(by: 100)
+        #expect(rig.small.emptyText == "No band picture from the Core.")
+        await rig.model.disconnect()
+    }
+
     @Test("at most 20 pictures a second, and none while the page is hidden")
     func redraws() async throws {
         let rig = try await connected()

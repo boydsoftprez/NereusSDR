@@ -385,6 +385,47 @@ struct DrivingTransmitTests {
         await rig.end()
     }
 
+    /// The band, slice and step pages cover PTT, so a key may not come under
+    /// them. While transmit moves the slice page does not open at all.
+    @Test("opening the band or step page during a move ends it, and the Core's later answer keys nothing",
+          arguments: [DrivingModel.Page.band, .steps])
+    func coveringPageEndsAMove(_ next: DrivingModel.Page) async throws {
+        let rig = try await Rig(inView: 1)
+        rig.driving.tap()
+        #expect(await rig.sent(BandSlicesModel.setTxSliceVerb))
+        rig.page.open(.slices)
+        #expect(rig.page.page == .road && rig.driving.moving != nil)
+        rig.page.open(next)
+        #expect(rig.page.page == next && rig.driving.moving == nil)
+        try await rig.answer(BandSlicesModel.setTxSliceVerb)
+        await rig.expectKeys(0)
+        await rig.end()
+    }
+
+    @Test("opening the band, slice or step page ends a key that waits for the microphone; Settings, which has PTT, does not",
+          arguments: [DrivingModel.Page.band, .slices, .steps, .settings])
+    func coveringPageEndsAKey(_ next: DrivingModel.Page) async throws {
+        let rig = try await Rig()
+        try await rig.nameInView()
+        let microphone = rig.holdMicrophone()
+        rig.driving.tap()
+        #expect(await Eventually.holds { microphone.waiting > 0 && rig.transmit.ptt.state == .keying })
+        // The phone counts as transmitting from the tap, so the pages that
+        // need it off the air do not open; those that do must end the key.
+        rig.page.open(next)
+        let opened = rig.page.page == next
+        #expect(opened == (next == .steps || next == .settings))
+        await MainQueue.drained()
+        microphone.open()
+        await rig.settled()
+        #expect(rig.keys == (next == .steps ? 0 : 1))
+        if next == .steps {
+            await rig.expectKeys(0)
+            #expect(await Eventually.holds { rig.transmit.ptt.state == .idle })
+        }
+        await rig.end()
+    }
+
     // MARK: Where transmit is
 
     enum Moved: CaseIterable, Sendable {
@@ -749,13 +790,15 @@ struct DrivingTransmitTests {
     /// held by `holder` ("" for nobody) on slice `onAir`, and `inView` the
     /// active slice; with two pans, B is on the second.
     @MainActor
-    private final class Rig {
+    final class Rig {
         let model: AppModel
         let fake: FakeStation
         /// The page's own state, which tells the PTT that the page and the app are there.
         let page: DrivingModel
         let clock = HandClock()
         let microphone = FakeMicrophone()
+        /// While down, no connection opens, so a lost link stays lost.
+        private let network = TestNetwork()
         private let suite: String
         private let pans: Int
         private let remoteTxVersion: Int64
@@ -781,7 +824,7 @@ struct DrivingTransmitTests {
             page.sceneChanged(active: true)
             page.appeared()
             await model.connect(to: fake.endpoint, trust: fake.trust, authenticator: fake.authenticator,
-                                transportFactory: fake.transportFactory)
+                                transportFactory: network.guarding(fake.transportFactory))
             #expect(await fake.waitUntilLive())
             try await fill(holder: holder, onAir: onAir)
             if pans > 1 {
@@ -847,6 +890,20 @@ struct DrivingTransmitTests {
                 self.station.controlled.count == 2 && self.transmit.ptt.state == .idle
                     && self.station.controlled.first { $0.slice.txSlice }?.id == inView
             })
+        }
+
+        /// The link drops and does not come back.
+        func loseLink() async {
+            network.isDown = true
+            await fake.dropLink()
+            #expect(await Eventually.holds { self.linkLost })
+        }
+
+        var linkLost: Bool {
+            if case .waitingToRetry = model.connection {
+                return true
+            }
+            return false
         }
 
         static func short(_ holder: String) -> String {
@@ -1019,8 +1076,33 @@ struct DrivingTransmitTests {
     }
 }
 
+/// A network that can go away: while it is down every connection fails to open.
+final class TestNetwork: @unchecked Sendable {
+    private let lock = NSLock()
+    private var down = false
+
+    var isDown: Bool {
+        get { lock.withLock { down } }
+        set { lock.withLock { down = newValue } }
+    }
+
+    func guarding(_ factory: @escaping LinkTransportFactory) -> LinkTransportFactory {
+        { [self] endpoint, trust in isDown ? NoConnection() : factory(endpoint, trust) }
+    }
+
+    private struct NoConnection: LinkTransport {
+        func open(onEvent: @escaping @Sendable (LinkTransportEvent) async -> Void) async throws -> Data {
+            throw URLError(.cannotConnectToHost)
+        }
+
+        func send(_ text: String) -> Bool { false }
+        func ping() {}
+        func close() {}
+    }
+}
+
 /// Holds each start of the microphone until it opens.
-private final class MicrophoneGate: @unchecked Sendable {
+final class MicrophoneGate: @unchecked Sendable {
     private let lock = NSLock()
     private var isOpen = false
     private var held: [CheckedContinuation<Void, Never>] = []

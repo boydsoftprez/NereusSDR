@@ -27,8 +27,9 @@ final class DrivingBand: ObservableObject {
     static let spanHz = 50_000.0
     /// At most 20 pictures a second.
     static let redrawMs: Int64 = 50
-    /// How long the page waits for a first frame before it says there is none.
-    static let firstFrameWait: Duration = .seconds(3)
+    /// How long the page goes without a frame, the first one or any later
+    /// one, before it says that none come.
+    static let frameWait: Duration = .seconds(3)
     static let pausedText = "The band picture is paused to save data."
     static let noPictureText = "No band picture from the Core."
 
@@ -54,11 +55,14 @@ final class DrivingBand: ObservableObject {
     private var syncQueued = false
     private var redrawTimer: (any LinkTimer)?
     private var lastRedrawMs: Int64?
-    /// The band whose first frame the page waits for, and its count of
-    /// frames when the wait began.
+    /// The band whose next frame the page waits for, its count of frames
+    /// when the last one came, and when that was (or the wait's start).
     private weak var awaited: BandModel?
-    private var framesBefore: UInt64 = 0
+    private var framesSeen: UInt64 = 0
+    private var lastFrameMs: Int64 = 0
     private var waitedOut = false
+    /// The band draws no frames as they come: it is paused, or this phone transmits.
+    private var resting = false
     private var waitTimer: (any LinkTimer)?
 
     init(station: DrivingStation, clock: any LinkClock = SystemLinkClock()) {
@@ -117,7 +121,7 @@ final class DrivingBand: ObservableObject {
         if band.paused {
             return Self.pausedText
         }
-        guard waitedOut, awaited === band, band.state.committedSerial == framesBefore else {
+        guard waitedOut, awaited === band, band.state.committedSerial == framesSeen else {
             return nil
         }
         return Self.noPictureText
@@ -153,7 +157,7 @@ final class DrivingBand: ObservableObject {
             band.requestView(TuneGestures.View(centerHz: entry.slice.frequencyHz, spanHz: span))
         }
         if shown, awaited !== band {
-            awaitFirstFrame()
+            awaitFrames()
         }
         watchBands()
         if !shown, loans.isEmpty {
@@ -220,6 +224,7 @@ final class DrivingBand: ObservableObject {
             bandWatches[ObjectIdentifier(band)] = band.draws.sink { [weak self, weak band] in
                 guard let self else { return }
                 if self.shown, band === self.band {
+                    self.noteFrame()
                     self.queueRedraw()
                 }
                 self.queueSync()
@@ -259,18 +264,60 @@ final class DrivingBand: ObservableObject {
         objectWillChange.send()
     }
 
-    private func awaitFirstFrame() {
-        waitTimer?.cancel()
+    /// Starts to watch the band shown for frames that do not come.
+    private func awaitFrames() {
         awaited = band
-        framesBefore = band.state.committedSerial
+        framesSeen = band.state.committedSerial
         waitedOut = false
-        waitTimer = clock.schedule(after: Self.firstFrameWait) { [weak self] in
+        restartWait()
+    }
+
+    private func restartWait() {
+        lastFrameMs = clock.nowMilliseconds
+        scheduleWait(after: Self.frameWait)
+    }
+
+    private func scheduleWait(after wait: Duration) {
+        waitTimer?.cancel()
+        waitTimer = clock.schedule(after: wait) { [weak self] in
             await self?.waitEnded()
+        }
+    }
+
+    /// The band shown changed: a frame, when its count moved. The wait
+    /// begins again once the band is no longer resting.
+    private func noteFrame() {
+        let rests = band.paused || band.keyed
+        if rests || resting {
+            lastFrameMs = clock.nowMilliseconds
+        }
+        resting = rests
+        guard awaited === band, band.state.committedSerial != framesSeen else {
+            return
+        }
+        framesSeen = band.state.committedSerial
+        if waitedOut {
+            // The redraw that follows takes the words away.
+            waitedOut = false
+            restartWait()
+        } else {
+            lastFrameMs = clock.nowMilliseconds
         }
     }
 
     private func waitEnded() {
         guard shown else {
+            return
+        }
+        if band.paused || band.keyed {
+            // No frame is due.
+            resting = true
+            restartWait()
+            return
+        }
+        let left = Self.frameWait - .milliseconds(clock.nowMilliseconds - lastFrameMs)
+        guard left <= .zero else {
+            scheduleWait(after: left)
             return
         }
         objectWillChange.send()
