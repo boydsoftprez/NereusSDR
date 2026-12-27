@@ -84,6 +84,7 @@ void FilterPresetsSetupPage::buildUi()
         QStringLiteral("QComboBox { background: #1a2030; color: #c8d8e8; "
                        "border: 1px solid #304050; border-radius: 3px; padding: 2px 6px; }"
                        "QComboBox::drop-down { background: #202838; }"
+                       "QComboBox::down-arrow { image: url(:/icons/spin-down.svg); width: 10px; height: 10px; }"
                        "QComboBox QAbstractItemView { background: #131326; color: #c8d8e8; }"));
 
     // Populate with all DSPMode values in enum order.

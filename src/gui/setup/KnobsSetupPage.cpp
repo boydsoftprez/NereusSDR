@@ -805,7 +805,8 @@ void KnobsSetupPage::addRow(int control, const QString& controlKey, ControlGestu
         combo->setObjectName(name);
         combo->setAccessibleName(accessible);
         // The list's columns are short of room, so the arrow's empty place gives it back.
-        combo->setStyleSheet(comboStyle() + QStringLiteral("QComboBox::drop-down { border: none; width: 6px; }"));
+        combo->setStyleSheet(comboStyle() + QStringLiteral("QComboBox::drop-down { border: none; width: 6px; }"
+                                                           "QComboBox::down-arrow { image: none; width: 0; height: 0; }"));
         combo->installEventFilter(this);
         return combo;
     };

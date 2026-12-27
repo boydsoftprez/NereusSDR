@@ -118,6 +118,8 @@
 //   2026-12-26 - So is a number box, and disabledWordsRule() for the words
 //                 of a check box, round choice, number or group tick.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-26 - And a button. A lit or checked one keeps its look. J.J.
+//                 Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "WorkspaceComponents.h"
@@ -1063,10 +1065,10 @@ QString comboDisabledDecls()
         .arg(hex(kDisabledText), hex(kDisabledBg), hex(kDisabledBorder));
 }
 
-// NereusSDR (2026-12-26): a disabled number box, the same, in only what its
-// sheet's plain rule draws: a rim of its own would take the platform's step
+// NereusSDR (2026-12-26): a disabled number box or button, the same, in only
+// what its sheet's plain rule draws: a rim of its own would take the platform's step
 // buttons away and move the number.
-QString numberBoxDisabledDecls(const QString& plainBody)
+QString plainDisabledDecls(const QString& plainBody)
 {
     const Decls d(plainBody);
     QString out = QStringLiteral(" color: %1;").arg(hex(kDisabledText));
@@ -1937,6 +1939,9 @@ QString sliderRulesFor(bool vertical)
              handleDisabledDecls());
 }
 
+// The states of the rule componentize() adds for a disabled button.
+constexpr const char* kDisabledButtonStates = ":disabled:!checked";
+
 QString componentize(const QString& qss, const QWidget* owner)
 {
     if (!qss.contains(QLatin1Char('{'))) {
@@ -1968,6 +1973,8 @@ QString componentize(const QString& qss, const QWidget* owner)
     QStringList disabledArrows;
     QList<std::pair<QString, QString>> numberBoxes;  // selector, its rule's body
     QStringList disabledNumberBoxSelectors;
+    QList<std::pair<QString, QString>> plainButtons;  // selector, its rule's body
+    QStringList disabledButtonSelectors;
     bool handleHover = false;
     bool handlePressed = false;
     QStringList indicatorSelectors;
@@ -1982,7 +1989,9 @@ QString componentize(const QString& qss, const QWidget* owner)
     QStringList defaultSelectors;
     const QString lowerSheet = qss.toLower();
     const bool sheetChecks = lowerSheet.contains(QLatin1String(":checked")) || lowerSheet.contains(QLatin1String(":on"));
-    const bool sheetDims = lowerSheet.contains(QLatin1String(":!checked"));
+    // The rule this pass adds for a disabled button is not the sheet's own.
+    const bool sheetDims = QString(lowerSheet).remove(QLatin1String(kDisabledButtonStates))
+                               .contains(QLatin1String(":!checked"));
     const qsizetype n = qss.size();
     qsizetype i = 0;
     qsizetype selStart = 0;
@@ -2066,6 +2075,9 @@ QString componentize(const QString& qss, const QWidget* owner)
                        && (body.contains(QLatin1String("background")) || body.contains(hex(kDisabledText)))) {
                 disabledNumberBoxSelectors << s.trimmed();
             }
+            if (st.kind == Kind::Button && st.state == State::Disabled) {
+                disabledButtonSelectors << s.trimmed();
+            }
             if (st.kind == Kind::Handle) {
                 if (st.state == State::Normal) {
                     handleSelectors << s;
@@ -2092,6 +2104,9 @@ QString componentize(const QString& qss, const QWidget* owner)
         }
         if (agree && restyled && t.kind == Kind::Button && t.state == State::Normal && t.isOwner) {
             ownerButtonSelectors << sels;
+        }
+        if (agree && restyled && t.kind == Kind::Button && t.state == State::Normal) {
+            for (const QString& s : sels) { plainButtons.append({s.trimmed(), body}); }
         }
         if (agree && action && t.pushButton) {
             defaultSelectors << sels;
@@ -2191,8 +2206,20 @@ QString componentize(const QString& qss, const QWidget* owner)
     for (const auto& [s, plainBody] : std::as_const(numberBoxes)) {
         const QString ds = s + QStringLiteral(":disabled");
         if (!disabledNumberBoxSelectors.contains(ds)) {
-            out += QStringLiteral("\n%1 {%2}").arg(ds, numberBoxDisabledDecls(plainBody));
+            out += QStringLiteral("\n%1 {%2}").arg(ds, plainDisabledDecls(plainBody));
             disabledNumberBoxSelectors << ds;
+        }
+    }
+
+    // A push button likewise, when its sheet says nothing about being
+    // disabled. A checked one keeps its lit look.
+    for (const auto& [s, plainBody] : std::as_const(plainButtons)) {
+        const bool said = std::any_of(disabledButtonSelectors.cbegin(), disabledButtonSelectors.cend(),
+                                      [&s](const QString& d) { return d.startsWith(s + QLatin1Char(':')); });
+        if (!said) {
+            const QString ds = s + QLatin1String(kDisabledButtonStates);
+            out += QStringLiteral("\n%1 {%2}").arg(ds, plainDisabledDecls(plainBody));
+            disabledButtonSelectors << ds;
         }
     }
 

@@ -494,6 +494,7 @@ void ConnectionPanel::buildUI()
         "QComboBox { background: #1a2a3a; color: #c8d8e8; border: 1px solid #304050;"
         "  border-radius: 3px; padding: 4px 8px; }"
         "QComboBox::drop-down { border: none; }"
+        "QComboBox::down-arrow { image: url(:/icons/spin-down.svg); width: 10px; height: 10px; }"
         "QComboBox QAbstractItemView { background: #12202e; color: #c8d8e8;"
         "  selection-background-color: #005578; }"));
     connect(m_modelCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),

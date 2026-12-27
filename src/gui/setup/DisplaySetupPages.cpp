@@ -7,6 +7,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - A slider and number the feature disabled together stay
+//                disabled together (View > Opacity). J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-15 - Waterfall > Overlays gains an RX Passband checkbox
 //                (DisplayShowRxPassband). Brian Sutton (W4KZO),
 //                AI-assisted via Anthropic Claude Code.
@@ -5107,9 +5110,19 @@ public:
         m_slider->setValue(qRound(value * m_scale));
         const bool live = !m_number->testAttribute(Qt::WA_ForceDisabled)
             && !m_slider->testAttribute(Qt::WA_ForceDisabled) && !m_number->isReadOnly();
-        m_pair->setEnabled(live);
+        // The feature may have disabled the pair itself (Opacity with no
+        // background). Turning it on here, inside that call, left the slider
+        // live beside a gray number.
+        const bool pairDisabled = m_pair->testAttribute(Qt::WA_ForceDisabled);
+        const bool byFeature = pairDisabled && !m_disabledPair;
+        if (!byFeature) {
+            m_disabledPair = !live;
+            m_pair->setEnabled(live);
+        }
         m_slider->setToolTip(m_number->toolTip());
-        for (QLabel* label : std::as_const(m_labels)) { if (label) { label->setEnabled(live); } }
+        for (QLabel* label : std::as_const(m_labels)) {
+            if (label) { label->setEnabled(live && !byFeature); }
+        }
     }
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override
@@ -5124,6 +5137,8 @@ private:
     QList<QPointer<QLabel>> m_labels;
     double m_scale;
     bool m_syncing{false};
+    // This object disabled the pair, not the feature.
+    bool m_disabledPair{false};
 };
 
 } // namespace

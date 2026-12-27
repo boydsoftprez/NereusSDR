@@ -46,6 +46,7 @@
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QGroupBox>
+#include <QPushButton>
 #include <QRadioButton>
 #include <QSpinBox>
 #include <QFile>
@@ -591,6 +592,76 @@ private slots:
         // Translating a translated sheet changes nothing.
         const QString once = WorkspacePreview::lookQss(setup);
         QCOMPARE(WorkspacePreview::lookQss(once), once);
+    }
+
+    // A push button likewise, from its own sheet or its panel's: gray when it
+    // cannot be used, the same to the pixel when it can again. One left
+    // checked still shows it.
+    void disabledButtonIsGrey()
+    {
+        WorkspaceApp look;
+        const QColor text(QString::fromLatin1(Workspace::kDisabledText));
+        const QString sheet = QStringLiteral(
+            "QPushButton { background: #1a2a3a; color: #c8d8e8; border: 1px solid #205070;"
+            " border-radius: 3px; padding: 4px 8px; }"
+            "QPushButton:hover { background: #203040; }");
+        QWidget host;
+        host.resize(300, 200);
+        QWidget panel(&host);
+        panel.setGeometry(0, 60, 300, 140);
+        panel.setStyleSheet(sheet);
+        auto* own = new QPushButton(QStringLiteral("MMMMMMMM"), &host);
+        own->setStyleSheet(sheet);
+        own->setGeometry(10, 10, 160, 28);
+        auto* panels = new QPushButton(QStringLiteral("MMMMMMMM"), &panel);
+        panels->setGeometry(10, 10, 160, 28);
+        auto* toggle = new QPushButton(QStringLiteral("MMMMMMMM"), &panel);
+        toggle->setCheckable(true);
+        toggle->setStyleSheet(sheet + QStringLiteral(
+            "QPushButton:checked { background: #006040; color: #00ff88; border-color: #00a060; }"));
+        toggle->setGeometry(10, 50, 160, 28);
+        host.show();
+        WorkspacePreview::themeSubtree(&host);
+        for (QPushButton* button : {own, panels, toggle}) {
+            button->ensurePolished();
+            const QImage live = button->grab().toImage();
+            const QSize size = button->sizeHint();
+            QVERIFY(brightest(live) > 150);
+            button->setEnabled(false);
+            const QImage off = button->grab().toImage();
+            QVERIFY(brightest(off) <= qGray(text.rgb()) + 1);
+            QVERIFY(brightest(off) > qGray(text.rgb()) / 2);
+            QCOMPARE(button->sizeHint(), size);
+            button->setEnabled(true);
+            QVERIFY(button->grab().toImage() == live);
+        }
+        toggle->setChecked(true);
+        const QImage lit = toggle->grab().toImage();
+        toggle->setEnabled(false);
+        QCOMPARE(brightest(toggle->grab().toImage()), brightest(lit));
+        const QString once = WorkspacePreview::lookQss(sheet, own);
+        QCOMPARE(WorkspacePreview::lookQss(once, own), once);
+    }
+
+    // A drop-down with the shared sheets draws the app's arrow.
+    void sharedDropDownSheetsDrawTheArrow()
+    {
+        WorkspaceApp look;
+        QWidget host;
+        host.resize(300, 100);
+        QWidget page(&host);
+        page.setGeometry(0, 50, 300, 50);
+        Style::applyDarkPageStyle(&page);
+        auto* own = new QComboBox(&host);   // empty, so only the arrow is drawn on it
+        own->setStyleSheet(QString::fromLatin1(Style::kComboStyle));
+        auto* pages = new QComboBox(&page);
+        for (QComboBox* combo : {own, pages}) { combo->setGeometry(10, 10, 200, 26); }
+        WorkspacePreview::themeSubtree(&host);
+        for (QComboBox* combo : {own, pages}) {
+            combo->ensurePolished();
+            const QRect arrow(combo->width() - 20, 5, 16, combo->height() - 10);
+            QVERIFY(brightest(combo->grab(arrow).toImage()) > 150);
+        }
     }
 
     // Its arrow too, where the sheet draws the app's own (the transmit

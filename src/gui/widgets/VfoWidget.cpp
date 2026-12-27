@@ -897,6 +897,7 @@ static inline QString vfoComboStyle()
                           "border: 1px solid #304050; border-radius: 3px;"
                           "padding: 1px 4px; font-size: 11px; }"
                           "QComboBox::drop-down { border: none; }"
+                          "QComboBox::down-arrow { image: url(:/icons/spin-down.svg); width: 10px; height: 10px; }"
                           "QComboBox QAbstractItemView { background: #1a2a3a; color: #c8d8e8;"
                           "selection-background-color: #0070c0; }");
 }

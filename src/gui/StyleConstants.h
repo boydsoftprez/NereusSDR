@@ -27,6 +27,9 @@
 //                 control that cannot run looks disabled on every dark
 //                 Setup page. J.J. Boyd (KG4VCF), with AI-assisted
 //                 implementation via Anthropic Claude Code.
+//   2026-12-26 - Drop-downs draw the app's arrow: a sheet that takes the
+//                 drop-down's border away takes Qt's own arrow with it.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #pragma once
@@ -245,6 +248,7 @@ constexpr auto kComboStyle =
     "QComboBox { background: #1a2a3a; border: 1px solid #304050;"
     " border-radius: 3px; color: #c8d8e8; font-size: 12px; padding: 2px 4px; }"
     "QComboBox::drop-down { border: none; }"
+    "QComboBox::down-arrow { image: url(:/icons/spin-down.svg); width: 10px; height: 10px; }"
     "QComboBox QAbstractItemView { background: #1a2a3a; color: #c8d8e8;"
     " selection-background-color: #00b4d8; }";
 
@@ -357,6 +361,7 @@ inline void applyDarkPageStyle(QWidget* w)
         "QComboBox { background: %4; color: %2; border: 1px solid %3;"
         "  border-radius: 3px; padding: 2px 6px; }"
         "QComboBox::drop-down { border: none; }"
+        "QComboBox::down-arrow { image: url(:/icons/spin-down.svg); width: 10px; height: 10px; }"
         "QComboBox QAbstractItemView { background: %4; color: %2;"
         "  selection-background-color: %5; }"
         "QSlider::groove:horizontal { background: %4; height: 4px;"
