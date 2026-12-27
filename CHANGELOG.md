@@ -753,7 +753,11 @@ an updated Core. With an older one they stay in place, grayed out, and say why.
 - **Fixed:** an iPad could freeze when the Roundtable box reached the foot of
   the applet column. Earlier versions of the app were not tested for this.
 - **Fixed:** in CW, two or more filter buttons could light at once. Only the
-  closest one lights now, as on the desktop.<!-- PHONE BRANCH: keep this entry only if it is in the release. -->
+  closest one lights now, as on the desktop.
+- **Fixed:** on the iPhone and iPad, the Diversity and monitor settings sheets
+  cover PTT, so a key could not be ended without closing the sheet first.
+  While the device transmits, they now show the red **TX** mark with **Stop**.
+  The new FX and logbook sheets show it too.
 - **ANF settings.** The **Modes** tab has an **ANF** button beside the noise
   reduction settings: Taps, Delay, Gain, Leak and Position for the active
   slice. The same settings are in **Setup > DSP > NR/ANF**.
