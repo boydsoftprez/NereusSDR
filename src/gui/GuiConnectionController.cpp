@@ -34,6 +34,8 @@
 // via Anthropic Claude Code.
 // 2026-12-25: A radio forgotten or edited while Connect asks it what it is
 // stays forgotten. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-26: A Core's row names its radio's model, not its board. J.J. Boyd
+// (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 #include "gui/GuiConnectionController.h"
 #include "gui/ScopedChildWidget.h"
@@ -1351,8 +1353,10 @@ void GuiConnectionController::rememberAuthenticatedRadio()
         if (!target) { return; }
     }
     if (!caps.radioConnected || caps.macAddress.isEmpty()) { return; }
-    if (target->lastRadioName == caps.stationName && target->lastRadioMac == caps.macAddress) { return; }
-    target->lastRadioName = caps.stationName;
+    const QString radioName =
+        RadioRows::shownStationName(caps.stationName, caps.board, caps.hpsdrModel);
+    if (target->lastRadioName == radioName && target->lastRadioMac == caps.macAddress) { return; }
+    target->lastRadioName = radioName;
     target->lastRadioMac = caps.macAddress;
     QString error;
     if (!m_store.upsert(*target, &error)) { m_selector->setNotice(error); }

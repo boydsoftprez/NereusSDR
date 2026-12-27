@@ -149,6 +149,19 @@ private slots:
         QCOMPARE(row.port, quint16(1025));
     }
 
+    // A Core's radio is named as one in the list here: a typed name first,
+    // then the model. An older Core that sends no model keeps its own words.
+    void aCoresRadioIsNamedAsTheListHereNamesIt()
+    {
+        const QString board =
+            QString::fromLatin1(BoardCapsTable::forBoard(HPSDRHW::OrionMKII).displayName);
+        const QString model = QString::fromLatin1(displayName(HPSDRModel::ANVELINAPRO3));
+        QCOMPARE(RadioRows::shownStationName(board, HPSDRHW::OrionMKII, HPSDRModel::ANVELINAPRO3), model);
+        QCOMPARE(RadioRows::shownStationName(QStringLiteral("Shack"), HPSDRHW::OrionMKII,
+                                             HPSDRModel::ANVELINAPRO3), QStringLiteral("Shack"));
+        QCOMPARE(RadioRows::shownStationName(board, HPSDRHW::OrionMKII, HPSDRModel::FIRST), board);
+    }
+
     void anEditedAddressStartsOver()
     {
         AppSettings& settings = AppSettings::instance();

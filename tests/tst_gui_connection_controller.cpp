@@ -210,6 +210,8 @@ private slots:
     void disconnectCancelsRetryWithoutUsingHighlightedB();
     void connectionsDisconnectReopensConnectionsOnceWithoutDialling();
     void aManualReconnectReadsTheStoresLastAddresses();
+    void aCoresRadioIsNamedByItsModel_data();
+    void aCoresRadioIsNamedByItsModel();
     void commandLineCoreThatIsNotSavedConnects();
     void savedRowShowsLastAuthenticatedAddress();
     void verifiedPathWinnerIsKeptWithoutAnotherSnapshot();
@@ -1270,6 +1272,54 @@ void TestGuiConnectionController::aManualReconnectReadsTheStoresLastAddresses()
         QVERIFY2(Test::Rendezvous::waitForHandshake(*client, 5000, &handshakeWhy),
                  qPrintable(handshakeWhy));
     }
+    controller.shutdown();
+}
+
+void TestGuiConnectionController::aCoresRadioIsNamedByItsModel_data()
+{
+    QTest::addColumn<QString>("coreName");
+    QTest::addColumn<QString>("shown");
+    const QString board =
+        QString::fromLatin1(BoardCapsTable::forBoard(HPSDRHW::OrionMKII).displayName);
+    QTest::newRow("the board's name")
+        << board << QString::fromLatin1(displayName(HPSDRModel::ANVELINAPRO3));
+    QTest::newRow("a typed name") << QStringLiteral("Shack radio") << QStringLiteral("Shack radio");
+}
+
+// The Core's row and "Current connection" name its radio's model, as the
+// radio list on this computer does. A board name saved before is replaced.
+void TestGuiConnectionController::aCoresRadioIsNamedByItsModel()
+{
+    QFETCH(QString, coreName);
+    QFETCH(QString, shown);
+    LoopbackCores cores;
+    RadioInfo radio;
+    radio.name = coreName;
+    radio.macAddress = QStringLiteral("02:00:00:00:00:01");
+    radio.boardType = HPSDRHW::OrionMKII;
+    cores.firstStation.setHpsdrModelForTest(HPSDRModel::ANVELINAPRO3);
+    cores.firstStation.setLastRadioInfoForTest(radio);
+    cores.firstStation.setNameForTest(coreName);
+    cores.firstStation.setConnectionStateForTest(ConnectionState::Connected);
+    QVERIFY(cores.start());
+    SavedCoreTarget saved = cores.firstTarget();
+    saved.lastRadioName =
+        QString::fromLatin1(BoardCapsTable::forBoard(HPSDRHW::OrionMKII).displayName);
+    saved.lastRadioMac = radio.macAddress;
+    QVERIFY(installTargets({saved}, QStringLiteral("a")));
+
+    GuiConnectionController controller;
+    controller.start({});
+    auto* remoteControls =
+        controller.sessions()->window()->findChild<RemoteConnectionController*>();
+    QVERIFY(remoteControls);
+    QTRY_COMPARE(remoteControls->radioText(), QStringLiteral("Radio: %1").arg(shown));
+    const auto savedName = [] {
+        CoreTargetStore store(AppSettings::instance());
+        return store.load() && store.target(QStringLiteral("a"))
+            ? store.target(QStringLiteral("a"))->lastRadioName : QString();
+    };
+    QTRY_COMPARE(savedName(), shown);
     controller.shutdown();
 }
 

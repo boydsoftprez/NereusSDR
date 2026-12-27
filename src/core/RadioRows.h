@@ -9,6 +9,8 @@
 //   2026-12-25 - Radio lists name the model and show a typed-in radio once.
 //                 Idea by Joe Torrey (WD5Y). Written for NereusSDR by J.J.
 //                 Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-26 - shownStationName(), the same for a Core's radio. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #pragma once
@@ -37,6 +39,9 @@ public:
     // The operator's name for the radio, or its model when it has none. The
     // name a reply carries is the board's, which several models share.
     static QString shownName(const RadioInfo& radio, HPSDRModel chosen);
+    // The same for a Core's radio, from the name, board and model the Core
+    // reports. A Core that does not report its model keeps `name`.
+    static QString shownStationName(const QString& name, HPSDRHW board, HPSDRModel model);
 
     // Remembers `reported`'s MAC on the typed-in entry it answers for, when
     // only one can be meant: a scan reply does not say which port was asked,

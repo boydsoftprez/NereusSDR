@@ -60,6 +60,15 @@ QString RadioRows::shownName(const RadioInfo& radio, HPSDRModel chosen)
     return QString::fromLatin1(displayName(chosen));
 }
 
+QString RadioRows::shownStationName(const QString& name, HPSDRHW board, HPSDRModel model)
+{
+    if (model == HPSDRModel::FIRST) { return name; }
+    RadioInfo radio;
+    radio.name = name;
+    radio.boardType = board;
+    return shownName(radio, model);
+}
+
 bool RadioRows::rememberReportedMac(const RadioInfo& reported)
 {
     if (AppSettings::normalizedRadioMac(reported.macAddress).isEmpty()) { return false; }

@@ -3,9 +3,12 @@
 // J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex. NereusSDR-original.
 // 2026-10-15: an ICE pair not known yet is not called the relay. J.J. Boyd
 // (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-26: the radio's model instead of its board. J.J. Boyd (KG4VCF),
+// AI-assisted via Anthropic Claude Code.
 
 #include "RemoteConnectionController.h"
 #include "core/AppSettings.h"
+#include "core/RadioRows.h"
 #include "core/session/RemoteDevicesState.h"
 #include "core/session/RendezvousClient.h"
 #include "core/session/StationClient.h"
@@ -210,7 +213,12 @@ QString RemoteConnectionController::radioText() const
 {
     if (state() != ConnectionState::Connected) { return tr("Radio state unavailable"); }
     if (!m_model || !m_model->isConnected()) { return tr("Radio offline"); }
-    const QString name = m_model->name().isEmpty() ? m_model->model() : m_model->name();
+    QString name = m_model->name().isEmpty() ? m_model->model() : m_model->name();
+    if (m_client) {
+        // The model, as the radio lists show it, not the board.
+        const StationCapabilities& caps = m_client->capabilities();
+        name = RadioRows::shownStationName(name, caps.board, caps.hpsdrModel);
+    }
     return name.isEmpty() ? tr("Radio connected") : tr("Radio: %1").arg(name);
 }
 
