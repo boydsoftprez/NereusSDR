@@ -314,6 +314,20 @@ private slots:
         QVERIFY(!log.all().contains(kKey));
     }
 
+    // A computer without a store of its own has no safe place for a sign-in.
+    void aComputerWithoutAStoreSaysSo()
+    {
+        struct None final : SignInStore::SystemKeys {
+            bool available() const override { return false; }
+            bool read(const QString&, const QUuid&, QByteArray&) override { return false; }
+            bool write(const QString&, const QUuid&, const QByteArray&) override { return false; }
+            bool remove(const QString&, const QUuid&) override { return false; }
+        };
+        const auto restore = qScopeGuard([] { SignInStore::setSystemKeysForTest({}); });
+        SignInStore::setSystemKeysForTest(std::make_shared<None>());
+        QVERIFY(!SignInStore::forDesktop()->canWrite());
+    }
+
     // Today's build and this one, either way round, with the Core's store.
     void coreKeyOfVersion1()
     {
