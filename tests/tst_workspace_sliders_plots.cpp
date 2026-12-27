@@ -46,6 +46,7 @@
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QGroupBox>
+#include <QLineEdit>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSpinBox>
@@ -592,6 +593,29 @@ private slots:
         // Translating a translated sheet changes nothing.
         const QString once = WorkspacePreview::lookQss(setup);
         QCOMPARE(WorkspacePreview::lookQss(once), once);
+    }
+
+    // The example words in an empty box that cannot be used are the same gray
+    // as the words of a box that has some.
+    void disabledPlaceholderIsTheDisabledGrey()
+    {
+        WorkspaceApp look;
+        QWidget host;
+        host.resize(300, 120);
+        host.setStyleSheet(QStringLiteral("QLineEdit { background: #1a2a3a; color: #c8d8e8;"
+                                          " border: 1px solid #205070; padding: 2px 6px; }")
+                           + Style::darkPageDisabledRules());
+        auto* words = new QLineEdit(QStringLiteral("MMMMMMMM"), &host);
+        words->setGeometry(10, 10, 160, 28);
+        auto* example = new QLineEdit(&host);
+        example->setPlaceholderText(QStringLiteral("MMMMMMMM"));
+        example->setGeometry(10, 50, 160, 28);
+        host.show();
+        WorkspacePreview::themeSubtree(&host);
+        words->setEnabled(false);
+        example->setEnabled(false);
+        QCOMPARE(brightest(example->grab().toImage()), brightest(words->grab().toImage()));
+        QVERIFY(brightest(words->grab().toImage()) > 60);
     }
 
     // A push button likewise, from its own sheet or its panel's: gray when it

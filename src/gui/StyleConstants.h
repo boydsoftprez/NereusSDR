@@ -27,6 +27,9 @@
 //                 control that cannot run looks disabled on every dark
 //                 Setup page. J.J. Boyd (KG4VCF), with AI-assisted
 //                 implementation via Anthropic Claude Code.
+//   2026-12-26 - The example words in a box that cannot be used take the
+//                 disabled gray. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-12-26 - Drop-downs draw the app's arrow: a sheet that takes the
 //                 drop-down's border away takes Qt's own arrow with it.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -305,6 +308,8 @@ inline QString darkPageDisabledRules()
         "QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled,"
         " QLineEdit:disabled, QPushButton:disabled {"
         "  color: %1; background: %2; border-color: %3; }"
+        // Without a color of its own a placeholder is the text's at half strength.
+        "QLineEdit:disabled { placeholder-text-color: %1; }"
         "QCheckBox::indicator:disabled, QRadioButton::indicator:disabled {"
         "  background: %2; border-color: %3; }"
         "QCheckBox::indicator:checked:disabled,"

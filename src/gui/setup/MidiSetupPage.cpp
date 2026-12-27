@@ -245,7 +245,7 @@ void MidiSetupPage::buildController()
     m_name->setPlaceholderText(QStringLiteral("Type a name, then New or Rename"));
     m_name->setStyleSheet(lineEditStyle()
                           + QStringLiteral("QLineEdit:disabled { background: #141a22; color: #5a6a7a;"
-                                           " border-color: #243240; }"));
+                                           " border-color: #243240; placeholder-text-color: #5a6a7a; }"));
     nameRow->addWidget(m_name, 1);
     m_new = new QPushButton(QStringLiteral("New"), group);
     m_new->setObjectName(QStringLiteral("midiProfileNew"));
