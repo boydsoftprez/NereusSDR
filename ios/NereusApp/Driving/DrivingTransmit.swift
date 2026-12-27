@@ -224,8 +224,9 @@ final class DrivingTransmit: ObservableObject {
         moves += 1
         let number = moves
         let letter = BandSlice.letter(forIndex: entry.id)
-        let (isOver, over) = Self.wait(Self.limit, on: clock)
-        move = Move(number: number, sliceId: entry.id, letter: letter, slices: station.slices, isLate: isOver,
+        let wait = clock.drivingWait(Self.limit)
+        let over = wait.over
+        move = Move(number: number, sliceId: entry.id, letter: letter, slices: station.slices, isLate: wait.isOver,
                     shownRefusal: station.main.slices.refusal?.id, stage: stage)
         moving = Moving(sliceId: entry.id, letter: letter)
         timer = Task { [weak self] in
@@ -357,11 +358,18 @@ final class DrivingTransmit: ObservableObject {
         station.slices.finishDrag()
         transmit.tapPtt()
     }
+}
 
-    /// `limit` on `clock` from now: whether it has passed, and the wait for it.
-    private static func wait<C: Clock>(_ limit: Duration, on clock: C)
-        -> (isOver: () -> Bool, over: @Sendable () async -> Void) where C.Duration == Duration {
-        let deadline = clock.now.advanced(by: limit)
-        return ({ clock.now >= deadline }, { try? await clock.sleep(until: deadline, tolerance: nil) })
+/// A stretch of a clock's time, from now: whether it has passed, and the
+/// wait for it.
+private struct DrivingWait {
+    let isOver: () -> Bool
+    let over: @Sendable () async -> Void
+}
+
+private extension Clock where Duration == Swift.Duration {
+    func drivingWait(_ limit: Swift.Duration) -> DrivingWait {
+        let deadline = now.advanced(by: limit)
+        return DrivingWait(isOver: { now >= deadline }, over: { try? await sleep(until: deadline, tolerance: nil) })
     }
 }
