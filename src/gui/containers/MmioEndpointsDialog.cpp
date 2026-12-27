@@ -7,6 +7,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - Remove is gray while no source is picked. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-04-17 — Reimplemented in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), with AI-assisted transformation via Anthropic
 //                 Claude Code.
@@ -156,6 +158,7 @@ MmioEndpointsDialog::MmioEndpointsDialog(QWidget* parent)
     auto* leftBtnRow = new QHBoxLayout();
     m_btnAdd    = new QPushButton(QStringLiteral("+ Add"),  leftWrap);
     m_btnRemove = new QPushButton(QStringLiteral("Remove"), leftWrap);
+    m_btnRemove->setObjectName(QStringLiteral("mmioRemove"));
     leftBtnRow->addWidget(m_btnAdd);
     leftBtnRow->addWidget(m_btnRemove);
     leftBtnRow->addStretch();
@@ -380,6 +383,7 @@ void MmioEndpointsDialog::onEndpointSelectionChanged()
 void MmioEndpointsDialog::loadEditorFromEndpoint(MmioEndpoint* ep)
 {
     const bool enable = ep != nullptr;
+    m_btnRemove->setEnabled(enable);
     m_editName->setEnabled(enable);
     m_comboTransport->setEnabled(enable);
     m_comboFormat->setEnabled(enable);

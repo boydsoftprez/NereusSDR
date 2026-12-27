@@ -13,6 +13,8 @@
 #include <QTcpSocket>
 #include <QUdpSocket>
 
+#include <QListWidget>
+#include <QPushButton>
 #include <QScrollBar>
 #include <QTreeWidget>
 
@@ -378,6 +380,15 @@ private slots:
 
         MmioEndpointsDialog dialog;
         dialog.show();
+        // Remove is there for the source that is picked, and only then.
+        auto* const remove = dialog.findChild<QPushButton*>(QStringLiteral("mmioRemove"));
+        auto* const sources = dialog.findChild<QListWidget*>();
+        QVERIFY(remove && sources && sources->currentRow() == 0);
+        QVERIFY(remove->isEnabled());
+        sources->setCurrentRow(-1);
+        QVERIFY(!remove->isEnabled());
+        sources->setCurrentRow(0);
+        QVERIFY(remove->isEnabled());
         auto* tree = dialog.findChild<QTreeWidget*>();
         QVERIFY(tree);
         QTRY_COMPARE(tree->topLevelItemCount(), 80);
