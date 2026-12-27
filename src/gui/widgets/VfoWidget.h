@@ -1057,6 +1057,8 @@ private slots:
     // Phase 3F Sub-Epic C Task 9: TX badge click slot. Emits
     // txHandoffRequested with the slice this flag represents.
     void onTxBadgeClicked();
+    // Lights the TX badge without asking for the slice.
+    void showTxMark(bool lit);
 
 protected:
     void hideEvent(QHideEvent* event) override;

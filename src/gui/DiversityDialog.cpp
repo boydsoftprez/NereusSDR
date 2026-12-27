@@ -20,6 +20,9 @@
 //  Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA 02111-1307, USA.
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - Checked by software instead of a press, Auto null acts as
+//                 clicked. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-12-12 - #864. Reflect a refused diversity request immediately.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-05-27 — Created for Phase 3F Sub-Epic G Task 4 (simplified,
@@ -97,7 +100,7 @@ DiversityDialog::DiversityDialog(RadioModel* radioModel, QWidget* parent)
     m_autoNullBox->setToolTip(tr("Requires two synchronized antenna inputs at the Core. "
                                  "Turn off to return to your manual phase and gain."));
     main->addWidget(m_autoNullBox);
-    connect(m_autoNullBox, &QCheckBox::clicked, this, [this](bool enabled) {
+    connect(m_autoNullBox, &QCheckBox::toggled, this, [this](bool enabled) {
         if (m_radioModel) { m_radioModel->setDiversityAutoNull(enabled); }
         applyOwnerPresence();
     });
@@ -278,7 +281,10 @@ void DiversityDialog::applyOwnerPresence()
         && m_radioModel->isConnected() && !m_radioModel->boardCapabilities().hasDiversityReceiver;
     m_enableBox->setEnabled(editable && !unsupported);
     const bool automatic = present && m_radioModel->diversityAutoNull();
-    m_autoNullBox->setChecked(automatic);
+    {
+        const QSignalBlocker blocker(m_autoNullBox);
+        m_autoNullBox->setChecked(automatic);
+    }
     m_autoNullBox->setEnabled(present && m_radioModel->canSetDiversityAutoNull());
     const bool manual = editable && !automatic && !unsupported;
     m_phaseSlider->setEnabled(manual);

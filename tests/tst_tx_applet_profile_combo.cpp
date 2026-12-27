@@ -419,6 +419,22 @@ private slots:
         QVERIFY(!rig.ctrl.isActive());
     }
 
+    // A start that is refused without a word leaves no lit button.
+    void twoToneRefusedSilentlyLeavesTheButtonOff()
+    {
+        TwoToneTestRig rig;
+        rig.ctrl.setPowerOn(false);
+        RadioModel rm;
+        TxApplet applet(&rm);
+        applet.twoToneButton()->toggle();
+        QVERIFY(!applet.twoToneButton()->isChecked());
+        applet.setTwoToneController(&rig.ctrl);
+        applet.twoToneButton()->toggle();
+        QCoreApplication::processEvents();
+        QVERIFY(!rig.ctrl.isActive());
+        QVERIFY(!applet.twoToneButton()->isChecked());
+    }
+
     // ── J.2.5 ─ twoToneActiveChanged(false) un-checks the button ─────────────
     // Mirrors the BandPlanGuard rejection clean-up path from Phase I.5.
     void controllerEmitsFalse_unchecksButton()

@@ -14,6 +14,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - Checked by software instead of a press, Send no longer
+//                 lights without sending. J.J. Boyd (KG4VCF), AI-assisted
+//                 via Anthropic Claude Code.
 //   2026-12-26 - A click made while the window was held up does not key
 //                 (TransmitButtonGuard). J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
@@ -233,6 +236,12 @@ void CwxApplet::buildUI()
     vbox->addStretch();
     root->addWidget(body);
 
+    // The button's lit state is the sender's: only a press sends, and a
+    // toggle by software changes nothing.
+    connect(m_sendBtn, &QPushButton::toggled, this, [this](bool) {
+        const QSignalBlocker block(m_sendBtn);
+        m_sendBtn->setChecked(m_sending && !m_kbCwBtn->isChecked());
+    });
     connect(m_sendBtn, &QPushButton::clicked, this, [this]() { send(); });
     connect(m_stopBtn, &QPushButton::clicked, this, [this]() { stopSending(); });
     connect(m_textEdit, &QTextEdit::textChanged, this, [this]() { onTextChanged(); });

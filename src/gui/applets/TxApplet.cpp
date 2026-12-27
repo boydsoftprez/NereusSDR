@@ -12,6 +12,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - Checked by software instead of a press, AMP and the
+//                 transmit slice letters act as pressed, and 2-TONE and
+//                 PS-A no longer stay lit when nothing took the request.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
+//                 Code.
 //   2026-12-26 - A remote window's SWR Prot light follows the Core's
 //                 protection. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code.
@@ -1335,10 +1340,13 @@ void TxApplet::refreshTransmitSliceChoicesIn(TxKeyingSection* s)
             : availability.toolTip;
         QPushButton* button = s->addTransmitSliceButton(
             slice->sliceLetter(), id, slice == current, availability.enabled, toolTip);
-        connect(button, &QPushButton::clicked, this, [this, button, id](bool) {
+        // toggled, not clicked: a screen reader toggles without a click.
+        connect(button, &QPushButton::toggled, this, [this, button, id](bool) {
             // The model's answer checks the row; the press alone does not.
-            if (button) { button->setChecked(transmitSlice()
-                                             && transmitSlice()->sliceIndex() == id); }
+            {
+                const QSignalBlocker blocker(button);
+                button->setChecked(transmitSlice() && transmitSlice()->sliceIndex() == id);
+            }
             if (m_txSliceChoose) {
                 m_txSliceChoose(id);
             } else if (m_model) {
@@ -2075,7 +2083,11 @@ void TxApplet::syncAmpButtons()
     for (TxKeyingSection* s : allKeyingSections()) {
         QPushButton* const amp = s->ampButton();
         // The state that holds, not the press: a window waits for its Core.
-        amp->setChecked(m_model->outputAmpOn());
+        // Blocked: showing it asks for nothing.
+        {
+            const QSignalBlocker blocker(amp);
+            amp->setChecked(m_model->outputAmpOn());
+        }
         amp->setEnabled(reason.isEmpty());
         const QString words = !reason.isEmpty() ? reason
             : tr("Let the output pins ticked for an amplifier in Setup switch. "
@@ -3958,8 +3970,12 @@ void TxApplet::wireProcessingSection(TxProcessingSection* s)
             }
             return;
         }
-        if (!m_twoToneCtrl) { return; }
-        m_twoToneCtrl->setActive(on);
+        if (m_twoToneCtrl) { m_twoToneCtrl->setActive(on); }
+        // A start refused without a signal must not leave the button lit.
+        const QSignalBlocker blocker(s->twoToneButton());
+        s->twoToneButton()->setChecked(m_twoToneCtrl
+            && (m_twoToneCtrl->isActive() ? !m_twoToneCtrl->isDeactivationInFlight()
+                                          : m_twoToneCtrl->isActivationInFlight()));
     });
 
 
@@ -3988,7 +4004,11 @@ void TxApplet::wireProcessingSection(TxProcessingSection* s)
         // The checked state expresses automatic-calibration intent. Turning
         // it off uses the acknowledged Off/reset action.
         connectRow(s, s->psaButton(), &QPushButton::toggled, [this](bool on) {
-            if (m_updatingFromModel || !m_psFacade) {
+            if (m_updatingFromModel) {
+                return;
+            }
+            if (!m_psFacade) {
+                syncPsaFromFacade();
                 return;
             }
             const Ps3Action action = on
@@ -4058,9 +4078,10 @@ void TxApplet::wireKeyingSection(TxKeyingSection* s)
     });
 
     // ── AMP → RadioModel::requestOutputAmp ──────────────────────────────────
-    // clicked, not toggled: only a press asks. The button then shows the
-    // state that holds (syncAmpButtons).
-    connectRow(s, s->ampButton(), &QPushButton::clicked, [this](bool on) {
+    // toggled, not clicked: a screen reader toggles without a click. The
+    // button then shows the state that holds (syncAmpButtons, which blocks
+    // its own changes).
+    connectRow(s, s->ampButton(), &QPushButton::toggled, [this](bool on) {
         const QString reason = m_model->requestOutputAmp(on);
         syncAmpButtons();
         if (!reason.isEmpty()) { emit ampRefused(reason); }

@@ -36,6 +36,23 @@ private slots:
         QCOMPARE(spy.first().first().toInt(), 1);  // sliceIndex=1
     }
 
+    // A toggle by software asks as a click does; the badge lights only when
+    // the slice is the TX slice, and showing that asks for nothing.
+    void tx_badge_toggle_asks_and_shows_only_the_model()
+    {
+        VfoWidget widget;
+        widget.setSliceIndex(1);
+        auto* badge = widget.findChild<QPushButton*>(QStringLiteral("VfoTxBadge"));
+        QVERIFY(badge);
+        QSignalSpy spy(&widget, &VfoWidget::txHandoffRequested);
+        badge->toggle();
+        QCOMPARE(spy.count(), 1);
+        QVERIFY(!badge->isChecked());
+        widget.setTxSlice(true);
+        QCOMPARE(spy.count(), 1);
+        QVERIFY(badge->isChecked());
+    }
+
     void context_menu_resolves_slice_c_by_stable_id_after_b_is_removed()
     {
         RadioModel model;

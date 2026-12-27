@@ -624,6 +624,18 @@ private slots:
         QVERIFY(!amp->isChecked());
         amp->click();
 
+        // A toggle by software, as a screen reader's, is a press too.
+        amp->toggle();
+        QVERIFY(!amp->isChecked() && !b.model.ocMatrix().ampOn());
+        copy->ampButton()->setChecked(true);
+        QVERIFY(amp->isChecked() && copy->ampButton()->isChecked() && b.model.ocMatrix().ampOn());
+        // The model's own change only shows.
+        QSignalSpy asked(amp, &QPushButton::toggled);
+        QCOMPARE(b.model.requestOutputAmp(false), QString());
+        QVERIFY(!amp->isChecked() && !copy->ampButton()->isChecked());
+        QCOMPARE(asked.count(), 0);
+        QCOMPARE(b.model.requestOutputAmp(true), QString());
+
         // Unticking the last pin turns it off and closes it.
         pins->boxForTest(1, true)->click();
         QVERIFY(!amp->isEnabled() && !amp->isChecked());

@@ -409,6 +409,10 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - **Fixed:** on Windows, moving the window to a monitor with another display
   scale, for example from 100 % to 150 %, could close NereusSDR. The window now
   also gets its picture back by itself when Windows resets the graphics card.
+- **Fixed:** with a screen reader, the **TX** mark on a slice flag, the transmit
+  slice letters and **Send** in CWX could light without doing anything. The TX
+  mark and the letters now move the transmitter as a click does. **Send** stays
+  dark and still needs a press.
 - **Fixed:** picking a slice in another mode left the **RX** panel's filter
   buttons on the old mode's widths, so a CW slice could be given an SSB
   filter. The buttons now follow the slice.

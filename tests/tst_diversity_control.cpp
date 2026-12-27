@@ -151,7 +151,8 @@ private slots:
                  QString::fromLatin1(device.id.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals)));
         QVERIFY(remote.canSetDiversityAutoNull());
         QVERIFY(automatic->isEnabled());
-        automatic->click();
+        // By software, as a screen reader does, the same as by a click.
+        automatic->toggle();
         QTRY_VERIFY(core.model->diversityAutoNull());
         QTRY_VERIFY(remote.diversityAutoNull());
         QVERIFY(core.model->waitForReceiveLaneForTest());

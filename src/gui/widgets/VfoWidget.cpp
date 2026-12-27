@@ -14,6 +14,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - Checked by software instead of a press, the TX badge acts
+//                 as clicked and shows only the Core's mark. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - The wheel over a digit of the frequency tunes that digit,
 //                 which is lit (FlagFrequencyLabel, wheelTunesDigits), off by
 //                 default. Idea by Joe Torrey (WD5Y). J.J. Boyd (KG4VCF),
@@ -1292,7 +1295,8 @@ void VfoWidget::buildHeaderRow()
     // Phase 3F Sub-Epic C Task 9: TX badge click requests handoff to this slice.
     // The QPushButton stays checkable so it visually echoes setTxSlice() updates
     // pushed back from TxSliceArbiter::txBoundSliceChanged.
-    connect(m_txBadge, &QPushButton::clicked, this, &VfoWidget::onTxBadgeClicked);
+    // toggled, not clicked: a screen reader toggles without a click.
+    connect(m_txBadge, &QPushButton::toggled, this, &VfoWidget::onTxBadgeClicked);
 
     // Split badge — hidden in Stage 1; wired in Stage 2 when split semantics land
     m_splitBadge = new QLabel(QStringLiteral("SPLIT"), this);
@@ -3404,15 +3408,12 @@ void VfoWidget::setStepHz(int hz)
 // Phase 3F Sub-Epic C Task 9: emit handoff request to MainWindow for forwarding.
 void VfoWidget::onTxBadgeClicked()
 {
+    // The badge's own toggle is undone: the TX mark follows the Core.
+    showTxMark(m_txMarked && !m_inUseByRadio);
     // Task 78: the radio's own transmission is not this window's to move.
-    if (m_inUseByRadio) {
-        m_txBadge->setChecked(false);
-        return;
-    }
-    // TX badge take (JJ, 2026-09-30): a click that starts a take. The
-    // badge's own toggle is undone: the TX mark follows the Core.
+    if (m_inUseByRadio) { return; }
+    // TX badge take (JJ, 2026-09-30): a click that starts a take.
     if (txBadgeTakeOffered()) {
-        m_txBadge->setChecked(m_txMarked);
         emit txTakeRequested(m_sliceIndex);
         return;
     }
@@ -3452,10 +3453,16 @@ void VfoWidget::setSliceIndex(int index)
     if (m_collapsed) { update(); }  // the folded flag paints the badges
 }
 
+void VfoWidget::showTxMark(bool lit)
+{
+    const QSignalBlocker blocker(m_txBadge);
+    m_txBadge->setChecked(lit);
+}
+
 void VfoWidget::setTxSlice(bool isTx)
 {
     m_txMarked = isTx;
-    m_txBadge->setChecked(isTx && !m_inUseByRadio);
+    showTxMark(isTx && !m_inUseByRadio);
     if (m_collapsed) { update(); }  // the folded flag paints the TX badge
 }
 
@@ -3483,7 +3490,7 @@ void VfoWidget::setInUseByRadio(bool inUse)
     m_inUseByRadio = inUse;
     m_txBadge->setProperty("inUseByRadio", inUse);
     if (inUse) {
-        m_txBadge->setChecked(false);
+        showTxMark(false);
         m_txBadge->setStyleSheet(
             QStringLiteral("QPushButton { background: #3a2a10; border: 1px solid #d09020;"
                            "border-radius: 3px; color: #ffc040; font-size: 10px; font-weight: bold; }"));
