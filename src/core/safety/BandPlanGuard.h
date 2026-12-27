@@ -15,6 +15,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27: checkBandEdges, the band edge half of checkMoxAllowed, for a
+//                change on the air. J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-04-25 — Ported to C++20/Qt6 for NereusSDR by J.J. Boyd
 //                (KG4VCF), with AI-assisted transformation via
 //                Anthropic Claude Code.
@@ -238,6 +241,12 @@ public:
                                    bool preventDifferentBand,
                                    bool extended, int filterLowHz = 0,
                                    int filterHighHz = 0, bool ignoreFilter = false) const noexcept;
+
+    /// checkMoxAllowed's band plan alone (the US 60 m rules and the band
+    /// edges), for a change on the air.
+    MoxCheckResult checkBandEdges(Region region, std::int64_t freqHz, DSPMode mode, Band txBand,
+                                  bool extended, int filterLowHz, int filterHighHz,
+                                  bool ignoreFilter) const noexcept;
 };
 
 } // namespace NereusSDR::safety

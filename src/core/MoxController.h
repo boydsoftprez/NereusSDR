@@ -38,6 +38,8 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-27: reportDropped: why a key already on was ended. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-27: setBandDriveSettle: a key right after a band change has the
 //               new band's drive. J.J. Boyd (KG4VCF), AI-assisted via
 //               Anthropic Claude Code.
@@ -604,6 +606,9 @@ public:
     // contract.
     using MoxCheckFn = std::function<safety::BandPlanGuard::MoxCheckResult()>;
     void setMoxCheck(MoxCheckFn check);
+    // The MOX check no longer passes for a key that was on, and it has been
+    // ended: tells why, as a refused key is told.
+    void reportDropped(const safety::BandPlanGuard::MoxCheckResult& result);
     // Called ahead of every key asked for while the last one is still being
     // released (TxToRxInFlight, TxToRxFlush), before the key is checked or
     // its power read. RadioModel sets the drive of a band changed to

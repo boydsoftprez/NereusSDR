@@ -25,6 +25,8 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-27: reportDropped. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//               Claude Code.
 //   2026-12-27: setBandDriveSettle: a key right after a band change has the
 //               new band's drive. J.J. Boyd (KG4VCF), AI-assisted via
 //               Anthropic Claude Code.
@@ -769,6 +771,13 @@ bool MoxController::interceptPressDuringTune(quint8 heldBit)
         m_notQueuedHeld |= heldBit;
     }
     return true;
+}
+
+void MoxController::reportDropped(const safety::BandPlanGuard::MoxCheckResult& result)
+{
+    // A key still held is refused again without a second message.
+    m_refusedHeld |= heldSourceBits();
+    reportRefusal(result.reason, refusalForCheck(result), /*quiet=*/false);
 }
 
 void MoxController::setBandDriveSettle(std::function<void()> settle)

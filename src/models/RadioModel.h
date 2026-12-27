@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - A change on the air that passes a band edge ends the key
+//                 first (holdTransmitInsideRange). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-27 - transmitDriveWaits: a band changed to on the air or during
 //                 the release is not keyed on the old band's drive.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -2340,6 +2343,9 @@ public:
     /// Between the end of one key and receive: the drive is still that key's
     /// band's, and the transmit slice is on another band.
     bool transmitDriveWaits() const;
+    /// A change on the air passed a band edge and ended the key: the
+    /// frequency, filter, mode and relays wait for receive.
+    bool transmitHeldForUnkey() const { return m_transmitHeldForUnkey && isTransmitting(); }
     static QString radioLinkDownReason();
     // TX-parity-linkdown (fix wave): the link-down lock transmitButtonsLocked,
     // transmitLockCoversMox and transmitLockReasonAlongside use: a lost
@@ -3326,7 +3332,10 @@ public:
     /// transmit slice's carrier (region, extended, US 60 m, prevent TX on
     /// a different band and the band edges), shared by the MOX pre-check
     /// and the CW keyer gate. `ignoreFilter` is Thetis's bIgnoreFilter.
-    safety::BandPlanGuard::MoxCheckResult bandPlanCheckForTxSlice(bool ignoreFilter) const;
+    /// `onAir` asks for a key already on: the band edges alone, and never the
+    /// check for transmit on a different band.
+    safety::BandPlanGuard::MoxCheckResult bandPlanCheckForTxSlice(bool ignoreFilter,
+                                                                  bool onAir = false) const;
     /// CW transmit: the keyer's connection wiring (key status in, the wire
     /// state out) for a test that injects a connection.
     void wireCwKeyerConnectionForTest() { wireCwKeyerConnection(); }
@@ -7851,6 +7860,11 @@ private:
     // hands the TUNE path and applyTransmitBand.
     Band transmitSliceBand() const;
     bool transmitDriveIsOldBands() const;
+    // While transmitting: a new frequency, XIT, filter or mode is checked
+    // before any of it is sent. One past a band edge ends the key and is
+    // held back until the unkey.
+    void holdTransmitInsideRange();
+    bool m_transmitHeldForUnkey{false};
     // The new band's drive now, for a key asked for during a release
     // (MoxController::setBandDriveSettle).
     void settleTransmitDrive();

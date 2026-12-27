@@ -15,6 +15,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27: checkBandEdges, moved out of checkMoxAllowed unchanged.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-09-27: Completed the 24 country HF range tables from Thetis
 //                v2.10.3.15 @3759d096 with AI assistance via OpenAI Codex.
 //   2026-09-28: Addendum G-42 item 4: each band plan refusal says what is
@@ -960,6 +962,15 @@ BandPlanGuard::checkMoxAllowed(Region region, std::int64_t freqHz,
                            .arg(bandWords(txBand), bandWords(rxBand))};
     }
 
+    return checkBandEdges(region, freqHz, mode, txBand, extended, filterLowHz, filterHighHz,
+                          ignoreFilter);
+}
+
+BandPlanGuard::MoxCheckResult
+BandPlanGuard::checkBandEdges(Region region, std::int64_t freqHz, DSPMode mode, Band txBand,
+                              bool extended, int filterLowHz, int filterHighHz,
+                              bool ignoreFilter) const noexcept
+{
     // Addendum G-42 item 4: each refusal below says what is wrong, after
     // Thetis's MOX messages, in the operator's words.
     // From Thetis console.cs:29467-29484 [v2.10.3.15]:
