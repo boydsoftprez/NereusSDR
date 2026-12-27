@@ -6,6 +6,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27  J.J. Boyd / KG4VCF  The writer's own view hears what its
+//                                    write changes on another object that
+//                                    only the Core sets. AI-assisted via
+//                                    Anthropic Claude Code.
 //   2026-08-05  J.J. Boyd / KG4VCF  Remote daemon R2 Task 7: outbound
 //                                    state forwarder. AI-assisted
 //                                    transformation via Anthropic Claude
@@ -52,6 +56,9 @@
 #include <QMetaObject>
 #include <QMutexLocker>
 #include <QSet>
+
+#include <algorithm>
+#include <iterator>
 
 Q_LOGGING_CATEGORY(lcStateMirror, "nereus.mirror")
 
@@ -248,19 +255,23 @@ StateMirror::~StateMirror()
 
 // ── Views (iPhone app Task 72) ───────────────────────────────────────────
 
-StateMirror::WriterScope::WriterScope(StateMirror& mirror, const MirrorView* writer)
+StateMirror::WriterScope::WriterScope(StateMirror& mirror, const MirrorView* writer,
+                                      const QObject* written)
     : m_mirror(mirror)
     , m_previousApplying(mirror.m_applying)
     , m_previousWriter(mirror.m_applyingWriter)
+    , m_previousWritten(mirror.m_applyingWritten)
 {
     m_mirror.m_applying = true;
     m_mirror.m_applyingWriter = writer;
+    m_mirror.m_applyingWritten = written;
 }
 
 StateMirror::WriterScope::~WriterScope()
 {
     m_mirror.m_applying = m_previousApplying;
     m_mirror.m_applyingWriter = m_previousWriter;
+    m_mirror.m_applyingWritten = m_previousWritten;
 }
 
 void StateMirror::addView(MirrorView* view)
@@ -490,9 +501,12 @@ void StateMirror::onWatchedPropertyChanged()
     // peer->setNbMode() fires nbModeChanged on the PEER object), the change
     // is withheld from the WRITER's view alone, below, and still reaches
     // every other device's view. Whichever object fired, one check covers
-    // both cases, as the single flag did.
+    // both cases, as the single flag did. What only the Core sets on such an
+    // object is no echo and does go to the writer (2026-12-27: TUNE ended by
+    // its own tune past the band edge stayed lit in that window).
     const bool applying = m_applying;
     const MirrorView* writer = m_applyingWriter;
+    const QObject* written = m_applyingWritten;
     if (applying && m_views.isEmpty()) {
         // Nothing but propertiesChanged() could hear it, and that stays
         // silent while a write is applied.
@@ -561,14 +575,28 @@ void StateMirror::onWatchedPropertyChanged()
     // sent from a flush, never from here. A view that has not attached
     // yet collects nothing (MirrorView::noteChange), which is what "the
     // coalescer must not change any behaviour when no session is
-    // attached" rests on. The writer's own view is skipped (ruling 5.7).
+    // attached" rests on. The writer's own view hears only what the Core
+    // alone sets on an object it did not write (ruling 5.7, WriterScope).
+    QList<MirrorUpdate> forWriter;
+    if (applying && writer != nullptr && written != nullptr && source != written) {
+        const QByteArray className = schema->className();
+        std::copy_if(updates.cbegin(), updates.cend(), std::back_inserter(forWriter),
+                     [&className](const MirrorUpdate& update) {
+            return MirrorPolicy::directionFor(className, update.name)
+                == MirrorDirection::Outbound;
+        });
+    }
     // Copied: a view may leave (its session ended) while this runs.
     const QList<QPointer<MirrorView>> views = m_views;
     for (const QPointer<MirrorView>& view : views) {
-        if (view.isNull() || (applying && view.data() == writer)) {
+        if (view.isNull()) {
             continue;
         }
-        view->noteChange(key, updates);
+        if (!applying || view.data() != writer) {
+            view->noteChange(key, updates);
+        } else if (!forWriter.isEmpty()) {
+            view->noteChange(key, forWriter);
+        }
     }
 
     if (!applying) {
@@ -767,7 +795,7 @@ MirrorApplyResult StateMirror::applyInboundToProperty(const Watch& watch,
             // to false: watch.schema->write() can synchronously re-enter
             // applyInbound() through a command handler's RadioModel call,
             // and the guard has to survive that nesting intact.
-            WriterScope guard(*this, writer);
+            WriterScope guard(*this, writer, watch.object);
             ok = watch.schema->write(prop, watch.object, wireValue);
         }
         if (!ok) {
@@ -799,7 +827,7 @@ MirrorApplyResult StateMirror::applyInboundToProperty(const Watch& watch,
         // Same reentrancy hazard as the writable path above: the hook may
         // itself call a RadioModel entry point that leads back into
         // applyInbound() before invokeMethod() returns.
-        WriterScope guard(*this, writer);
+        WriterScope guard(*this, writer, watch.object);
         invoked = QMetaObject::invokeMethod(
             watch.object, "applyMirroredValue", Qt::DirectConnection,
             Q_RETURN_ARG(QString, hookReason),

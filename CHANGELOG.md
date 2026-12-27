@@ -354,6 +354,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
   transmission now ends before the change reaches the radio, with the same
   message as a key pressed there. Extended transmit still passes the edges it
   passed before, and tuning straight into another band keeps you on the air.
+  A remote window also says why, and its **MOX** or **TUNE** button goes dark
+  at once. This needs the Core updated too.
   The second of RADE that is still sent after you let go ends the same way,
   on another band too. With CW sent from the radio's own key, the key goes off
   before the radio moves outside the band.

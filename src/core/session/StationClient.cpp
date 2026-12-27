@@ -9,6 +9,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27: A stop the Core made of this window's key is told in its
+//               words. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
+//               Code.
 //   2026-12-25: Pulsed TUNE on the Core (pulsedTuneVersion 1).
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25: PA gain calibration run by the Core for this window.
@@ -1475,6 +1478,13 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
                     static_cast<quint32>(m_transmitState->stopEpoch()));
             },
             Qt::QueuedConnection);
+        // Its words too, once the whole update is in. A stop that came with
+        // the connect snapshot is an old one.
+        connect(m_transmitState, &TransmitState::stopChanged, this, [this]() {
+            QMetaObject::invokeMethod(
+                this, [this, live = isHandshakeComplete()]() { tellCoreStop(live); },
+                Qt::QueuedConnection);
+        });
         // Fix wave M6: only VOX this window armed (its own write, not the
         // Core's value for another device's).
         connect(&radioModel->transmitModel(), &TransmitModel::voxEnabledChanged, this,
@@ -10488,6 +10498,23 @@ bool StationClient::knowsTransmitHolder() const
     return m_transmitState != nullptr && isHandshakeComplete()
         && capabilities().txStateVersion >= 2 && remoteTransmitAvailable()
         && capabilities().txRefusalCode != QString::fromLatin1(TxRefusals::kStationReceiveOnly);
+}
+
+void StationClient::tellCoreStop(bool live)
+{
+    if (m_transmitState->stopSerial() == m_toldStopSerial) {
+        return;
+    }
+    m_toldStopSerial = m_transmitState->stopSerial();
+    const QString text = m_transmitState->stopText();
+    // A stop with no reason of its own says nothing at the radio either, and
+    // a take of transmit has its own notice.
+    if (!live || m_radioModel.isNull() || !holdsTransmitHere() || text.isEmpty()
+        || text == TransmitState::stationText()
+        || m_transmitState->stopReason() == QLatin1String(TransmitState::kStopTakenOver)) {
+        return;
+    }
+    m_radioModel->reportRemoteTransmitRefused(text);
 }
 
 bool StationClient::holdsTransmitHere() const
