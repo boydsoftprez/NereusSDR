@@ -395,6 +395,9 @@ the time of writing nobody had tried them on the equipment they are meant for:
   narrow window.
 - **Fixed:** a panel docked in the workspace could resize its neighbors and
   scramble their meters. Thanks to Joe Torrey (WD5Y).
+- **Fixed:** on Windows, moving the window to a monitor with another display
+  scale, for example from 100 % to 150 %, could close NereusSDR. The window now
+  also gets its picture back by itself when Windows resets the graphics card.
 - **Fixed:** picking a slice in another mode left the **RX** panel's filter
   buttons on the old mode's widths, so a CW slice could be given an SSB
   filter. The buttons now follow the slice.

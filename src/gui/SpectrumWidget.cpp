@@ -8,6 +8,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code:
+//                 no drawing on a lost graphics device (GraphicsDeviceLoss.h).
 //   2026-12-26 - The flags are placed again when transmit takes or gives back
 //                 the view, and a local pan no longer shows the last receive
 //                 trace in the transmit view. J.J. Boyd (KG4VCF), AI-assisted
@@ -838,6 +840,7 @@
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 #include "SpectrumWidget.h"
+#include "gui/GraphicsDeviceLoss.h"
 #include "gui/ScopedChildWidget.h"
 #include "gui/PureSignalViewStyle.h"
 #include "gui/styles/WorkspacePalette.h"
@@ -8463,6 +8466,7 @@ void SpectrumWidget::paintEvent(QPaintEvent* event)
     // Do NOT use QPainter on QRhiWidget — it doesn't support paintEngine.
     // Set before QRhiWidget::paintEvent builds the color texture. A resize
     // and the first Show both paint through here.
+    if (skipPaintOnLostGraphicsDevice(this)) { return; }
     applySpectrumColorBufferSize();
     QElapsedTimer spectrumPaintTimer;
     spectrumPaintTimer.start();

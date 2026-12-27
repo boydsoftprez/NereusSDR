@@ -1923,6 +1923,10 @@ set(MODEL_SOURCES
 )
 
 set(GUI_SOURCES
+    src/gui/ChildWindowDpiFilter.cpp
+    src/gui/ChildWindowDpiFilter.h
+    src/gui/GraphicsDeviceLoss.cpp
+    src/gui/GraphicsDeviceLoss.h
     src/gui/GuiApplication.cpp
     src/gui/GuiApplication.h
     src/gui/PortalThemeChoice.h
