@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - Names for the rows' Play buttons.
+//                 J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-11-15 - New for NereusSDR by J.J. Boyd (KG4VCF), with AI-assisted
 //                 implementation via Anthropic Claude Code. Recording plan
 //                 Task 7.
@@ -925,6 +928,9 @@ void RecordingsWindow::refreshPlayback()
                 }
                 const std::optional<RecordingEntry> row = entryById(id);
                 const bool wholePan = row.has_value() && row->kind == RecordingKind::WholePan;
+                play->setAccessibleName(on ? QStringLiteral("Stop")
+                                        : wholePan ? QStringLiteral("Open on the pan")
+                                                   : QStringLiteral("Play"));
                 if (play->isEnabled()) {
                     play->setToolTip(on ? QStringLiteral("Stop")
                                      : wholePan ? openOnPanTip() : QStringLiteral("Play on your speaker"));

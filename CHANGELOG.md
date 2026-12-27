@@ -127,6 +127,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
 
 ### Recordings and transmit monitor
 
+- **Fixed:** the **Play** buttons in the rows of the Recordings window had no
+  name for a screen reader.
 - Your voice in contact recordings and in MON no longer carries the
   PureSignal correction, which made it sound distorted. In AM and FM you
   now hear and record your audio itself.
