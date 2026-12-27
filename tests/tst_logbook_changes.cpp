@@ -288,6 +288,25 @@ private slots:
         QCOMPARE(raw.one("SELECT state FROM contacts").toString(), "MA");
     }
 
+    // Without this macOS says that a contact is on the disk while the disk
+    // still holds it in its own memory.
+    void savedMeansOnTheDisk()
+    {
+        QTemporaryDir dir;
+        const QStringList before = QSqlDatabase::connectionNames();
+        LogbookStore store;
+        QVERIFY(store.open(dir.filePath("log.sqlite")));
+        int looked = 0;
+        for (const QString& name : QSqlDatabase::connectionNames()) {
+            if (before.contains(name)) { continue; }
+            QSqlQuery query(QSqlDatabase::database(name, false));
+            QVERIFY(query.exec("PRAGMA fullfsync") && query.next());
+            QCOMPARE(query.value(0).toInt(), 1);
+            ++looked;
+        }
+        QVERIFY(looked > 0);
+    }
+
     void incompleteContactsAreRefused()
     {
         const QUuid uid = QUuid::createUuid();

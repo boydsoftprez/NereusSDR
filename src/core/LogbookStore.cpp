@@ -844,6 +844,9 @@ bool LogbookStore::openFile(const QString& path)
     m_groupsAt.clear();
     m_db.setConnectOptions(QStringLiteral("QSQLITE_BUSY_TIMEOUT=%1").arg(LogbookSchema::kBusyWaitMs));
     if (!m_db.open()) { return failDatabase(m_db.lastError(), false); }
+    // On a Mac only this puts a saved contact on the disk itself, and not in the
+    // drive's own memory, which is lost with the power. Elsewhere it does nothing.
+    if (!runs("PRAGMA fullfsync=ON")) { return false; }
     m_schema = LogbookSchema::version(m_db);
     if (m_schema == 0) {
         // Another window may be making the same new log, so look again inside.
