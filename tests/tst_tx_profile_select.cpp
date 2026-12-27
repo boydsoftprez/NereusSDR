@@ -251,6 +251,7 @@ private slots:
     void anEditAfterAnAcceptedImportIsUnsaved();
     void aClosedPageLeavesTheRefusalToTheWindow();
     void doubleUnderscoreProfilesSelectAndDelete();
+    void aLostRadioLeavesTheWindowsProfileShown();
     void importIsDisabledOnACoreAtVersion16();
     void wrongArgumentsAreNotUnderstood();
     void aRefusedSelectShowsTheCoresProfileAgain();
@@ -1251,6 +1252,31 @@ void TstTxProfileSelect::doubleUnderscoreProfilesSelectAndDelete()
         QVERIFY2(result.accepted, qPrintable(result.reason));
         QVERIFY(!s.coreProfiles().profileNames().contains(name));
     }
+}
+
+// The Core's radio is lost: the window keeps the profile it shows, a pick is
+// refused with words, and a radio that comes back brings its own profiles.
+void TstTxProfileSelect::aLostRadioLeavesTheWindowsProfileShown()
+{
+    Session s(m_securityDir.path(), this);
+    QVERIFY(s.connect());
+    QTRY_VERIFY(!s.windowProfiles().profileNames().isEmpty());
+    const QStringList names = s.windowProfiles().profileNames();
+    const QString active = s.windowProfiles().activeProfileName();
+    QVERIFY(names.contains(active));
+
+    s.core->scopeTxProfiles(QString());
+    // The refusal comes back after anything the Core published first.
+    const SessionMessage result = s.invoke("txProfile.select", {nameArg(active)});
+    QVERIFY(!result.accepted);
+    QCOMPARE(result.reason, QStringLiteral("The Core has no radio to keep transmit profiles for."));
+    QCOMPARE(s.windowProfiles().profileNames(), names);
+    QCOMPARE(s.windowProfiles().activeProfileName(), active);
+
+    s.core->scopeTxProfiles(kMac);
+    QVERIFY(s.coreProfiles().saveProfile(QStringLiteral("Back Again"), &s.core->transmitModel()));
+    s.core->scopeTxProfiles(kMac);
+    QTRY_VERIFY(s.windowProfiles().profileNames().contains(QStringLiteral("Back Again")));
 }
 
 void TstTxProfileSelect::importIsDisabledOnACoreAtVersion16()

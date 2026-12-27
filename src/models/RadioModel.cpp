@@ -20,6 +20,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - A window keeps the transmit profiles it shows while the
+//                 Core's radio is gone. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-12-26 - A stop of the whole program ends a transmission as a lost
 //                link does, and Protocol 1 too comes back from one with
 //                VOX off and the radio's PTT waiting for a new press. A
@@ -9000,9 +9003,10 @@ void RadioModel::publishTxProfiles()
         return;
     }
     const QStringList names = m_micProfileMgr->profileNames();
-    // With no profiles (no radio yet) there is no active one to report.
-    m_transmitModel.setStationTxProfiles(
-        names.isEmpty() ? QString() : m_micProfileMgr->activeProfileName(), names);
+    // A radio always has a profile (load() seeds one), so none means no radio.
+    // A window then keeps the ones it shows until a radio has others.
+    if (names.isEmpty()) { return; }
+    m_transmitModel.setStationTxProfiles(m_micProfileMgr->activeProfileName(), names);
 }
 
 void RadioModel::mirrorTxProfilesFromStation()
@@ -9065,6 +9069,11 @@ bool RadioModel::selectTxProfileForStation(const QString& name, QString* reason,
         return false;
     }
     if (!takenOnAir && stationOnAirRefusal(reason)) {
+        return false;
+    }
+    // A window still shows the profiles of a radio that is gone.
+    if (m_micProfileMgr->profileNames().isEmpty()) {
+        if (reason) { *reason = QStringLiteral("The Core has no radio to keep transmit profiles for."); }
         return false;
     }
     if (!m_micProfileMgr->profileNames().contains(name)) {
@@ -33312,7 +33321,7 @@ void RadioModel::teardownConnection()
 
     // 3M-1c L.1: drop the per-MAC scope on the profile manager so subsequent
     // mutators silently no-op until the next connectToRadio() sets a new MAC.
-    // R-R3-49 (parity Task 3): and a window sees the Core has no profiles.
+    // A window keeps showing the profile it had (publishTxProfiles).
     scopeTxProfiles(QString());
 
     // Phase 4 Agent 4A of #167: drop PaProfileManager MAC scope (mirrors
