@@ -8,6 +8,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 isBindPending: the transmit slice closed under a key, the
+//              next bound in receive. J.J. Boyd (KG4VCF), AI-assisted via
+//              Claude Code.
 //   2026-10-14 Preserve saved TX intent until roster restoration completes.
 //              J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-05-26 Created in C++20/Qt6 for NereusSDR by J.J. Boyd (KG4VCF),
@@ -95,6 +98,9 @@ public:
     void setUnkeyGate(UnkeyGate* gate) { m_unkeyGate = gate; }
     /// A handoff is waiting for the unkey gate.
     bool isHandoffPending() const { return m_pendingHandoffId >= 0; }
+    /// The transmit slice was closed under a key and no other is bound until
+    /// the radio is in receive.
+    bool isBindPending() const { return m_bindPending; }
     /// The slice a handoff waiting for the unkey gate moves the flag to,
     /// or -1. The Core counts it as transmitting while it waits, so its
     /// control cannot pass before the flag lands (slice control fix wave,
@@ -185,10 +191,10 @@ public:
     ///   - more than one flagged: defensive normalisation back to one.
     ///
     /// RF-SAFETY: the initial-bind arm drops MOX first, exactly as
-    /// requestHandoff does. On the true first bind nothing can be keyed yet
-    /// (there was no slice to transmit from), so it never fires there; the
-    /// guard exists for the degenerate keyed-but-unbound state, which is the
-    /// last state you want to raise a binding underneath.
+    /// requestHandoff does: with an unkey gate the bind waits for receive
+    /// (isBindPending meanwhile). On the true first bind nothing can be keyed
+    /// yet (there was no slice to transmit from), so it never fires there;
+    /// closing the transmit slice under a key does.
     void syncToSliceList();
 
     /// Slice control plan Task 7: the last slice closed, so there is no
@@ -217,6 +223,8 @@ private:
     bool pendingMayLand(int sliceId, const QByteArray& requester) const;
     /// Sets the waiting move's target; pendingHandoffChanged when it differs.
     void setPending(int sliceId, const QByteArray& requester);
+    /// syncToSliceList's initial bind, with the radio in receive.
+    void bindFirst();
     /// Moves the flag to `target` (the handoff's last step).
     void flipTo(SliceModel* target);
     SliceModel* sliceWithId(int sliceId) const;
@@ -242,6 +250,7 @@ private:
     QString                   m_mac;               // per-radio AppSettings scope key
     bool                      m_remote {false};    // Remote-daemon R2 Task 5
     UnkeyGate*                m_unkeyGate {nullptr};   // Task 34
+    bool                      m_bindPending {false};   // the initial bind waits for the gate
     int                       m_pendingHandoffId {-1}; // Task 34: waiting for the gate
     QByteArray                m_pendingRequester;      // who asked for the waiting move
     QByteArray                m_pendingHolder;         // who held transmit when it was asked

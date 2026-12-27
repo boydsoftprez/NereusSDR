@@ -20,6 +20,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - The transmit slice closed under a key: nothing of the next
+//                 one is sent before receive (txBoundSlice). J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-27 - Tuning, XIT, the filter or the mode carrying the signal past
 //                 a band edge on the air ends the key before the change is
 //                 sent (holdTransmitInsideRange). J.J. Boyd (KG4VCF),
@@ -27655,7 +27658,9 @@ void RadioModel::connectMicCodecSignals()
 // ---------------------------------------------------------------------------
 SliceModel* RadioModel::txBoundSlice() const
 {
-    if (!m_txSliceArbiter) {
+    // None while the last one, closed under a key, is still on its way off
+    // the air: a new slice may already have its id.
+    if (!m_txSliceArbiter || m_txSliceArbiter->isBindPending()) {
         return nullptr;
     }
     return sliceById(m_txSliceArbiter->txBoundSliceId());
@@ -27741,6 +27746,18 @@ void RadioModel::installBandPlanMoxCheck()
         // Slice control plan Task 7: a Core with no slice has nothing to
         // transmit on; every key is refused, the radio's own PTT included,
         // before any other check.
+        const auto stillBeingSet = [] {
+            safety::BandPlanGuard::MoxCheckResult refused{
+                false,
+                QStringLiteral("The radio is still being set for this band. Try again.")};
+            refused.refusalCode = TxRefusals::kNotReady;
+            return refused;
+        };
+        // The transmit slice was closed under the last key, and the next one
+        // is bound once that ends.
+        if (m_txSliceArbiter && m_txSliceArbiter->isBindPending()) {
+            return stillBeingSet();
+        }
         if (!hasTransmitSlice()) {
             safety::BandPlanGuard::MoxCheckResult refused{
                 false, TxRefusals::noTransmitSlice().text};
@@ -27759,11 +27776,7 @@ void RadioModel::installBandPlanMoxCheck()
         // The last key ended at a band edge, and the frequency, filter and
         // mode set since are not sent until its release is over.
         if (transmitHeldForUnkey() && !m_moxController->isMox()) {
-            safety::BandPlanGuard::MoxCheckResult refused{
-                false,
-                QStringLiteral("The radio is still being set for this band. Try again.")};
-            refused.refusalCode = TxRefusals::kNotReady;
-            return refused;
+            return stillBeingSet();
         }
 
         // R-R3-36: PC-microphone keying waits for a ready microphone.
