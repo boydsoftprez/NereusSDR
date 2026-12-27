@@ -681,11 +681,14 @@ struct SetupSlider: UIViewRepresentable {
     var identifier: String?
     /// What VoiceOver reads as the value; nil keeps UISlider's percentage.
     var valueText: String?
+    /// The filled part's color on a slider drawn as the system draws it;
+    /// nil draws the workspace look.
+    var systemTint: Color?
     /// Called with true when a drag starts and false when it ends, as `Slider` does.
     var onEditingChanged: (Bool) -> Void = { _ in }
 
     func makeUIView(context: Context) -> SetupUISlider {
-        let slider = SetupUISlider(frame: .zero)
+        let slider = SetupUISlider(frame: .zero, systemLook: systemTint != nil)
         slider.setContentHuggingPriority(.defaultLow, for: .horizontal)
         slider.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         return slider
@@ -698,6 +701,9 @@ struct SetupSlider: UIViewRepresentable {
         slider.onMove = { binding.wrappedValue = $0 }
         slider.onEditingChanged = onEditingChanged
         slider.isEnabled = context.environment.isEnabled
+        if let systemTint {
+            slider.minimumTrackTintColor = UIColor(systemTint)
+        }
         slider.accessibilityLabel = label
         slider.accessibilityIdentifier = identifier
         slider.spokenValue = valueText

@@ -148,18 +148,17 @@ struct SpotDisplayPage: View {
                 .font(.system(size: 13))
                 .foregroundStyle(ChromeColours.text)
                 .frame(width: 72, alignment: .leading)
-            Slider(value: Binding(get: { Double(step) }, set: { lifetimeDraft = $0 }),
-                   in: 0...Double(steps.count - 1), step: 1) { editing in
+            SetupSlider(value: Binding(get: { Double(step) }, set: { lifetimeDraft = $0 }),
+                        range: 0...Double(steps.count - 1), step: 1, label: "Lifetime",
+                        identifier: "spotDisplay.lifetime",
+                        valueText: SpotsModel.lifetimeWords(steps[min(max(step, 0), steps.count - 1)]),
+                        systemTint: ChromeColours.accent) { editing in
                 if !editing, let draft = lifetimeDraft {
                     spots.setLifetimeStep(Int(draft.rounded()))
                     lifetimeDraft = nil
                 }
             }
-            .tint(ChromeColours.accent)
             .disabled(!enabled)
-            .accessibilityLabel("Lifetime")
-            .accessibilityValue(SpotsModel.lifetimeWords(steps[min(max(step, 0), steps.count - 1)]))
-            .accessibilityIdentifier("spotDisplay.lifetime")
             valueBox(SpotsModel.lifetimeWords(steps[min(max(step, 0), steps.count - 1)]), width: 74)
         }
         .padding(.horizontal, 10)
@@ -206,12 +205,9 @@ struct SpotDisplayPage: View {
                 .font(.system(size: 13))
                 .foregroundStyle(ChromeColours.text)
                 .frame(width: 72, alignment: .leading)
-            Slider(value: Binding(get: { Double(value) }, set: { change(Int($0.rounded())) }),
-                   in: Double(range.lowerBound)...Double(range.upperBound), step: 1)
-                .tint(ChromeColours.accent)
-                .accessibilityLabel(title)
-                .accessibilityValue(shown)
-                .accessibilityIdentifier(identifier)
+            SetupSlider(value: Binding(get: { Double(value) }, set: { change(Int($0.rounded())) }),
+                        range: Double(range.lowerBound)...Double(range.upperBound), step: 1, label: title,
+                        identifier: identifier, valueText: shown, systemTint: ChromeColours.accent)
             valueBox(shown, width: 44)
         }
         .padding(.horizontal, 10)

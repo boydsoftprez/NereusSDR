@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 
 import Foundation
+import NereusModels
+import SwiftUI
 import UIKit
 @testable import NereusSDR
 import Testing
@@ -46,6 +48,101 @@ struct SliderSendPacerTests {
         pacer.release()
         #expect(sent == [10, 14, 20])
     }
+    /// RF Power, Tune and every other ``PanelSliderRow``: a finger on it, its
+    /// row's draft and its pacing, as the row holds them.
+    @MainActor private final class FingerRig {
+        let clock = TestLinkClock()
+        lazy var pacer = SliderSendPacer(clock: clock)
+        var draft = SliderGestureDraft()
+        var sent: [Double] = []
+        var greyed = false
+        static let width: CGFloat = 222
+        static let range = StationCatalog.Range(min: 0, max: 100, step: 1)
+
+        private var finger: SliderFinger {
+            SliderFinger(draft: Binding(get: { self.draft }, set: { self.draft = $0 }), pacer: pacer) { self.sent.append($0) }
+        }
+
+        /// Where the thumb's middle stands at `value`.
+        static func x(_ value: Double) -> CGFloat { CGFloat(value) * 2 + 11 }
+
+        private func value(_ x: CGFloat) -> Double? {
+            greyed ? nil : SliderFinger.value(atX: x, width: Self.width, thumb: 22, range: Self.range)
+        }
+
+        func touch(_ at: Double) {
+            if let next = value(Self.x(at)) { finger.move(to: next) }
+        }
+
+        func lift(_ at: Double) { finger.lift(at: value(Self.x(at)), model: 50) }
+    }
+
+    @Test("a slider sends where the finger lifts, though no move came between, and never a value above it", arguments: [20.0, 80.0])
+    func liftWithNoMove(lift: Double) async {
+        let rig = FingerRig()
+        rig.touch(60)
+        rig.lift(lift)
+        #expect(rig.sent == [60, lift])
+        #expect(rig.draft.value == nil && !rig.draft.editing)
+        await rig.clock.advance(by: 200)
+        #expect(rig.sent == [60, lift], "a value went after the last one")
+    }
+
+    @Test("a lift past the last move sends its own place last, and the held older value never goes")
+    func liftPastTheLastMove() async {
+        let rig = FingerRig()
+        rig.touch(60)
+        await rig.clock.advance(by: 10)
+        rig.touch(90)
+        rig.lift(30)
+        #expect(rig.sent == [60, 30])
+        await rig.clock.advance(by: 200)
+        #expect(rig.sent == [60, 30])
+    }
+
+    @Test("a tap sends its one value once, and a lift where the finger already was adds none")
+    func tapSendsOnce() async {
+        let rig = FingerRig()
+        rig.touch(60)
+        rig.lift(60)
+        #expect(rig.sent == [60])
+        // The Core answered with another value while the finger was still.
+        rig.touch(70)
+        rig.draft.modelChanged(notConfirmed: true)
+        #expect(rig.draft.value == nil)
+        rig.lift(70)
+        #expect(rig.sent == [60, 70])
+    }
+
+    @Test("a slider grayed out before the finger lifts sends nothing more")
+    func grayedBeforeTheLift() async {
+        let rig = FingerRig()
+        rig.touch(60)
+        rig.touch(70)
+        rig.greyed = true
+        rig.lift(20)
+        await rig.clock.advance(by: 200)
+        #expect(rig.sent == [60])
+        rig.touch(80)
+        rig.lift(90)
+        await rig.clock.advance(by: 200)
+        #expect(rig.sent == [60])
+    }
+
+    @Test("a listened slice's volume, the rotor dial and the recorder's brackets act on the lift's own place, once")
+    func liftElsewhere() {
+        var finger = FingerPlace<Double>()
+        #expect(finger.move(to: 0.45) == 0.45)
+        #expect(finger.move(to: 0.45) == nil)
+        #expect(finger.lift(at: 0.2) == 0.2)
+        // The next touch starts afresh, and a tap acts once.
+        #expect(finger.move(to: 0.2) == 0.2)
+        #expect(finger.lift(at: 0.2) == nil)
+        #expect(YourVolumeRow.level(atX: 11, width: 222, thumb: 22) == 0)
+        #expect(YourVolumeRow.level(atX: 111, width: 222, thumb: 22) == 0.5)
+        #expect(YourVolumeRow.level(atX: 400, width: 222, thumb: 22) == 1)
+    }
+
     @Test("both rows relinquish a stationary gesture draft after refusal or a clamped answer", arguments: [50.0, 70.0])
     func answerDuringStationaryDrag(coreValue: Double) async {
         let clock = TestLinkClock()

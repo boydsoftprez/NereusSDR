@@ -168,12 +168,10 @@ private struct SoundPanelRadioSpeaker: View {
                     .font(.system(size: 17))
                     .foregroundStyle(SoundPanel.rowText)
                     .accessibilityHidden(true)
-                Slider(value: Binding(get: { Double(speaker.volume ?? 0) }, set: { speaker.setVolume($0) }),
-                       in: RadioSpeakerModel.volumeRange, step: 1)
-                    .tint(SoundPanel.radioAmber)
-                    .accessibilityLabel("Radio speaker volume")
-                    .accessibilityValue(speaker.volume.map { "\($0)" } ?? "None")
-                    .accessibilityIdentifier("radioSpeakerSlider")
+                SetupSlider(value: Binding(get: { Double(speaker.volume ?? 0) }, set: { speaker.setVolume($0) }),
+                            range: RadioSpeakerModel.volumeRange, step: 1, label: "Radio speaker volume",
+                            identifier: "radioSpeakerSlider", valueText: speaker.volume.map { "\($0)" } ?? "None",
+                            systemTint: SoundPanel.radioAmber)
                 Text(speaker.isEnabled ? speaker.volume.map { "\($0)" } ?? "--" : "--")
                     .font(.system(size: 13).monospacedDigit())
                     .foregroundStyle(SoundPanel.headText)
@@ -234,12 +232,11 @@ private struct SoundPanelCoreSpeaker: View {
                             .font(.system(size: 17))
                             .foregroundStyle(SoundPanel.rowText)
                             .accessibilityHidden(true)
-                        Slider(value: Binding(get: { Double(speaker.volume ?? 0) }, set: { speaker.setVolume($0) }),
-                               in: CoreSpeakerModel.volumeRange, step: 1)
-                            .tint(ChromeColours.accent)
-                            .accessibilityLabel("Core speaker volume")
-                            .accessibilityValue(speaker.volume.map { "\($0)" } ?? "None")
-                            .accessibilityIdentifier("coreSpeakerSlider")
+                        SetupSlider(value: Binding(get: { Double(speaker.volume ?? 0) }, set: { speaker.setVolume($0) }),
+                                    range: CoreSpeakerModel.volumeRange, step: 1, label: "Core speaker volume",
+                                    identifier: "coreSpeakerSlider",
+                                    valueText: speaker.volume.map { "\($0)" } ?? "None",
+                                    systemTint: ChromeColours.accent)
                         Text(speaker.isEnabled ? speaker.volume.map { "\($0)" } ?? "--" : "--")
                             .font(.system(size: 13).monospacedDigit())
                             .foregroundStyle(SoundPanel.headText)

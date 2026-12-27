@@ -147,7 +147,16 @@ struct RotorDial: View {
                 guard enabled, let heading = heading(at: value.location, start: value.startLocation) else {
                     return
                 }
+                _ = finger.move(to: heading)
                 onSelect(heading)
+            }
+            .onEnded { value in
+                // A lift can come with no move before it.
+                let last = heading(at: value.location, start: value.startLocation).flatMap { finger.lift(at: $0) }
+                finger = FingerPlace()
+                if enabled, let last {
+                    onSelect(last)
+                }
             }
     }
 
@@ -172,6 +181,7 @@ struct RotorDial: View {
     }
 
     @State private var size: CGSize = .zero
+    @State private var finger = FingerPlace<Double>()
     private var lastScale: CGFloat? {
         size.height > 0 ? size.height / Self.unitHeight : nil
     }
