@@ -634,6 +634,10 @@ the time of writing nobody had tried them on the equipment they are meant for:
 These reach phones and iPads with the app's next build. The new settings need
 an updated Core. With an older one they stay in place, grayed out, and say why.
 
+- The new **Driving** tab puts step, RX and TX width, AGC-T, noise, mic gain,
+  drive, tune power, VOX and anti-VOX on one page of large controls, with PTT
+  at the bottom. Thanks to Brian Sutton, W4KZO
+  ([#943](https://github.com/boydsoftprez/NereusSDR/pull/943)).
 - **Fixed:** on a busy phone or iPad, a quick drag on a slider could be lost,
   so RF Power or Tune could stay higher than where you let go. Sliders such as
   RF Power, Tune and AF Gain now end where you lift your finger.

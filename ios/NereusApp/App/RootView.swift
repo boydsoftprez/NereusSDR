@@ -28,7 +28,7 @@ import SwiftUI
 
 /// The app's root: the connecting screens until a Core is connected (spec
 /// section 5.3), then the screen of the chosen tab over NereusSDR's own tab
-/// bar (Panadapter, Modes, Tools, Radio, Setup; spec section 5.2). Each
+/// bar (Panadapter, Driving, Modes, Tools, Radio, Setup; spec section 5.2). Each
 /// tab's screen stays alive while another is shown, so it comes back as it
 /// was left. Each screen task draws its tab's content here. The Core's open
 /// question about other devices is asked over all of them, from here.
@@ -278,9 +278,9 @@ struct RootView: View {
                 model.phoneSettings.navTab = tab
             }
         }
-        // Keep the screen on counts only while the band itself is showing.
+        // Keep the screen on counts while the band or the Driving tab is showing.
         .onChange(of: selection, initial: true) { _, tab in
-            model.longSession.bandShown(tab == .panadapter)
+            model.longSession.bandShown(tab == .panadapter || tab == .driving)
             // Back on Setup's Display pages, their rows edit the pans the
             // strip shows again, whatever a pill chose meanwhile.
             if tab == .setup, SetupRouter.inDisplay(setupRouter.path),
@@ -410,6 +410,8 @@ struct RootView: View {
                 }
             }
             #endif
+        case .driving:
+            DrivingTab(app: model, main: model.main, flow: flow)
         case .setup:
             SetupTab(app: model, flow: flow, router: setupRouter)
                 // Setup's buttons that open another page (V15), as the root installs them.

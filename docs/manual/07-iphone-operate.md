@@ -9,13 +9,13 @@ scope](verification.md) before treating these instructions as release acceptance
 
 This chapter assumes the iPhone is connected to the intended Core and the band is live. The phone shows the Core's panadapter and offers receive, tuning, and voice-transmit controls. The controls are arranged for touch, but each change still has an owner: many settings belong to the selected slice at the Core, while navigation, display presentation, and audio routing belong to this phone.
 
-The tab bar is ordered **Panadapter**, **Modes**, **Tools**, **Radio**, **Setup**. Use **Panadapter** for the live band and toolbar; **Modes** for the selected slice's receive/transmit page; **Tools** for the Core's offered tool list and phone pages such as connection performance; **Radio** for Core/link status, radio telemetry, accessories, and radio menu pages; and **Setup** for ownership-marked settings. Each tab has its own navigation stack. A tool or setup page may have a back control that returns to its parent list.
+The tab bar is ordered **Panadapter**, **Driving**, **Modes**, **Tools**, **Radio**, **Setup**. Use **Panadapter** for the live band and toolbar; **Driving** for one page of large controls on the road; **Modes** for the selected slice's receive/transmit page; **Tools** for the Core's offered tool list and phone pages such as connection performance; **Radio** for Core/link status, radio telemetry, accessories, and radio menu pages; and **Setup** for ownership-marked settings. Each tab has its own navigation stack. A tool or setup page may have a back control that returns to its parent list.
 
 ## Know the band screen and its panels
 
 In portrait, the band occupies the screen below the toolbar. The toolbar contains the **RX panel** button at left, **Sound**, active-slice selection, **Pan 1**, **Display**, the link chip, and the **TX panel** button at right. RX and TX panels slide over the band from opposite sides; opening one closes the other. Sheets such as **Pan 1** and **Display** also overlay the band and close when tapped again. In landscape the controls sit across the wide screen around the Core name and link; use the visible labels when their position shifts.
 
-On iPad, the five tabs show icon and name. RX/TX applets have a dedicated region rather than sliding drawer buttons. In portrait, the band spans the upper area and the **S-meter**, **RX**, and **TX** applets sit in columns below. In landscape, the band occupies the left side and those applets share a column on the right; the toolbar's corner control collapses or restores that column. The Panadapter toolbar still provides **Sound**, slice selection, **Pan 1**, **Display**, and link state. Select the visible **RX** or **TX** applet for those controls; PTT stays with the transmit controls. If an iPad is in a narrow multitasking window, it uses the phone layout. Turning the iPad changes layout, not receiver ownership or tuning scope.
+On iPad, the six tabs show icon and name. RX/TX applets have a dedicated region rather than sliding drawer buttons. In portrait, the band spans the upper area and the **S-meter**, **RX**, and **TX** applets sit in columns below. In landscape, the band occupies the left side and those applets share a column on the right; the toolbar's corner control collapses or restores that column. The Panadapter toolbar still provides **Sound**, slice selection, **Pan 1**, **Display**, and link state. Select the visible **RX** or **TX** applet for those controls; PTT stays with the transmit controls. If an iPad is in a narrow multitasking window, it uses the phone layout. Turning the iPad changes layout, not receiver ownership or tuning scope.
 
 Tap the link chip for connection and performance details under **Tools**. It is useful when the display freezes or response feels delayed: distinguish a lost connection from a live connection with a slow path before changing radio settings.
 
@@ -28,6 +28,25 @@ Tap the link chip for connection and performance details under **Tools**. It is 
 | Display | Spectrum, waterfall, display extras and CTUN | Many presentation controls are this phone's Pan 1 state; Sizing, FFT size and Hz/bin change Core display settings for all devices, and Sizing (Auto, Hz/bin, or Fixed) decides which of the other two can be changed (in Auto, neither) |
 | TX panel | Quick transmit controls and status | Transmit belongs to the Core/radio; the panel reports refusals and active transmitter |
 | PTT | Check the label. **PTT Tap** toggles this phone's request. **PTT Hold** on the [Roundtable sheet](#read-roundtable-reports-without-retuning) releases the request when you lift your finger. | Look for red **TX** and a timer while keyed, or a reason if the Core refuses the request |
+
+## Use the Driving page
+
+**Driving**, beside **Panadapter** on the tab bar, puts the settings used on the road on one page of large controls. Set up the radio while parked; follow the law where you drive.
+
+The top line shows the active slice's frequency, mode and signal. Below it, each setting has a large **−** and **+**; hold one to repeat. You can also drag along a level's bar. The value moves by as far as you drag, so an accidental tap on a bar changes nothing.
+
+| Control | What − and + change |
+|---|---|
+| **Step** | The slice's tuning step, through the Core's list |
+| **RX width** | The next narrower or wider filter preset for the mode |
+| **AGC-T** | The AGC threshold by 5; **AUTO** lets the Core set it |
+| **Noise** | **NB**, **ANF** and **SNB** switch directly; **NR** opens a large list of noise reductions |
+| **Mic gain** | The Core's mic gain by 1 dB |
+| **Drive**, **Tune pwr** | RF and tune power by a twentieth of the radio's range, 5 on a 0 to 100 scale |
+| **TX width** | The TX filter's high edge by 100 Hz; **= RX** copies the receive filter |
+| **VOX**, **Anti-VOX** | The buttons switch them; − and + change the VOX level and anti-VOX gain by 2 dB |
+
+**PTT** stays at the bottom, or at the right with the phone on its side. Tap to key and tap again to unkey. These are the same settings as on **Modes** and the **TX panel**. A grayed control gives its reason below the transmit rows. VOX delay, anti-VOX time and the noise reductions' own settings stay on **Modes**.
 
 ## Tune and select a slice
 

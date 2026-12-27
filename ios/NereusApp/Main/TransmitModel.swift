@@ -1480,6 +1480,18 @@ final class TransmitModel: ObservableObject {
                              readCurrent: { RxPanelModel.number(store.object(Self.transmitKey)?[property]) }, close: close)
     }
 
+    /// One press of the Driving tab's TX width: the high edge moves 100 Hz
+    /// and the low edge stays.
+    func stepTxFilterHigh(up: Bool) {
+        guard settingsEditable(1), !inCw, let low = txFilterLowHz, let high = txFilterHighHz else {
+            return
+        }
+        let next = DrivingSteps.txHighEdge(from: high, lowHz: low, up: up)
+        if next != high {
+            write(Self.transmitKey, "filterHigh", .int(next))
+        }
+    }
+
     /// Match RX (D81): the TX filter becomes the active slice's receive
     /// filter in audio hertz (``TxFilterMatch``), written as the TX filter's
     /// own `filterLow` and `filterHigh`, in the order that never leaves the

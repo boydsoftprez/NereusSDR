@@ -65,7 +65,8 @@ enum UITestBand {
     /// Beside ``argument``: a Core that lets this device transmit, with the
     /// link up for the PTT. Its `tx.key` is accepted (epoch 1) and its
     /// `tx.unkey` too, so a tap on PTT keys and a second unkeys as with a
-    /// Core, and the keyed meters show while keyed. The app keeps no
+    /// Core, and the keyed meters show while keyed. Slice A also carries an
+    /// AGC-T that takes writes, for the Driving tab. The app keeps no
     /// microphone with it, so nothing asks iOS for one.
     static let keyedArgument = "-NereusKeyedFixture"
     /// The Core sends the modulation monitor for this mode, "AM" or "LSB",
@@ -213,6 +214,7 @@ enum UITestBand {
         app.useBandFixturePropertySender { [weak mirror] write in
             guard write.properties.count == 1, let entry = write.properties.first,
                   tour != nil || write.key == "slice:0" && entry.name == "afGain"
+                    || keyed && write.key == "slice:0" && entry.name == "agcThreshold"
                     || twoPans && write.key.hasPrefix("slice:") && entry.name == "panKey"
                     || roundtableFrequency && write.key == "slice:0" && entry.name == "frequency" else {
                 throw LinkSendError.notConnected
@@ -305,7 +307,8 @@ enum UITestBand {
             .init(ordinal: 15, name: "signalStrengthDbm", value: .f64(-72)),
             .init(ordinal: 28, name: "sampleRateHz", value: .i64(192_000)),
             .init(ordinal: 35, name: "locked", value: .bool(false)),
-        ] + (bandMenu ? [.init(ordinal: 30, name: "band", value: .i64(3))] : [])
+        ] + (keyed ? [.init(ordinal: 44, name: "agcThreshold", value: .i64(-80))] : [])
+          + (bandMenu ? [.init(ordinal: 30, name: "band", value: .i64(3))] : [])
           + (twoPans ? [.init(ordinal: 36, name: "panKey", value: .utf8("pan-0"))] : []))))
         if let tour {
             mirror.apply(.delta(tour.slice))
