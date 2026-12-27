@@ -4,6 +4,14 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-27: a plugin's start is refused ahead of the band plan, as the
+//               MOX check does. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//               Claude Code.
+//   2026-12-27: and for a change held back until the unkey. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-27: the keyer waits for the new band's drive after a band change
+//               under a key. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//               Claude Code.
 //   2026-12-27: a paddle held past a plugin's start keys only after its
 //               release. J.J. Boyd (KG4VCF), AI-assisted via
 //               Anthropic Claude Code.
@@ -230,9 +238,10 @@ safety::CwKeyerGateInputs CwKeyerController::gateInputs() const
         // [v2.10.3.15]); BandPlanGuard ignores the filter for CW anyway.
         in.bandPlan = m_radio.bandPlanCheckForTxSlice(/*ignoreFilter=*/true);
         // Receive plugins: nor while one is starting (the MOX check's words).
-        if (in.bandPlan.ok && (m_heldPastPluginStart
-                               || (m_radio.rxPlugins() != nullptr
-                                   && m_radio.rxPlugins()->holdsTransmit()))) {
+        // Ahead of the band plan's own refusal, as there: a key held through
+        // the start off the band must not key when it is tuned back.
+        if (m_heldPastPluginStart
+            || (m_radio.rxPlugins() != nullptr && m_radio.rxPlugins()->holdsTransmit())) {
             const TxRefusal starting = TxRefusals::pluginStarting();
             in.bandPlan = {false, starting.text, /*notQueued=*/true};
             in.bandPlan.refusalCode = starting.code;
@@ -244,6 +253,7 @@ safety::CwKeyerGateInputs CwKeyerController::gateInputs() const
     in.radioLinkDown = m_radio.isRadioLinkDown();
     in.radioChangeUnderway = m_radio.stationRadioChangeUnderway();
     in.stopLatched = m_stopLatched;
+    in.bandChangePending = m_radio.transmitDriveWaits() || m_radio.transmitHeldForUnkey();
     if (const MoxController* mox = m_radio.moxController()) {
         in.interlockRefusal = mox->interlockRefusal().text;
     }

@@ -2218,6 +2218,18 @@ nereus_add_test(tst_transmit_model_hl2_persistence)
 #   §8 PaTelemetryScaling::scaleFwdPowerWatts public lift parity
 nereus_add_test(tst_radio_model_drive_path)
 target_compile_definitions(tst_radio_model_drive_path PRIVATE NEREUS_BUILD_TESTS)
+# The power a key takes after a band change on the air or during a release.
+nereus_add_test(tst_tx_drive_after_band_change)
+target_compile_definitions(tst_tx_drive_after_band_change PRIVATE NEREUS_BUILD_TESTS)
+# A band edge passed on the air ends the key.
+nereus_add_test(tst_tx_band_edge_on_air)
+target_compile_definitions(tst_tx_band_edge_on_air PRIVATE NEREUS_BUILD_TESTS)
+# The transmit slice closed under a key.
+nereus_add_test(tst_tx_slice_closed_on_air)
+target_compile_definitions(tst_tx_slice_closed_on_air PRIVATE NEREUS_BUILD_TESTS)
+# Protocol 1 sends no drive above 61.44 MHz.
+nereus_add_test(tst_p1_no_drive_above_hf)
+target_compile_definitions(tst_p1_no_drive_above_hf PRIVATE NEREUS_BUILD_TESTS)
 
 # ── Phase 3M-1c F: MicProfileManager (load/save/delete/setActive) ────────────
 # Verifies the per-MAC mic-profile-bank API: F.1 class skeleton + load/save,

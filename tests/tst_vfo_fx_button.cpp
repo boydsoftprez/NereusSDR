@@ -14,6 +14,8 @@
 //   No string the operator sees says "VST" (A10 for these surfaces).
 //
 // Modification history (NereusSDR):
+//   2026-12-27 - FX does not cover the "NR off" note in RADE. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-19 - Created for the receive plugins plan (Tasks 8, 9). Brian
 //                 Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
 //   2026-12-20 - FX while a plugin is loading. Brian Sutton (W4KZO),
@@ -21,6 +23,7 @@
 // =================================================================
 #include <QtTest/QtTest>
 
+#include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPushButton>
@@ -63,6 +66,58 @@ private slots:
     void initTestCase()
     {
         AppSettings::instance().clear();
+    }
+
+    void theNoiseNoteInRadeHasItsOwnPlace()
+    {
+        RadioModel model;
+        model.addSlice();
+        SliceModel* slice = model.activeSlice();
+        QVERIFY(slice);
+        VfoWidget vfo;
+        vfo.setRadioModel(&model);
+        vfo.setSlice(slice);
+        vfo.setMode(DSPMode::USB);
+        vfo.showTab(VfoWidget::Tab::Dsp);
+        vfo.show();
+        QCoreApplication::processEvents();
+        QPushButton* fx = vfo.fxButtonForTest();
+        auto* note = vfo.findChild<QLabel*>(QStringLiteral("radeNoiseBypass"));
+        QVERIFY(fx && note);
+        QVERIFY(fx->isVisible());
+        QVERIFY(!note->isVisible());
+        const int without = vfo.height();
+        const QRect fxWithout(fx->mapTo(&vfo, QPoint()), fx->size());
+
+        vfo.setMode(DSPMode::RADE_U);
+        QCoreApplication::processEvents();
+        QVERIFY(note->isVisible());
+        const QWidget* const page = fx->parentWidget();
+        const auto overlaps = [note](const QWidget* w) {
+            return w->geometry().intersects(note->geometry());
+        };
+        QCOMPARE(note->parentWidget(), page);
+        QVERIFY(note->height() >= note->fontMetrics().height());
+        QVERIFY(page->rect().contains(note->geometry()));
+        QVERIFY(!overlaps(fx));
+        for (const QPushButton* b : page->findChildren<QPushButton*>()) {
+            if (b->isVisible()) {
+                QVERIFY2(!overlaps(b), qPrintable(b->text()));
+            }
+        }
+        const QString folder = qEnvironmentVariable("NEREUS_FX_CAPTURE_DIR");
+        if (!folder.isEmpty()) {
+            QVERIFY(vfo.grab().save(folder + QStringLiteral("/fx-rade.png")));
+        }
+
+        vfo.setMode(DSPMode::USB);
+        QCoreApplication::processEvents();
+        QVERIFY(!note->isVisible());
+        QCOMPARE(vfo.height(), without);
+        QCOMPARE(QRect(fx->mapTo(&vfo, QPoint()), fx->size()), fxWithout);
+        if (!folder.isEmpty()) {
+            QVERIFY(vfo.grab().save(folder + QStringLiteral("/fx-usb.png")));
+        }
     }
 
     void followsTheSlice()

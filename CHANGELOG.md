@@ -51,6 +51,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
   program, and we could not reproduce the freeze itself. **The rule for old
   presses** (PTT, foot switch, controllers, hot keys and VOX) has not been
   tried on a radio.
+- **The transmit antenna, band change and band edge fixes** at the end of
+  Transmit have not been tried on a radio. Use a dummy load the first time.
 - **The HF-Auto buttons** have not been tried on a real tuner. Watch the
   tuner's own front panel.
 - **WaveNode over USB** has not been tried on a real meter, and its watts have
@@ -168,7 +170,9 @@ the time of writing nobody had tried them on the equipment they are meant for:
   plugin you chose is missing from the list. A plugin that is too slow or
   misbehaves is bypassed and FX says why, and FX is bypassed during RADE. One that
   crashes NereusSDR while it starts is skipped the next time, until you
-  choose it again. Transmit waits while a plugin starts. A remote
+  choose it again. A search for plugins that gets stuck, as on a network folder
+  that does not answer, is given up on after a minute, and Rescan tries again.
+  Transmit waits while a plugin starts. A remote
   window's FX runs the Core's plugins: choose one, turn it on and off and
   move its controls from there. The plugin is installed on the computer
   running the Core, and its own window opens only there. The iPhone and iPad
@@ -329,6 +333,37 @@ the time of writing nobody had tried them on the equipment they are meant for:
   letting go of transmit could take seconds to reach the radio, and **Stop All
   TX** too, while the receive picture kept running. The radio and an amplifier
   stayed keyed until then. Both now go out ahead of received data.
+- **Fixed on every radio with more than one transmit antenna:** with slices on
+  different bands, the radio could transmit on another band's antenna. A new
+  slice kept the 20 m transmit antenna and saved it for its own band when you
+  gave it transmit. CW sent with the radio's own key used the antenna of the
+  band you tuned last. A change in **Antenna Control** reached only some of the
+  slices on that band, and the others could put the old antenna back. If your
+  bands use different transmit antennas, check that table once: a wrong one
+  saved by an earlier version is still there.
+- **Fixed:** when the receive antenna stayed as it was because another device
+  was listening on it, a slice changed to another band kept its old band's
+  transmit antenna too, transmitted on it and saved it for the new band.
+- **Fixed:** the transmit slice tuned, while transmitting, onto a band another
+  slice was already on kept transmitting on its old band's antenna.
+- **Fixed:** after you changed band while transmitting, the next transmission
+  went out with the old band's power, limit and PA gain until you tuned again.
+  The new band's are now set as soon as you let go.
+- **Fixed:** tuning past a band edge while transmitting kept you on the air
+  outside the band. So did XIT, a wider transmit filter or a mode change. The
+  transmission now ends before the change reaches the radio, with the same
+  message as a key pressed there. Extended transmit still passes the edges it
+  passed before, and tuning straight into another band keeps you on the air.
+  The second of RADE that is still sent after you let go ends the same way,
+  on another band too. With CW sent from the radio's own key, the key goes off
+  before the radio moves outside the band.
+- **Fixed:** closing the transmit slice while transmitting could move the radio
+  to the next slice's frequency before the transmitter was off.
+- **Fixed:** a tune that was refused, because no receiver was free for it,
+  still switched the antenna to the band you never reached.
+- **Fixed on Protocol 1 radios, Hermes Lite 2 included:** with extended
+  transmit on, a slice above 61.44 MHz, such as on 2 m, could key the radio.
+  Transmit there is now refused on every radio, with a message.
 
 ### Radio control
 
