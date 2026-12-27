@@ -118,9 +118,12 @@ final class RecordingSettingsModel {
         reason ?? client.unavailableReason(needs: RecordingsClient.onAirVersion)
     }
 
+    /// The rest of recording works on such a Core: only its levels do not.
+    static let olderCoreLevelsText = "This Core cannot change recording levels. Updating the Core may help."
+
     /// Why the recording levels cannot change now, or nil.
     var levelsReason: String? {
-        reason ?? client.unavailableReason(needs: RecordingsClient.levelsVersion)
+        reason ?? (client.unavailableReason(needs: RecordingsClient.levelsVersion) == nil ? nil : Self.olderCoreLevelsText)
     }
 
     /// The settings shown: the Core's, with any change on its way.

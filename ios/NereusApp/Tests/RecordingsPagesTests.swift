@@ -389,8 +389,8 @@ struct RecordingsPagesTests {
         #expect(model.reason == nil && model.onAirReason == RecordingsClient.updateReason)
         await model.setOnAir(.txEq, true)
         #expect(rig.sent.invokes.isEmpty)
-        // So do the recording levels, which show what this Core does: 0 dB.
-        #expect(model.levelsReason == RecordingsClient.updateReason && model.settings.receiveLevelDb == 0)
+        // So do the recording levels, in words of their own, showing what this Core does: 0 dB.
+        #expect(model.levelsReason == RecordingSettingsModel.olderCoreLevelsText && model.settings.receiveLevelDb == 0)
         await model.setReceiveLevel(-6)
         #expect(rig.sent.invokes.isEmpty)
     }
