@@ -3,6 +3,7 @@
 
 import Foundation
 import NereusLink
+import NereusModels
 @testable import NereusSDR
 import Testing
 
@@ -79,6 +80,9 @@ struct AboutAppTests {
         let notices = try LicenseNotice.load()
         #expect(notices.map(\.name) == ["Opus", "libdatachannel", "libjuice", "libsrtp", "usrsctp",
                                           "plog", "Mbed TLS", "libsodium", "spake2-ee"])
+        // The logbook's data is shown with them, and it reads the country file in the app.
+        #expect(try LicenseNotice.loadData().map(\.name) == ["Country file (cty.dat)", "Natural Earth (map outlines)"])
+        #expect(!CallsignCountry.bundled.isEmpty)
         let url = try #require(Bundle.main.url(forResource: "PhoneLicense", withExtension: "txt"))
         let licence = try String(contentsOf: url, encoding: .utf8)
         #expect(licence.contains("Additional permission under GNU GPL version 3 section 7"))

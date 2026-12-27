@@ -15,6 +15,8 @@
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-11-17: The switch that takes VOICE off the main screen, on by default.
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-22: Station logbook plan Task 32, the Logbook settings this phone keeps.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Combine
 import Foundation
@@ -466,6 +468,44 @@ final class PhoneSettings: ObservableObject {
     }
 
     static let voiceButtonShownKey = "voiceKeyer.buttonShown"
+
+    // MARK: The logbook
+
+    /// LOG on the radio screen, beside VOICE or in the button block sideways.
+    var logButtonShown: Bool {
+        get { bool(Self.logButtonShownKey, default: true) }
+        set { setBool(newValue, for: Self.logButtonShownKey) }
+    }
+
+    /// The entry sheet stays open after a contact is logged, for the next one.
+    var logStaysOpen: Bool {
+        get { bool(Self.logStaysOpenKey, default: true) }
+        set { setBool(newValue, for: Self.logStaysOpenKey) }
+    }
+
+    /// Contacts are logged from the grid square this phone is in, not the station's.
+    var logFromHere: Bool {
+        get { bool(Self.logFromHereKey, default: false) }
+        set { setBool(newValue, for: Self.logFromHereKey) }
+    }
+
+    /// Parks and summits near this phone are offered for a contact.
+    var logSuggestNearby: Bool {
+        get { bool(Self.logSuggestNearbyKey, default: false) }
+        set { setBool(newValue, for: Self.logSuggestNearbyKey) }
+    }
+
+    /// The Log panel in the iPad's column.
+    var logPanelShown: Bool {
+        get { bool(Self.logPanelShownKey, default: true) }
+        set { setBool(newValue, for: Self.logPanelShownKey) }
+    }
+
+    static let logButtonShownKey = "logbook.logButtonShown"
+    static let logStaysOpenKey = "logbook.logStaysOpen"
+    static let logFromHereKey = "logbook.logFromHere"
+    static let logSuggestNearbyKey = "logbook.logSuggestNearby"
+    static let logPanelShownKey = "logbook.logPanelShown"
 
     // MARK: The iPad's pans
 

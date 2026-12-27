@@ -74,9 +74,23 @@
 //                                    loads :/cty.dat once.
 //                                    AI tooling: Anthropic Claude
 //                                    Code.
+//   2026-12-22  J.J. Boyd / KG4VCF  Station logbook: colors by what the
+//                                    station log needs (setNeeds,
+//                                    colorFor, modeGroupAt), with one
+//                                    for a country not confirmed.
+//                                    AI-assisted via Anthropic Claude
+//                                    Code.
+//   2026-12-23  J.J. Boyd / KG4VCF  The country table is the one the
+//                                    logbook has, read without the window
+//                                    waiting for it, and the countries of
+//                                    logged contacts are worked out on
+//                                    another thread. AI-assisted via
+//                                    Anthropic Claude Code.
 
 #include "DxccColorProvider.h"
 #include "AdifParser.h"
+#include "LogCategories.h"
+#include "core/logbook/ContactFields.h"
 
 #include <QFileInfo>
 #include <QMetaObject>
@@ -173,7 +187,26 @@ bool DxccColorProvider::ensureCtyDatLoaded()
         return true;
     }
     initCtyDatResource();
-    return loadCtyDat();
+    m_ctyParser = ContactFields::countryTable();
+    return m_ctyParser.isLoaded();
+}
+
+void DxccColorProvider::loadCtyDatSoon()
+{
+    if (m_ctySoon || m_ctyParser.isLoaded()) { return; }
+    m_ctySoon = true;
+    // The destructor waits for this thread, and drops what it has queued here.
+    QMetaObject::invokeMethod(m_parser, [this] {
+        ContactFields::countryTable();
+        QMetaObject::invokeMethod(this, [this] {
+            m_ctySoon = false;
+            if (!ensureCtyDatLoaded()) {
+                qCWarning(lcSpots) << "DXCC country table (:/cty.dat) did not load;"
+                                   << "spots have no country or bearing";
+            }
+            emit colorsChanged();
+        }, Qt::QueuedConnection);
+    }, Qt::QueuedConnection);
 }
 
 // From AetherSDR src/core/DxccColorProvider.cpp:79-85 [@0cd4559]
@@ -208,14 +241,50 @@ void DxccColorProvider::setAutoReload(bool on, const QString& path)
     }
 }
 
+void DxccColorProvider::setEnabled(bool on)
+{
+    if (m_enabled == on) { return; }
+    m_enabled = on;
+    emit colorsChanged();
+}
+
+// NereusSDR addition: a station at sea or in the air is in no country.
+QString DxccColorProvider::prefixOf(const QString& callsign) const
+{
+    return ContactFields::isAtSeaOrInTheAir(callsign) ? QString() : m_ctyParser.resolvePrimaryPrefix(callsign);
+}
+
+std::optional<GeoPosition> DxccColorProvider::positionForCallsign(const QString& callsign) const
+{
+    if (ContactFields::isAtSeaOrInTheAir(callsign)) { return std::nullopt; }
+    return (m_ctySoon ? ContactFields::countryTable() : m_ctyParser).positionForCallsign(callsign);
+}
+
+void DxccColorProvider::resolveLocal(QVector<QsoRecord>& records, DxccWorkedStatus& into)
+{
+    for (auto& record : records) {
+        record.dxccPrefix = ContactFields::isAtSeaOrInTheAir(record.callsign)
+            ? QString() : ContactFields::countryTable().resolvePrimaryPrefix(record.callsign);
+    }
+    into.append(records);
+}
+
+void DxccColorProvider::appendLocalContacts(const DxccWorkedStatus& worked)
+{
+    m_workedStatus.append(worked);
+    emit importFinished(qsoCount(), entityCount());
+    emit colorsChanged();
+}
+
 // From AetherSDR src/core/DxccColorProvider.cpp:109-117 [@0cd4559]
 void DxccColorProvider::onParseFinished(QVector<QsoRecord> records)
 {
     // Resolve DXCC prefix for every record (runs on GUI thread after queued signal)
     for (auto& r : records)
-        r.dxccPrefix = m_ctyParser.resolvePrimaryPrefix(r.callsign);
+        r.dxccPrefix = prefixOf(r.callsign);
 
     m_workedStatus.load(records);
+    emit colorsChanged();
     emit importFinished(m_workedStatus.totalQsos(), m_workedStatus.entityCount());
 }
 
@@ -320,7 +389,7 @@ DxccStatus DxccColorProvider::statusForSpot(const QString& callsign,
                                             double freqMhz,
                                             const QString& mode) const
 {
-    const QString prefix = m_ctyParser.resolvePrimaryPrefix(callsign);
+    const QString prefix = prefixOf(callsign);
     if (prefix.isEmpty()) return DxccStatus::Unknown;
 
     const QString band = freqToBand(freqMhz);
@@ -337,6 +406,11 @@ QColor DxccColorProvider::colorForSpot(const QString& callsign,
                                        double freqMhz,
                                        const QString& mode) const
 {
+    // NereusSDR addition: the station log, where it has said.
+    if (!m_needs.isEmpty()) {
+        const auto need = m_needs.constFind(SpotRanking::keyOf(callsign, freqMhz, mode));
+        if (need != m_needs.cend()) { return colorFor(*need); }
+    }
     switch (statusForSpot(callsign, freqMhz, mode)) {
         case DxccStatus::NewDxcc:  return colorNewDxcc;
         case DxccStatus::NewBand:  return colorNewBand;
@@ -345,5 +419,28 @@ QColor DxccColorProvider::colorForSpot(const QString& callsign,
         default:                   return {};  // Unknown - use default spot colour
     }
 }
+
+// ---- NereusSDR additions: colors by the station log ----
+
+void DxccColorProvider::setNeeds(const QHash<QString, SpotNeed>& needs)
+{
+    if (needs == m_needs) { return; }
+    m_needs = needs;
+    if (m_enabled) { emit colorsChanged(); }
+}
+
+QColor DxccColorProvider::colorFor(SpotNeed need) const
+{
+    switch (need) {
+        case SpotNeed::NewCountry:   return colorNewDxcc;
+        case SpotNeed::NewOnBand:    return colorNewBand;
+        case SpotNeed::NewForMode:   return colorNewMode;
+        case SpotNeed::NotConfirmed: return colorNotConfirmed;
+        case SpotNeed::Worked:       break;
+    }
+    return colorWorked;
+}
+
+QString DxccColorProvider::modeGroupAt(double mhz) { return inferModeFromFreq(mhz); }
 
 } // namespace NereusSDR

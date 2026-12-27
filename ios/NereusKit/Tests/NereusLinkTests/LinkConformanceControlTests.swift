@@ -143,7 +143,9 @@ import Testing
         // The WaveNode meter adds waveNode.meter, and the HF-Auto buttons
         // hfAuto.control. The AMP button adds setOutputAmp.
         // Receive plugins phase 2 adds the five rxPlugins.* verbs.
-        #expect(commands.count == 257)
+        // The station log adds logbook.exchange.v2. Its version 1 and the
+        // Wavelog settings were always taken and are listed since then.
+        #expect(commands.count == 260)
         #expect(Set(commands.compactMap { $0["verb"] as? String }).count == commands.count)
         let expected: [(verb: String, capability: String, version: Int, names: [String], kinds: [String])] = [
             ("diversity.setAutoNull", "diversityControlVersion", 2,
@@ -198,6 +200,7 @@ import Testing
             ("usbBcd.adapter", "usbBcdVersion", 1, ["request"], ["utf8"]),
             ("waveNode.meter", "waveNodeUsbVersion", 1, ["request"], ["utf8"]),
             ("hfAuto.control", "hfAutoControlVersion", 1, ["request"], ["utf8"]),
+            ("logbook.exchange.v2", "logbookVersion", 2, ["batch"], ["utf8"]),
             ("notifyStationSpotClick", "stationTciVersion", 3,
              ["sliceId", "spotIndex", "call", "hz"], ["i64", "i64", "utf8", "f64"]),
             ("startPaGainCalibration", "paGainCalibrationVersion", 1, ["bands"], ["utf8"]),

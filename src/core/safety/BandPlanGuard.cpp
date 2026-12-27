@@ -15,6 +15,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27: nothing above 61.44 MHz, 2 m included, is transmitted on,
+//                extended transmit or not (checkBandEdges). J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-27: checkBandEdges, moved out of checkMoxAllowed unchanged.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-09-27: Completed the 24 country HF range tables from Thetis
 //                v2.10.3.15 @3759d096 with AI assistance via OpenAI Codex.
 //   2026-09-28: Addendum G-42 item 4: each band plan refusal says what is
@@ -125,6 +130,7 @@ mw0lge@grange-lane.co.uk
 //  setup.designer.cs:8084-8108 [v2.10.3.13].)
 
 #include "core/safety/BandPlanGuard.h"
+#include "models/SliceModel.h"
 #include <array>
 #include <limits>
 
@@ -958,6 +964,26 @@ BandPlanGuard::checkMoxAllowed(Region region, std::int64_t freqHz,
         return {false, QStringLiteral("Transmit would be on %1 while another slice you have open is on %2, and Setup "
                                       "is set to prevent transmitting on a different band.")
                            .arg(bandWords(txBand), bandWords(rxBand))};
+    }
+
+    return checkBandEdges(region, freqHz, mode, txBand, extended, filterLowHz, filterHighHz,
+                          ignoreFilter);
+}
+
+BandPlanGuard::MoxCheckResult
+BandPlanGuard::checkBandEdges(Region region, std::int64_t freqHz, DSPMode mode, Band txBand,
+                              bool extended, int filterLowHz, int filterHighHz,
+                              bool ignoreFilter) const noexcept
+{
+    // No radio transmits above its own 61.44 MHz (Thetis's max_freq), so
+    // extended transmit does not open that either. The carrier decides, not
+    // the slice's band: XIT takes a slice on 2 m past the ends of the band.
+    // NereusSDR differs from Thetis here on purpose: there `extended` skips
+    // IsOKToTX, whose HF rows leave 2 m out, and only the 100 dB PA gain
+    // keeps the drive down. On the HL2 that same 100 is full output
+    // (TransmitModel::computeAudioVolume).
+    if (static_cast<double>(freqHz) > SliceModel::kMaxReceiveFrequencyHz) {
+        return {false, QStringLiteral("This radio does not transmit above 61.44 MHz.")};
     }
 
     // Addendum G-42 item 4: each refusal below says what is wrong, after

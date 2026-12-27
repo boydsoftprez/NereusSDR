@@ -419,6 +419,7 @@ void AboutDialog::buildUI()
                        "DeepFilterNet, libspecbleach, Steinberg's audio plugin SDK, "
                        "libdatachannel, libjuice, "
                        "usrsctp, libsrtp, plog, nlohmann json, OpenSSL and zlib. "
+                       "The logbook keeps its contacts with SQLite, and its flags are from flag-icons. "
                        "Countries are found with cty.dat by Jim Reisert, AD1C. "
                        "Their licenses and notices ship with NereusSDR in its licenses folder."),
         this);

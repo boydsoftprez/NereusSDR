@@ -46,12 +46,15 @@
 
 #include <QAbstractTableModel>
 #include <QVector>
+#include <QPointer>
 
 #include <functional>
 
 #include "core/DxSpot.h"
 
 namespace NereusSDR {
+
+class DxccColorProvider;
 
 // From AetherSDR src/gui/DxClusterDialog.h:33-58 [@0cd4559]
 class SpotTableModel : public QAbstractTableModel {
@@ -69,6 +72,7 @@ public:
     QVariant data(const QModelIndex& index, int role) const override;
     QVariant headerData(int section, Qt::Orientation orientation, int role) const override;
 
+    void setColorProvider(DxccColorProvider* provider);
     void addSpot(const DxSpot& spot);
     void addSpots(const QVector<DxSpot>& spots);
     void clear();
@@ -92,6 +96,7 @@ private:
     QVector<DxSpot> m_spots;
     int m_maxSpots{500};
     BearingResolver m_bearingResolver;
+    QPointer<DxccColorProvider> m_colors;
 };
 
 } // namespace NereusSDR

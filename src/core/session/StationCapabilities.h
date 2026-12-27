@@ -1061,6 +1061,13 @@ struct StationCapabilities {
     int nnrLoadWarningVersion = 0;
     /// Paired peers may inspect and configure the Core's USB band adapter.
     int usbBcdVersion = 0;
+    /// 2 means the Core has one station log for every device: it mirrors the
+    /// log's state as the read-only `logbook` object and takes
+    /// logbook.exchange.v2. Sent after rxPluginsVersion and before
+    /// coreBuildInfo, only to a paired device at minor 11 whose hello declared
+    /// `logbook` 2. 0 (absent): the log is shared through logbook.exchange.v1,
+    /// which only adds contacts.
+    int logbookVersion = 0;
     /// Band stack plan Task 4: 1 means the Core mirrors its band stack document
     /// as the read-only `bandStack` object and takes the bandStack.* verbs. Sent
     /// after nnrLoadWarningVersion and before coreBuildInfo, only to a peer at
@@ -1083,7 +1090,7 @@ struct StationCapabilities {
     int zeroBeatVersion = 0;
     /// Receive plugins phase 2: 1 means the Core sends the `rxPlugins`
     /// object (its plugins and each slice's) and takes the rxPlugins.*
-    /// verbs. Sent last, right before coreBuildInfo, only to a peer at
+    /// verbs. Sent right before logbookVersion and coreBuildInfo, only to a peer at
     /// minor 11 whose hello declared `rxPlugins` 1, on a Core that
     /// runs its own radio. 0 (absent): FX is disabled in a remote window.
     int rxPluginsVersion = 0;

@@ -146,8 +146,10 @@
 #include "core/daemon/StationControlCommands.h"
 #include "core/daemon/StationControlSocket.h"
 #include "core/platform/ThreadPlacement.h"
+#include "core/qrz/QrzLookupService.h"
 #include "core/session/LinkVersion.h"
 #include "core/station/StationHandover.h"
+#include "photo/SmallPhoto.h"
 #ifdef NEREUS_BUILD_TESTS
 #include <QDir>
 #include "models/RadioModel.h"
@@ -379,6 +381,8 @@ int main(int argc, char* argv[])
     // registered here rather than moved or centralised.
     qRegisterMetaType<NereusSDR::RadioConnectionError>();
     qRegisterMetaType<NereusSDR::AudioDeviceConfig>();
+
+    NereusSDR::QrzLookupService::setPhotoMaker(NereusSDR::smallPhoto);
 
     QCommandLineParser parser;
     parser.setApplicationDescription(QStringLiteral("NereusSDR headless daemon"));

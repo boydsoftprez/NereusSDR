@@ -36,6 +36,7 @@
 //                                    AI-assisted via Anthropic Claude Code.
 
 #include "SpotTableModel.h"
+#include "core/DxccColorProvider.h"
 
 #include "core/GreatCircle.h"
 #include "models/SpotBeamTurner.h"
@@ -81,6 +82,20 @@ QString SpotTableModel::extractMode(const QString& comment)
     return {};
 }
 
+void SpotTableModel::setColorProvider(DxccColorProvider* provider)
+{
+    if (m_colors == provider) { return; }
+    if (m_colors) { disconnect(m_colors, &DxccColorProvider::colorsChanged, this, nullptr); }
+    m_colors = provider;
+    const auto repaint = [this] {
+        if (!m_spots.isEmpty()) {
+            emit dataChanged(index(0, ColDxCall), index(rowCount() - 1, ColDxCall), {Qt::ForegroundRole});
+        }
+    };
+    if (provider) { connect(provider, &DxccColorProvider::colorsChanged, this, repaint); }
+    repaint();
+}
+
 // From AetherSDR src/gui/DxClusterDialog.cpp:90-126 [@0cd4559]
 QVariant SpotTableModel::data(const QModelIndex& index, int role) const
 {
@@ -121,8 +136,13 @@ QVariant SpotTableModel::data(const QModelIndex& index, int role) const
         }
     }
     if (role == Qt::ForegroundRole) {
-        if (index.column() == ColDxCall)
+        if (index.column() == ColDxCall) {
+            if (m_colors && m_colors->isEnabled()) {
+                const QColor color = m_colors->colorForSpot(spot.dxCall, spot.freqMhz, extractMode(spot.comment));
+                if (color.isValid()) { return color; }
+            }
             return QColor(0x00, 0xb4, 0xd8);  // accent
+        }
         if (index.column() == ColFreq)
             return QColor(0xe0, 0xd0, 0x60);  // yellow-ish
     }

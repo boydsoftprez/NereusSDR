@@ -20,6 +20,30 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - A tune that was refused and put back moves no antenna.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-27 - The transmit slice closed under a key: nothing of the next
+//                 one is sent before receive (txBoundSlice). J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-27 - Tuning, XIT, the filter or the mode carrying the signal past
+//                 a band edge on the air ends the key before the change is
+//                 sent (holdTransmitInsideRange). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-27 - A band changed to on the air or while a key is released gets
+//                 its own drive at the unkey, and no key goes out on the old
+//                 band's (transmitDriveWaits). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-27 - A keyed transmit slice tuned onto the band the station is
+//                 already on moves to that band's transmit antenna.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-27 - A slice that changes band while the receive antenna is kept
+//                 for another device takes the new band's transmit antenna.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-27 - The transmit antenna is always the transmit slice's band's:
+//                 a new slice takes it once it is on its band, a receive
+//                 message carries it, and an Antenna Control edit reaches
+//                 every slice on the band. J.J. Boyd (KG4VCF), AI-assisted
+//                 via Anthropic Claude Code.
 //   2026-12-27 - No receive plugin loads while CW keys the radio with MOX off
 //                 or a release is under way, and the transmit hold after a
 //                 load lasts until this thread has caught up. J.J. Boyd
@@ -2285,6 +2309,11 @@ mw0lge@grange-lane.co.uk
 #include <utility>
 #include "core/SampleRateCatalog.h"
 #include "core/LogCategories.h"
+#include "core/logbook/LogbookService.h"
+#include "core/logbook/SpotSender.h"
+#include "core/wavelog/WavelogSync.h"
+#include "models/logbook/ContactInProgress.h"
+#include "models/logbook/LocalLogbookAccess.h"
 #include "core/NoiseFloorTracker.h"
 #include "core/ModelPaths.h"
 #include "core/SkuUiProfile.h"
@@ -2620,6 +2649,12 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     , m_audioEngine(new AudioEngine(this))
     , m_wdspEngine(new WdspEngine(this))
 {
+    m_ownLogbook = std::make_unique<LocalLogbookAccess>([this]() -> WavelogUploads* {
+        auto* const sync = findChild<WavelogSync*>();
+        return sync ? sync->uploads() : nullptr;
+    });
+    m_contact = std::make_unique<ContactInProgress>();
+    m_contact->setLogbook(m_ownLogbook.get());
     m_role = role;
     m_audioEngine->setRxDiagnosticContext([this](int id) -> QString {
         const RxChannel* ch = m_wdspEngine->rxChannel(id);
@@ -3089,6 +3124,8 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     // VFO band. Connect once here because m_alexController outlives each
     // connection; the helper no-ops when m_connection is null. Closes
     // issue #98's protocol-layer gap.
+    connect(&m_alexController, &AlexController::txAntennaEdited,
+            this, &RadioModel::followTxAntennaRow);
     connect(&m_alexController, &AlexController::antennaChanged, this,
             [this](Band b) {
         // The transmit slice's TX label follows its band's row, active or
@@ -3136,7 +3173,12 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
                 applyAlexAntennaForBand(m_lastBand);
                 return;
             }
-            if (b != m_lastBand) { return; }
+            if (b != m_lastBand) {
+                // The transmit slice may be on another band than the one last
+                // tuned; its transmit antenna goes in the receive message.
+                refreshReceiveTxAntenna();
+                return;
+            }
             m_keptRxAntennaBand.reset();
             applyAlexAntennaForBand(b);
         }
@@ -3146,7 +3188,9 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
         // Issue #257: pass the SkuUiProfile so the RX-only label slot
         // (EXT1 / BYPS / XVTR depending on SKU) wins over the ANT* default
         // when rxOnlyAnt(band) != 0.
-        if (m_activeSlice) {
+        // Only on that band: a slice writes its labels into its own band's
+        // row, so another band's antenna would be stored there.
+        if (m_activeSlice && bandFromFrequency(m_activeSlice->frequency()) == b) {
             const SkuUiProfile sku = skuUiProfileFor(m_hardwareProfile.model);
             m_activeSlice->refreshAntennasFromAlex(m_alexController, b, &sku);
         }
@@ -3502,6 +3546,7 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     //udRX2StepAttData.Enabled = true; //[2.10.3.6]MW0LGE att_fixes  [console.cs:29648]
     // Display.TXAttenuatorOffset = 0; //[2.10.3.6]MW0LGE att_fixes  [console.cs:29659]
     m_moxController = new MoxController(this);
+    m_moxController->setBandDriveSettle([this] { settleTransmitDrive(); });
     // Source commits only after admission, before the hardware-on fanout.
     connect(m_moxController, &MoxController::txAboutToBegin, this, [this]() {
         const auto& keyer = m_moxController->currentKeyer();
@@ -3631,6 +3676,40 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
             }
         });
     }
+
+    // A band changed on the air: its drive was held for the unkey
+    // (applyTransmitBand). RF is down now.
+    // From Thetis console.cs:29144, 29976-29979, 31681 [v2.10.3.15]
+    // (HdwMOXChanged to receive, with _mox already false, updateVFOFreqs,
+    // txtVFOAFreq_LostFocus):
+    //   updateVFOFreqs(tx);
+    //   txtVFOAFreq_LostFocus(this, EventArgs.Empty);
+    //   SetTXBand(b1, b != b1);
+    connect(this, &RadioModel::transmittingChanged, this, [this](bool on) {
+        if (on || m_role != Role::Local) {
+            return;
+        }
+        const bool held = std::exchange(m_transmitHeldForUnkey, false);
+        if (!held && !transmitDriveIsOldBands()) {
+            return;
+        }
+        if (held && txBoundSlice()) {
+            // What holdTransmitInsideRange kept from the transmitter.
+            pushTxFrequencyFromTxSlice();
+            pushTxModeAndBandpass();
+        }
+        if (txBoundSlice()) { refreshTransmitTuneBand(); }
+        if (m_cwKeyerController) { m_cwKeyerController->reevaluate(); }
+    });
+    // Before the filter goes to the TX channel (wireTransmitProcessingChain).
+    connect(&m_transmitModel, &TransmitModel::filterChanged, this,
+            [this](int, int) { holdTransmitInsideRange(); });
+    // And the radio's own keyer stays off through the release, until then.
+    connect(m_moxController, &MoxController::stateChanged, this, [this](MoxState) {
+        if (m_cwKeyerController && transmitDriveWaits()) {
+            m_cwKeyerController->reevaluate();
+        }
+    });
 
     connect(m_moxController, &MoxController::stateChanged, this,
             [this](MoxState) { refreshAutoAgcAcquisition(); });
@@ -3789,6 +3868,7 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
             m_twoToneController->setSliceModel(txBoundSlice());
         }
         applyTxAntennaFromBoundSlice();
+        refreshReceiveTxAntenna();
         if (m_moxController) {
             if (SliceModel* const bound = txBoundSlice()) {
                 m_moxController->onModeChanged(txChannelModeFor(bound));
@@ -6140,6 +6220,24 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     wireCwSoftPaddle();
 }
 
+LogbookService* RadioModel::logbookService() const { return m_logbookService.data(); }
+void RadioModel::setLogbookService(LogbookService* service)
+{
+    m_logbookService = service;
+    m_ownLogbook->setService(service);
+    // The DX cluster is the one of the program that runs the radio.
+    if (service && m_role == Role::Local) {
+        if (!m_spotSender) { m_spotSender = new SpotSender(m_spotSourceHost.get(), this); }
+        service->setSpotSender(m_spotSender);
+    }
+}
+LogbookAccess* RadioModel::logbook() const { return m_logbook ? m_logbook.data() : m_ownLogbook.get(); }
+void RadioModel::setLogbook(LogbookAccess* logbook)
+{
+    m_logbook = logbook;
+    m_contact->setLogbook(this->logbook());
+}
+
 RadioModel::~RadioModel()
 {
     // PA gain calibration: a run still going unkeys and puts the radio back
@@ -7814,11 +7912,8 @@ void RadioModel::enableStationRotor()
     // callsign places it with the one cty.dat table the spots use.
     // Rotor control plan Task 4a: the Core loads that table here, once, from
     // its own resources; nereusd has no window to load it (the window's
-    // start calls the same ensureCtyDatLoaded, which then parses nothing).
-    if (m_dxccColorProvider && !m_dxccColorProvider->ensureCtyDatLoaded()) {
-        qCWarning(lcSpots) << "DXCC country table (:/cty.dat) did not load;"
-                           << "the Core cannot place callsigns for the rotor or spot bearings";
-    }
+    // start asks for the same one). Nothing here waits for it.
+    if (m_dxccColorProvider) { m_dxccColorProvider->loadCtyDatSoon(); }
     m_stationRotor = new StationRotorController(this);
     {
         QPointer<DxccColorProvider> dxcc(m_dxccColorProvider.get());
@@ -9567,6 +9662,68 @@ void RadioModel::applyPowerHeldForNextBand()
     applyTransmitBand(band, /*initializing=*/true);
 }
 
+bool RadioModel::transmitDriveIsOldBands() const
+{
+    return m_txBandKnown && txBoundSlice() != nullptr && m_txBand != transmitSliceBand();
+}
+
+bool RadioModel::transmitDriveWaits() const
+{
+    return m_role == Role::Local && isTransmitting() && m_moxController != nullptr
+        && !m_moxController->isMox() && !transmitHeldForUnkey() && transmitDriveIsOldBands();
+}
+
+void RadioModel::holdTransmitInsideRange()
+{
+    // From Thetis console.cs:31788-31822 [v2.10.3.15] (txtVFOAFreq_LostFocus):
+    //   if (_mox && !chkVFOSplit.Checked && !full_duplex && !chkVFOBTX.Checked)
+    //       if (!CheckValidTXFreq(current_region, tx_freq, radio.GetDSPTX(0).CurrentDSPMode, chkTUN.Checked))
+    //           chkMOX.Checked = false;
+    //           return;
+    // Thetis checks as it tunes; here XIT, the filter and the mode are checked
+    // too. From one allowed band to another the key stays on, as there. A key
+    // already being released is left alone, as `_mox` leaves it there.
+    if (m_role != Role::Local || m_moxController == nullptr || txBoundSlice() == nullptr
+        || !isTransmitting() || !m_moxController->isMox() || m_transmitHeldForUnkey) {
+        return;
+    }
+    const safety::BandPlanGuard::MoxCheckResult check =
+        bandPlanCheckForTxSlice(/*ignoreFilter=*/m_isTuning, /*onAir=*/true);
+    if (check.ok) {
+        return;
+    }
+    m_transmitHeldForUnkey = true;
+    const QPointer<RadioModel> self(this);
+    // No end-of-over tail: the transmitter goes off now.
+    const bool refusedTail = std::exchange(m_refuseEndOfOverTail, true);
+    const auto allowTail = qScopeGuard([self, refusedTail] {
+        if (self) { self->m_refuseEndOfOverTail = refusedTail; }
+    });
+    if (m_isTuning) {
+        setTune(false);
+    } else if (m_twoToneController
+               && (m_twoToneController->isActive()
+                   || m_twoToneController->isActivationInFlight())) {
+        m_twoToneController->setActive(false);
+    } else {
+        m_moxController->setMox(false);
+    }
+    if (self && m_moxController) {
+        m_moxController->reportDropped(check);
+    }
+}
+
+void RadioModel::settleTransmitDrive()
+{
+    if (!transmitDriveWaits()) {
+        return;
+    }
+    refreshTransmitTuneBand();
+    if (m_cwKeyerController) {
+        m_cwKeyerController->reevaluate();
+    }
+}
+
 Band RadioModel::transmitSliceBand() const
 {
     const SliceModel* const txSlice = txBoundSlice();
@@ -10217,6 +10374,7 @@ void RadioModel::wireTransmitProcessingChain()
             this, [this](int audioLow, int audioHigh) {
         const SliceModel* const txSlice = txBoundSlice();
         DSPMode mode = txSlice ? txSlice->dspMode() : DSPMode::USB;
+        if (transmitHeldForUnkey()) { return; }   // sent at the unkey
         emit txFilterRequest(audioLow, audioHigh, mode);
     });
     // Step 2: txFilterRequest (main thread sender) → requestFilterChange
@@ -18928,6 +19086,11 @@ int RadioModel::addSliceImpl(int requestedId, const QString& initialPanId,
     // made (createRadeChannel null), or its start waits for admission
     // (restoreReceiveState's offline seam). Without it that slice would
     // play its sideband.
+    // A new mode turns the TX filter over, and may put it past a band edge.
+    // First, before anything sends the mode to the transmitter.
+    connect(slice, &SliceModel::dspModeChanged, this, [this, slice] {
+        if (slice == txBoundSlice()) { holdTransmitInsideRange(); }
+    });
     connect(slice, &SliceModel::dspModeChanged, this,
             [this](DSPMode) { publishRadeModeSlices(); });
     // Receive leveler: a new mode or filter is a new passband, so the
@@ -19065,6 +19228,15 @@ int RadioModel::addSliceImpl(int requestedId, const QString& initialPanId,
             NewSliceDefaults::apply(*slice, hasSeed ? seedFrom : nullptr, useBand);
             if (!currentAdded()) { return -1; }
         }
+    }
+
+    // On its band now. The labels above were taken before a new slice left
+    // the constructor's frequency, and a slice handed transmit writes its
+    // transmit label into its band's row (applyTxAntennaFromBoundSlice). Not
+    // wired yet, as above.
+    if (m_role == Role::Local) {
+        refreshSliceAntennasFromAlex(slice);
+        if (!currentAdded()) { return -1; }
     }
 
     // ── Roll back a slice the allocator refused ─────────────────────────
@@ -19460,6 +19632,12 @@ int RadioModel::addSliceImpl(int requestedId, const QString& initialPanId,
     // is still a no-op here.
     connect(slice, &SliceModel::frequencyChanged, this, [this, slice]() {
         if (slice == txBoundSlice()) {
+            // Before anything of the new frequency goes to the transmitter.
+            holdTransmitInsideRange();
+            // The radio's keyer goes off ahead of the new frequency.
+            if (transmitDriveWaits() && m_cwKeyerController) {
+                m_cwKeyerController->reevaluate();
+            }
             pushTxFrequencyFromTxSlice();
             // R-R3-49 (parity Task 2): the transmit band's tune power.
             // Slice control plan Task 11 fix: the band holds while the
@@ -19471,8 +19649,8 @@ int RadioModel::addSliceImpl(int requestedId, const QString& initialPanId,
             // From Thetis console.cs:6512-6513 [v2.10.3.15]
             //     //[2.10.3.6]MW0LGE no band change on TX fix
             //     if (MOX) return;
-            // Nothing re-evaluates on the unkey; the next retune carries
-            // the band, as in Thetis. A move of the binding is not gated:
+            // The unkey carries the band, as in Thetis (transmittingChanged
+            // in the constructor). A move of the binding is not gated:
             // the arbiter unkeys before it moves transmit (ruling 8.10).
             if (!isTransmitting()) {
                 refreshTransmitTuneBand();
@@ -19517,10 +19695,16 @@ int RadioModel::addSliceImpl(int requestedId, const QString& initialPanId,
         }
     });
     connect(slice, &SliceModel::xitEnabledChanged, this, [this, slice]() {
-        if (slice == txBoundSlice()) { pushTxFrequencyFromTxSlice(); }
+        if (slice == txBoundSlice()) {
+            holdTransmitInsideRange();
+            pushTxFrequencyFromTxSlice();
+        }
     });
     connect(slice, &SliceModel::xitHzChanged, this, [this, slice]() {
-        if (slice == txBoundSlice()) { pushTxFrequencyFromTxSlice(); }
+        if (slice == txBoundSlice()) {
+            holdTransmitInsideRange();
+            pushTxFrequencyFromTxSlice();
+        }
     });
 
     // 3M-1b H.1: only the TX-bound slice owns the global VOX mode gate.
@@ -27639,7 +27823,9 @@ void RadioModel::connectMicCodecSignals()
 // ---------------------------------------------------------------------------
 SliceModel* RadioModel::txBoundSlice() const
 {
-    if (!m_txSliceArbiter) {
+    // None while the last one, closed under a key, is still on its way off
+    // the air: a new slice may already have its id.
+    if (!m_txSliceArbiter || m_txSliceArbiter->isBindPending()) {
         return nullptr;
     }
     return sliceById(m_txSliceArbiter->txBoundSliceId());
@@ -27734,6 +27920,18 @@ void RadioModel::installBandPlanMoxCheck()
         // Slice control plan Task 7: a Core with no slice has nothing to
         // transmit on; every key is refused, the radio's own PTT included,
         // before any other check.
+        const auto stillBeingSet = [] {
+            safety::BandPlanGuard::MoxCheckResult refused{
+                false,
+                QStringLiteral("The radio is still being set for this band. Try again.")};
+            refused.refusalCode = TxRefusals::kNotReady;
+            return refused;
+        };
+        // The transmit slice was closed under the last key, and the next one
+        // is bound once that ends.
+        if (m_txSliceArbiter && m_txSliceArbiter->isBindPending()) {
+            return stillBeingSet();
+        }
         if (!hasTransmitSlice()) {
             safety::BandPlanGuard::MoxCheckResult refused{
                 false, TxRefusals::noTransmitSlice().text};
@@ -27747,6 +27945,12 @@ void RadioModel::installBandPlanMoxCheck()
             bandPlanCheckForTxSlice(/*ignoreFilter=*/m_isTuning);
         if (!bandPlanResult.ok) {
             return bandPlanResult;
+        }
+
+        // The last key ended at a band edge, and the frequency, filter and
+        // mode set since are not sent until its release is over.
+        if (transmitHeldForUnkey() && !m_moxController->isMox()) {
+            return stillBeingSet();
         }
 
         // R-R3-36: PC-microphone keying waits for a ready microphone.
@@ -27778,7 +27982,8 @@ void RadioModel::installBandPlanMoxCheck()
 // is Thetis's bIgnoreFilter (TUNE); CW checks the carrier alone whatever it
 // is (BandPlanGuard::isValidTxPassband).
 // ---------------------------------------------------------------------------
-safety::BandPlanGuard::MoxCheckResult RadioModel::bandPlanCheckForTxSlice(bool ignoreFilter) const
+safety::BandPlanGuard::MoxCheckResult RadioModel::bandPlanCheckForTxSlice(bool ignoreFilter,
+                                                                          bool onAir) const
 {
     bool regionOk = false;
     const int regionInt = AppSettings::instance()
@@ -27825,6 +28030,10 @@ safety::BandPlanGuard::MoxCheckResult RadioModel::bandPlanCheckForTxSlice(bool i
     // transmit path yet (UnbuiltFeature::Transverters), so
     // tx_xvtr_index > -1 has no counterpart to pass.
     const bool extended = extendedTransmitSetting();
+    if (onAir) {
+        return m_bandPlan.checkBandEdges(region, freqHz, mode, txBand, extended, filterLow,
+                                         filterHigh, ignoreFilter);
+    }
     // The filter edges below are skipped for TUNE (bIgnoreFilter):
     //MW0LGE_21d filter outside band, ignore option  [original inline comment from console.cs:6784]
     // From Thetis console.cs:29451-29465 [v2.10.3.15]
@@ -28443,6 +28652,9 @@ double RadioModel::composedShiftHz(const SliceModel* slice,
 
 void RadioModel::pushTxFrequencyFromTxSlice()
 {
+    if (transmitHeldForUnkey()) {
+        return;   // sent at the unkey
+    }
     if (!m_connection) {
         // Same consequence as the no-bound-slice case below: the transmit
         // frequency is never published and the radio keeps 0 Hz. Logged
@@ -28572,19 +28784,22 @@ void RadioModel::crossBandForSlice(SliceModel* slice, Band newBand)
     // its receive routing goes out when the radio returns to receive
     // (onMoxHardwareFlipped), as the antennaChanged handler does while keyed.
     const bool keyed = m_alexRoutingTx;
-    const bool txSliceCrossed = keyed && slice == txBoundSlice();
-    if (txSliceCrossed) {
-        m_alexRoutingTxBand = newBand;
-        applyAlexAntennaForBand(newBand, /*isTx=*/true);
-    }
+    followKeyedTransmitSlice(slice, newBand);
     const Band applied = m_keptRxAntennaBand.value_or(oldBand);
     if (receiveAntennaDiffers(applied, newBand)) {
         const QList<QByteArray> listeners = devicesListeningThroughRelay(slice);
         if (!listeners.isEmpty()) {
             m_keptRxAntennaBand = applied;
-            // The slice's labels are left as they are: they name the antenna
-            // on the relay, and writing them would store the kept antenna
+            // The slice's receive label is left as it is: it names the antenna
+            // on the relay, and writing it would store the kept antenna
             // as the new band's own (rxAntennaChanged -> AlexController).
+            // Only the receive antenna is kept. The transmit label is the new
+            // band's: key-down writes it into that band's row
+            // (applyTxAntennaFromBoundSlice) and transmits on it.
+            slice->setTxAntenna(QStringLiteral("ANT%1").arg(m_alexController.txAnt(newBand)));
+            // The receive antenna is as it was; the transmit slice's new band
+            // may have another transmit antenna.
+            refreshReceiveTxAntenna();
             emit receiveAntennaKept(slice->sliceIndex(), receiveAntennaLabel(applied),
                                     listeners);
             return;
@@ -28617,12 +28832,25 @@ void RadioModel::crossBandForSlice(SliceModel* slice, Band newBand)
     }
 }
 
+void RadioModel::followKeyedTransmitSlice(const SliceModel* slice, Band band)
+{
+    // One held for the unkey does not move the relays with RF through them.
+    if (m_alexRoutingTx && !transmitHeldForUnkey() && slice == txBoundSlice()) {
+        m_alexRoutingTxBand = band;
+        applyAlexAntennaForBand(band, /*isTx=*/true);
+    }
+}
+
 // A slice tuned onto the band the station is already on changes band
 // without a crossing (crossBandForSlice runs only when the station's band
 // changes), so its labels still name its old band's row; as the transmit
 // slice it would write that TX label into this band's row at key-down.
 void RadioModel::refreshSliceLabelsOnStationBand(SliceModel* slice, Band band)
 {
+    // Keyed, the transmit slice's tune moves the relays to its new band's
+    // transmit antenna, as at a crossing (crossBandForSlice).
+    followKeyedTransmitSlice(slice, band);
+    refreshReceiveTxAntenna();
     // While the receive antenna is kept, the receive label names the relay's
     // antenna and writing it would store the kept antenna as this band's
     // (crossBandForSlice), so only the transmit label follows the row.
@@ -28713,8 +28941,8 @@ void RadioModel::wireBandTrackingForTest(SliceModel* slice)
     // The frequency handler's band test, for a model with no connection
     // (wireSliceSignals runs only once a radio connects).
     connect(slice, &SliceModel::frequencyChanged, this,
-            [this, slice, sliceBand = bandFromFrequency(slice->frequency())](double freq) mutable {
-        const Band newBand = bandFromFrequency(freq);
+            [this, slice, sliceBand = bandFromFrequency(slice->frequency())]() mutable {
+        const Band newBand = bandFromFrequency(slice->frequency());
         const Band oldSliceBand = std::exchange(sliceBand, newBand);
         if (newBand != m_lastBand) {
             crossBandForSlice(slice, newBand);
@@ -28778,7 +29006,10 @@ void RadioModel::wireSliceSignals(SliceModel* slice)
         // frequency into the oldBand slot — corrupting the stored value
         // for that band. Letting the coalesced scheduleSettingsSave() flush
         // keeps the CURRENT band's slot up to date without either bug.
-        Band newBand = bandFromFrequency(freq);
+        // Where the slice is, not `freq`: a tune no receiver was free for has
+        // been put back by the time this runs (addSliceImpl), and the relays
+        // must not follow it to a band the slice never reached.
+        const Band newBand = bandFromFrequency(slice->frequency());
         const Band oldSliceBand = std::exchange(sliceBand, newBand);
         if (newBand != m_lastBand) {
             qCDebug(lcConnection) << "T10: band crossing" << bandLabel(m_lastBand)
@@ -29824,6 +30055,9 @@ void RadioModel::loadSliceState(SliceModel* slice)
 //
 void RadioModel::pushTxModeAndBandpass()
 {
+    if (transmitHeldForUnkey()) {
+        return;   // sent at the unkey
+    }
     SliceModel* const slice = txBoundSlice();
     if (!slice) {
         return;
@@ -30280,8 +30514,32 @@ void RadioModel::applyTxAntennaFromBoundSlice()
     }
 
     // AlexController remains the single safety gate for blocked ANT2/ANT3.
+    const QScopedValueRollback<bool> own(m_txAntennaRowFromSlice, true);
     m_alexController.setTxAnt(
         bandFromFrequency(slice->frequency()), antNum);
+}
+
+void RadioModel::followTxAntennaRow(Band band)
+{
+    if (m_role != Role::Local || m_txAntennaRowFromSlice) {
+        return;
+    }
+    const QList<SliceModel*> slices = m_slices;
+    for (SliceModel* slice : slices) {
+        if (slice != nullptr && bandFromFrequency(slice->frequency()) == band) {
+            slice->setTxAntenna(QStringLiteral("ANT%1").arg(m_alexController.txAnt(band)));
+        }
+    }
+}
+
+void RadioModel::refreshReceiveTxAntenna()
+{
+    // Keyed, the relays hold the transmit routing; the receive routing goes
+    // out when the radio returns to receive (onMoxHardwareFlipped).
+    if (!m_alexRoutingTx
+        && m_alexController.txAnt(transmitSliceBand()) != m_receiveTxAntSent) {
+        applyAlexAntennaForBand(m_lastBand);
+    }
 }
 
 // Apply AlexController state to the wire. Called from three triggers:
@@ -30306,6 +30564,13 @@ void RadioModel::applyAlexAntennaForBand(Band band, bool isTx)
 
     const BoardCapabilities& caps = boardCapabilities();
 
+    // The receive message carries the transmit antenna too, and break-in CW
+    // transmits on it with no key-down message of its own, so it is the
+    // transmit slice's. With one slice that is `band`. Thetis has one
+    // transmit VFO and reads TxAnt at the band it is given (Alex.cs:310-413).
+    const Band txBand = isTx ? band : transmitSliceBand();
+    if (!isTx) { m_receiveTxAntSent = m_alexController.txAnt(txBand); }
+
     AntennaRouting r;
     r.tx = isTx;  // Carried through for P2 MOX-aware wire reapply (3M-1 will consult).
 
@@ -30321,7 +30586,7 @@ void RadioModel::applyAlexAntennaForBand(Band band, bool isTx)
         if (auto* p1 = qobject_cast<P1RadioConnection*>(m_connection)) {
             const Band rxBand = isTx ? band : m_keptRxAntennaBand.value_or(band);
             const AlexController::IoBoardAerials a =
-                m_alexController.hl2IoBoardAerials(band, rxBand, isTx);
+                m_alexController.hl2IoBoardAerials(txBand, rxBand, isTx);
             QMetaObject::invokeMethod(p1, [p1, a]() { p1->setIoBoardAerials(a.mode, a.ports); });
         }
     }
@@ -30339,7 +30604,7 @@ void RadioModel::applyAlexAntennaForBand(Band band, bool isTx)
         return;
     }
 
-    const int txAnt = m_alexController.txAnt(band);  // 1..3
+    const int txAnt = m_alexController.txAnt(txBand);  // 1..3
 
     int  rxOnlyAnt;
     int  trxAnt;
@@ -35671,8 +35936,7 @@ void RadioModel::setTune(bool on)
         // the TXBand setter loaded (TunePWR = tunePower_by_band[(int)value]; //MW0LGE_22b),
         // and gbb = GainByBand(TXBand, new_pwr). TXBand holds through a
         // retune while keyed (//[2.10.3.6]MW0LGE no band change on TX fix)
-        // until the next band change, so a TUNE after that unkey drives
-        // the held band.
+        // until the unkey, so a TUNE after that drives the new band.
         const Band currentBand = driveTxBand();
 
         // tunePower retained as a local for the SwrProtectionController
@@ -35811,7 +36075,7 @@ void RadioModel::setTune(bool on)
         // actually bound to. Reading the active slice here would put the
         // tune carrier on whichever slice the operator was looking at.
         SliceModel* const tuneSlice = txBoundSlice();
-        if (tuneSlice && m_connection) {
+        if (tuneSlice && m_connection && !transmitHeldForUnkey()) {
             // Dial plus XIT, not the raw dial: Thetis applies the TUNE offset
             // to tx_freq, which already carries XIT
             // (console.cs:31782-31783 then 31845-31860 [v2.10.3.15]).
@@ -37059,7 +37323,9 @@ void RadioModel::completeTuneOff()
     // the offset so the carrier returns to dial freq.
     // Same TX-bound source as the setTune arm above — the carrier returns to
     // the transmitter's own dial, not to whichever slice is on screen.
-    if (SliceModel* const tuneSlice = txBoundSlice(); tuneSlice && m_connection) {
+    // Held for the unkey, it is sent then (transmittingChanged).
+    if (SliceModel* const tuneSlice = txBoundSlice();
+        tuneSlice && m_connection && !transmitHeldForUnkey()) {
         // Same source as the setTune arm above: dial plus XIT, matching the
         // tx_freq that Thetis drops the TUNE offset from on unkey.
         const quint64 dialHz = txFrequencyForSlice(tuneSlice);

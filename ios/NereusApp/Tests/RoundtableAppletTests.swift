@@ -12,6 +12,8 @@
 // AI-assisted via Anthropic Claude Code.
 // 2026-11-16: Recording plan Task 19, the optional Recordings panel is not
 //   among the places Roundtable moves to. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-23: Station logbook plan Task 34, nor is the Log panel.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Foundation
 import NereusBand
@@ -83,8 +85,8 @@ struct RoundtableAppletTests {
         #expect(AppletOrder.order(roundtableAt: 4) == [.sMeter, .bandStack, .rx, .tx, .roundtable])
         #expect(AppletOrder.order(roundtableAt: -4) == [.roundtable, .sMeter, .bandStack, .rx, .tx])
         #expect(AppletOrder.order(roundtableAt: 9) == [.sMeter, .bandStack, .rx, .tx, .roundtable])
-        // Every applet but the optional Recordings panel, which Roundtable's position does not count.
-        #expect(AppletOrder.lastPosition == AppletKind.allCases.count - 2)
+        // Every applet but the optional Recordings and Log panels, which Roundtable's position does not count.
+        #expect(AppletOrder.lastPosition == AppletKind.allCases.count - 3)
     }
 
     @Test("the applet's place is saved on the device and read back clamped")

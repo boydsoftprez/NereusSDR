@@ -935,6 +935,8 @@ struct PhoneNavigation {
     var openPage: (SetupTree.Page) -> Void = { _ in }
     /// Opens Tools > Recordings on the Tools tab.
     var openRecordings: () -> Void = {}
+    /// Opens Tools > Logbook, or a page of it over its list.
+    var openLogbook: (ToolsTab.Page?) -> Void = { _ in }
 }
 
 /// This phone's own Display rows on the Core's version 29 pages (spec

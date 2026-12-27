@@ -239,7 +239,7 @@ struct RadioView: View {
             Button("Remove Core", role: .destructive) { flow.confirmRemove() }
             Button("Cancel", role: .cancel) { flow.cancelRemove() }
         } message: {
-            Text(ConnectionFlow.removeConfirmationText)
+            Text(ConnectionFlow.removeConfirmation(waiting: flow.waitingToSend))
         }
     }
 }

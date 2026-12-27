@@ -741,6 +741,7 @@ private slots:
     void allKindsListsEveryEnumeratorInOrder();
     void mirroredClassesAreTheSchemaAllowlist();
     void verbTableMatchesTheRouting();
+    void verbsTheStationServerHandlesAreListed();
     void verbCapabilitiesAreAdvertised();
     void everyListedVerbIsRoutedAndNoOtherIs();
     void mediaOperationsMatchBothEnds();
@@ -1146,6 +1147,37 @@ void TstLinkSurfaceManifest::verbTableMatchesTheRouting()
     QVERIFY2(dspAssets == listedUnder(QStringLiteral("dspAssets.")),
              qPrintable(joined(dspAssets) + QStringLiteral(" vs ")
                         + joined(listedUnder(QStringLiteral("dspAssets.")))));
+}
+
+void TstLinkSurfaceManifest::verbsTheStationServerHandlesAreListed()
+{
+    // StationServer answers some verbs itself, before or in place of the
+    // dispatcher. Each one it names has to be on the surface, and each one on
+    // the surface has to be named by one of the two.
+    const QString server = readSource(QStringLiteral("src/core/session/StationServer.cpp"));
+    QVERIFY(!server.isEmpty());
+    const QSet<QString> handled =
+        matches(server, QStringLiteral(R"re(\b(?:commandVerb|verb)\s*==\s*"([^"]+)")re"));
+    // An independent transmit watch is a described but unpublished extension
+    // (section 21 of the link document), so its two verbs are in no table.
+    const QSet<QString> unpublished{QStringLiteral("tx.watchRelay"), QStringLiteral("tx.watchTicket")};
+    QVERIFY(handled.contains(unpublished));
+
+    QSet<QString> listed;
+    for (const QJsonValue& v : captured().value(QStringLiteral("commands")).toArray()) {
+        const QString verb = v.toObject().value(QStringLiteral("verb")).toString();
+        QVERIFY2(!listed.contains(verb), qPrintable(QStringLiteral("listed twice: ") + verb));
+        listed.insert(verb);
+    }
+    const QSet<QString> missing = handled - listed - unpublished;
+    QVERIFY2(missing.isEmpty(), qPrintable(QStringLiteral("handled but not on the surface: ") + joined(missing)));
+
+    QSet<QString> dispatched;
+    for (const CommandVerbSpec& spec : SessionCommandDispatcher::verbSpecs()) {
+        dispatched.insert(QString::fromUtf8(spec.verb));
+    }
+    const QSet<QString> unhandled = listed - dispatched - handled;
+    QVERIFY2(unhandled.isEmpty(), qPrintable(QStringLiteral("on the surface but not handled: ") + joined(unhandled)));
 }
 
 void TstLinkSurfaceManifest::verbCapabilitiesAreAdvertised()

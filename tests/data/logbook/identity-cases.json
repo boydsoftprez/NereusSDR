@@ -1,0 +1,55 @@
+{
+  "namespace": "7a0c3a0e-6f0b-5d1c-9b1e-4e6572657573",
+  "cases": [
+    {
+      "why": "a plain contact",
+      "adif": "<CALL:5>W1QRA <QSO_DATE:8>20210109 <TIME_ON:6>140320 <FREQ:8>3.790000 <BAND:3>80m <MODE:3>SSB <SUBMODE:3>LSB <RST_SENT:2>59 <RST_RCVD:2>59 <GRIDSQUARE:6>FN42AM <MY_GRIDSQUARE:6>EM85AA <NAME:4>Alma <QTH:10>Sampletown <COUNTRY:13>United States <COMMENT:18>Invented contact 1 <TX_PWR:3>100 <STATE:2>MA <LOTW_QSL_RCVD:1>Y <EOR>",
+      "uid": "94a080ed-4175-5d95-b8f3-38f3ed80e7fd"
+    },
+    {
+      "why": "no frequency",
+      "adif": "<CALL:6>UR5QSP <QSO_DATE:8>20210612 <TIME_ON:6>003601 <BAND:3>15m <MODE:3>FT8 <RST_SENT:3>-10 <RST_RCVD:3>-10 <GRIDSQUARE:6>KO50FR <MY_GRIDSQUARE:6>EM85AA <NAME:9>さくら <QTH:9>見本町 <COUNTRY:7>Ukraine <EOR>",
+      "uid": "cd8f6a57-697b-51f5-abc2-018f1b45c111"
+    },
+    {
+      "why": "Cyrillic name",
+      "adif": "<CALL:5>W9QSJ <QSO_DATE:8>20210223 <TIME_ON:6>170925 <FREQ:8>7.185000 <BAND:3>40m <MODE:3>SSB <SUBMODE:3>LSB <RST_SENT:2>59 <RST_RCVD:2>59 <GRIDSQUARE:6>EN52FR <MY_GRIDSQUARE:6>EM85AA <NAME:10>Мария <QTH:16>Примерск <COUNTRY:13>United States <STATE:2>IL <EOR>",
+      "uid": "25335759-899c-5b28-a61f-c87ba8437dad"
+    },
+    {
+      "why": "Arabic name",
+      "adif": "<CALL:6>SP5QSB <QSO_DATE:8>20220114 <TIME_ON:6>152913 <FREQ:8>7.012000 <BAND:3>40m <MODE:2>CW <RST_SENT:3>599 <RST_RCVD:3>599 <GRIDSQUARE:6>KO02FR <MY_GRIDSQUARE:6>EM85AA <NAME:6>نور <QTH:25>مدينة تجريبية <COUNTRY:6>Poland <CONTEST_ID:9>CQ-WW-SSB <SRX:2>14 <STX:2>41 <EOR>",
+      "uid": "c57c4d82-a07d-5327-82ab-a3f4c2929782"
+    },
+    {
+      "why": "Japanese name",
+      "adif": "<CALL:6>IT9QSL <QSO_DATE:8>20231026 <TIME_ON:6>120849 <FREQ:8>7.074000 <BAND:3>40m <MODE:4>MFSK <SUBMODE:3>FT4 <RST_SENT:3>-07 <RST_RCVD:3>-07 <GRIDSQUARE:6>JM68FR <MY_GRIDSQUARE:6>EM85AA <NAME:9>さくら <QTH:9>見本町 <COUNTRY:6>Sicily <EOR>",
+      "uid": "50a10bd3-8bdc-5774-99ff-b07fad0b9b90"
+    },
+    {
+      "why": "unknown fields, one of them empty",
+      "adif": "<CALL:5>W6QUV <QSO_DATE:8>20210205 <TIME_ON:6>155459 <FREQ:9>21.074000 <BAND:3>15m <MODE:4>MFSK <SUBMODE:3>FT4 <RST_SENT:3>-07 <RST_RCVD:3>-07 <GRIDSQUARE:6>DM04DP <MY_GRIDSQUARE:6>EM85AA <SOTA_REF:10>W4C/TT-903 <NAME:3>Dov <QTH:15>Placeholder Bay <COUNTRY:13>United States <STATE:2>CA <APP_INVENTEDLOG_SHELF:11>row 3 <top> <APP_INVENTEDLOG_EMPTY:0> <EOR>",
+      "uid": "05d8276c-c7d7-54e9-9b5e-2cdb1fd06706"
+    },
+    {
+      "why": "twin A",
+      "adif": "<CALL:6>ZL2QRI <QSO_DATE:8>20231228 <TIME_ON:6>162920 <FREQ:9>14.225000 <BAND:3>20m <MODE:3>SSB <SUBMODE:3>USB <RST_SENT:2>59 <RST_RCVD:2>59 <GRIDSQUARE:6>RE78AM <MY_GRIDSQUARE:6>EM85AA <NAME:4>Alma <QTH:10>Sampletown <COUNTRY:11>New Zealand <TX_PWR:3>100 <LOTW_QSL_RCVD:1>Y <COMMENT:15>Invented twin A <EOR>",
+      "uid": "942ce030-93e0-5d95-8c91-67dbc1d22b45"
+    },
+    {
+      "why": "twin B",
+      "adif": "<CALL:6>ZL2QRI <QSO_DATE:8>20231228 <TIME_ON:6>162920 <FREQ:9>14.225000 <BAND:3>20m <MODE:3>SSB <SUBMODE:3>USB <RST_SENT:2>59 <RST_RCVD:2>59 <GRIDSQUARE:6>RE78AM <MY_GRIDSQUARE:6>EM85AA <NAME:4>Alma <QTH:10>Sampletown <COUNTRY:11>New Zealand <TX_PWR:3>100 <LOTW_QSL_RCVD:1>Y <COMMENT:15>Invented twin B <EOR>",
+      "uid": "7b5bfa6d-6680-57fd-8670-78d785336e6c"
+    },
+    {
+      "why": "lower case tags and no space before the end",
+      "adif": "<call:6>K1QRAA<qso_date:8>20240229<time_on:4>2359<eor>",
+      "uid": "2d390103-940f-58fb-8a7f-0f633bc4bffd"
+    },
+    {
+      "why": "line breaks inside a comment",
+      "adif": "<CALL:5>G4QSZ <QSO_DATE:8>20250101 <TIME_ON:6>000000 <COMMENT:23>first line\r\nsecond line <EOR>",
+      "uid": "bc2f8d3a-2cf6-594a-afb6-19071a104109"
+    }
+  ]
+}

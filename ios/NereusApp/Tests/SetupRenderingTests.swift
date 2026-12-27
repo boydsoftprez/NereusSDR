@@ -32,13 +32,13 @@ struct SetupRenderingTests {
     func tree() {
         let categories = SetupTree.categories
         #expect(categories.map(\.title) == ["Devices", "General", "Audio", "Display", "Transmit", "CAT & Network",
-                                            "Diagnostics", "Digital Spectrum Recorder", "Recording settings",
+                                            "Diagnostics", "Digital Spectrum Recorder", "Logbook", "Recording settings",
                                             "About this app"])
-        #expect(categories.map(\.tag) == [.core, .both, .both, .both, .both, .both, .both, .core, .core, .thisPhone])
+        #expect(categories.map(\.tag) == [.core, .both, .both, .both, .both, .both, .both, .core, .both, .core, .thisPhone])
         #expect(categories.map(\.summary) == ["Paired phones and computers \u{00B7} Add a device",
                                               "Navigation \u{00B7} Battery and sessions \u{00B7} Band Stack", "On this phone",
                                               "On this phone", "PTT buttons", "Rotor \u{00B7} Data use", "Logs",
-                                              "Rewind the pan \u{00B7} Disk and size",
+                                              "Rewind the pan \u{00B7} Disk and size", "The LOG button \u{00B7} QRZ and Wavelog",
                                               "The Record button, file type and names", "Build · Credits · Licenses"])
         // Nothing the phone leaves off (spec section 5.2 item 7), and no page the Core would describe.
         let titles = categories.flatMap { $0.pages.map(\.title) }

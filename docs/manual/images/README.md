@@ -241,3 +241,23 @@ Capture the selected release build and record a complete connected state for:
 The simulator fixtures above have no physical station attached. Fault,
 keying and calibration captures require a separate station session with
 the operator present.
+
+## Station logbook captures
+
+`logbook-*.png` show an invented log and come from the desktop preview scenes
+and the iPhone and iPad simulator tests, on 23 December 2026. Most are reduced
+copies, not preserved originals.
+
+| File | Scene |
+| --- | --- |
+| `logbook-operate.png` | `look-logbook-operate` |
+| `logbook-import.png` | `look-logbook-log-import` |
+| `logbook-backups.png` | `look-logbook-backups-log-gone-filled` |
+| `logbook-services.png` | `look-dialog-setup-logbook-overview--tall` |
+| `logbook-wavelog.png` | `look-dialog-setup-logbook-wavelog--tall` |
+| `logbook-question.png` | `look-logbook-question-both-changed` |
+| `logbook-send-spot.png` | `look-logbook-send-spot--ready` |
+| `logbook-parks.png` | `look-logbook-parks` |
+| `logbook-iphone-entry.png` | iPhone `entry-worked` |
+| `logbook-iphone-offer.png` | iPhone `phone-up-offer` |
+| `logbook-ipad.png` | iPad `side-contacts` |

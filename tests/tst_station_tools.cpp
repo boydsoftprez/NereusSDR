@@ -88,7 +88,9 @@ private slots:
         // 2026-11-16: 15 with the Voice Keyer and Recordings tools (recording
         // plan Tasks 17 and 18), listed on every Core and offered only where
         // the Core runs the recordings service; these inputs run none.
-        QCOMPARE(tools.size(), 15);
+        // 16 with the logbook, which every Core offers.
+        QCOMPARE(tools.size(), 16);
+        QCOMPARE(tools.value(QStringLiteral("logbook")), true);
         for (const char* recordingTool : {"voiceKeyer", "recordings"}) {
             QVERIFY2(tools.contains(QString::fromLatin1(recordingTool)), recordingTool);
             QVERIFY2(!tools.value(QString::fromLatin1(recordingTool)), recordingTool);

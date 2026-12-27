@@ -78,9 +78,11 @@ signals:
     // should be preserved and the caller may schedule a later retry.
     void openFailed(QString path);
 
-private:
+public:
+    // Local SQLite records use the same band and mode normalization as ADIF files.
     static QVector<QsoRecord> parse(const QByteArray& data);
     static QString normaliseMode(const QString& mode, const QString& submode);
+private:
     static QString freqToBand(double mhz);
 };
 

@@ -335,6 +335,8 @@
 #include <vector>
 
 #include "core/ModelPaths.h"
+#include "core/logbook/LogbookService.h"
+#include "core/session/LogbookFacade.h"
 #include "core/AppSettings.h"
 #include "core/LogCategories.h"
 #include "core/ConnectionState.h"
@@ -401,7 +403,7 @@ const QStringList kSetupKeys{
     QStringLiteral("unkeyWalkMs"),
     QStringLiteral("stationRadios"),   QStringLiteral("deferOwnConnection"),
     QStringLiteral("coreListener"),    QStringLiteral("coreInterfaces"),
-    QStringLiteral("mediaController"),
+    QStringLiteral("mediaController"), QStringLiteral("logbook"),
 };
 
 // NEREUS_LINK_CONNECTABLE (see the file comment).
@@ -508,6 +510,8 @@ struct Station {
     std::unique_ptr<StepAttenuatorController> stepAtt;
     std::unique_ptr<ConnectableRadioModel> harness;
     std::unique_ptr<P2CodecOrionMkII> diversityCodec;
+    // stationSetup.logbook: the Core's station log. It outlives the server.
+    std::unique_ptr<LogbookService> logbook;
     std::unique_ptr<RadioModel> ownModel;
     RadioModel* model = nullptr;
     // otherConnections: the far ends of connections still connecting,
@@ -736,9 +740,29 @@ QString buildStation(const QJsonObject& setup, Station* station, quint16 major)
     const QString securityDir = token == QStringLiteral("active")
                                     ? NereusSDR::Test::seedUpgradedCoreToken(station->dir.path())
                                     : NereusSDR::Test::seedCoreIdentity(station->dir.path());
+    if (setup.value(QStringLiteral("logbook")).toBool(false)) {
+        // An empty log, open before the client arrives. Its `logbook` object is
+        // then complete in the snapshot and changes only as the script says.
+        station->logbook = std::make_unique<LogbookService>(
+            LogbookPlaces::beside(station->settings->filePath()),
+            [] { return QDateTime::currentDateTime(); });
+        station->model->setLogbookService(station->logbook.get());
+    }
     station->server = std::make_unique<StationServer>(station->model, *station->settings,
                                                       securityDir, nullptr,
                                                       QList<quint16>{major});
+    if (station->logbook
+        && !QTest::qWaitFor([station]() {
+               const QJsonObject backup =
+                   station->logbook->document().value(QStringLiteral("backup")).toObject();
+               const QJsonObject shown = QJsonDocument::fromJson(
+                   station->server->logbookFacade()->json().toUtf8()).object();
+               return backup.contains(QStringLiteral("last"))
+                   && !shown.value(QStringLiteral("backup")).toObject()
+                           .value(QStringLiteral("last")).toString().isEmpty();
+           }, 10000)) {
+        return QStringLiteral("the station log did not open");
+    }
     if (setup.value(QStringLiteral("media")).toBool(false)) {
         station->server->setMediaEnabled(true);
     }

@@ -18,6 +18,8 @@
 // 2026-12-25: the app declares anfTuning 1, apfShape 1,
 //   wattMeterCorrection 1, powerLimits 1, pulsedTune 1, outputPins 1 and
 //   paGainCalibration 1. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-22: the app declares logbook 2 (the station logbook).
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 /// The `features` object of the app's `hello` (link document section 6.1):
 /// what the Core must know about this app before it sends capabilities.
@@ -310,6 +312,11 @@
 /// The Core then sends `rxPluginsVersion` and the `rxPlugins` object, and
 /// takes the `rxPlugins.*` verbs from this app; a Core that sends none
 /// leaves FX greyed with the update note.
+/// `logbook` 2: the app keeps a copy of the Core's station log and sends its
+/// own changes. The Core then sends `logbookVersion` 2 and the `logbook`
+/// object, and answers `logbook.exchange.v2`; with a Core that sends none
+/// contacts are saved on the phone and wait, with "This Core needs an
+/// update for the logbook.".
 ///
 /// The PA readings need no declaration: the Core sends its telemetry to
 /// every peer at `stationTelemetryVersion` 4 or later.
@@ -332,5 +339,5 @@ public enum LinkFeatures {
                                             "roundtable": 2, "remoteCw": 2, "cwSettings": 1, "nnrLoadWarning": 1,
                                             "bandStack": 1, "recordings": 1,
                                             "anfTuning": 1, "apfShape": 1, "wattMeterCorrection": 1,
-                                            "powerLimits": 1, "pulsedTune": 1, "outputPins": 1, "paGainCalibration": 1, "rxPlugins": 1]
+                                            "powerLimits": 1, "pulsedTune": 1, "outputPins": 1, "paGainCalibration": 1, "rxPlugins": 1, "logbook": 2]
 }

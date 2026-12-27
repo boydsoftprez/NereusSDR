@@ -12,6 +12,16 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - A change on the air that passes a band edge ends the key
+//                 first (holdTransmitInsideRange). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-27 - transmitDriveWaits: a band changed to on the air or during
+//                 the release is not keyed on the old band's drive.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-27 - followTxAntennaRow and refreshReceiveTxAntenna: every slice
+//                 on a band, and the receive message, take the transmit
+//                 antenna from the band's row. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-27 - connectToRadioForOperator and operatorConnectFailed: a
 //                Connect the operator pressed says when no radio answers.
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -51,6 +61,9 @@
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - anfTuningUnavailableReason: whether the Core a window is on
 //                has the automatic notch settings (issue 785).
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-22 - Holds the station logbook's service for its radio, and the
+//                access that every window uses the log through.
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-24 - txChannelChanged: each TX channel a connect builds, and its
 //                removal on disconnect. J.J. Boyd (KG4VCF), AI-assisted via
@@ -1335,6 +1348,11 @@ class DsrRecorder;
 class DsrReplay;
 class RecordingsFacade;
 class RecordingsAccess;
+class LocalLogbookAccess;
+class ContactInProgress;
+class LogbookAccess;
+class LogbookService;
+class SpotSender;
 class StationCatModel;
 class CatControl;
 class SliceOwnership;
@@ -2345,6 +2363,12 @@ public:
     // switchRadio) is the operator's and counts as their disconnect: it
     // restarts the window or the Core run, so a new radio starts unlocked.
     bool isRadioLinkDown() const { return m_radioLinkDown; }
+    /// Between the end of one key and receive: the drive is still that key's
+    /// band's, and the transmit slice is on another band.
+    bool transmitDriveWaits() const;
+    /// A change on the air passed a band edge and ended the key: the
+    /// frequency, filter, mode and relays wait for receive.
+    bool transmitHeldForUnkey() const { return m_transmitHeldForUnkey && isTransmitting(); }
     static QString radioLinkDownReason();
     // TX-parity-linkdown (fix wave): the link-down lock transmitButtonsLocked,
     // transmitLockCoversMox and transmitLockReasonAlongside use: a lost
@@ -3331,7 +3355,10 @@ public:
     /// transmit slice's carrier (region, extended, US 60 m, prevent TX on
     /// a different band and the band edges), shared by the MOX pre-check
     /// and the CW keyer gate. `ignoreFilter` is Thetis's bIgnoreFilter.
-    safety::BandPlanGuard::MoxCheckResult bandPlanCheckForTxSlice(bool ignoreFilter) const;
+    /// `onAir` asks for a key already on: the band edges alone, and never the
+    /// check for transmit on a different band.
+    safety::BandPlanGuard::MoxCheckResult bandPlanCheckForTxSlice(bool ignoreFilter,
+                                                                  bool onAir = false) const;
     /// CW transmit: the keyer's connection wiring (key status in, the wire
     /// state out) for a test that injects a connection.
     void wireCwKeyerConnectionForTest() { wireCwKeyerConnection(); }
@@ -4025,6 +4052,18 @@ public:
     // creating MeterPoller (see MainWindow.cpp construction block).
     class MeterPoller* meterPoller() const { return m_meterPoller; }
     void setMeterPoller(class MeterPoller* p) { m_meterPoller = p; }
+
+    // The station log, shared by every radio of this program. Null in a remote
+    // window, whose log is on its Core.
+    LogbookService* logbookService() const;
+    void setLogbookService(LogbookService* service);
+    // The station log as the windows use it. Never null. It is this program's
+    // own unless setLogbook gave another, which a remote window does with its
+    // copy of the Core's.
+    LogbookAccess* logbook() const;
+    void setLogbook(LogbookAccess* logbook); // Not owned.
+    // The contact being entered, the same in every panel and window. Never null.
+    ContactInProgress* contactInProgress() const { return m_contact.get(); }
     // Task 3.2: ContainerManager view hook so MultimeterPage can broadcast
     // unit-mode changes to all live MeterItems via forEachMeterItem().
     // Non-owning; MainWindow calls setContainerManager() after creating
@@ -7872,6 +7911,15 @@ private:
     // The transmit slice's band, else m_lastBand: the band refreshTransmitTuneBand
     // hands the TUNE path and applyTransmitBand.
     Band transmitSliceBand() const;
+    bool transmitDriveIsOldBands() const;
+    // While transmitting: a new frequency, XIT, filter or mode is checked
+    // before any of it is sent. One past a band edge ends the key and is
+    // held back until the unkey.
+    void holdTransmitInsideRange();
+    bool m_transmitHeldForUnkey{false};
+    // The new band's drive now, for a key asked for during a release
+    // (MoxController::setBandDriveSettle).
+    void settleTransmitDrive();
     // Port of Thetis's TXBand setter (console.cs:17511-17545 [v2.10.3.15]):
     // on a transmit band change, saves PWR into the old band's slot and
     // loads the new band's stored power into PWR. `initializing` is the
@@ -7938,6 +7986,17 @@ private:
     // per-band Alex state. Called at every authority boundary (slice edit,
     // TX handoff, and immediately before MOX routing).
     void applyTxAntennaFromBoundSlice();
+    /// The band's transmit antenna changed in Antenna Control, or was loaded:
+    /// every slice on the band names it, so none later writes its old one
+    /// back when it is handed transmit. Not for a row the transmit slice
+    /// wrote itself: the other slices' own transmit picks stay theirs.
+    void followTxAntennaRow(Band band);
+    /// The keyed transmit slice was tuned to `band`: its transmit antenna
+    /// goes on the relays at once. Nothing for any other slice, or unkeyed.
+    void followKeyedTransmitSlice(const SliceModel* slice, Band band);
+    /// Send the receive routing again if the transmit slice's transmit
+    /// antenna is not the one the last receive message carried.
+    void refreshReceiveTxAntenna();
     /// Name the slice's RX and TX antennas from Setup's per-band antenna
     /// table for the band its frequency is in. The table is the only store
     /// of a band's antennas; a slice keeps no copy of its own.
@@ -9674,6 +9733,10 @@ private:
     /// relay keeps while another device listens through it; empty when the
     /// relay follows m_lastBand as always.
     std::optional<Band> m_keptRxAntennaBand;
+    /// applyTxAntennaFromBoundSlice is writing the band's transmit row.
+    bool m_txAntennaRowFromSlice{false};
+    /// The transmit antenna the last receive message carried; 0 for none yet.
+    int m_receiveTxAntSent{0};
     bool m_bandTrackingForTest{false};
 
     // Settings save coalescing: a save is wanted (m_settingsSaveScheduled),
@@ -9925,6 +9988,11 @@ private:
     QMap<int, NoiseFloorTracker*> m_streamNoiseFloors;
     // Task 3.1 view hook — non-owning, set by MainWindow.
     class MeterPoller*      m_meterPoller{nullptr};
+    QPointer<LogbookService> m_logbookService; // Not owned.
+    SpotSender* m_spotSender{nullptr};
+    std::unique_ptr<LocalLogbookAccess> m_ownLogbook;
+    QPointer<LogbookAccess> m_logbook; // Not owned.
+    std::unique_ptr<ContactInProgress> m_contact; // Uses the two above.
     // Task 3.2 view hook — non-owning, set by MainWindow.
     class ContainerManager* m_containerManager{nullptr};
 

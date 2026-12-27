@@ -51,6 +51,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
   program, and we could not reproduce the freeze itself. **The rule for old
   presses** (PTT, foot switch, controllers, hot keys and VOX) has not been
   tried on a radio.
+- **The transmit antenna, band change and band edge fixes** at the end of
+  Transmit have not been tried on a radio. Use a dummy load the first time.
 - **The HF-Auto buttons** have not been tried on a real tuner. Watch the
   tuner's own front panel.
 - **WaveNode over USB** has not been tried on a real meter, and its watts have
@@ -78,6 +80,36 @@ the time of writing nobody had tried them on the equipment they are meant for:
   tried on a real phone or radio.
 - **macOS and Linux:** the new screens and the last fixes had been tried only
   on Windows.
+
+### Station logbook
+
+- One log for the station, with its own window: **Tools > Logbook**. Log from
+  the desktop, the iPhone or iPad, or WSJT-X. The frequency, band, mode and
+  time come from your transmit slice.
+- The mode a contact is logged with always shows in the entry form, and you can
+  change it for that contact. RADE is logged as **Digital voice (FreeDV)**.
+- Correct, delete and undo, with the history of each contact. The Core backs
+  the log up every night and before big changes, and **Look** shows what a
+  restore would do first.
+- Wavelog is kept in step both ways after a first look that only counts. QRZ,
+  eQSL and LoTW get new contacts and bring back confirmations. Corrections and
+  deletions are not sent to QRZ, eQSL or LoTW.
+- Maps, awards, statistics, spots by what you need, spot sending, CQ World Wide
+  and ARRL Field Day, and parks and summits. POTA and SOTAwatch spots are
+  finished on their own pages.
+- Country flags show beside country names on the desktop, iPhone and iPad.
+- If the Core comes back with an older log, a computer or phone that has
+  contacts the log now lacks offers to add them.
+- The iPhone's logging sheet and the iPad's logging card have a PTT button.
+- **Help > Logbook Guide** opens the guide.
+- **Color spots by DXCC history** now starts on once your log has contacts.
+- A WSJT-X address of 127.0.0.1 now listens on this computer only.
+- If you used an earlier test build of the logbook: an older version cannot
+  open the upgraded log. A dated copy is saved beside it first. See the
+  [logbook guide](docs/manual/22-logbook.md#before-you-upgrade).
+- The exchange with Wavelog was tried on a throwaway Wavelog 3.2.6 with
+  invented contacts. LoTW, QRZ, eQSL, POTA, SOTAwatch, a DX cluster, WSJT-X and
+  a real radio have not been tried yet.
 
 ### RADE V2
 
@@ -298,6 +330,34 @@ the time of writing nobody had tried them on the equipment they are meant for:
   letting go of transmit could take seconds to reach the radio, and **Stop All
   TX** too, while the receive picture kept running. The radio and an amplifier
   stayed keyed until then. Both now go out ahead of received data.
+- **Fixed on every radio with more than one transmit antenna:** with slices on
+  different bands, the radio could transmit on another band's antenna. A new
+  slice kept the 20 m transmit antenna and saved it for its own band when you
+  gave it transmit. CW sent with the radio's own key used the antenna of the
+  band you tuned last. A change in **Antenna Control** reached only some of the
+  slices on that band, and the others could put the old antenna back. If your
+  bands use different transmit antennas, check that table once: a wrong one
+  saved by an earlier version is still there.
+- **Fixed:** when the receive antenna stayed as it was because another device
+  was listening on it, a slice changed to another band kept its old band's
+  transmit antenna too, transmitted on it and saved it for the new band.
+- **Fixed:** the transmit slice tuned, while transmitting, onto a band another
+  slice was already on kept transmitting on its old band's antenna.
+- **Fixed:** after you changed band while transmitting, the next transmission
+  went out with the old band's power, limit and PA gain until you tuned again.
+  The new band's are now set as soon as you let go.
+- **Fixed:** tuning past a band edge while transmitting kept you on the air
+  outside the band. So did XIT, a wider transmit filter or a mode change. The
+  transmission now ends before the change reaches the radio, with the same
+  message as a key pressed there. Extended transmit still passes the edges it
+  passed before, and tuning straight into another band keeps you on the air.
+- **Fixed:** closing the transmit slice while transmitting could move the radio
+  to the next slice's frequency before the transmitter was off.
+- **Fixed:** a tune that was refused, because no receiver was free for it,
+  still switched the antenna to the band you never reached.
+- **Fixed on Protocol 1 radios, Hermes Lite 2 included:** with extended
+  transmit on, a slice above 61.44 MHz, such as on 2 m, could key the radio.
+  Transmit there is now refused on every radio, with a message.
 
 ### Radio control
 

@@ -1835,7 +1835,7 @@
             {
               "id": "dsp.nbSnb.nb2Mode",
               "label": "NB2 Mode",
-              "tooltip": "Method used to fill in the blanked samples when NB2 triggers.\nZero silences the impulse entirely; the other modes synthesise\na replacement waveform from surrounding samples to reduce\naudible artifacts on voice peaks.",
+              "tooltip": "Method used to fill in the blanked samples when NB2 triggers.\nZero silences the impulse entirely; the other modes synthesize\na replacement waveform from surrounding samples to reduce\naudible artifacts on voice peaks.",
               "kind": "choice",
               "binding": {
                 "property": {

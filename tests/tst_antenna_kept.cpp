@@ -19,6 +19,12 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27: the transmit slice takes the new band's transmit antenna even
+//               when the receive antenna is kept. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
+//   2026-12-27: the receive message sent at a kept crossing carries the new
+//               band's transmit antenna. J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
 //   2026-09-25: original implementation for NereusSDR by J.J. Boyd
 //               (KG4VCF), iPhone app plan Task 75 (R-IOS-30), with
 //               AI-assisted implementation via Anthropic Claude Code.
@@ -108,7 +114,9 @@ struct Bench {
         // last, then A's, so the relay ends on 20 m.
         model.sliceOwnership()->setOwner(0, kA);
         model.sliceOwnership()->setOwner(1, kA);
-        model.enableBandTrackingForTest();
+        // The slices were added to a connected model, so the radio's own band
+        // tracking is wired. A second one from enableBandTrackingForTest
+        // would run each crossing twice and hide what the first leaves undone.
         model.sliceById(1)->setFrequency(21074000.0);
         model.sliceById(0)->setFrequency(14074000.0);
         model.sliceOwnership()->setOwner(1, kB);
@@ -163,8 +171,15 @@ private slots:
         // Tuning went ahead.
         QCOMPARE(bench.a()->frequency(), 7074000.0);
         QCOMPARE(bench.model.lastBand(), Band::Band40m);
-        // The relay was not touched, and the person tuning is told.
-        QVERIFY(bench.connection->calls.isEmpty());
+        // The receive antenna was not touched, and the person tuning is told.
+        // The transmit slice crossed, so its new transmit antenna goes out.
+        QVERIFY(!bench.connection->calls.isEmpty());
+        for (const AntennaRouting& r : std::as_const(bench.connection->calls)) {
+            QVERIFY(!r.tx);
+            QCOMPARE(r.trxAnt, 1);
+            QCOMPARE(r.rxOnlyAnt, 0);
+        }
+        QCOMPARE(bench.connection->calls.last().txAnt, 2);
         QCOMPARE(bench.model.keptReceiveAntennaBandForTest(), std::optional<Band>(Band::Band20m));
         QCOMPARE(kept.size(), 1);
         QCOMPARE(kept.first().at(0).toInt(), 0);
@@ -213,6 +228,28 @@ private slots:
         QVERIFY(bench.model.keptReceiveAntennaBandForTest().has_value());
     }
 
+    // The kept antenna is a receive antenna. Key-down writes the transmit
+    // slice's own antenna into the band's Antenna Control row, so a slice
+    // still naming the old band's would transmit on it and store it.
+    void theTransmitSliceTakesTheNewBandsTransmitAntennaWhileKept()
+    {
+        Bench bench;
+        AlexController& alex = bench.model.alexControllerMutable();
+        alex.setTxAnt(Band::Band20m, 2);
+        alex.setTxAnt(Band::Band40m, 1);
+        QCOMPARE(bench.model.txBoundSlice(), bench.a());
+        QCOMPARE(bench.a()->txAntenna(), QStringLiteral("ANT2"));
+        bench.a()->setFrequency(7074000.0);
+        QVERIFY(bench.model.keptReceiveAntennaBandForTest().has_value());
+
+        bench.model.onMoxHardwareFlipped(true);
+        QCOMPARE(bench.connection->calls.last().tx, true);
+        QCOMPARE(bench.connection->calls.last().trxAnt, 1);
+        QCOMPARE(bench.connection->calls.last().txAnt, 1);
+        QCOMPARE(alex.txAnt(Band::Band40m), 1);
+        QCOMPARE(alex.txAnt(Band::Band20m), 2);
+    }
+
     void withNobodyElseListeningTheCrossingSwitches()
     {
         Bench bench;
@@ -249,6 +286,7 @@ private slots:
         Bench bench;
         bench.a()->setFrequency(7074000.0);
         QVERIFY(bench.model.keptReceiveAntennaBandForTest().has_value());
+        bench.connection->calls.clear();
         bench.model.removeSlice(1);
         // Nothing switches on its own.
         QVERIFY(bench.connection->calls.isEmpty());
