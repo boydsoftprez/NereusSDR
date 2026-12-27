@@ -480,6 +480,9 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - The HF-Auto panel shows the tuner's frequency and antenna in bypass too.
 - **Fixed:** **Values received** in **Tools > Meter Data Sources (MMIO)** did
   not change while the window was open. It now follows what arrives.
+- **Fixed:** the watt numbers on the **S-Meter** lay over each other on a radio of
+  200 W. It leaves out the ones that do not fit. The marks and the needle are
+  the same.
 - **Fixed:** with **AM Mod Monitor** open, the window stayed slow after a
   transmission. The panel now goes back to how it looked before, and no longer
   shows **CARRIER LOW** or a red peak light for a transmission that has ended.
