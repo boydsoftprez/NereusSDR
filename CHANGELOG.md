@@ -274,6 +274,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
   passed before, and tuning straight into another band keeps you on the air.
 - **Fixed:** closing the transmit slice while transmitting could move the radio
   to the next slice's frequency before the transmitter was off.
+- **Fixed:** a tune that was refused, because no receiver was free for it,
+  still switched the antenna to the band you never reached.
 
 ### Radio control
 

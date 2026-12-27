@@ -1,5 +1,7 @@
 // no-port-check: test fixture asserts RadioModel antenna pump (Phase 3P-I-a T14)
 // Modification history (NereusSDR):
+//   2026-12-27: a refused tune moves no antenna. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 //   2026-12-27: a keyed transmit slice tuned onto the band the station is
 //               already on moves to that band's transmit antenna. J.J. Boyd
 //               (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -864,6 +866,43 @@ private slots:
         alex.setTxAnt(Band::Band40m, 3);
         QVERIFY(mock.calls.last().tx);
         QCOMPARE(mock.calls.last().txAnt, 3);
+    }
+
+    // One receiver for two slices: a tune to a band it cannot reach is put
+    // back, and nothing about the antenna follows it there.
+    void aRefusedTuneMovesNoAntenna() {
+        for (const bool keyed : {false, true}) {
+            MockConnection mock;
+            RadioModel model;
+            model.setBoardForTest(HPSDRHW::OrionMKII);
+            model.setCapsForTest(/*hasAlex=*/true);
+            model.injectConnectionForTest(&mock);
+            const auto unplug = qScopeGuard([&model] { model.injectConnectionForTest(nullptr); });
+            model.configureStreamPoolForTest(1, 2, 192000);
+            model.addSlice(QStringLiteral("pan-0"));
+            model.addSlice(QStringLiteral("pan-0"));
+            SliceModel* const tx = model.sliceById(0);
+            SliceModel* const other = model.sliceById(1);
+            QVERIFY(tx && other);
+            tx->setFrequency(14250000.0);
+            other->setFrequency(14260000.0);
+            QCOMPARE(tx->streamIndex(), other->streamIndex());
+            AlexController& alex = model.alexControllerMutable();
+            alex.setTxAnt(Band::Band40m, 2);
+            alex.setRxAnt(Band::Band40m, 3);
+            if (keyed) { model.onMoxHardwareFlipped(true); }
+            mock.calls.clear();
+            QSignalSpy refused(&model, &RadioModel::sliceRetuneRejected);
+            tx->setFrequency(7100000.0);
+            QCOMPARE(refused.size(), 1);
+            QCOMPARE(tx->frequency(), 14250000.0);
+            QCOMPARE(model.lastBand(), Band::Band20m);
+            QCOMPARE(mock.calls.size(), 0);
+            QCOMPARE(tx->txAntenna(), QStringLiteral("ANT1"));
+            QCOMPARE(tx->rxAntenna(), QStringLiteral("ANT1"));
+            QCOMPARE(alex.txAnt(Band::Band20m), 1);
+            QCOMPARE(alex.rxAnt(Band::Band20m), 1);
+        }
     }
 
     // ── The transmit antenna is the transmit slice's band's ──────────────
