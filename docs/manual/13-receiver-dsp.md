@@ -143,6 +143,38 @@ A current Core keeps your selected NNR model running when receiver processing fa
 
 An older Core may still reduce Premium to Standard or turn NNR off automatically. Its actual limit remains visible separately, with **Try again** when that Core supports retry. Retry requests the saved model again; the older Core may reduce it again under continuing load. Model availability and runtime errors remain separate from a processing warning. Phone **NNR model** buttons select one of the Core's choices; **Reset** resets the tuning controls for this receiver. Readiness does not prove improved audio.
 
+## Run an audio plugin on receive (FX)
+
+FX runs an audio effect plugin on one slice's receive audio, after noise
+reduction. The speaker, VAX, TCI and recordings all hear the result. Each slice
+has its own FX, and it is off and empty until you choose a plugin.
+
+Plugins are installed on the computer running the Core, and they have to be
+made for that computer and its processor. NereusSDR looks in the standard plugin
+folders, and in one folder of your own that you choose in **File > Settings... >
+DSP > NR/ANF > Plugins**, where **Rescan** looks again and lists what was found
+and what could not be read. Nothing is looked for when NereusSDR starts, unless
+a plugin you chose is missing from the list.
+
+1. On the slice's VFO flag, click **FX**. With no plugin chosen, this opens the
+   list.
+2. Choose a plugin. **Search by name or maker** narrows the list.
+3. Click **FX** to turn it on and off.
+4. Right-click **FX** for the panel: **Change...**, **Remove**, **Open window**,
+   the plugin's controls, its **Delay** and **Reset**, which puts the controls
+   back to the plugin's defaults. A plugin with more controls than the panel
+   holds says how many more there are.
+
+A plugin that is slow or misbehaves is bypassed, and the panel says why. Turn FX
+off and on to try again. FX is bypassed during RADE. While a plugin is starting,
+NereusSDR may not respond for a moment and transmit is held. A key you were
+holding then needs a new press. If NereusSDR stops while a plugin is starting,
+that plugin is skipped the next time, until you choose it again.
+
+In a remote window you choose and control the Core's plugins. A plugin's own
+window opens only on the computer running the Core. On Linux that window needs
+X11. A plugin runs inside NereusSDR, so a faulty one can stop it.
+
 ## Noise blankers and adaptive notch
 
 Choose **DSP > NB** to cycle Off, NB and NB2. The detailed controls are at **Setup > DSP > NB/SNB**. **NB1 Threshold** ranges 1-1000 (default 30); a lower value detects weaker impulses and is more aggressive. **Transition**, **Lead**, and **Lag** each range 0.01-2.00 ms (default 0.01 ms): transition controls the fade toward/from zero around an impulse, lead blanks before the detected impulse, and lag remains at zero after it. **NB2 Mode** selects how NB2 fills blanked samples: **Zero**, **Sample & Hold**, **Mean-Hold**, **Hold & Sample**, or **Linear Interpolate**. There is no NB2 threshold control in this page. NB1/NB2 settings are shared by receivers on the same DDC; SNB settings apply to the selected receiver only. **SNB Threshold 1** ranges 2.0-20.0 (default 8.0) and marks candidate outliers relative to running noise power. **Threshold 2** ranges 4.0-60.0 (default 20.0) and confirms candidates; lower values increase aggressive blanking. **Output Bandwidth** ranges 100-96000 Hz (default 6000) and sets the width of audio SNB processes, centered on zero. Change one field at a time and check that wanted peaks remain intact.

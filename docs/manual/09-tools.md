@@ -273,6 +273,8 @@ speakers. Your receivers are not muted. Look for a **live** trace too. You can
 open **Audio Chain…** alongside it. Clear **TX Audio Check** when finished.
 Closing the editor, turning **Spectrum** off or disconnecting also stops it.
 
+It plays the same audio as **MON**.
+
 **The check never keys the radio, and it sends nothing.** Transmit is blocked
 while it runs, so the audio you are listening to cannot go on the air by
 accident. A press of the microphone button, or a key from CAT, TCI or CW, is
