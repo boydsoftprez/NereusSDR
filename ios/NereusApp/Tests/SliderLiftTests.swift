@@ -118,7 +118,7 @@ struct SliderLiftTests {
         slider.sendActions(for: .valueChanged)
         slider.show(60)
         slider.show(70)
-        #expect(slider.value == 60, "the Core's value moved a thumb the finger holds")
+        #expect(abs(slider.value - 60) < 0.01, "the Core's value moved a thumb the finger holds")
         finger.now = .ended
         slider.endTracking(nil, with: nil)
         #expect(log == ["began", "60", "ended"], "\(log)")

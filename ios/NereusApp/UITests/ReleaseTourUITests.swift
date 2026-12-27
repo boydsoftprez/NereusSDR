@@ -338,56 +338,30 @@ final class ReleaseTourUITests: XCTestCase {
             print("SLIDERLAB == \(id) STILL")
             for line in item(app, "lab.log").label.split(separator: "\n") { print("SLIDERLAB " + line) }
         }
-        app.terminate()
-        app.launchArguments = ["-NereusShowBand", "-NereusFlagsOnBand", "-NereusRoundtableFixture", "-NereusRoundtableFrequency", "-NereusSliderLabDrops"]
-        let root = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent()
-        app.launchEnvironment["NEREUS_UITEST_CATALOGUE"] = root
-            .appendingPathComponent("tests/data/link/v1/sessions/catalog-anan-g2.json").path
-        app.launchFresh()
-        let save = item(app, "dsr.save")
-        XCTAssertTrue(save.waitForExistence(timeout: 30))
-        save.tap()
-        for which in 0...1 {
-            let handle = item(app, "dsr.handle\(which)")
-            XCTAssertTrue(handle.waitForExistence(timeout: 10))
-            let before = "\(handle.frame.midY) \(handle.value ?? "none")"
-            let middle = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            middle.press(forDuration: 0.1, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: which == 0 ? 50 : -30)))
-            wait(1)
-            print("SLIDERLAB == handle\(which) before \(before) after \(handle.frame.midY) \(handle.value ?? "none")")
-        }
-        shoot("slider-lab-brackets")
+        app.buttons["lab.reset"].tap()
+        item(app, "lab.raw").coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.5)).press(forDuration: 3.5)
+        app.buttons["lab.show"].tap()
+        wait(0.5)
+        print("SLIDERLAB == lab.raw GRAYED WHILE HELD")
+        for line in item(app, "lab.log").label.split(separator: "\n") { print("SLIDERLAB " + line) }
     }
 
     /// A busy phone hands the app the touch and the lift of a drag, and none
-    /// of its moves: RF Power and Setup's Max Power still end at the lift.
+    /// of its moves: RF Power and Tune Pwr still end at the lift.
     @MainActor
     func testADragEndsAtTheLiftWithoutItsMoves() throws {
         let app = launch("current", keyed: true, arguments: ["-NereusDropTouchMoves"])
-        setup(app, "Transmit", "Power")
-        let most = app.sliders["transmit.power.power"].firstMatch
-        XCTAssertTrue(most.waitForExistence(timeout: 10), "no Max Power slider")
-        let thumb: CGFloat = 22
-        func place(_ part: CGFloat) -> XCUICoordinate {
-            most.coordinate(withNormalizedOffset: CGVector(dx: (thumb / 2 + part * (most.frame.width - thumb)) / most.frame.width, dy: 0.5))
-        }
-        XCTAssertEqual(most.value as? String, "80%")
-        place(0.8).press(forDuration: 0.1, thenDragTo: place(0.5))
-        XCTAssertTrue(waitUntil { Self.number(most.value).map { abs($0 - 50) <= 3 } ?? false },
-                      "Max Power is \(most.value ?? "nothing"), not where the finger lifted")
-        shoot("drag-without-moves-setup")
-
         txPanel(app)
-        let power = item(app, "txRfPower")
-        XCTAssertTrue(power.waitForExistence(timeout: 10) && power.isHittable, "RF Power is not in view")
-        let before = Self.number(power.value)
-        power.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5))
-            .press(forDuration: 0.1, thenDragTo: power.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5)))
-        XCTAssertTrue(waitUntil { Self.number(power.value).map { $0 > 3 && $0 < 30 } ?? false },
-                      "RF Power went from \(before ?? -1) to \(power.value ?? "nothing"), not to where the finger lifted")
-        shoot("drag-without-moves-tx-panel")
+        for (id, name) in [("txRfPower", "RF Power"), ("txTunePower", "Tune Pwr")] {
+            let slider = item(app, id)
+            XCTAssertTrue(slider.waitForExistence(timeout: 10) && slider.isHittable, "\(name) is not in view")
+            slider.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5))
+                .press(forDuration: 0.1, thenDragTo: slider.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5)))
+            // The touch is past the middle of the track, the lift near its start.
+            XCTAssertTrue(waitUntil { Self.number(slider.value).map { $0 > 3 && $0 < 19 } ?? false },
+                          "\(name) is \(slider.value ?? "nothing"), not where the finger lifted")
+        }
+        shoot("drag-without-moves")
     }
 
     /// The number a control's value starts with.

@@ -9,6 +9,10 @@ import UIKit
 /// can drop those that come right before the lift: on a busy phone, which
 /// hands over the touch and the lift together, the drag was lost (measured
 /// on iOS 27). The lift's own place then says the value.
+enum LabControl {
+    static let old = !ProcessInfo.processInfo.arguments.contains { $0.hasPrefix("-NereusSliderLab") }
+}
+
 @MainActor
 struct SliderGrip {
     private let touch: UITouch
@@ -46,7 +50,7 @@ struct SliderGrip {
     /// on past the finger, away from where it started, and that stands; one
     /// that rests on the near side of the finger has missed the rest of the way.
     func missedValue(on slider: UISlider, followsAtOnce: Bool) -> Double? {
-        guard touch.phase == .ended else {
+        guard touch.phase == .ended, !LabControl.old else {
             return nil
         }
         let x = touch.location(in: slider).x
@@ -128,10 +132,11 @@ final class SetupUISlider: UISlider {
     /// Shows `number` while no edit is under way; an edit's own value is
     /// never pulled back to the model's.
     func show(_ number: Double) {
-        resting = number
+        if !LabControl.old { resting = number }
         guard !isEditing, !isTracking else {
             return
         }
+        resting = number
         lastMoved = nil
         setValue(Float(number), animated: false)
     }
@@ -207,7 +212,7 @@ final class SetupUISlider: UISlider {
         }
         isEditing = false
         lastMoved = nil
-        guard isUpdatingView else {
+        guard isUpdatingView, !LabControl.old else {
             onEditingChanged(false)
             return
         }
@@ -240,7 +245,7 @@ final class SetupUISlider: UISlider {
             return
         }
         let snapped = Self.snapped(Double(value), range: range, step: step)
-        if lastMoved == nil, let grip, snapped == Self.snapped(grip.startValue, range: range, step: step) {
+        if !LabControl.old, lastMoved == nil, let grip, snapped == Self.snapped(grip.startValue, range: range, step: step) {
             return
         }
         // The system's thumb glides after the finger, so it is put on its step at the lift.

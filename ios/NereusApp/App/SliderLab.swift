@@ -43,14 +43,12 @@ extension UIWindow {
             if moves { UIWindow.labMoves += 1 }
             if UIWindow.labDrops == 3, moves, UIWindow.labMoves == 4 {
                 SliderLabLog.shared.add("touch taken away")
-                var view = touch.view
-                while let at = view {
-                    for recognizer in at.gestureRecognizers ?? [] where recognizer.isEnabled {
-                        recognizer.isEnabled = false
-                        recognizer.isEnabled = true
-                    }
-                    view = at.superview
+                let all = Selector(("_cancelAllTouches"))
+                SliderLabLog.shared.add("can cancel \(UIApplication.shared.responds(to: all))")
+                if UIApplication.shared.responds(to: all) {
+                    _ = UIApplication.shared.perform(all)
                 }
+                return
             }
             let drops = moves && (UIWindow.labDrops == 1 || (UIWindow.labDrops == 2 && UIWindow.labMoves > 3))
             if !drops {
@@ -101,6 +99,7 @@ private final class RawSlider: UISlider {
 
 private struct RawRow: UIViewRepresentable {
     let reset: Int
+    let enabled: Bool
 
     func makeUIView(context: Context) -> RawSlider {
         let slider = RawSlider(frame: .zero)
@@ -113,6 +112,11 @@ private struct RawRow: UIViewRepresentable {
 
     func updateUIView(_ slider: RawSlider, context: Context) {
         slider.setValue(45, animated: false)
+        if slider.isEnabled != enabled {
+            SliderLabLog.shared.add("raw isEnabled \(enabled) starts, tracking \(slider.isTracking)")
+            slider.isEnabled = enabled
+            SliderLabLog.shared.add("raw isEnabled \(enabled) done, tracking \(slider.isTracking)")
+        }
     }
 }
 
@@ -120,6 +124,7 @@ struct SliderLab: View {
     @State private var reset = 0
     @State private var drops = 0
     @State private var grayed = false
+    @State private var rawGrayed = false
     @State private var system = 45.0
     @State private var rotor = 0.0
     @State private var few = 4.0
@@ -158,6 +163,8 @@ struct SliderLab: View {
                     reset += 1
                     stock = 45; setup = 45; row = 45; panel = 45; volume = 0.45
                     grayed = false
+                    rawGrayed = false
+                    if UIWindow.labDrops == 4 { DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { rawGrayed = true } }
                     system = 45; few = 4; fewSystem = 4; diversity = -2
                     shown = ""
                     SliderLabLog.shared.clear()
@@ -170,7 +177,7 @@ struct SliderLab: View {
                 .accessibilityIdentifier("lab.show")
             }
             .buttonStyle(.bordered)
-            RawRow(reset: reset).frame(height: 44)
+            RawRow(reset: reset, enabled: !rawGrayed).frame(height: 44)
             Slider(value: Binding(get: { stock }, set: { log("stock set \($0)"); stock = $0 }), in: 0...100, step: 1) {
                 log("stock editing \($0)")
             }
