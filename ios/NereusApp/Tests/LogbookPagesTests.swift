@@ -21,10 +21,11 @@ struct LogbookShack {
     let app: AppModel
     let station: FakeStation
 
-    init(identity: String = "invented core", additions: FakeStation.Additions = [.logbook]) async throws {
+    init(identity: String = "invented core", additions: FakeStation.Additions = [.logbook],
+         longAnswer: Duration = LogbookClient.longAnswer) async throws {
         let defaults = try #require(UserDefaults(suiteName: "LogbookShack-\(UUID().uuidString)"))
         app = AppModel(phoneSettings: PhoneSettings(defaults: defaults),
-                       displaySettings: BandDisplaySettingsStore(defaults: defaults))
+                       displaySettings: BandDisplaySettingsStore(defaults: defaults), logbookLongAnswer: longAnswer)
         station = try FakeStation(additions: additions)
         await app.logbook.use(core: identity)
     }

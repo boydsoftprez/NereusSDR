@@ -396,7 +396,8 @@ final class AppModel: ObservableObject {
          platform: TransmitModel.Platform = TransmitModel.Platform(),
          sessionSources: SessionController.Sources = .steady(),
          mirrorClock: any LinkClock = SystemLinkClock(),
-         logbookFolder: URL? = nil) {
+         logbookFolder: URL? = nil,
+         logbookLongAnswer: Duration = LogbookClient.longAnswer) {
         let route = SessionRoute()
         self.route = route
         self.phoneSettings = phoneSettings
@@ -440,7 +441,8 @@ final class AppModel: ObservableObject {
         // Only the app itself names the folder it keeps its logs in; a test's or a fixture's log is thrown away.
         let logs = logbookFolder ?? FileManager.default.temporaryDirectory
             .appendingPathComponent("logbook-\(UUID().uuidString)", isDirectory: true)
-        logbook = LogbookModel(client: LogbookClient(mirror: mirror, commands: commands, folder: logs), folder: logs)
+        logbook = LogbookModel(client: LogbookClient(mirror: mirror, commands: commands, folder: logs,
+                                                     longTimeout: logbookLongAnswer), folder: logs)
         // The TX panel's AM Mod Monitor (D102), on the Core's record streams.
         main.modMonitor = ModMonitorModel(mirror: mirror, commands: commands, records: records, settings: settings,
                                           slices: main.slices, phone: phoneSettings)

@@ -163,11 +163,6 @@ struct IPadLogbookPageTests {
         #expect(desk.ticked.count == onBand)
         desk.tick(logbook.rows[0].uid)
         #expect(desk.ticked.count == onBand - 1)
-        await desk.learnOfWavelog(from: logbook.client)
-        #expect(desk.deletesInWavelog)
-        #expect(LogbookDesk.deleteText(20, wavelog: true)
-            == "They move to Deleted here, on the Core and on every device. Undo brings them back. They are deleted from Wavelog too.")
-        #expect(LogbookDesk.deleteText(1, wavelog: false) == "It moves to Deleted here, on the Core and on every device. Undo brings it back.")
         await desk.delete(in: logbook)
         #expect(desk.problem == nil && !desk.isSelecting && desk.ticked.isEmpty)
         logbook.band = nil

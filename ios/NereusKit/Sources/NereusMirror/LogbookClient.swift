@@ -208,6 +208,9 @@ public final class LogbookClient {
     nonisolated static let objectKey = "logbook"
     /// The Core lets a device have four requests waiting: these, and the exchange.
     nonisolated private static let mostAsks = 3
+    /// How long the Core has for an answer to a question, as on the desktop:
+    /// it may first go through all of a large log and Wavelog's.
+    nonisolated public static let longAnswer = Duration.seconds(900)
     nonisolated private static let firstRetry = Duration.seconds(2)
     nonisolated private static let lastRetry = Duration.seconds(300)
 
@@ -304,11 +307,10 @@ public final class LogbookClient {
     ///   - folder: where the copies are kept, one file for each Core.
     ///   - countries: the country file the app bundles.
     ///   - timeout: how long the Core has to answer.
-    ///   - longTimeout: how long it has for an answer to a question, as on the
-    ///     desktop: it may first go through all of a large log and Wavelog's.
+    ///   - longTimeout: how long it has for an answer to a question.
     public init(mirror: MirrorStore, commands: CommandClient, folder: URL, countries: CallsignCountry = .bundled,
                 clock: any LinkClock = SystemLinkClock(), timeout: Duration = .seconds(60),
-                longTimeout: Duration = .seconds(900)) {
+                longTimeout: Duration = LogbookClient.longAnswer) {
         self.mirror = mirror
         self.commands = commands
         self.folder = folder
