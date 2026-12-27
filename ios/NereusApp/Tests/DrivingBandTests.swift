@@ -266,7 +266,7 @@ struct DrivingBandTests {
     }
 
     /// With `NEREUS_DRIVING_SHOTS` set, written as `driving-band.png`.
-    @Test("the band view on screen borrows the view and draws")
+    @Test("the band view on screen borrows the view and draws, the newest line just under the spectrum")
     func shot() async throws {
         let rig = try await connected()
         rig.band.receive(.context(try #require(BandFlagShotTests.context())))
@@ -274,10 +274,11 @@ struct DrivingBandTests {
         BandFlagShotTests.feed(rig.band, width: 1_206, lines: 200)
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(x: 0, y: 0, width: 382, height: 120)
+        // Clear of the status bar, as on the page: under it the safe area takes 62 points of the view.
+        window.frame = CGRect(x: 0, y: 120, width: 382, height: 120)
         window.windowLevel = .alert + 1
         let host = ShotHosting.host(DrivingBandView(band: rig.small, station: rig.station).preferredColorScheme(.dark))
-        host.view.frame = window.frame
+        host.view.frame = window.bounds
         window.rootViewController = host
         window.isHidden = false
         defer {
@@ -294,6 +295,13 @@ struct DrivingBandTests {
            let data = image.pngData() {
             try data.write(to: URL(fileURLWithPath: directory).appendingPathComponent("driving-band.png"))
         }
+        // The feed's signals are off in lines 192 to 199 and back in line 200, the newest: it is the
+        // waterfall's top row, one point tall under the 48 points of spectrum, and the row below is bare noise.
+        let signal = (7_247_500 - (Self.sliceHz - DrivingBand.spanHz / 2)) / DrivingBand.spanHz * 382
+        let newest = Pixels.colour(image, at: CGPoint(x: signal, y: 48.5))
+        let before = Pixels.colour(image, at: CGPoint(x: signal, y: 49.5))
+        #expect(newest.green > 0.5, "the newest line's signal does not show: \(newest)")
+        #expect(before.green < 0.2, "the line before it has no signal: \(before)")
         await rig.model.disconnect()
     }
 

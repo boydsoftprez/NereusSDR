@@ -94,7 +94,9 @@ struct DrivingBandView: View {
             context.fill(fill, with: .color(ChromeColours.accentText.opacity(0.25)))
             context.stroke(line, with: .color(ChromeColours.accentText), lineWidth: 1)
         }
-        context.fill(Path(CGRect(x: 0, y: split, width: size.width, height: 1)), with: .color(ChromeColours.barBorder))
+        // On the spectrum's last point: over the waterfall it would hide the newest line.
+        context.fill(Path(CGRect(x: 0, y: split - 1, width: size.width, height: 1)),
+                     with: .color(ChromeColours.barBorder))
         guard let slice else {
             return
         }

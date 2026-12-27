@@ -178,7 +178,8 @@ struct DrivingModeSwitchTests {
                 microphone: ConnectionFlowTests.FakeMicrophone(), network: ConnectionFlowTests.FakeNetwork(),
                 appMajors: [1], now: Date.init, browser: nil))
             await flow.connect(to: try #require(flow.cores.first))
-            try #require(flow.screen == .band && app.connection == .connected)
+            // The flow follows the link on its own turns, after `connect` returns.
+            try #require(await ShotWait.until { flow.screen == .band && app.connection == .connected })
             return Rig(settings: settings, app: app, flow: flow, station: station)
         }
 
