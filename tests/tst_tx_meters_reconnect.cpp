@@ -99,7 +99,9 @@ private slots:
         QVERIFY(poller);
         model->audioEngine()->setStartInitializerForTest(installFakeAudio);
         // As in the app: WDSP starts from the event loop, and the connect
-        // waits for it.
+        // waits for it. (setSynchronousInitForTest is named here so CMake gives
+        // this test the shared FFTW plans; without them it takes a minute.)
+        model->wdspEngine()->setSynchronousInitForTest(false);
         model->wdspEngine()->setDeferredInitForTest(true);
         Test::useNoCaptureHelper(*model);
         // The window's own pass after WDSP starts may run before or after the
