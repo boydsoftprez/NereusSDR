@@ -5,6 +5,8 @@
 // 2026-11-15  J.J. Boyd / KG4VCF; one slice's contact recorder (spec 6.1,
 //             6.2, V2) and the call taken from Roundtable. AI tooling:
 //             Anthropic Claude Code.
+// 2026-12-22  J.J. Boyd / KG4VCF; a level for each side and a peak limiter
+//             in place of the clamp. AI tooling: Anthropic Claude Code.
 
 #include "ContactRecorder.h"
 
@@ -118,12 +120,21 @@ ContactRecorder::ContactRecorder(int sliceId)
 
 ContactRecorder::~ContactRecorder() = default;
 
+void ContactRecorder::setLevelsDb(int receiveDb, int myVoiceDb)
+{
+    m_receiveGain.store(std::pow(10.0f, static_cast<float>(receiveDb) / 20.0f), std::memory_order_relaxed);
+    m_myVoiceGain.store(std::pow(10.0f, static_cast<float>(myVoiceDb) / 20.0f), std::memory_order_relaxed);
+}
+
 void ContactRecorder::begin(std::unique_ptr<AudioFileWriter> writer, bool sidesApart)
 {
     m_writer = std::move(writer);
     m_sidesApart = sidesApart;
     m_failed = false;
     m_framesWritten = 0;
+    m_receiveGainNow = m_receiveGain.load(std::memory_order_relaxed);
+    m_myVoiceGainNow = m_myVoiceGain.load(std::memory_order_relaxed);
+    m_limiter.reset(sidesApart ? 2 : 1);
     m_monitorPending.clear();
     if (m_receiveResampler) {
         m_receiveResampler->clear();
@@ -220,20 +231,31 @@ bool ContactRecorder::writeFrames(const float* receive, int frames)
         m_out.resize(need);
     }
     const int voice = static_cast<int>(std::min(m_monitorPending.size(), static_cast<size_t>(frames)));
+    const float receiveStep =
+        (m_receiveGain.load(std::memory_order_relaxed) - m_receiveGainNow) / static_cast<float>(frames);
+    const float myVoiceStep =
+        (m_myVoiceGain.load(std::memory_order_relaxed) - m_myVoiceGainNow) / static_cast<float>(frames);
     for (int i = 0; i < frames; ++i) {
-        const float rx = receive[i];
-        const float me = i < voice ? m_monitorPending[static_cast<size_t>(i)] : 0.0f;
+        m_receiveGainNow += receiveStep;
+        m_myVoiceGainNow += myVoiceStep;
+        const float rx = receive[i] * m_receiveGainNow;
+        const float me = i < voice ? m_monitorPending[static_cast<size_t>(i)] * m_myVoiceGainNow : 0.0f;
         if (m_sidesApart) {
             m_out[static_cast<size_t>(2 * i)] = rx;
             m_out[static_cast<size_t>(2 * i + 1)] = me;
         } else {
-            m_out[static_cast<size_t>(i)] = std::clamp(rx + me, -1.0f, 1.0f);
+            m_out[static_cast<size_t>(i)] = rx + me;
         }
     }
     if (voice > 0) {
         m_monitorPending.erase(m_monitorPending.begin(), m_monitorPending.begin() + voice);
     }
-    if (!m_writer->write(m_out.data(), frames)) {
+    return writeOut(m_limiter.process(m_out.data(), frames));
+}
+
+bool ContactRecorder::writeOut(int frames)
+{
+    if (frames > 0 && !m_writer->write(m_out.data(), frames)) {
         return false;
     }
     m_framesWritten += frames;
@@ -261,6 +283,10 @@ bool ContactRecorder::finish()
     }
     if (!drain()) {
         return false;
+    }
+    // The last few milliseconds, which the limiter still holds.
+    if (!writeOut(m_limiter.flush(m_out.data()))) {
+        return fail();
     }
     const bool ok = m_writer->finish();
     if (!ok) {

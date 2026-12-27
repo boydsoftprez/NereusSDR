@@ -24,6 +24,8 @@ namespace {
 
 const QString kKeepMyVoice = QStringLiteral("RecordingsKeepMyVoice");
 const QString kSidesApart = QStringLiteral("RecordingsSidesApart");
+const QString kReceiveLevelDb = QStringLiteral("RecordingsReceiveLevelDb");
+const QString kMyVoiceLevelDb = QStringLiteral("RecordingsMyVoiceLevelDb");
 const QString kAutoStartOnTransmit = QStringLiteral("RecordingsAutoStartOnTransmit");
 const QString kAutoStopWhenQuiet = QStringLiteral("RecordingsAutoStopWhenQuiet");
 const QString kQuietMinutes = QStringLiteral("RecordingsQuietMinutes");
@@ -78,6 +80,8 @@ RecordingSettings RecordingSettings::load(Host host)
     RecordingSettings r;
     r.keepMyVoice = readBool(s, kKeepMyVoice, r.keepMyVoice);
     r.sidesApart = readBool(s, kSidesApart, r.sidesApart);
+    r.receiveLevelDb = std::clamp(readInt(s, kReceiveLevelDb, r.receiveLevelDb), kLevelDbMin, kLevelDbMax);
+    r.myVoiceLevelDb = std::clamp(readInt(s, kMyVoiceLevelDb, r.myVoiceLevelDb), kLevelDbMin, kLevelDbMax);
     r.autoStartOnTransmit = readBool(s, kAutoStartOnTransmit, r.autoStartOnTransmit);
     r.autoStopWhenQuiet = readBool(s, kAutoStopWhenQuiet, r.autoStopWhenQuiet);
     r.quietMinutes = std::clamp(readInt(s, kQuietMinutes, r.quietMinutes), kQuietMinutesMin,
@@ -100,6 +104,8 @@ void RecordingSettings::save() const
     AppSettings& s = AppSettings::instance();
     writeBool(s, kKeepMyVoice, keepMyVoice);
     writeBool(s, kSidesApart, sidesApart);
+    s.setValue(kReceiveLevelDb, std::clamp(receiveLevelDb, kLevelDbMin, kLevelDbMax));
+    s.setValue(kMyVoiceLevelDb, std::clamp(myVoiceLevelDb, kLevelDbMin, kLevelDbMax));
     writeBool(s, kAutoStartOnTransmit, autoStartOnTransmit);
     writeBool(s, kAutoStopWhenQuiet, autoStopWhenQuiet);
     s.setValue(kQuietMinutes, std::clamp(quietMinutes, kQuietMinutesMin, kQuietMinutesMax));

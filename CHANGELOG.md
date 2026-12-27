@@ -84,6 +84,17 @@ the time of writing nobody had tried them on the equipment they are meant for:
   RADE version, and puts your own filter back when it is not in RADE.
 - The mode tab in the VFO flag shows all of RADE2-U and RADE2-L.
 
+### Recordings and transmit monitor
+
+- Your voice in contact recordings and in MON no longer carries the
+  PureSignal correction, which made it sound distorted. In AM and FM you
+  now hear and record your audio itself.
+- Setup → Recordings has a recording level for what you hear and one for
+  your own voice, on the desktop, iPhone and iPad. Both start at -3 dB and
+  change the recording only. Remote use needs an updated Core.
+- Loud peaks in a recording are turned down smoothly instead of being cut
+  off, including received audio with AGC Slope at 0.
+
 ### WDSP 2.2.0
 
 - Choose Voice Standard, Voice Premium, CW Standard or CW Premium in NNR.
