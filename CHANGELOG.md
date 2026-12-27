@@ -8,6 +8,55 @@ Update the desktop and Core together. See the
 before your first transmission. The phone app updates separately through
 [TestFlight](https://testflight.apple.com/join/61K3p3xn).
 
+### What's new
+
+- **Station logbook:** one log for the station, in its own window on a computer and on iPhone and iPad.
+- **Audio plugins (FX):** run an audio effect plugin on a slice's receive audio, with controls on a computer, iPhone and iPad.
+- **Transmit:** power limits for each band, pulsed tune, and PA gain calibration run from a computer.
+- **Noise reduction:** NNR has voice and CW models, and ANF has its own settings on every receiver.
+- **CW:** choose the peak filter's type, width and gain, and set break-in and keyer speed from keys, MIDI or a deck.
+- **Lost link:** a Protocol 2 radio is now found again and reconnected by itself, as Protocol 1 radios already were.
+- **Amplifiers and tuners:** an **AMP** button, plus HF-Auto buttons and WaveNode meters over USB on a computer (HF-Auto and WaveNode not tried on real hardware).
+- **Fewer dropouts** at the radio's speaker and in a window on another computer.
+
+### Before you transmit
+
+**Transmit faults in 2026.12.2.** The last release has these faults. All are
+fixed here:
+
+- With slices on different bands, the radio could transmit on another band's
+  antenna.
+- A slice changed to another band while another device was listening on its
+  receive antenna kept its old band's transmit antenna.
+- The transmit slice tuned, while transmitting, onto a band another slice was
+  already on kept its old band's antenna.
+- After a band change while transmitting, the next transmission used the old
+  band's power and PA gain.
+- After a band change while transmitting, the panadapter could go back to the
+  old band when you let go.
+- Tuning past a band edge while transmitting kept you on the air outside the
+  band.
+- Closing the transmit slice while transmitting could move the radio to the
+  next slice's frequency before the transmitter was off.
+- A refused tune still switched the antenna to the band you never reached.
+- With extended transmit on, a Protocol 1 radio could key above 61.44 MHz.
+
+**Check your Antenna Control table once** if your bands use different transmit
+antennas. An antenna that 2026.12.2 saved for the wrong band is still there.
+
+**You may now see a key refused**, with one of these: **The radio is still being
+set for this band. Try again.** or **This radio does not transmit above
+61.44 MHz.** Nothing is transmitted above 61.44 MHz.
+
+These fixes have not been tried on a radio. Use a dummy load the first time.
+
+**If you used a test build with transverters.** This release has no
+transverters. A slice you leave on a transverter opens here as an ordinary
+slice at its IF, and can transmit there. Disconnect the transverter first.
+Before you install, move every slice off every transverter in the test build.
+If you have already installed, check each slice's frequency and antenna before
+you transmit.
+
 **Check your SWL tab.** Output pins ticked on the **SWL** tab of **Setup >
 Hardware Config > OC Outputs** (**Hermes Lite Control** on a Hermes Lite 2)
 now switch on the shortwave bands. If an amplifier or a filter is wired to
@@ -52,8 +101,17 @@ the time of writing nobody had tried them on the equipment they are meant for:
   presses** (PTT, foot switch, controllers, hot keys and VOX) has not been
   tried on a radio.
 - **The transmit antenna, band change and band edge fixes** at the end of
-  Transmit have not been tried on a radio. Use a dummy load the first time.
+  Transmit, the display after a band change, and what a remote window shows
+  when the Core stops a key have not been tried on a radio. Use a dummy load
+  the first time.
 - **The receive antenna after closing a slice** has not been tried on a radio.
+- **FX audio plugins.** A plugin has run on a Windows Core and on a Linux Core
+  (arm64) with a real radio, on an earlier build. The finished code has not.
+  The iPhone and iPad FX controls have not been used with a real Core and
+  plugin, or on a real phone or iPad. A plugin's own window on Linux, and
+  holding transmit while a plugin starts, have not been tried.
+- **The logbook** was checked with invented contacts. LoTW, QRZ, eQSL, POTA,
+  SOTAwatch, a DX cluster, WSJT-X and a real radio have not been tried.
 - **The HF-Auto buttons** have not been tried on a real tuner. Watch the
   tuner's own front panel.
 - **WaveNode over USB** has not been tried on a real meter, and its watts have
@@ -79,8 +137,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
   move. Nobody has dragged it there by hand.
 - **The new controls and the slider fix on the iPhone and iPad** have not been
   tried on a real phone or radio.
-- **macOS and Linux:** the new screens and the last fixes had been tried only
-  on Windows.
+- **macOS and Linux:** most of the new screens and the last fixes had been
+  tried only on Windows.
 
 ### Station logbook
 
@@ -89,6 +147,10 @@ the time of writing nobody had tried them on the equipment they are meant for:
   time come from your transmit slice.
 - The mode a contact is logged with always shows in the entry form, and you can
   change it for that contact. RADE is logged as **Digital voice (FreeDV)**.
+- While the **QSO Log** applet shows, you type the callsign there, and the
+  **QRZ** panel is only that station's card. By itself the QRZ panel keeps its
+  own callsign box.
+- Import and export ADIF, and export CSV and Cabrillo.
 - Correct, delete and undo, with the history of each contact. The Core backs
   the log up every night and before big changes, and **Look** shows what a
   restore would do first. The desktop asks before it deletes 20 or more
@@ -108,6 +170,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - **Help > Logbook Guide** opens the guide.
 - **Color spots by DXCC history** now starts on once your log has contacts.
 - A WSJT-X address of 127.0.0.1 now listens on this computer only.
+- On a Linux Core, make the storage key before you save a sign-in. See the
+  [README](README.md#shared-logbook-and-wavelog-on-a-paired-core).
 - If you used an earlier test build of the logbook: an older version cannot
   open the upgraded log. A dated copy is saved beside it first. See the
   [logbook guide](docs/manual/22-logbook.md#before-you-upgrade).
@@ -169,7 +233,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
   buttons on each slice's VFO flag runs an audio effect plugin on that
   slice's receive audio, after noise reduction, so the speaker, VAX, TCI and
   recordings all hear it. Right-click FX to choose a plugin, adjust its
-  controls, or open its own window. Plugins come from the standard plugin
+  controls, or open its own window. **Reset**
+  puts the controls back to the plugin's defaults. Plugins come from the standard plugin
   folders or a folder you choose in Setup, NR/ANF, Plugins. FX is off and
   empty until you choose one, and nothing is scanned at startup unless a
   plugin you chose is missing from the list. A plugin that is too slow or
@@ -177,7 +242,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
   crashes NereusSDR while it starts is skipped the next time, until you
   choose it again. A search for plugins that gets stuck, as on a network folder
   that does not answer, is given up on after a minute, and Rescan tries again.
-  Transmit waits while a plugin starts. A remote
+  Transmit waits while a plugin starts, and a key you were holding needs a new
+  press. A remote
   window's FX runs the Core's plugins: choose one, turn it on and off and
   move its controls from there. The plugin is installed on the computer
   running the Core, and its own window opens only there. The iPhone and iPad
@@ -228,7 +294,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
 ### Transmit
 
 - **TX Audio Check now plays your processed audio**, so you can hear your
-  equalizer, CFC and compressor without transmitting. It is in the parametric
+  equalizer, CFC and compressor without transmitting. It plays the same audio
+  as **MON**. It is in the parametric
   view of the TX equalizer. It plays at the monitor volume on the monitor's
   output, whether or not **MON** is on, so use headphones. It never keys the
   radio. Transmit is blocked while it runs, so what you are listening to cannot
@@ -355,7 +422,7 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - **Fixed:** the transmit slice tuned, while transmitting, onto a band another
   slice was already on kept transmitting on its old band's antenna.
 - **Fixed:** after you changed band while transmitting, the next transmission
-  went out with the old band's power, limit and PA gain until you tuned again.
+  went out with the old band's power and PA gain until you tuned again.
   The new band's are now set as soon as you let go.
 - **Fixed:** after you changed band while transmitting, the panadapter could go
   back to the old band when you let go, with the slice's flag out of view. It
@@ -367,8 +434,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
   transmission now ends before the change reaches the radio, with the same
   message as a key pressed there. Extended transmit still passes the edges it
   passed before, and tuning straight into another band keeps you on the air.
-  A remote window also says why, and its **MOX** or **TUNE** button goes dark
-  at once. This needs the Core updated too.
+  A remote window also says why, and its **MOX**, **TUNE** or **2-Tone** button
+  goes dark at once. This needs the Core and the window updated.
   The second of RADE that is still sent after you let go ends the same way,
   on another band too. With CW sent from the radio's own key, the key goes off
   before the radio moves outside the band.
@@ -677,6 +744,16 @@ an updated Core. With an older one they stay in place, grayed out, and say why.
   finger had been instead of the Core's value.
 - **Fixed:** in the app's **Setup**, resting a finger on a slider could put an
   old value back over a newer one from the Core.
+- **FX**, on the RX panel and the **Modes** tab, chooses and controls the audio
+  plugins on your Core's computer.
+- **The logbook.** Log contacts from the iPhone or iPad, with a copy that works
+  with no signal and sends what you log when the Core is back. It needs a Core
+  with the logbook.
+- **Recording levels** are in **Setup > Recording settings**.
+- **Fixed:** an iPad could freeze when the Roundtable box reached the foot of
+  the applet column. Earlier versions of the app were not tested for this.
+- **Fixed:** in CW, two or more filter buttons could light at once. Only the
+  closest one lights now, as on the desktop.<!-- PHONE BRANCH: keep this entry only if it is in the release. -->
 - **ANF settings.** The **Modes** tab has an **ANF** button beside the noise
   reduction settings: Taps, Delay, Gain, Leak and Position for the active
   slice. The same settings are in **Setup > DSP > NR/ANF**.

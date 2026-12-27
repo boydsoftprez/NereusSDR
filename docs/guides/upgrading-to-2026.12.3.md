@@ -17,6 +17,44 @@ settings it cannot use there, such as ANF tuning, the CW peak filter's type,
 bandwidth and gain, watt meter correction, PA gain calibration, power limits,
 the HF-Auto buttons, **AMP** and DX outputs that follow the band.
 
+## Transmit faults in 2026.12.2
+
+2026.12.2 has these faults. All are fixed here.
+
+- **Antenna.** With slices on different bands, the radio could transmit on
+  another band's antenna.
+- **Power.** After a band change while transmitting, the next transmission used
+  the old band's power and PA gain until you tuned again.
+- **Display.** After a band change while transmitting, the panadapter could go
+  back to the old band when you let go.
+- **Band edge.** Tuning past a band edge while transmitting kept you on the air.
+  So did XIT, a wider transmit filter or a mode change. The transmission now
+  ends first.
+- **Closing the transmit slice** while transmitting could move the radio to the
+  next slice's frequency before the transmitter was off.
+- **A refused tune** still switched the antenna.
+- **Above 61.44 MHz.** With extended transmit on, a Protocol 1 radio could key
+  there. No radio transmits there now.
+
+**Check your Antenna Control table once** if your bands use different transmit
+antennas. An antenna that an earlier version saved for the wrong band is still
+there: it cannot be told apart from one you chose.
+
+You may now see **The radio is still being set for this band. Try again.** if
+you press to talk in the moment between one transmission ending and receive,
+after a band change or after closing the transmit slice. A held PTT is tried
+again by itself.
+
+These fixes have not been tried on a radio. Use a dummy load the first time.
+
+## If you used a test build with transverters
+
+This release has no transverters. A slice you leave on a transverter opens here
+as an ordinary slice at its IF, and can transmit there. Disconnect the
+transverter first. Before you install, move every slice off every transverter
+in the test build. If you have already installed, check each slice's frequency
+and antenna before you transmit.
+
 ## Check the SWL tab if equipment is wired to the output pins
 
 Ticks on the **SWL** tab of **Setup > Hardware Config > OC Outputs** (**Hermes
@@ -98,10 +136,33 @@ alone. With no slice chosen for that CAT channel, the switch keys the
 transmit slice. See
 [CAT programs](../manual/09-tools.md#control-nereussdr-from-cat-programs).
 
+## If you use the logbook
+
+- Update the Core as well. The iPhone and iPad logbook needs it.
+- On a Linux Core, make the storage key before you save a sign-in. The
+  [README](../../README.md#shared-logbook-and-wavelog-on-a-paired-core) has the
+  commands. Keep the key when you upgrade.
+- **Color spots by DXCC history** now starts on once your log has contacts. A
+  choice you saved is kept.
+- A WSJT-X address of 127.0.0.1 now listens on this computer only. If WSJT-X
+  runs on another computer, choose **Another computer** on the **WSJT-X** page.
+- If you had a log from an earlier test build, an older version cannot open it
+  once it is upgraded. A dated copy is saved first. See the
+  [logbook guide](../manual/22-logbook.md#before-you-upgrade).
+
+## What changes by itself
+
+- A RADE2 filter still at the old 1700 Hz becomes 1000 Hz, once.
+- New recording levels start at -3 dB for what you hear and for your voice.
+- **FX** is off and empty until you choose a plugin.
+
 ## New controls on the desktop
 
 All of these start off.
 
+- **FX**, beside the noise reduction buttons, runs an audio plugin on a slice's
+  receive audio. See
+  [audio plugins](../manual/13-receiver-dsp.md#run-an-audio-plugin-on-receive-fx).
 - **Power limits.** Right-click the **RF Power** or **Tune Pwr** slider to cap
   the power on each band. See
   [power limits](../manual/05-transmit.md#limit-the-power-on-each-band).
@@ -127,7 +188,7 @@ All of these start off.
   with **MON** off, so use headphones. It never keys the radio. Transmit is
   blocked while it runs, so what you are listening to cannot go on the air. If
   you still hold the microphone button when you turn it off, the radio then
-  keys. See
+  keys. It plays the same audio as **MON**. See
   [the check](../manual/09-tools.md#read-the-eq-spectrum-and-check-the-microphone-off-the-air).
 - **The CFC window can show your live transmit spectrum** behind both curves.
 - **Pulsed tune**, in **Setup > Transmit > Power**, makes **TUNE** send short
@@ -172,6 +233,10 @@ These arrive with the app's next TestFlight build and need an updated Core.
   **Tools > Spot Hub > FreeDV**.
 - **Power limits**: a **Limit** row under **RF Power** and **Tune Pwr** on the
   TX panel, and both limits for every band in **Setup > Transmit > Power**.
+- **FX**, on the RX panel and the **Modes** tab, for the audio plugins on your
+  Core's computer.
+- **The logbook**: **LOG** on the radio screen and **Tools > Logbook**.
+- **Recording levels** in **Setup > Recording settings**.
 - **AMP** beside **TUNE** on the TX panel. The phone has no output pin page, so
   tick the pins in NereusSDR on a computer.
 - **Pulsed tune** in **Setup > Transmit > Power**, in the Tune group. The
@@ -215,6 +280,11 @@ compare them with a power you know. See
   RX1.
 - A Hermes Lite 2 with the **N2ADR** filter off now keeps the output pins you
   set yourself.
+- Closing a slice could leave the radio on that slice's receive antenna. It
+  now goes back to the antenna shown on the first slice that is left.
+- A remote window could show an old value after a change made in that same
+  window, such as **RF Power** and **Tune Power** after you tuned to another
+  band. It now shows what the Core uses. This needs the Core updated.
 
 ## Containers
 
@@ -275,8 +345,24 @@ test.
   move. Nobody has dragged it there by hand.
 - **The drive fix** for the Core has not been tried in the app with a drive
   that does not answer.
-- **macOS and Linux:** the new screens and the last fixes had been tried only
-  on Windows.
+- **The transmit fixes** above, and what a remote window shows when the Core
+  stops a key, have not been tried on a radio.
+- **The receive antenna after closing a slice** has not been tried on a radio.
+- **FX audio plugins.** A plugin has run on a Windows Core and on a Linux Core
+  (arm64) with a real radio, on an earlier build. The finished code has not.
+  The iPhone and iPad FX controls have not been used with a real Core and
+  plugin, or on a real phone or iPad.
+- **The logbook** was checked with invented contacts. LoTW, QRZ, eQSL, POTA,
+  SOTAwatch, a DX cluster, WSJT-X and a real radio have not been tried.
+- **Fewer speaker dropouts** has been tried against simulated and recorded
+  network traffic. Nobody has listened to it on a station yet.
+- **The recording levels, MON from before PureSignal and the narrower RADE V2
+  filter** have not been tried on a radio or by ear.
+- **Steadier PA volts and amps**, **the transmit meters after a reconnect** and
+  **sending the start again to a Protocol 1 radio** have been tried only without
+  a real radio.
+- **macOS and Linux:** most of the new screens and the last fixes had been
+  tried only on Windows.
 
 If transmit audio or power is not what you expect, see
 [troubleshooting](../manual/11-troubleshooting.md#transmit-audio-or-power-is-not-what-you-expect).

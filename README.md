@@ -78,14 +78,22 @@ for bug reports and feature requests that need tracking.
   radio).
 - **Diversity.** **Auto null broadband noise** finds the phase and gain that
   cancel broadband noise, on radios with two synchronized antenna inputs.
+- **Audio plugins on receive.** An **FX** button on each slice, from the
+  desktop, a remote window, iPhone and iPad.
+- **A logbook.** One log on your Core, with Wavelog, QRZ, eQSL, LoTW and
+  WSJT-X, maps, awards, contests and parks and summits.
+- **Cleaner recordings and fewer dropouts.** Your voice is recorded before
+  PureSignal, and remote and radio speaker audio drop out less.
 
-Much of this release starts with two people. Simo (IU3QEZ) brought PA gain
+Much of this release starts with three people. Simo (IU3QEZ) brought PA gain
 calibration, the CW peak filter controls, the new controller and CAT actions and
-a fix for the CW passband display. Joe Torrey (WD5Y) brought the VAX transmit
-level and noise gate fixes, the DX outputs that follow the band, the **AMP**
-button, pulsed tune, hearing your processed audio, the stage lights, the serial
-port foot switch and tuning a digit with the wheel, and much else. Thanks also
-to Yuri (EU2AV) and Sigi (DH1KLM).
+fixes for the CW passband display and a crash on closing. Joe Torrey (WD5Y)
+brought the VAX transmit level and noise gate fixes, the DX outputs that follow
+the band, the **AMP** button, pulsed tune, hearing your processed audio, the
+stage lights, the serial port foot switch, tuning a digit with the wheel and the
+filter behind the steadier PA readings, and much else. Brian Sutton (W4KZO)
+brought audio plugins on receive and the taller Roundtable inspector. Thanks
+also to Yuri (EU2AV) and Sigi (DH1KLM).
 
 ## What's new in 2026.12.2
 
@@ -355,8 +363,8 @@ A rotor or serial CAT on the Core also needs the `dialout` group, through a
 
 #### Shared logbook and Wavelog on a paired Core
 
-The [station logbook](docs/manual/22-logbook.md) is not in a released version
-yet. The Core keeps one log for all your devices. Open **Tools > Logbook...**
+In the [station logbook](docs/manual/22-logbook.md), the Core keeps one log for
+all your devices. Open **Tools > Logbook...**
 and set up Wavelog, QRZ, LoTW and eQSL under **Settings > Logbook**.
 
 On the Linux Core, the optional systemd credential `nereusd.wavelog-store`

@@ -12,8 +12,8 @@ or [HF-Auto](#try-the-hf-auto-meter-on-the-desktop).
 ## Log contacts and keep a logbook
 
 The [station logbook](22-logbook.md) logs your contacts, keeps backups and keeps
-them in step with Wavelog, QRZ, eQSL and LoTW. It is not in a released
-version yet. On the desktop, open it with **Tools > Logbook...** or the
+them in step with Wavelog, QRZ, eQSL and LoTW. It is new in
+2026.12.3. On the desktop, open it with **Tools > Logbook...** or the
 **Logbook** button on the **QSO Log** applet
 (**Containers > Applets > QSO Log**).
 
@@ -272,6 +272,8 @@ whether or not **MON** is on. Use headphones, or the microphone picks up the
 speakers. Your receivers are not muted. Look for a **live** trace too. You can
 open **Audio Chain…** alongside it. Clear **TX Audio Check** when finished.
 Closing the editor, turning **Spectrum** off or disconnecting also stops it.
+
+It plays the same audio as **MON**.
 
 **The check never keys the radio, and it sends nothing.** Transmit is blocked
 while it runs, so the audio you are listening to cannot go on the air by

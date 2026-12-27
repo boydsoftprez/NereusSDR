@@ -21,6 +21,10 @@ Do not infer that a radio is connected merely because the application opened. Th
 
 **The radio at ... did not answer, so its model is not known.** You added it by address with the model on **Auto-detect**, and it has not answered yet. Check that it is on and that the address is right, then connect again, or edit the entry and choose its model. **Waiting for radio** in the title bar means auto-connect is still looking for a radio that is starting up; press **Stop waiting** to end it. After a lost link it means NereusSDR is looking for the radio again; **Cancel retry** in **Connections** ends that.
 
+**The radio did not answer. Check that it is on and that no other program is
+using it.** You pressed **Connect** and nothing came back. A Protocol 1 radio is
+sent its start message up to five times before you see this.
+
 ## The desktop could not take ownership of this Core profile
 
 If you see **No Core answered** with a local `nereusd-control` path at launch, check for another copy of NereusSDR on this computer. The desktop checks local profile ownership even when your radio uses a remote Core. The remote station may still be connected in the first window.
@@ -63,6 +67,10 @@ Check the selected TX slice and the transmit permission/ownership indication. Wh
 [![iPhone TX panel explicitly reporting the Core microphone muted and unavailable transmit readings](images/iphone-mic-muted-original.png)](images/iphone-mic-muted-original.png)
 
 *Read the reason beside the control: this example says the Core microphone is muted and that transmit readings are absent. Empty stage bars are unavailable data, not measured zero levels. The native simulator screen uses scripted Core state; the indicated values are not a voice setup recipe.*
+
+**The radio is still being set for this band. Try again.** You pressed between
+the end of one transmission and receive, after a band change or after closing
+the transmit slice. Press again; a held PTT is tried again by itself.
 
 ## Transmit audio or power is not what you expect
 
@@ -145,6 +153,12 @@ timing. They can sound similar but require different controls.
 Record the observation before changing several controls. A useful comparison
 changes one cause, repeats the same listening conditions and restores the
 setting if it did not help.
+
+**FX says Bypassed, Skipped or not installed.** **Bypassed** means the plugin
+was too slow or sent unusable audio; turn FX off and on to try again.
+**Skipped** means NereusSDR stopped while the plugin was starting; choose it
+again. A plugin that is not installed is missing on the computer running the
+Core.
 
 ## Interpret desktop network diagnostics
 

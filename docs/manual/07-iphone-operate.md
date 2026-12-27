@@ -128,6 +128,15 @@ Do not assume every Core exposes every control. The phone renders the Core's des
 
 The **RX panel** is a quick subset of the active slice settings: AF Gain, AGC buttons, filter presets and edges, noise controls, NNR status and squelch. It slides in from the left on iPhone. Use **Modes** when you need the complete page, including front-end choices, offsets and the transmit section.
 
+**FX**, on the RX panel and the **Modes** tab, chooses and controls the audio
+plugins on the computer running your Core. Tap **FX** to turn it on and off;
+with no plugin chosen it opens the list. Tap the line with the plugin's name
+under it to open its controls, choose another plugin or **Rescan**. Plugins are
+installed on the Core's computer, not on the phone, and a plugin's own window
+opens only there. When FX cannot be used, the button is grayed and a line says
+why, such as **This Core cannot run plugins for this app. Updating the Core may
+help.**
+
 ## Pan the view, adjust display, or add a slice
 
 Tap **Pan 1** in the band toolbar. The sheet names Pan 1 and the active slice, and shows a Core-provided band grid. Selecting a band opens it where the slice last was on that band, including its frequency, mode and filter. **Add a slice here** asks the Core for another slice at this pan; it can be disabled when no receiver can be assigned. **Add a notch** adds a notch associated with the selected slice when offered. **Extended view** requests the radio's full visible width around the band; it is available only when the Core describes the control. Read the note under any disabled item for the Core's reason.
@@ -228,7 +237,7 @@ To end normally, unkey first and verify the PTT state is receive. Open **Radio >
 With a Core that has the station logbook, tap **LOG** on the radio screen, or
 open **Tools > Logbook**. The phone keeps its own copy of the log and works
 with no signal. See [the logbook on iPhone and iPad](22-logbook.md#iphone-and-ipad).
-The logbook is not in a released version yet.
+The logbook is new in 2026.12.3.
 
 ## Turn the antenna with the Rotor page
 

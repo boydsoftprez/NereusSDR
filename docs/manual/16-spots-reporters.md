@@ -105,6 +105,8 @@ Without an account, type a call in the **Callsign** box under the sign-in form a
 
 Signed in, the panel reads **Signed in as** and your call. Type a call in **Callsign** and press **Lookup** or Return. The record shows the name and address, **Grid**, license **Class**, a previous call (**Was**), email, web page, QSL manager (**QSL via**), **eQSL**, **Paper QSL** and **LoTW**, and the photo from QRZ. Click the email address to open your mail program. **Open on QRZ.com** opens the full page in your browser, and **Clear** empties the panel. With no photo, the photo area says why, such as **No photo on file at QRZ.** Problems show in red, such as **Callsign not found.** or **QRZ ended the session. Sign in again.**
 
+While the **QSO Log** applet is showing, the callsign is typed there. The QRZ panel then has no **Callsign** box, **Lookup** or **Clear** of its own: it is that station's card, in larger type. Signing in and **Sign out** stay within reach. Close the QSO Log and the panel is as described above.
+
 You can also look up a call where you see it. Right-click a spot label on the panadapter or a row in Spot List and choose **Lookup on QRZ**, or right-click a station in **Tools > FreeDV Reporter** and choose **Look up on QRZ.com**. Signed in, the panel opens and fills in. Not signed in, the call's QRZ page opens in your browser.
 
 ### Aim the beam from a lookup

@@ -95,6 +95,10 @@ The combined work links/bundles:
   shared libraries in desktop AppImages; system dependency for daemon `.deb` packages)
   — see `licenses/fftw3.txt`
 - **WDSP** (GPL-2.0-or-later, static) — see `licenses/wdsp.txt`
+- **Steinberg audio plugin SDK** (MIT): see `licenses/vst3sdk.txt`
+- **SQLite** (public domain), **flag-icons** (MIT), **Natural Earth** (public
+  domain) and the country file **cty.dat** by Jim Reisert, AD1C: see
+  `licenses/README.md`
 
 NereusSDR desktop and Core packages include a `licenses/` directory containing the
 three full FSF licence texts (`GPLv2.txt`, `GPLv3.txt`, `LGPLv3.txt`),

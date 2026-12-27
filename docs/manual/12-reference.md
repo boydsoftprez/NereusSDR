@@ -14,6 +14,7 @@ Use this chapter to locate common commands and distinguish which part of the sta
 | Enable TCI server | **Tools > TCI Server...** or **File > Settings... > CAT & Network > TCI Server** | **Tools > TCI Server** | This computer on desktop; Core on phone |
 | Spot sources and filters | **Tools > Spot Hub...** | **Tools > Spot Hub** | Core station data |
 | FreeDV station list | **Tools > FreeDV Reporter...** | **Tools > FreeDV Reporter** | Core station service |
+| Audio plugins on receive (FX) | **FX** on the slice flag; **File > Settings... > DSP > NR/ANF > Plugins** | **FX** on the RX panel and the **Modes** tab | Runs on the Core's computer; see [chapter 13](13-receiver-dsp.md#run-an-audio-plugin-on-receive-fx) |
 | Link and audio diagnostics | **Tools > Network Diagnostics...** | **Tools > Connection and performance** | Desktop network view / phone and Core measurements |
 | PureSignal status and controls | **Tools > PureSignal...** | **Tools > PureSignal** | Radio/Core; requires compatible capability |
 | Control NereusSDR from a CAT program | **Tools > CAT Control...**, **File > Settings... > CAT & Network > Serial Ports / TCP/IP CAT / CAT Options / CAT PTT**; **CAT** applet | **Tools > CAT Control** (needs a 2026.10.1 Core) | CAT channels and their transmit rules; see [chapter 9](09-tools.md#control-nereussdr-from-cat-programs) |

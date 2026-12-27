@@ -4,7 +4,7 @@ The logbook keeps your contacts, fills them in as you operate, and can keep
 them in step with Wavelog, QRZ, eQSL and LoTW. Your log works without any of
 those, so add only what you use.
 
-The logbook is new work that is not in a released version yet. It has been
+The logbook is new in 2026.12.3. It has been
 checked with invented contacts. The exchange with Wavelog was tried on a
 throwaway Wavelog 3.2.6. LoTW, QRZ, eQSL, POTA, SOTAwatch, a DX cluster,
 WSJT-X and a real radio have not been tried yet.
@@ -100,6 +100,10 @@ not sent to either one.
 2. Check **Sent** and **Rcvd**. Add a grid, name or comment if you like.
 3. Press **Enter**, or click **Log contact** (**Log QSO** on the QSO Log
    panel).
+
+While the **QSO Log** applet is showing, you type the callsign there, and the
+[QRZ panel](16-spots-reporters.md#look-up-a-callsign-on-qrz) is only that
+station's card, with no callsign box of its own.
 
 Frequency, band, mode and UTC time come from your transmit slice, XIT included.
 In a split, the frequency you listen on is saved too, when it is on the same
@@ -419,6 +423,9 @@ need. Click one to tune and fill in the form. It does not tune while the slice
 is locked or the radio is transmitting. **Next needed** tunes to the best spot
 on your band. **Add alert** tells you when a callsign, prefix, country or need
 is spotted. Alerts are kept on each computer.
+
+The **Band map** in the logbook window shades your slice's own filter, in any
+mode, and follows it when you change it.
 
 **Color spots by DXCC history** in Spot Hub now starts on once your log has
 contacts. A choice you saved is kept.

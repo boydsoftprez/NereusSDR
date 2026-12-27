@@ -1090,7 +1090,7 @@ object (section 7.1), and the Core takes the verb. Any other peer sees
 exactly the wire it was built for, with none of them; a paired device that
 declares nothing still has `logbook.exchange.v1`, which only adds contacts.
 There was no 1 to declare. The station does not declare it; the desktop's
-remote window does.
+remote window and the iPhone and iPad app do.
 
 **`firmwareBeta` 1** (the radio's second firmware number): the client words
 the firmware release of the Core's radio in full, as a window running that

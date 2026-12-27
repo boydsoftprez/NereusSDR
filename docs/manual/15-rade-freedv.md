@@ -155,6 +155,7 @@ If RADE2 is missing on a remote desktop, iPhone or iPad, check the Core version 
 
 * **RADE2-U** and **RADE2-L** appear in the **Mode** menu, in the RX applet's mode list and in the VFO flag's mode list. Their tooltips identify both modes as experimental and explain which sideband to choose. On the iPhone and iPad app they appear in the **Modes** page with an asterisk, and a note says "* RADE2 modes are experimental."
 * They use a narrower passband than RADE-U and RADE-L, on receive and transmit: 1000 Hz wide instead of 1700 Hz (RADE2-U is 1000 to 2000 Hz, RADE2-L is -2000 to -1000 Hz). This keeps strong nearby signals out of the decoder. A saved RADE2 filter still at the old 1700 Hz changes to the new width once after the update; any other width you set stays. Sync, SNR and Offset read as they do in RADE-U and RADE-L.
+* With **RADE Auto** off and a slice on V2, the suggestion to try RADE V1 listens through the narrower filter and can miss a weak V1 station.
 * A V2 transmission carries no end-of-over callsign. When Auto receives V1, **Last RX** can show a decoded V1 callsign even with **Transmit** set to V2.
 
 If a slice comes back in RADE2-U or RADE2-L while the Core has them off, for example from a saved setting, the slice shows the reason "Experimental RADE V2 is disabled. Start the Core with NEREUS_ENABLE_RADE_V2=1 to enable it." and does not start.

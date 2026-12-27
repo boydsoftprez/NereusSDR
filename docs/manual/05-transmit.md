@@ -280,6 +280,11 @@ meters show only the values that the connected radio/Core supplies; and an
 independent receiving station is needed to verify the received signal. None
 of the first three alone establishes over-the-air audio quality.
 
+With PureSignal on, MON plays your audio from before the correction that is
+added for your amplifier, so it sounds as you meant it. In AM and FM you hear
+your audio itself. This changes only what you hear and record, not what is
+transmitted.
+
 ## Make a brief voice transmission
 
 1. Confirm the correct Core/radio and TX slice. Confirm the selected mic source and, for PC Mic, a successful **Test Mic** indication.
@@ -341,6 +346,18 @@ disabled checkbox gives that reason. After an edit, check the Core's returned
 check state and any refusal; a reverted check means the policy did not change.
 Restore the previous state when ending the intended extended-policy session.
 An old saved per-computer Extended value is not the active Core policy.
+
+No radio transmits above 61.44 MHz, with **Extended** on or off: a key there is
+refused with **This radio does not transmit above 61.44 MHz.**
+
+If you tune past a band edge while transmitting, or XIT, a wider transmit
+filter or a mode change takes you past it, the transmission ends before the
+change reaches the radio and you see the same reason as for a key pressed
+there. With **Extended** on you can pass the edges it lets you key past. Tuning
+straight into another allowed band keeps you on the air, and that band's power
+is set when you let go. A remote window shows the reason too, and its **MOX**,
+**TUNE** or **2-Tone** button goes dark. That needs the Core and the window
+updated.
 
 After any request, use the accepted check/selection and readiness state as the
 result. A reverted value or displayed refusal means the requested policy has
