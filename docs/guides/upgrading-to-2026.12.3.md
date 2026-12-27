@@ -247,6 +247,9 @@ test.
   steady carrier would have tripped SWR protection.
 - **AMP, the DX outputs that follow the band and the shortwave output pins**
   have not been tried on a radio or with an amplifier.
+- **The output pins and receive filters holding steady** while a band change
+  or a new slice starts another receiver was tried only against a simulated
+  Protocol 2 radio. Protocol 1 has had software tests only.
 - **TX Audio Check** has not been tried on a real radio or by ear. **The CFC
   spectrum** has not been tried on a radio.
 - **The frozen window fix** has not been tried on a radio or with a real TCI
@@ -266,8 +269,8 @@ test.
   simulated radio, and not with a computer that sleeps or a pulled cable. The
   same goes for **transmit ending after a stop of 1 second or more**.
 - **The fix for a slow unkey on Windows** has not been tried on a radio.
-- **The new controls on the iPhone and iPad** have not been tried on a real
-  phone or radio.
+- **The new controls and the slider fix on the iPhone and iPad** have not been
+  tried on a real phone or radio.
 - **Moving the window between monitors** was tried with a program doing the
   move. Nobody has dragged it there by hand.
 - **The drive fix** for the Core has not been tried in the app with a drive

@@ -42,6 +42,9 @@ the time of writing nobody had tried them on the equipment they are meant for:
   steady carrier would have tripped SWR protection.
 - **AMP, the DX outputs that follow the band and the shortwave output pins**
   have not been tried on a radio or with an amplifier.
+- **The output pins and receive filters holding steady** while a band change
+  or a new slice starts another receiver was tried only against a simulated
+  Protocol 2 radio. Protocol 1 has had software tests only.
 - **TX Audio Check** has not been tried on a real radio or by ear. **The CFC
   spectrum** has not been tried on a radio.
 - **The frozen window fix** has not been tried on a radio or with a real TCI
@@ -65,8 +68,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
   that does not answer.
 - **Moving the window between monitors** was tried with a program doing the
   move. Nobody has dragged it there by hand.
-- **The new controls on the iPhone and iPad** have not been tried on a real
-  phone or radio.
+- **The new controls and the slider fix on the iPhone and iPad** have not been
+  tried on a real phone or radio.
 - **macOS and Linux:** the new screens and the last fixes had been tried only
   on Windows.
 
@@ -497,6 +500,9 @@ the time of writing nobody had tried them on the equipment they are meant for:
 These reach phones and iPads with the app's next build. The new settings need
 an updated Core. With an older one they stay in place, grayed out, and say why.
 
+- **Fixed:** on a busy phone or iPad, a quick drag on a slider could be lost,
+  so RF Power or Tune could stay higher than where you let go. Sliders such as
+  RF Power, Tune and AF Gain now end where you lift your finger.
 - **ANF settings.** The **Modes** tab has an **ANF** button beside the noise
   reduction settings: Taps, Delay, Gain, Leak and Position for the active
   slice. The same settings are in **Setup > DSP > NR/ANF**.
