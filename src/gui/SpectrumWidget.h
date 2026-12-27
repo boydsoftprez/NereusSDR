@@ -2,6 +2,9 @@
 //   2026-12-27 - roundtableInspectorCover, for what stands beside the pan.
 //                 J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
+//   2026-12-27 - The receive view can move while the pan shows the transmit
+//                view (receiveCenterFrequency, moveParkedReceiveView). J.J.
+//                Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-21 - J.J. Boyd (KG4VCF), assisted by OpenAI Codex. Adapted
 //                Joe Torrey's (WD5Y) per-row waterfall palette from
 //                a977d5341 (#915) to live and recalled rows.
@@ -1037,6 +1040,14 @@ public:
     void setCenterFrequency(double centerHz);
     double centerFrequency() const { return m_centerHz; }
     double bandwidth() const { return m_bandwidthHz; }
+    /// What the pan shows on receive. While the transmit view is on screen
+    /// this is the view kept for the unkey, otherwise the live one.
+    double receiveCenterFrequency() const { return m_txSpanLoaded ? m_rxViewCenterHz : m_centerHz; }
+    double receiveBandwidth() const { return m_txSpanLoaded ? m_rxViewBandwidthHz : m_bandwidthHz; }
+    /// Moves the receive view kept for the unkey; the transmit view on
+    /// screen stays on its carrier. False, with nothing moved, when the pan
+    /// shows its receive view: the caller then moves that.
+    bool moveParkedReceiveView(double centerHz, double bandwidthHz);
 
     /// Width the dBm scale strip reserves along the right edge, 0 when hidden.
     ///
@@ -2953,6 +2964,8 @@ public slots:
     /// own. An extended zoom therefore survived until whichever of them ran
     /// last, and Codex found them one at a time over three rounds on PR #318.
     /// One definition, so there is no fourth.
+    /// Places the receive view: while the pan shows the transmit view, the
+    /// one kept for the unkey.
     void setDisplayWindowClamped(double centreHz, double requestedSpanHz);
 
     /// dB correction applied to a raw wideband bin before it is drawn beside

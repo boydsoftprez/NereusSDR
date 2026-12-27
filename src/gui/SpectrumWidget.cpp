@@ -12,6 +12,9 @@
 //                 flag's buttons on the dial's other side too.
 //                 J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
+//   2026-12-27 - A slice tuned while keyed moves the receive view kept for
+//                 the unkey, not the transmit view. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-26 - J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code:
 //                 no drawing on a lost graphics device (GraphicsDeviceLoss.h).
 //   2026-12-26 - The flags are placed again when transmit takes or gives back
@@ -11587,6 +11590,9 @@ void SpectrumWidget::setDisplayWindowClamped(double centreHz,
         span = ceiling;
     }
     if (span > 0.0) {
+        if (moveParkedReceiveView(centreHz, span)) {
+            return;
+        }
         if (m_remoteSpectrum) {
             setDisplayWindowPreservingHistory(centreHz, span);
         } else {
@@ -13928,6 +13934,22 @@ void SpectrumWidget::restoreReceiveSpan()
     m_txSpanLoaded = false;
     rebuildWaterfallViewport();
     emit viewSpanChanged(m_bandwidthHz);
+}
+
+bool SpectrumWidget::moveParkedReceiveView(double centerHz, double bandwidthHz)
+{
+    if (!m_txSpanLoaded) {
+        return false;
+    }
+    if (bandwidthHz > 0.0) {
+        m_rxViewBandwidthHz = bandwidthHz;
+    }
+    if (!qFuzzyCompare(m_rxViewCenterHz, centerHz)) {
+        m_rxViewCenterHz = centerHz;
+        // The pan's band follows its receive center, as in applyViewWindow.
+        emit centerFrequencyChanged(centerHz);
+    }
+    return true;
 }
 
 void SpectrumWidget::resetPeaksForDuplexChange()
@@ -20730,7 +20752,8 @@ void SpectrumWidget::setVfoFrequency(double hz)
 {
     m_vfoHz = hz;
 
-    if (!m_ctunEnabled && m_zoomPreset != ZoomPreset::Band) {
+    // The transmit view stays on the carrier and never scrolls after the VFO.
+    if (!m_ctunEnabled && !m_txSpanLoaded && m_zoomPreset != ZoomPreset::Band) {
         // Traditional mode: auto-scroll pan center to keep VFO visible
         // From Thetis console.cs:31371-31385
         // Upstream inline attribution preserved verbatim (console.cs:31381):

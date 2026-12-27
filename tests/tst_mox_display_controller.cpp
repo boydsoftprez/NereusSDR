@@ -39,6 +39,9 @@
 //                 edges reach every pan first, with its band and its hold
 //                 length. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code.
+//   2026-12-27 : The rate and DDC center are no longer saved and restored;
+//                 an older Core's pan follows the slice. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include <QtTest>
@@ -173,10 +176,11 @@ constexpr char kMissingDisplay[] =
 // after the view move) set the same two values again and is folded in.
 // Display pill plan Task 13 took two of its calls out: Clarity is no longer
 // taken off the pan and the waterfall AGC is no longer re-primed, because
-// every pan keeps its level through a key.
+// every pan keeps its level through a key. The save of the sample rate and
+// DDC center, and the fall's restore of it, are out too: they put back the
+// band a slice had left while keyed (tst_band_change_while_keyed).
 const QStringList kOldLambdaRise{
     QStringLiteral("setMoxOverlay(true)"),
-    QStringLiteral("save sampleRate and ddcCenterFrequency"),
     QStringLiteral("setTxCenterFrequency"),
     QStringLiteral("setTxSampleRate"),
     QStringLiteral("connect txViewWindowChanged"),
@@ -255,7 +259,6 @@ const QStringList kOldLambdaFall{
     QStringLiteral("setTxExternalWaterfall(false)"),
     QStringLiteral("disconnect updateSpectrumFromTxPixels"),
     QStringLiteral("disconnect pushTxWaterfallRow"),
-    QStringLiteral("restore sampleRate and ddcCenterFrequency"),
     QStringLiteral("disconnect txViewWindowChanged"),
     QStringLiteral("setTxCenterFrequency(0)"),
     QStringLiteral("clearAvengers"),
@@ -949,7 +952,6 @@ private slots:
         // handed directly).
         const QStringList expectedRise{
             QStringLiteral("setMoxOverlay(true)"),
-            QStringLiteral("save sampleRate and ddcCenterFrequency"),
             QStringLiteral("setDisplayWindowPreservingHistory(carrier)"),
             QStringLiteral("setTxExternalWaterfall(true)"),
             QStringLiteral("clearAvengers"),
@@ -967,7 +969,6 @@ private slots:
         QCOMPARE(sortedRise, sortedOld);
         const QStringList controllerOwned{
             QStringLiteral("setMoxOverlay(true)"),
-            QStringLiteral("save sampleRate and ddcCenterFrequency"),
             QStringLiteral("setDisplayWindowPreservingHistory(carrier)"),
             QStringLiteral("setTxExternalWaterfall(true)"),
             QStringLiteral("clearAvengers"),

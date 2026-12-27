@@ -56,6 +56,10 @@
 //                 the pan or re-primes the waterfall AGC, and the fall no
 //                 longer re-primes it. J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
+//   2026-12-27 : The fall no longer puts back the sample rate and DDC center
+//                 of the rise, which a band change while keyed had left
+//                 behind. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 // =================================================================
 
 #pragma once
@@ -64,6 +68,7 @@
 
 #include <functional>
 
+#include <QList>
 #include <QMetaObject>
 #include <QObject>
 #include <QPointer>
@@ -95,8 +100,7 @@ public:
     /// The rise and fall. On the rise, on the pan hosting slice
     /// `txSliceId` (never the active pan, never a fallback): the MOX
     /// overlay (red border, transmit grid, palette and waterfall levels),
-    /// the receive rate and DDC centre saved, the view moved to the
-    /// carrier, the external transmit waterfall on and the averaging
+    /// the view moved to the carrier, the external transmit waterfall on and the averaging
     /// cleared, then the source's transmit view. The fall undoes each on
     /// the pan recorded at the rise.
     ///
@@ -192,6 +196,8 @@ private:
     // and back.
     void beginTransmitView(SpectrumWidget* sw);
     void endTransmitView(SpectrumWidget* sw);
+    void followTransmitSlice();
+    void dropViewConnections();
     void applyDisplayDuplex();
     void onViewWindowChanged(double centreHz, double bandwidthHz);
     void applyHighSwr();
@@ -215,12 +221,9 @@ private:
     QPointer<SpectrumWidget> m_pan;
     QPointer<SliceModel> m_slice;
     double m_carrierHz{0.0};
-    // The receive-side bin mapping, saved on the rise: the receive rate is
-    // the wire DDC rate while the transmit display's is its own window, and
-    // the DDC may sit off the VFO under CTUN.
-    double m_savedSampleRate{0.0};
-    double m_savedDdcHz{0.0};
     QMetaObject::Connection m_viewConnection;
+    // Follow the transmit slice where the source reports no carrier.
+    QList<QMetaObject::Connection> m_sliceConnections;
     QPointer<PureSignal> m_measurementCoordinator;
     QMetaObject::Connection m_measurementsConnection;
     bool m_testingIMD{false};

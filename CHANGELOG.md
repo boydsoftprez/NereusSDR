@@ -351,6 +351,11 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - **Fixed:** after you changed band while transmitting, the next transmission
   went out with the old band's power, limit and PA gain until you tuned again.
   The new band's are now set as soon as you let go.
+- **Fixed:** after you changed band while transmitting, the panadapter could go
+  back to the old band when you let go, with the slice's flag out of view. It
+  now shows the new band at the zoom it had.
+- **Fixed in a remote window:** tuning while transmitting moved the display
+  twice as far as the slice, so its flag could leave the view.
 - **Fixed:** tuning past a band edge while transmitting kept you on the air
   outside the band. So did XIT, a wider transmit filter or a mode change. The
   transmission now ends before the change reaches the radio, with the same
