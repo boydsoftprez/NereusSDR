@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // no-port-check: NereusSDR-original tests of the names of parks and summits.
 // The files are invented and the parks service is a stand-in on this computer.
+#include "MainThreadHold.h"
 #include "core/CtyDatParser.h"
 #include "core/logbook/LogbookService.h"
 #include "core/logbook/ParkNames.h"
@@ -233,6 +234,30 @@ private slots:
                      .value("ok").toBool(true));
         core.start();
         QCOMPARE(references(core.places("sota", "K")), QStringList({"W1/AM-001", "W4C/CM-002"}));
+    }
+
+    // It can unpack to 64 MB, which the Core does beside its main thread.
+    void aLargeListDoesNotHoldTheCore()
+    {
+        Core core;
+        const QByteArray large = kSummits + QByteArray(60 * 1024 * 1024, '\n');
+        const QByteArray packed = qCompress(large);
+        const double unpacking = NereusSDR::Test::MainThreadHold::msOf([&packed] { QCOMPARE(qUncompress(packed).isEmpty(), false); });
+        const QJsonObject put{{"service", "sota"}, {"do", "put"}, {"id", "a"}, {"part", 0}, {"parts", 1}, {"data", QString::fromLatin1(packed.toBase64())}};
+        double worst = unpacking;
+        for (int i = 0; i < 5 && worst >= unpacking / 2; ++i) { // Another program can hold this thread too.
+            NereusSDR::Test::MainThreadHold hold;
+            const QJsonObject answer = core.ask(put);
+            worst = std::min(worst, hold.worstMs());
+            QCOMPARE(answer.value("reason").toString(), "");
+            QCOMPARE(answer.value("count").toInt(), 3);
+        }
+        QVERIFY2(worst < unpacking / 2, qPrintable(QStringLiteral("%1 ms, and unpacking takes %2 ms").arg(worst).arg(unpacking)));
+        // One that is damaged on the way leaves the list that is there.
+        QJsonObject damaged = put;
+        damaged.insert("data", QString::fromLatin1(packed.first(packed.size() / 2).toBase64()));
+        QCOMPARE(core.ask(damaged).value("reason").toString(), "The file is damaged or not complete.");
+        QCOMPARE(references(core.places("sota", "G")), QStringList("G/LD-003"));
     }
 
     // Each prefix has its number, and cty.dat has each of them.

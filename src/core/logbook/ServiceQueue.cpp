@@ -42,7 +42,8 @@ constexpr ProblemName kProblems[] = {
     {ServiceProblem::PasswordRefused, "password-refused"}, {ServiceProblem::SubscriptionEnded, "subscription-ended"},
     {ServiceProblem::CertificateExpired, "certificate-expired"}, {ServiceProblem::ProgramMissing, "program-missing"},
     {ServiceProblem::NotHeard, "not-heard"}, {ServiceProblem::BadAnswer, "bad-answer"},
-    {ServiceProblem::StorageFull, "storage-full"}, {ServiceProblem::StationRefused, "station-refused"}};
+    {ServiceProblem::StorageFull, "storage-full"}, {ServiceProblem::StationRefused, "station-refused"},
+    {ServiceProblem::AnswerTooLarge, "answer-too-large"}};
 
 QVariant nameOf(ServiceProblem problem)
 {
@@ -99,6 +100,8 @@ QDateTime timeOf(const QVariant& value)
 {
     return value.isNull() ? QDateTime() : QDateTime::fromSecsSinceEpoch(value.toLongLong(), QTimeZone::utc());
 }
+
+bool givesConfirmations(const QString& service) { return service == u"qrzLogbook" || service == u"eqsl" || service == u"lotw"; }
 
 // Everything but the count.
 QString wordsFor(const QString& service, ServiceProblem problem, const QString& missing)
@@ -162,7 +165,14 @@ QString wordsFor(const QString& service, ServiceProblem problem, const QString& 
     case ServiceProblem::BadAnswer:
         return QStringLiteral("%1 sent an answer that NereusSDR cannot use. NereusSDR keeps trying. "
                               "Check the address.").arg(name);
+    case ServiceProblem::AnswerTooLarge:
+        return QStringLiteral("The answer from %1 is too large for NereusSDR to read. Nothing of it was used. "
+                              "NereusSDR asks again tomorrow.").arg(name);
     case ServiceProblem::StorageFull:
+        if (givesConfirmations(service)) {
+            return QStringLiteral("The disk of the Core is nearly full, so the confirmations from %1 were not read. "
+                                  "Make room on it. NereusSDR keeps trying.").arg(name);
+        }
         return QStringLiteral("There is no room to save. The contact is not logged.");
     case ServiceProblem::StationRefused:
         return QStringLiteral("The %1 key may not use this location. Choose another Wavelog location in Setup, "
@@ -206,7 +216,7 @@ QString problemText(const QString& service, ServiceProblem problem, qint64 waiti
                        : QStringLiteral("%1 contacts are waiting%2.")
                              .arg(QLocale(QLocale::English, QLocale::UnitedStates).toString(waiting), place);
     // WSJT-X holds its own contacts, and one that was not saved is not held.
-    const bool held = waiting > 0 && service != u"wsjtx" && problem != ServiceProblem::StorageFull;
+    const bool held = waiting > 0 && service != u"wsjtx" && (problem != ServiceProblem::StorageFull || givesConfirmations(service));
     return wordsFor(service, problem, missing) + u' ' + count + (held ? QStringLiteral(" Nothing is lost.") : QString());
 }
 

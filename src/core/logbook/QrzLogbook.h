@@ -99,6 +99,7 @@ public:
 
 private:
     struct Look;
+    struct Fetched;
     struct Trial;
     struct Compare;
     struct Bring;
@@ -121,14 +122,18 @@ private:
     void keyRefused();
     QString clean(const QString& words, const QString& secret) const;
 
-    void ask(const QString& secret, const char* action, const QList<QPair<QByteArray, QByteArray>>& more,
+    // `toFile` for an answer that can be long.
+    void ask(const QString& secret, const char* action, const QList<QPair<QByteArray, QByteArray>>& more, bool toFile,
              std::function<void(const ServiceReply&)> done);
+    template <class T> void letGo(std::shared_ptr<T>& thing);
     void send(const ServiceQueue::Contact& contact, qint64 rev);
     void readConfirmations(const QString& since);
+    void takeConfirmations(const std::shared_ptr<Fetched>& fetched, const QDateTime& began);
     void confirmationsFailed(ServiceProblem problem, int retryAfterSec = 0);
     void confirmationsDone(const QDateTime& began, const ConfirmationReport& report);
     void readPage();
-    void pageRead(const ServiceReply& reply);
+    void pageArrived(const ServiceReply& reply);
+    void pageRead(ServiceProblem problem, const Reply& said, int fresh, bool any);
     void compareFailed(const QString& problem);
     void compareLogs();
 
@@ -144,6 +149,7 @@ private:
                       std::function<void(QJsonObject)> answer);
     void startCompare(std::function<void(QJsonObject)> answer);
     void bringIn(const QJsonObject& request, const LogDevice& device, std::function<void(QJsonObject)> answer);
+    void planBring(const std::shared_ptr<Bring>& bring);
     void bringNext(const std::shared_ptr<Bring>& bring);
     void retry(std::function<void(QJsonObject)> answer);
 

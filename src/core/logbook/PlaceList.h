@@ -106,6 +106,8 @@ protected:
     const PlaceTable* table() const { return m_table.get(); }
     // Takes a new list and keeps it on disk. `done` gets why not, and then the
     // old one stays.
+    // `unpack` makes it, empty when it is damaged, on the thread that reads it.
+    void take(std::function<QByteArray()> unpack, std::function<void(QString problem)> done);
     void take(const QByteArray& csv, std::function<void(QString problem)> done);
     // Why there are no places. Called for each question that needs them.
     virtual QJsonObject noPlaces() = 0;

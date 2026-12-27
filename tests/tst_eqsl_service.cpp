@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // no-port-check: NereusSDR-original tests of what the Core does with eQSL.
+#include "MainThreadHold.h"
 #include "core/LogbookStore.h"
 #include "core/SupportBundle.h"
 #include "core/logbook/EqslService.h"
@@ -200,6 +201,7 @@ private slots:
         QVERIFY(!state.value("lastOk").toString().isEmpty());
         // It is not sent a second time.
         bench.start();
+        QTRY_VERIFY_WITH_TIMEOUT(bench.does("state").value("signedIn").toBool(), 30000); // It is read beside this thread.
         QVERIFY(bench.does("set", {{"enabled", true}, {"older", false}}).value("ok").toBool());
         QTRY_COMPARE_WITH_TIMEOUT(bench.waiting(), 0, 30000);
         QCOMPARE(bench.uploads().size(), 1);
@@ -353,6 +355,41 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(bench.inboxes().size(), 5, 30000);
         QCOMPARE(bench.since(), "");
         QTRY_COMPARE_WITH_TIMEOUT(bench.does("state").value("problem").toString(), "", 30000);
+    }
+
+    // The first file can hold twenty years.
+    void aVeryLongFileIsTakenIn()
+    {
+        Bench bench;
+        QTRY_VERIFY_WITH_TIMEOUT(!bench.does("state").value("inboxAt").toString().isEmpty(), 30000);
+        const ContactChange logged = contact("DL9QXC", "20261222");
+        bench.add({logged});
+        QByteArray filler = "<CALL:5>K9QXB <QSO_DATE:8>20200101 <TIME_ON:4>1005 <BAND:3>20M <MODE:3>FT8 <EQSL_QSL_RCVD:1>N <COMMENT:30000>"
+            + QByteArray("<EOR> ").repeated(5000) + " <EOR>\r\n";
+        QByteArray file = kConfirmed;
+        file.insert(file.lastIndexOf("<CALL:"), filler.repeated(1300));
+        QVERIFY(file.size() > 36 * 1024 * 1024);
+        bench.eqsl.answer(200, inboxPage("/downloadedfiles/abc.adi"));
+        bench.eqsl.answer(200, file);
+        file.clear();
+        bench.now = bench.now.addDays(1);
+        bench.service->work();
+        const auto in = [&bench] {
+            const QJsonObject state = bench.does("state");
+            return state.value("confirmed").toInt() == 1 || !state.value("problem").toString().isEmpty();
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(in(), 60000);
+        QCOMPARE(bench.does("state").value("problem").toString(), "");
+        QCOMPARE(bench.ask<QString>([uid = logged.uid](LogbookStore& store) { return store.contact(uid)->field("EQSL_QSL_RCVD"); }), "Y");
+        QTRY_COMPARE_WITH_TIMEOUT(bench.ask<QString>([](LogbookStore& store) { return EqslLog(store).since({}).value_or("?"); }), "202612221200", 30000);
+        // One that is larger than any inbox.
+        bench.eqsl.answer(200, inboxPage("/downloadedfiles/abc.adi"));
+        bench.eqsl.answerRaw("HTTP/1.1 200 Invented\r\nContent-Length: 999999999999\r\n\r\neQSL <EOH>");
+        bench.now = bench.now.addDays(1);
+        bench.service->work();
+        QTRY_VERIFY_WITH_TIMEOUT(!bench.does("state").value("problem").toString().isEmpty(), 30000);
+        QVERIFY(bench.does("state").value("problem").toString().contains("too large"));
+        QCOMPARE(bench.ask<QString>([](LogbookStore& store) { return EqslLog(store).since({}).value_or("?"); }), "202612221200");
     }
 
     void onlyAWholeFileOfTheSameHostIsTaken_data()

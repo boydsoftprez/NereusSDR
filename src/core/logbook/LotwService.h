@@ -2,6 +2,7 @@
 // no-port-check: NereusSDR-original LoTW client.
 #pragma once
 #include "core/NereusCoreExport.h"
+#include "core/logbook/Confirmations.h"
 #include "core/logbook/LogTypes.h"
 #include "core/logbook/LotwLog.h"
 #include "core/logbook/ServiceHttp.h"
@@ -23,7 +24,6 @@
 namespace NereusSDR {
 
 class LogbookService;
-struct ConfirmationReport;
 
 // LoTW takes only contacts that TQSL has signed, so this lends them to a
 // computer that has it (LotwSigner) and hears how it went. The confirmations it
@@ -64,7 +64,6 @@ public:
 
     // Whether that is a whole report, and the last date that it names, as LoTW
     // writes it, or empty.
-    static bool isWhole(const QByteArray& report);
     static QString lastDateIn(const QByteArray& report);
 
     // A stand-in for the page with the report.
@@ -89,10 +88,11 @@ private:
     void passwordRefused();
 
     static ServiceProblem problemIn(const ServiceReply& reply);
-    void askReport(const SignIn& signIn, const QString& since, std::function<void(const ServiceReply&)> done);
+    // `toFile` for one that can be long.
+    void askReport(const SignIn& signIn, const QString& since, bool toFile, std::function<void(const ServiceReply&)> done);
     void check(const QString& since);
-    void readReport(const QByteArray& report);
-    void takeIn(const QVector<LogEntry>& records, std::function<void(ConfirmationReport)> done);
+    void readReport(const ServiceReply& report);
+    void takeIn(const NextConfirmations& next, std::function<void(ConfirmationReport)> done);
     void checkFailed(ServiceProblem problem, int retryAfterSec = 0);
     void checkDone(const QString& last, const ConfirmationReport& report);
 
