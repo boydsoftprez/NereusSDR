@@ -1004,6 +1004,101 @@ private slots:
         h.client.disconnectFromStation(QStringLiteral("test complete"));
     }
 
+    // ── What the Core changes along with a window's own change ───────────
+
+    // A tune to another band brings that band's RF and tune power. The
+    // window that tuned shows them, both ways, and also another's change.
+    void aTunedWindowShowsTheOtherBandsPower()
+    {
+        Test::RemoteAudioSessionHarness h;
+        h.pairWindow = true;
+        h.makeTransmitReady();
+        h.connectSession();
+        QTRY_VERIFY(h.client.capabilities().txPermitted);
+        TransmitModel& core = h.station.transmitModel();
+        const TransmitModel& shown = h.remote.transmitModel();
+        SliceModel* const slice = h.remote.sliceById(h.sliceA);
+        QVERIFY(slice);
+        slice->setFrequency(14225000.0);
+        QTRY_COMPARE(h.station.sliceById(h.sliceA)->frequency(), 14225000.0);
+        core.setPower(11);
+        core.setTunePowerForBand(Band::Band20m, 7);
+        core.setPowerForBand(Band::Band40m, 50);
+        core.setTunePowerForBand(Band::Band40m, 21);
+        QTRY_COMPARE(shown.power(), 11);
+        QTRY_COMPARE(shown.tunePowerForTxBand(), 7);
+        for (int i = 0; i < 2; ++i) {
+            slice->setFrequency(7180000.0);
+            QTRY_COMPARE(core.power(), 50);
+            QCOMPARE(core.tunePowerForTxBand(), 21);
+            QTRY_COMPARE(shown.power(), 50);
+            QTRY_COMPARE(shown.tunePowerForTxBand(), 21);
+            slice->setFrequency(14225000.0);
+            QTRY_COMPARE(core.power(), 11);
+            QTRY_COMPARE(shown.power(), 11);
+            QTRY_COMPARE(shown.tunePowerForTxBand(), 7);
+        }
+        // A drag that goes on after the tune is not put back by it.
+        slice->setFrequency(7180000.0);
+        for (int power = 60; power <= 70; ++power) {
+            h.remote.transmitModel().setPower(power);
+            QTest::qWait(5);
+            QCOMPARE(shown.power(), power);
+        }
+        QTRY_COMPARE(core.power(), 70);
+        QTest::qWait(100);
+        QCOMPARE(shown.power(), 70);
+        h.client.disconnectFromStation(QStringLiteral("test complete"));
+    }
+
+    // One band has one transmit antenna: setting it on one slice shows on
+    // the other slice's flag. And the transmit filter follows RADE.
+    void aWindowShowsTheOtherSlicesAntennaAndTheRadeFilter()
+    {
+        Test::QuietRadioConnection radio;
+        Test::RemoteAudioSessionHarness h;
+        h.pairWindow = true;
+        h.makeTransmitReady();
+        h.station.injectConnectionForTest(&radio);
+        const auto unplug = qScopeGuard([&h] { h.station.injectConnectionForTest(nullptr); });
+        SliceModel* const coreA = h.station.sliceById(h.sliceA);
+        SliceModel* const coreB = h.station.sliceById(h.sliceB);
+        coreB->setFrequency(14210000.0);
+        h.station.setActiveSlice(1);
+        h.station.wireSliceSignalsForTest();
+        h.station.setActiveSlice(0);
+        h.station.wireSliceSignalsForTest();
+        QCOMPARE(h.station.txBoundSlice(), coreA);
+        h.station.alexControllerMutable().setTxAnt(Band::Band20m, 3);
+        h.connectSession();
+        QTRY_VERIFY(h.client.capabilities().txPermitted);
+        h.station.setActiveSlice(1);
+        SliceModel* const a = h.remote.sliceById(h.sliceA);
+        SliceModel* const b = h.remote.sliceById(h.sliceB);
+        QVERIFY(a && b);
+        QTRY_COMPARE(a->txAntenna(), QStringLiteral("ANT3"));
+        QTRY_COMPARE(b->txAntenna(), QStringLiteral("ANT3"));
+        a->setTxAntenna(QStringLiteral("ANT1"));
+        QTRY_COMPARE(coreB->txAntenna(), QStringLiteral("ANT1"));
+        QTRY_COMPARE(b->txAntenna(), QStringLiteral("ANT1"));
+        QCOMPARE(a->txAntenna(), QStringLiteral("ANT1"));
+
+        const TransmitModel& core = h.station.transmitModel();
+        const TransmitModel& shown = h.remote.transmitModel();
+        const int low = core.filterLow();
+        const int high = core.filterHigh();
+        QTRY_COMPARE(shown.filterHigh(), high);
+        a->setDspMode(DSPMode::RADE_U);
+        QTRY_VERIFY(core.filterLow() != low);
+        QTRY_COMPARE(shown.filterLow(), core.filterLow());
+        QTRY_COMPARE(shown.filterHigh(), core.filterHigh());
+        a->setDspMode(DSPMode::USB);
+        QTRY_COMPARE(core.filterLow(), low);
+        QTRY_COMPARE(shown.filterLow(), low);
+        QTRY_COMPARE(shown.filterHigh(), high);
+        h.client.disconnectFromStation(QStringLiteral("test complete"));
+    }
+
     // The window tunes its own keyed slice past the band edge: the Core ends
     // the key, the button goes dark, and the window shows the words a window
     // at the radio shows.

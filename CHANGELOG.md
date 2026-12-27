@@ -581,6 +581,11 @@ the time of writing nobody had tried them on the equipment they are meant for:
 
 ### Remote operation
 
+- **Fixed:** a remote window could show an old value after a change made in
+  that same window. **RF Power** and **Tune Power** kept the last band's
+  values when you tuned to another band. The other slice kept its old transmit
+  antenna. The transmit filter did not follow a change into or out of RADE.
+  The window now shows what the Core uses. This needs the Core updated.
 - **Fixed:** sound in a remote window could drop out for a moment when the
   network delivered it late, even with sound still waiting to play. The window
   now covers the gap before playback runs dry.

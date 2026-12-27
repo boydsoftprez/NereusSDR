@@ -206,6 +206,27 @@ private slots:
         QVERIFY(!gotA.deltaValue("slice:0", "frequency").isValid());
     }
 
+    // What both sides may set and the write changed on another object is the
+    // writer's too, once its write is done. What it wrote is not.
+    void theWritersViewHearsTheRestWhenItsWriteIsDone()
+    {
+        SharedReceiver r;
+        Received gotA;
+        MirrorView viewA(&r.mirror, gotA.sink());
+        viewA.attach();
+        gotA.messages.clear();
+
+        r.mirror.applyInbound("slice:0", "nbMode", QVariant(static_cast<int>(NbMode::NB)),
+                              &viewA);
+        QCOMPARE(viewA.flush(), 0);
+        viewA.releaseSideEffects();
+        QCOMPARE(viewA.flush(), 1);
+        QCOMPARE(asInt(gotA.deltaValue("slice:1", "nbMode")), static_cast<int>(NbMode::NB));
+        QVERIFY(!gotA.deltaValue("slice:0", "nbMode").isValid());
+        viewA.releaseSideEffects();
+        QCOMPARE(viewA.flush(), 0);
+    }
+
     void theWritersViewHearsLaterChangesAgain()
     {
         SharedReceiver r;

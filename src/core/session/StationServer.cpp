@@ -1,6 +1,10 @@
 // 2026-09-27: validate transmit-region writes and shared confirmations.
 // J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // Modification history (NereusSDR):
+//   2026-12-27 - A window that writes a property hears what else the write
+//                changed on other objects (MirrorView::releaseSideEffects).
+//                J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-12-25: Pulsed TUNE (pulsedTuneVersion 1).
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25: PA gain calibration for a device, and every way it ends.
@@ -10079,6 +10083,11 @@ QList<SessionPropertyResult> StationServer::applyPropertyWrite(
                 break;
             }
         }
+    }
+    // And whatever else the write changed on other objects: the RF power of
+    // the band a tune reached, another slice's antenna, the transmit filter.
+    if (MirrorView* const view = peerFor(transport).view.data()) {
+        view->releaseSideEffects();
     }
     return results;
 }
