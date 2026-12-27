@@ -69,6 +69,9 @@
 //   2026-10-22 - RX-only antenna holds Thetis's checkbox sum, 0..5
 //                 (XVTR with RX1 or RX2), and rxOnlyLabelSlot names it.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-27 - txAntennaEdited, for the transmit antenna every slice on a
+//                band shows. NereusSDR-original. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 // =================================================================
 //
 // === Verbatim Thetis Console/HPSDR/Alex.cs header (lines 1-23) ===
@@ -411,6 +414,9 @@ signals:
     /// even when the effective state did not change (a wideband chain), so
     /// the policy is saved and published whatever it does to the filter.
     void bpfModeChanged(int adc);
+    /// The band's transmit antenna changed, or load() read it, before
+    /// antennaChanged says so.
+    void txAntennaEdited(Band band);
     void antennaChanged(Band band);  // fires on any per-band assignment mutation
     void blockTxChanged();           // fires when blockTxAnt2 or blockTxAnt3 changes
     void rxOutOnTxChanged(bool on);

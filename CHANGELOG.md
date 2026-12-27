@@ -51,6 +51,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
   program, and we could not reproduce the freeze itself. **The rule for old
   presses** (PTT, foot switch, controllers, hot keys and VOX) has not been
   tried on a radio.
+- **The transmit antenna, band change and band edge fixes** at the end of
+  Transmit have not been tried on a radio. Use a dummy load the first time.
 - **The HF-Auto buttons** have not been tried on a real tuner. Watch the
   tuner's own front panel.
 - **WaveNode over USB** has not been tried on a real meter, and its watts have
@@ -249,6 +251,14 @@ the time of writing nobody had tried them on the equipment they are meant for:
   letting go of transmit could take seconds to reach the radio, and **Stop All
   TX** too, while the receive picture kept running. The radio and an amplifier
   stayed keyed until then. Both now go out ahead of received data.
+- **Fixed on every radio with more than one transmit antenna:** with slices on
+  different bands, the radio could transmit on another band's antenna. A new
+  slice kept the 20 m transmit antenna and saved it for its own band when you
+  gave it transmit. CW sent with the radio's own key used the antenna of the
+  band you tuned last. A change in **Antenna Control** reached only some of the
+  slices on that band, and the others could put the old antenna back. If your
+  bands use different transmit antennas, check that table once: a wrong one
+  saved by an earlier version is still there.
 
 ### Radio control
 

@@ -392,6 +392,7 @@ void AlexController::setTxAnt(Band band, int ant)
     if ((newAnt == 2 && m_blockTxAnt2) || (newAnt == 3 && m_blockTxAnt3)) { return; }
     if (m_txAnt[b] == newAnt) { return; }
     m_txAnt[b] = newAnt;
+    emit txAntennaEdited(band);
     emit antennaChanged(band);
 }
 
@@ -442,6 +443,7 @@ void AlexController::setBlockTxAnt2(bool on)
         for (int b = 0; b < kBandCount; ++b) {
             if (m_txAnt[b] == 2) {
                 m_txAnt[b] = 1;
+                emit txAntennaEdited(bandFromPerBandStateSlot(b));
                 emit antennaChanged(bandFromPerBandStateSlot(b));
             }
         }
@@ -460,6 +462,7 @@ void AlexController::setBlockTxAnt3(bool on)
         for (int b = 0; b < kBandCount; ++b) {
             if (m_txAnt[b] == 3) {
                 m_txAnt[b] = 1;
+                emit txAntennaEdited(bandFromPerBandStateSlot(b));
                 emit antennaChanged(bandFromPerBandStateSlot(b));
             }
         }
@@ -483,8 +486,10 @@ void AlexController::setAntennasTo1(bool force)
 {
     if (!force) { return; }
     for (int b = 0; b < kBandCount; ++b) {
+        const bool txMoved = m_txAnt[b] != 1;
         m_txAnt[b] = 1;
         m_rxAnt[b] = 1;
+        if (txMoved) { emit txAntennaEdited(bandFromPerBandStateSlot(b)); }
         emit antennaChanged(bandFromPerBandStateSlot(b));
     }
 }
@@ -594,6 +599,9 @@ void AlexController::load()
         s.value(QStringLiteral("%1/Alex1_BpfMode").arg(base), QStringLiteral("0")).toInt());
     recomputeBpf(0);
     recomputeBpf(1);
+    // Every row is in place, so a slice made before the load follows them
+    // before anything asks it for its transmit antenna.
+    for (int b = 0; b < kBandCount; ++b) { emit txAntennaEdited(bandFromPerBandStateSlot(b)); }
     emit blockTxChanged();
     emit rxOutOnTxChanged(m_rxOutOnTx);
     emit ext1OutOnTxChanged(m_ext1OutOnTx);

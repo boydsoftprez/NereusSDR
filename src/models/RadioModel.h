@@ -12,6 +12,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - followTxAntennaRow and refreshReceiveTxAntenna: every slice
+//                 on a band, and the receive message, take the transmit
+//                 antenna from the band's row. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-26 - A PA gain calibration holds the amp pins off until the
 //                 radio is unkeyed (syncAmpHold). J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
@@ -7906,6 +7910,14 @@ private:
     // per-band Alex state. Called at every authority boundary (slice edit,
     // TX handoff, and immediately before MOX routing).
     void applyTxAntennaFromBoundSlice();
+    /// The band's transmit antenna changed in Antenna Control, or was loaded:
+    /// every slice on the band names it, so none later writes its old one
+    /// back when it is handed transmit. Not for a row the transmit slice
+    /// wrote itself: the other slices' own transmit picks stay theirs.
+    void followTxAntennaRow(Band band);
+    /// Send the receive routing again if the transmit slice's transmit
+    /// antenna is not the one the last receive message carried.
+    void refreshReceiveTxAntenna();
     /// Name the slice's RX and TX antennas from Setup's per-band antenna
     /// table for the band its frequency is in. The table is the only store
     /// of a band's antennas; a slice keeps no copy of its own.
@@ -9641,6 +9653,10 @@ private:
     /// relay keeps while another device listens through it; empty when the
     /// relay follows m_lastBand as always.
     std::optional<Band> m_keptRxAntennaBand;
+    /// applyTxAntennaFromBoundSlice is writing the band's transmit row.
+    bool m_txAntennaRowFromSlice{false};
+    /// The transmit antenna the last receive message carried; 0 for none yet.
+    int m_receiveTxAntSent{0};
     bool m_bandTrackingForTest{false};
 
     // Settings save coalescing: a save is wanted (m_settingsSaveScheduled),
