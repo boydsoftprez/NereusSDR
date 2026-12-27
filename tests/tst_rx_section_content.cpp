@@ -750,6 +750,48 @@ private slots:
         clickExpectingOneMoreDialog();
     }
 
+    // The narrow CW presets are closer together than the match tolerance. One
+    // button is lit, the filter's own, on the applet and on its copy.
+    void oneFilterPresetIsLitAtMost()
+    {
+        RadioModel radio;
+        SliceModel slice(0);
+        RxApplet applet(nullptr, &radio);
+        applet.setSlice(&slice);
+        slice.setDspMode(DSPMode::CWU);
+        ContainerContentRegistry registry;
+        registerRxSectionContent(registry, &applet);
+        QWidget host;
+        auto* copy = qobject_cast<RxFilterSection*>(
+            registry.createWidget(registry.makeEntry(QStringLiteral("rx.filter")), &host));
+        QVERIFY(copy);
+        const auto lit = [](const QList<QPushButton*>& buttons) {
+            QStringList on;
+            for (const QPushButton* button : buttons) {
+                if (button->isChecked()) { on.append(button->toolTip().section(QStringLiteral(": "), 1)); }
+            }
+            return on.join(QLatin1Char('|'));
+        };
+        const auto presets = SliceModel::presetsForMode(DSPMode::CWU);
+        QVERIFY(presets.size() >= 10);
+        // The mode change's old buttons go first.
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QCOMPARE(appletPresets(applet).size(), 10);
+        for (int i = 0; i < 10; ++i) {
+            slice.setFilter(presets[i].first, presets[i].second);
+            const QString own = QStringLiteral("%1 Hz to %2 Hz").arg(presets[i].first).arg(presets[i].second);
+            QVERIFY2(lit(appletPresets(applet)).startsWith(own), qPrintable(lit(appletPresets(applet))));
+            QVERIFY2(!lit(appletPresets(applet)).contains(QLatin1Char('|')), qPrintable(lit(appletPresets(applet))));
+            QCOMPARE(lit(copy->buttons()), lit(appletPresets(applet)));
+        }
+        // A little off a preset still lights it; far from all lights none.
+        const QString onPreset = lit(appletPresets(applet));
+        slice.setFilter(presets[9].first + 5, presets[9].second - 5);
+        QCOMPARE(lit(appletPresets(applet)), onPreset);
+        slice.setFilter(100, 3900);
+        QVERIFY(lit(appletPresets(applet)).isEmpty());
+    }
+
     // Shift-click on a copied preset sets the RX filter and matches the TX
     // passband, as the applet's own preset does.
     void shiftClickOnACopiedPreset()

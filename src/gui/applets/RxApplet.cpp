@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - Only the closest filter preset's button is lit. J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-17 - Show FreeDV's all-band USB recommendation for RADE.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-13 - Reversible compact dock layout by J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
@@ -1691,18 +1693,17 @@ void RxApplet::updateFilterButtons()
     const int curHigh = m_slice->filterHigh();
 
     // Highlight the button matching current (low, high) within ±50 Hz tolerance per edge.
+    // The CW presets are closer together than that, so only the closest one.
+    QList<FilterPreset> presets;
+    for (const auto& [low, high] : std::as_const(m_filterPresets)) {
+        presets.append({QString(), low, high});
+    }
+    const int current = FilterPresetStore::closestPreset(presets, curLow, curHigh);
     for (int i = 0; i < m_filterBtns.size(); ++i) {
         QPushButton* btn = m_filterBtns[i];
-        if (i >= m_filterPresets.size()) {
-            QSignalBlocker blocker(btn);
-            btn->setChecked(false);
-            continue;
-        }
-        const auto [pLow, pHigh] = m_filterPresets[i];
-        const bool match = (qAbs(curLow - pLow) <= 50) && (qAbs(curHigh - pHigh) <= 50);
         // Suppress toggled signal to avoid echo loop
         QSignalBlocker blocker(btn);
-        btn->setChecked(match);
+        btn->setChecked(i == current);
     }
     pushStateToCopies();
 }

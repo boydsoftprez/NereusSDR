@@ -19392,12 +19392,11 @@ void MainWindow::presentMiniFrame(int sliceId, const QVector<float>& traceDbm,
             ? QStringLiteral("%1k").arg(widthHz / 1000.0, 0, 'f', widthHz % 1000 == 0 ? 0 : 1)
             : QString::number(widthHz);
         if (FilterPresetStore* store = m_radioModel->filterPresetStore()) {
-            for (const FilterPreset& preset : store->presetsForMode(slice->dspMode())) {
-                if (!preset.name.isEmpty() && qAbs(slice->filterLow() - preset.low) <= 50
-                    && qAbs(slice->filterHigh() - preset.high) <= 50) {
-                    state.filterName = preset.name;
-                    break;
-                }
+            const QList<FilterPreset> presets = store->presetsForMode(slice->dspMode());
+            const int on = FilterPresetStore::closestPreset(presets, slice->filterLow(),
+                                                            slice->filterHigh());
+            if (on >= 0 && !presets[on].name.isEmpty()) {
+                state.filterName = presets[on].name;
             }
         }
     }
@@ -19985,17 +19984,14 @@ void MainWindow::refreshContainerMeter(ContainerWidget* c, MeterWidget* meter, M
             if (mhz >= segment.lowMhz && mhz <= segment.highMhz) { state.bandText = segment.label; break; }
         }
         state.stepHz = s->stepHz();
-        // The FILTER screen's names, and the preset the filter is on
-        // (RxApplet::updateFilterButtons tolerance: 50 Hz per edge).
+        // The FILTER screen's names, and the preset the filter is on.
         if (FilterPresetStore* store = m_radioModel->filterPresetStore()) {
             const QList<FilterPreset> presets = store->presetsForMode(s->dspMode());
             for (int i = 0; i < presets.size(); ++i) {
                 state.filterNames.append(presets[i].name);
-                if (state.filterIndex < 0 && qAbs(s->filterLow() - presets[i].low) <= 50
-                    && qAbs(s->filterHigh() - presets[i].high) <= 50) {
-                    state.filterIndex = i;
-                }
             }
+            state.filterIndex = FilterPresetStore::closestPreset(presets, s->filterLow(),
+                                                                 s->filterHigh());
         }
         state.locked = s->locked();
         state.transmitting = s->txSliceMarked();
@@ -20116,15 +20112,8 @@ void MainWindow::refreshContainerMeter(ContainerWidget* c, MeterWidget* meter, M
     if (FilterPresetStore* store = m_radioModel->filterPresetStore()) {
         presets = store->presetsForMode(slice->dspMode());
     }
-    int filterIndex = -1;
-    for (int i = 0; i < presets.size(); ++i) {
-        // RxApplet::updateFilterButtons tolerance: 50 Hz per edge.
-        if (qAbs(slice->filterLow() - presets[i].low) <= 50
-            && qAbs(slice->filterHigh() - presets[i].high) <= 50) {
-            filterIndex = i;
-            break;
-        }
-    }
+    const int filterIndex = FilterPresetStore::closestPreset(presets, slice->filterLow(),
+                                                             slice->filterHigh());
 
     // From Thetis MeterManager.cs:8090 [v2.10.3.15]:
     //   SetOn(1, _console.TuneStepIndex, true);
@@ -20316,15 +20305,8 @@ void MainWindow::onContainerFilterContext(ContainerWidget* c, int index)
     // for the preset it names.
     const DSPMode mode = slice->dspMode();
     const QList<FilterPreset> presets = store->presetsForMode(mode);
-    int active = -1;
-    for (int i = 0; i < presets.size(); ++i) {
-        // RxApplet::updateFilterButtons tolerance: 50 Hz per edge.
-        if (qAbs(slice->filterLow() - presets[i].low) <= 50
-            && qAbs(slice->filterHigh() - presets[i].high) <= 50) {
-            active = i;
-            break;
-        }
-    }
+    const int active = FilterPresetStore::closestPreset(presets, slice->filterLow(),
+                                                        slice->filterHigh());
     const int slot = containerFilterContextSlot(index, active, static_cast<int>(presets.size()));
     if (slot < 0) {
         showContainerButtonReason(index < 0

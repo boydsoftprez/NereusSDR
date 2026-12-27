@@ -350,6 +350,25 @@ private slots:
         QVERIFY(!AppSettings::instance().contains(QStringLiteral("filters/USB/1/name")));
     }
 
+    // The filter is on one preset at most: the closest within the tolerance,
+    // the first of two as close.
+    void theClosestPresetIsTheOneAFilterIsOn()
+    {
+        const auto preset = [](int low, int high) {
+            FilterPreset p;
+            p.low = low;
+            p.high = high;
+            return p;
+        };
+        const QList<FilterPreset> cw{preset(300, 900), preset(350, 850), preset(400, 800)};
+        QCOMPARE(FilterPresetStore::closestPreset(cw, 350, 850), 1);
+        QCOMPARE(FilterPresetStore::closestPreset(cw, 390, 810), 2);
+        QCOMPARE(FilterPresetStore::closestPreset(cw, 325, 875), 0);
+        QCOMPARE(FilterPresetStore::closestPreset(cw, 450, 750), 2);
+        QCOMPARE(FilterPresetStore::closestPreset(cw, 451, 750), -1);
+        QCOMPARE(FilterPresetStore::closestPreset({}, 350, 850), -1);
+    }
+
     // A window running its radio locally has no remote backend: its presets
     // stay in its own settings, as before.
     void aLocalWindowIsUnchanged()
