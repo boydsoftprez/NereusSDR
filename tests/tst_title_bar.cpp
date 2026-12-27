@@ -238,6 +238,44 @@ private slots:
         QVERIFY(segment->localTextForWidth(segment->width() - 31).contains(QStringLiteral("0.4 Mbps")));
     }
 
+    // The stacked PC and RADIO number boxes are inside the bar, edges too.
+    void stackedVolumeBoxesAreWhole() {
+        for (const bool look : {true, false}) {
+            WorkspacePreview::setEnabledForTest(look);
+            const auto restore = qScopeGuard([] { WorkspacePreview::setEnabledForTest(false); });
+            AudioEngine engine;
+            QWidget host;
+            TitleBar bar(&engine, &host);
+            const int full = 2 * bar.sizeHint().width();
+            bar.resize(full, bar.height());
+            host.resize(bar.size());
+            if (look) { WorkspacePreview::themeSubtree(&host); }
+            host.show();
+            for (int width = full; width > 100 && !bar.volumeStacked(); width -= 20) {
+                bar.resize(width, bar.height());
+                QCoreApplication::processEvents();
+            }
+            QVERIFY(bar.volumeStacked());
+            QCoreApplication::processEvents();
+            auto* group = bar.findChild<QWidget*>(QStringLiteral("headerVolumeGroup"));
+            QVERIFY(group);
+            int boxes = 0;
+            QRect above;
+            for (QLabel* label : group->findChildren<QLabel*>()) {
+                if (!label->property("nereusHeaderReadoutStacked").toBool()) { continue; }
+                ++boxes;
+                QVERIFY2(label->visibleRegion().boundingRect() == label->rect(),
+                         qPrintable(QStringLiteral("box %1 of %2 px high shows %3").arg(boxes)
+                             .arg(label->height()).arg(label->visibleRegion().boundingRect().height())));
+                const QRect box(label->mapTo(&bar, QPoint(0, 0)), label->size());
+                QVERIFY(bar.rect().contains(box));
+                QVERIFY(!box.intersects(above));
+                above = box;
+            }
+            QCOMPARE(boxes, 2);
+        }
+    }
+
     void fullVolumeFitsBothReadoutFormsAfterReapplication() {
         WorkspacePreview::setEnabledForTest(true);
         QWidget host;
@@ -258,7 +296,11 @@ private slots:
             QCoreApplication::processEvents();
             const QFontMetrics metrics(readout->font(), readout);
             QVERIFY(readout->width() >= metrics.horizontalAdvance(readout->text()) + 6);
-            QVERIFY(readout->height() >= metrics.height() + (stacked ? 2 : 4));
+            // Stacked, two boxes share the bar: room for whole digits and both
+            // edges (stackedVolumeBoxesAreWhole has the bar itself).
+            QVERIFY(readout->height() >= (stacked
+                ? metrics.tightBoundingRect(QStringLiteral("0123456789")).height() + 4
+                : metrics.height() + 4));
         }
         WorkspacePreview::setEnabledForTest(false);
         HeaderVolumeStyle::applyForm(button, word, slider, readout, true, 0,

@@ -10,6 +10,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - The stacked volume readouts fit the strip, bottom edge
+//                 too. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
+//                 Code.
 //   2026-10-22  J.J. Boyd (KG4VCF): the right-click menu is freed only if
 //               it is still there after exec(), since a parent that dies
 //               while it is open takes it along. With AI-assisted
@@ -214,6 +217,10 @@ QString chosenNameOf(const AudioRoleStatus& status)
 namespace HeaderVolumeStyle {
 
 namespace {
+// Two stacked rows share the 28 px between the strip's margins. A taller box
+// loses its bottom edge; the font's height counts room no digit uses.
+constexpr int kStackedReadoutMaxHeight = 14;
+
 class ReadoutFit final : public QObject {
 public:
     explicit ReadoutFit(QLabel* readout) : QObject(readout) {
@@ -231,7 +238,8 @@ public:
         // Reserve the widest possible value, both border pixels and padding.
         readout->setFixedWidth(std::max(stacked ? 20 : 22,
                                        metrics.horizontalAdvance(QStringLiteral("100")) + 6));
-        readout->setMinimumHeight(metrics.height() + (stacked ? 2 : 4));
+        readout->setMinimumHeight(stacked ? std::min(metrics.height() + 2, kStackedReadoutMaxHeight)
+                                          : metrics.height() + 4);
         readout->setMaximumHeight(stacked ? readout->minimumHeight() : QWIDGETSIZE_MAX);
     }
 protected:

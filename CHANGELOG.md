@@ -411,6 +411,7 @@ the time of writing nobody had tried them on the equipment they are meant for:
   percentages in the **AM Mod Monitor**, the name of a panel in a top or
   bottom strip, and the link speeds at the top of the window. A narrow window
   now leaves out a whole reading, and the volume sliders may stack sooner.
+  Stacked, their number boxes are whole.
 - **Fixed:** a panel docked in the workspace could resize its neighbors and
   scramble their meters. Thanks to Joe Torrey (WD5Y).
 - **Fixed:** on Windows, moving the window to a monitor with another display
