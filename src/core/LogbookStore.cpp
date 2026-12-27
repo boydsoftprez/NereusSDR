@@ -712,7 +712,11 @@ QString LogbookStore::corePath(const QString& settingsPath)
 
 QString LogbookStore::replicaPath(const QByteArray& identity)
 {
-    const QString root = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    // A window with a profile keeps its files in the profile.
+    const QString profile = AppSettings::profileOverride();
+    const QString root = AppSettings::isValidProfileName(profile)
+        ? AppSettings::resolveConfigDir(profile)
+        : QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
     if (identity.size() != 32 || root.isEmpty()) { return {}; }
     return QDir(root).filePath("logbook-replicas/" + QString::fromLatin1(identity.toHex()) + ".sqlite");
 }
