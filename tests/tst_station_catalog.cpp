@@ -24,6 +24,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: the `logbook` tool, first in the list. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 //   2026-11-14: the receive leveler's ranges in `agc`. J.J. Boyd (KG4VCF),
 //               AI-assisted via Anthropic Claude Code.
 //   2026-09-24: original implementation for NereusSDR by J.J. Boyd
@@ -569,7 +571,8 @@ void checkDesktopValues(const QJsonObject& catalog, HPSDRModel model, ProtocolVe
         QVERIFY(tool.value(QStringLiteral("offered")).isBool());
     }
     QVERIFY(catSeen);
-    QCOMPARE(tools, (QStringList{QStringLiteral("Spot Hub"), QStringLiteral("FreeDV Reporter"),
+    QCOMPARE(tools, (QStringList{QStringLiteral("Logbook"), QStringLiteral("Spot Hub"),
+                                 QStringLiteral("FreeDV Reporter"),
                                  QStringLiteral("TX Equalizer"), QStringLiteral("PureSignal"),
                                  QStringLiteral("Diversity"), QStringLiteral("CWX"),
                                  QStringLiteral("Memory Manager"), QStringLiteral("CAT Control"),

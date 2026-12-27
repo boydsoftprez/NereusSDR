@@ -195,6 +195,8 @@ public final class FakeStation: @unchecked Sendable {
         case devices
         /// The `bandStack` object, made as it is played, with the document then.
         case bandStack
+        /// The `logbook` object, made as it is played, with the log then.
+        case logbook
     }
 
     /// Where the fake answers; each fake has its own, so pairings with
@@ -276,6 +278,8 @@ public final class FakeStation: @unchecked Sendable {
     var bandStackDocument = (json: "", revision: Int64(0))
     /// The band stack commands the fake took, oldest first.
     var bandStackCommandLog: [LinkMessage.CommandInvoke] = []
+    /// The fake Core's station log (``Additions/logbook``, FakeStation+Logbook.swift).
+    public let coreLog = FakeCoreLog()
     /// The fake takes the Core's device commands: it advertises `deviceAdminVersion` 1.
     private let takesDeviceCommands: Bool
     /// The last revision the app subscribed each display endpoint at.
@@ -393,6 +397,10 @@ public final class FakeStation: @unchecked Sendable {
                 if object["type"] as? String == "snapshot.complete", additions.contains(.bandStack) {
                     steps.append(.station(LinkCodec.encode(.schema(try Self.schema(ofClass: Self.bandStackClass)))))
                     steps.append(.bandStack)
+                }
+                if object["type"] as? String == "snapshot.complete", additions.contains(.logbook) {
+                    steps.append(.station(LinkCodec.encode(.schema(try Self.schema(ofClass: Self.logbookClass)))))
+                    steps.append(.logbook)
                 }
                 object = try Self.withWireBatchProperties(object, added: snapshotAdditions)
                 message = object
@@ -827,6 +835,9 @@ public final class FakeStation: @unchecked Sendable {
         for (name, value) in bandStackCapabilityVersions(additions) {
             set(name, value)
         }
+        for (name, value) in logbookCapabilityVersions(additions) {
+            set(name, value)
+        }
         if additions.contains(.setupDescription) {
             set("setupDescriptionVersion", setupDescriptionVersion)
         }
@@ -1060,6 +1071,9 @@ public final class FakeStation: @unchecked Sendable {
             return replies
         }
         if let replies = bandStackReplies(invoke) {
+            return replies
+        }
+        if let replies = logbookReplies(invoke) {
             return replies
         }
         if let replies = roundtableReplies(invoke) {
@@ -1683,6 +1697,8 @@ public final class FakeStation: @unchecked Sendable {
                 texts.append(devicesObject())
             case .bandStack:
                 texts.append(bandStackObject())
+            case .logbook:
+                texts.append(logbookObject())
             case .client:
                 return (texts, index)
             }

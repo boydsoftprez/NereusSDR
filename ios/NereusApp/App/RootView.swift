@@ -17,6 +17,11 @@
 // 2026-11-17: PR 808 design calls, the iPad arrangement told to the pages
 //   (the Recordings panel's switch). J.J. Boyd (KG4VCF), AI-assisted via
 //   Claude Code.
+// 2026-12-22: Station logbook plan Task 31, the logbook's questions as a dot on the tab bar.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-22: Station logbook plan Task 34, the radio screen stays put under the keyboard while the
+//   iPad's Log panel or card is typed in, and the panel's ways into the Logbook.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import NereusBand
 import SwiftUI
@@ -43,6 +48,9 @@ struct RootView: View {
     @GestureState private var tabBarDragging = false
     /// The Tools tab sliding in from a swipe's side.
     @State private var toolsSlide = CGSize.zero
+    /// The iPad's Log panel or card has the typing: the radio screen stays
+    /// where it is, PTT with it, and the keyboard lies over it.
+    @State private var staysUnderKeyboard = false
 
     /// `selection` is the tab shown first, Panadapter unless a test asks
     /// otherwise; `setupRouter` stands in for the Setup tab's stack (the tests').
@@ -95,6 +103,10 @@ struct RootView: View {
         }
         navigation.openRecordings = {
             toolsRouter.openRecordings()
+            selectTools()
+        }
+        navigation.openLogbook = { page in
+            toolsRouter.openLogbook(page)
             selectTools()
         }
         return navigation
@@ -215,7 +227,7 @@ struct RootView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                TabBar(selection: $selection, sideways: sideways, iPad: iPad)
+                TabBar(selection: $selection, sideways: sideways, iPad: iPad, logbook: model.logbook)
                     // The Core's open question, over whichever tab is showing (D85).
                     .background(ConfirmationWindowAnchor(app: model))
                     // Up from the tab bar, on the Panadapter tab (spec 11.3, S1); on an iPad
@@ -232,8 +244,10 @@ struct RootView: View {
                     }
             }
             .environment(\.uprightBandWidth, proxy.uprightBandWidth)
-            .environment(\.keyboardRoom, keyboardRoom)
+            .environment(\.keyboardRoom, staysUnderKeyboard ? 0 : keyboardRoom)
+            .environment(\.keyboardTop, staysUnderKeyboard ? proxy.frame(in: .global).maxY : .infinity)
             .environment(\.iPadLayout, arrangement)
+            .ignoresSafeArea(staysUnderKeyboard ? .keyboard : [], edges: .bottom)
             .onReceive(model.swipes.$opened) { opened in
                 if let opened, opened.target.opensTools {
                     openTools(opened, size: proxy.size)
@@ -241,6 +255,17 @@ struct RootView: View {
             }
         }
         .background(ChromeColours.bar.ignoresSafeArea())
+        .task(id: model.logEntry.isTyping) {
+            if model.logEntry.isTyping {
+                staysUnderKeyboard = true
+            } else if staysUnderKeyboard {
+                // Until the keyboard has gone down, so nothing jumps on its way.
+                try? await Task.sleep(for: .milliseconds(500))
+                if !Task.isCancelled {
+                    staysUnderKeyboard = false
+                }
+            }
+        }
         .onAppear {
             txSettingsRouter.selectModes = { selection = .modes }
             txSettingsRouter.selectPanadapter = { selection = .panadapter }

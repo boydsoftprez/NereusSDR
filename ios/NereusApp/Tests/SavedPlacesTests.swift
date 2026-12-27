@@ -48,11 +48,13 @@ struct SavedPlacesTests {
             [.spotHub, .spotHubPage(.identity)], [.performance], [.freedvReporter], [.txEqualizer], [.pureSignal],
             [.diversity], [.cwx], [.catControl, .catControlPage(.channel(3))], [.catControl, .catControlPage(.options)],
             [.catControl, .catControlPage(.ptt)], [.catControl, .catControlPage(.test)], [.tciServer], [.vaxAudio],
-            [.supportBundle], [.rotor], [.roundtable], [.recordings],
+            [.supportBundle], [.rotor], [.roundtable], [.recordings], [.logbook],
         ]
         for route in routes {
             #expect(SavedPlaces.toolsRoute(SavedPlaces.stored(route)) == route)
         }
+        #expect(SavedPlaces.toolsRoute(SavedPlaces.stored([.logbook, .logbookStation(call: "W1QRA", contact: UUID())]))
+            == [.logbook])
         #expect(SavedPlaces.toolsRoute(SavedPlaces.stored([.roundtable, .roundtableRoom(id: "r1", title: "7.236")]))
             == [.roundtable])
         #expect(SavedPlaces.toolsRoute(SavedPlaces.stored([.roundtableRoom(id: "r1", title: "7.236")])) == [.roundtable])

@@ -7,6 +7,10 @@
 // (see https://github.com/ten9876/AetherSDR/blob/main/LICENSE).
 //
 // Modification history (NereusSDR):
+//   2026-12-23  J.J. Boyd / KG4VCF  The app's log no longer has the
+//                                    callsigns or comments of spots, as it
+//                                    goes into support bundles. AI tooling:
+//                                    Anthropic Claude Code.
 //   2026-05-10  J.J. Boyd / KG4VCF  Phase 3J-2 Task B1. Initial port.
 //                                    See SpotCollectorClient.h for full
 //                                    attribution notes. NereusSDR
@@ -127,8 +131,7 @@ void SpotCollectorClient::onReadyRead()
 
             DxSpot spot;
             if (parseDxSpotLine(line, spot)) {
-                qCDebug(lcSpots) << "SpotCollectorClient: spot" << spot.dxCall
-                         << spot.freqMhz << "MHz de" << spot.spotterCall;
+                qCDebug(lcSpots) << "SpotCollectorClient: spot on" << spot.freqMhz << "MHz";
                 emit spotReceived(spot);
             }
         }

@@ -306,6 +306,8 @@
 #include "core/session/MirrorPolicy.h"
 #include "core/session/MirrorSchema.h"
 #include "core/session/BandStackFacade.h"
+#include "core/session/LogbookFacade.h"
+#include "core/logbook/LogbookService.h"
 #include "core/session/RecordingsFacade.h"
 #include "core/session/PaProfilesFacade.h"
 #include "core/session/PureSignalSessionFacade.h"
@@ -668,7 +670,11 @@ std::optional<QList<QByteArray>> liveSessionWire(
     // Declared before the model so it outlives it.
     auto stepAtt = std::make_unique<StepAttenuatorController>();
     stepAtt->setTickTimerEnabled(false);
+    // The Core's station log, as StationHost gives every radio.
+    LogbookService logbook(LogbookPlaces::beside(stationSettings.filePath()),
+                           [] { return QDateTime::currentDateTime(); });
     auto model = std::make_unique<RadioModel>();
+    model->setLogbookService(&logbook);
     const auto unbind = qScopeGuard([&model] { model->setStepAttController(nullptr); });
     model->enableStationAccessoryIdentity();
     LinkAccessoryFixture::offerTuner(*model);
@@ -847,6 +853,8 @@ std::optional<QList<QByteArray>> liveSessionWire(
                                   // the firmwareBeta entry.
                                   {"firmwareBeta", 1},
                                   {"manualRadioModel", 1},
+                                  // The Core's station log.
+                                  {"logbook", 2},
                                   // RX meter stamps: rxMeterStampsVersion
                                   // and each slice's meterReadingNs.
                                   {"rxMeterStamps", 1},
@@ -1026,6 +1034,8 @@ QJsonArray captureCapabilities()
     // Pulsed TUNE: sent to a peer that declared pulsedTune.
     caps.pulsedTuneVersion = 1;
     caps.outputPinsVersion = 1;
+    // Sent to a paired device that declared logbook 2.
+    caps.logbookVersion = 2;
     caps.nnrLoadWarningVersion = 1;
     // NSDC v2: sent to a peer that declared displayCodec 2.
     caps.displayCodecVersion = 2;
@@ -1252,11 +1262,11 @@ QJsonArray captureCommands()
     // Their feature checks use peerGetsFeatureProperties. Session and
     // equipment permissions are checked separately on every request.
     const auto featureCommand = [&commands](const QString& verb, const QString& capability,
-                                             const QJsonArray& arguments) {
+                                             const QJsonArray& arguments, int version = 1) {
         commands.append(QJsonObject{{QStringLiteral("verb"), verb},
                                     {QStringLiteral("arguments"), arguments},
                                     {QStringLiteral("capability"), capability},
-                                    {QStringLiteral("capabilityVersion"), 1},
+                                    {QStringLiteral("capabilityVersion"), version},
                                     {QStringLiteral("minMinor"), int(kRadioIdentitySessionProtocolMinor)}});
     };
     featureCommand(QStringLiteral("hfAuto.read"), QStringLiteral("hfAutoVersion"), {});
@@ -1271,6 +1281,17 @@ QJsonArray captureCommands()
                    {arg(QStringLiteral("request"), QStringLiteral("utf8"))});
     featureCommand(QStringLiteral("hfAuto.control"), QStringLiteral("hfAutoControlVersion"),
                    {arg(QStringLiteral("request"), QStringLiteral("utf8"))});
+    // The station log. Version 1 and the uploader's settings are taken from
+    // any paired device, whatever its minor or features.
+    const QJsonArray batch{arg(QStringLiteral("batch"), QStringLiteral("utf8"))};
+    for (const char* const verb : {"logbook.exchange.v1", "wavelog.configure.v1"}) {
+        commands.append(QJsonObject{{QStringLiteral("verb"), QString::fromLatin1(verb)},
+                                    {QStringLiteral("arguments"), batch},
+                                    {QStringLiteral("capability"), QString()},
+                                    {QStringLiteral("capabilityVersion"), 0},
+                                    {QStringLiteral("minMinor"), 0}});
+    }
+    featureCommand(QStringLiteral("logbook.exchange.v2"), QStringLiteral("logbookVersion"), batch, 2);
     return commands;
 }
 
@@ -2231,6 +2252,7 @@ QList<const QMetaObject*> LinkSurface::mirroredMetaObjects()
             &StationVax::staticMetaObject,
             &PaProfilesFacade::staticMetaObject,
             &BandStackFacade::staticMetaObject,
+            &LogbookFacade::staticMetaObject,
             &RecordingsFacade::staticMetaObject,
             &RotorLink::RotorModel::staticMetaObject,
             &RoundtableState::staticMetaObject};

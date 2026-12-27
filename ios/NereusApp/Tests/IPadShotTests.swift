@@ -10,6 +10,9 @@
 //   AI-assisted via Claude Code.
 // 2026-11-17: PR 808 design calls, the Recordings panel switch upright and
 //   on its side. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-23: Station logbook plan Task 34, the refused pan's picture no
+//   longer races the pan's second ask. J.J. Boyd (KG4VCF), AI-assisted via
+//   Claude Code.
 
 import Foundation
 import NereusBand
@@ -516,6 +519,17 @@ struct IPadShotTests {
         ])))
         _ = stack.band(for: second).band.prepareToDraw(size: CGSize(width: 1206, height: 700), scale: 3)
         #expect(await settle(seconds: 30) { stack.displayRefusals[second] == words })
+        // On screen the pan asks again at its own width, as often as its size changes, and this Core still has none free.
+        // A refused endpoint is given back, so each time it asks with the next number.
+        let refusing = Task.detached {
+            while !Task.isCancelled {
+                for endpoint in UInt32(2)...30 {
+                    station.refuseNext(FakeStation.subscribeRefusalKey(endpoint), reason: words)
+                }
+                try? await Task.sleep(for: .milliseconds(5))
+            }
+        }
+        defer { refusing.cancel() }
 
         // SwiftUI builds its accessibility elements only with accessibility on (SetupTypedEntryTests).
         let accessibility = SetupTypedEntryTests.applicationAccessibility()

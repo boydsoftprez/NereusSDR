@@ -190,6 +190,7 @@ private slots:
         QTest::newRow("unreadable grid square") << kCall << QStringLiteral("ZZ99") << true;
         QTest::newRow("odd-length grid square") << kCall << QStringLiteral("FN3") << true;
         QTest::newRow("call cty.dat cannot place") << kUnplaceableCall << kGrid << true;
+        QTest::newRow("at sea") << QString(kCall + QStringLiteral("/MM")) << kGrid << true;
         QTest::newRow("no callsign") << QString() << kGrid << true;
         QTest::newRow("no cty.dat loaded") << kCall << kGrid << false;
     }

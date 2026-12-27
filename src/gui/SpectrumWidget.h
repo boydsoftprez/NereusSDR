@@ -3680,6 +3680,8 @@ signals:
     // SpotBeamTurner::spotTuned, which turns the beam only with auto-turn
     // on.
     void spotTuned(const QString& call, double bearingDeg, int spotIndex, double hz);
+    // The same press while this pan transmits, so nothing was tuned.
+    void spotHeldForTransmit();
 
     // 2026-05-12 bench fix (Gap #3 from adversarial audit).  Emitted
     // from the right-click context menu's "Remove Spot" action so the

@@ -25,6 +25,9 @@
 //                                    (skip-on-empty gate + early
 //                                    Unknown branch). AI tooling:
 //                                    Anthropic Claude Code.
+//   2026-12-23  J.J. Boyd / KG4VCF  One status can be added to another.
+//                                    AI-assisted via Anthropic Claude
+//                                    Code.
 
 #include "DxccWorkedStatus.h"
 #include "AdifParser.h"
@@ -36,12 +39,26 @@ void DxccWorkedStatus::load(const QVector<QsoRecord>& records)
 {
     m_worked.clear();
     m_totalQsos = 0;
+    append(records);
+}
+
+void DxccWorkedStatus::append(const QVector<QsoRecord>& records)
+{
     for (const auto& r : records) {
         if (r.dxccPrefix.isEmpty() || r.band.isEmpty() || r.modeGroup.isEmpty())
             continue;
         m_worked[r.dxccPrefix][r.band].insert(r.modeGroup);
         ++m_totalQsos;
     }
+}
+
+void DxccWorkedStatus::append(const DxccWorkedStatus& other)
+{
+    for (auto entity = other.m_worked.cbegin(); entity != other.m_worked.cend(); ++entity) {
+        QHash<QString, QSet<QString>>& bands = m_worked[entity.key()];
+        for (auto band = entity->cbegin(); band != entity->cend(); ++band) { bands[band.key()].unite(band.value()); }
+    }
+    m_totalQsos += other.m_totalQsos;
 }
 
 // From AetherSDR src/core/DxccWorkedStatus.cpp:18-22 [@0cd4559]

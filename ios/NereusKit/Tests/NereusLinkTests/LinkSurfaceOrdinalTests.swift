@@ -29,6 +29,9 @@
 //   coreBuildInfo at 123. Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
 // 2026-12-18: Pin RADE receive selection after the receive leveler.
 //   J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+// 2026-12-27: Joined with the release: logbookVersion at 136, after
+//   outputPinsVersion; coreBuildInfo at 137, 138 entries.
+//   J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-12-25: The output pins joined after pulsed TUNE: outputPinsVersion at
 //   135, coreBuildInfo at 136, 137 entries.
 //   J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -46,6 +49,8 @@
 // 2026-12-25: The automatic notch: anfTuningVersion at 127, coreBuildInfo at 128,
 //   and the slice's five ANF properties pinned at 168 to 172.
 //   J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-22: Station logbook: logbookVersion at 127, after manualRadioModel;
+//   coreBuildInfo at 128. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 import Foundation
 import LinkTestSupport
@@ -63,7 +68,7 @@ import Testing
 
     @Test func newestCapabilitiesSitWhereTheSurfacePinsThem() throws {
         let capabilities = try #require(try Self.surface()["capabilities"] as? [[String: Any]])
-        #expect(capabilities.count == 137)
+        #expect(capabilities.count == 138)
         #expect(capabilities[69]["value"] == nil, "The loopback capture cannot advertise a live TX watch value")
         // The merged b44d638 surface inserts diversityControlVersion after
         // diversityPatternVersion. Capture b20ad1186 also includes the existing
@@ -150,7 +155,8 @@ import Testing
             (133, "hfAutoControlVersion", "i64"),
             (134, "pulsedTuneVersion", "i64"),
             (135, "outputPinsVersion", "i64"),
-            (136, "coreBuildInfo", "utf8"),
+            (136, "logbookVersion", "i64"),
+            (137, "coreBuildInfo", "utf8"),
         ]
         // Core trunk b26112687: sliceAccessVersion reads 3 (the Core's own
         // slice can be taken); nothing moved.
@@ -173,7 +179,8 @@ import Testing
         for index in 127...135 {
             #expect((capabilities[index]["value"] as? NSNumber)?.intValue == 1)
         }
-        #expect(Set(capabilities.compactMap { $0["name"] as? String }).count == 137)
+        #expect((capabilities[136]["value"] as? NSNumber)?.intValue == 2)
+        #expect(Set(capabilities.compactMap { $0["name"] as? String }).count == 138)
         for entry in expected {
             try #require(capabilities.count > entry.index)
             #expect(capabilities[entry.index]["name"] as? String == entry.name, "\(entry.name)")

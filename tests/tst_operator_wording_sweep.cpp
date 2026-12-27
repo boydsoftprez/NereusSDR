@@ -31,6 +31,8 @@
 // 2026-10-27: CW transmit final fix wave F4: the QSK protocol reason is
 // plain now, so its exemption is gone. J.J. Boyd (KG4VCF), AI-assisted via
 // Claude Code.
+// 2026-12-23: the name of one tick box in Wavelog is shown as Wavelog has it.
+// J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 #include <QtTest/QtTest>
 
@@ -1790,6 +1792,13 @@ private slots:
             // never shown.
             {"src/core/roundtable/RoundtableWire.cpp", "a station id"},
         };
+        // Shown, but Wavelog's words and not ours: the name of a tick box on
+        // its API key page, which the operator has to find there. Only this
+        // whole text in this one file.
+        const auto isWavelogsTickBox = [](const QString& file, const QString& literal) {
+            return file == QLatin1String("src/core/wavelog/WavelogV2Client.cpp")
+                && literal == QLatin1String("Read station locations");
+        };
         static const QRegularExpression placeholder(QStringLiteral("%[0-9]"));
         static const QRegularExpression stationWord(QStringLiteral("\\bstations?\\b"),
                                                     QRegularExpression::CaseInsensitiveOption);
@@ -1813,7 +1822,7 @@ private slots:
                         return file == QLatin1String(entry.file)
                             && literal.startsWith(QLatin1String(entry.start));
                     });
-                if (exempt) {
+                if (exempt || isWavelogsTickBox(file, literal)) {
                     continue;
                 }
                 ++checked;

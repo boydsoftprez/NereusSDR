@@ -34,6 +34,8 @@
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>NereusSDR looks for your Core on this Wi-Fi so it can connect straight to it.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>NereusSDR finds your grid square for contacts you log away from home. Your place stays on this device. Only the grid square is saved, in the contact.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>NereusSDR sends your voice to your station when you transmit.</string>
 	<key>NSSupportsLiveActivities</key>

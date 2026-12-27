@@ -1,0 +1,29 @@
+SQLite, the database the station logbook keeps its contacts in
+
+Website: https://www.sqlite.org
+Used by the NereusSDR desktop app and the Core.
+
+NereusSDR has no copy of SQLite of its own. It uses SQLite through Qt's
+SQLite driver plugin, and the version comes with that:
+
+  Windows, macOS and Linux x86_64 packages: compiled into the plugin of the
+  Qt they ship. Qt 6.8.3 has SQLite 3.49.1, source id
+  2025-02-18 13:38:58 873d4e274b4988d260ba8354a9718324a1c26187a4ab4c1cc0227c03d0f10e70
+
+  Linux ARM AppImage: the build system's own library.
+
+  Debian package of the Core: the system's library, by way of its package
+  libqt6sql6-sqlite.
+
+The iPhone and iPad app uses the library that is part of the system.
+
+SQLite's authors have dedicated its code to the public domain. No permission
+is needed to use it and no notice is required. NereusSDR names it here all the
+same. In place of a legal notice, its source files begin with:
+
+    The author disclaims copyright to this source code.  In place of
+    a legal notice, here is a blessing:
+
+       May you do good and not evil.
+       May you find forgiveness for yourself and forgive others.
+       May you share freely, never taking more than you give.

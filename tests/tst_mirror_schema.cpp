@@ -100,6 +100,7 @@
 #include "core/session/StationVaxFacade.h"
 #include "core/session/TransmitStateFacade.h"
 #include "core/session/BandStackFacade.h"
+#include "core/session/LogbookFacade.h"
 #include "core/session/RecordingsFacade.h"
 #include "core/session/PaProfilesFacade.h"
 #include "core/roundtable/RoundtableState.h"
@@ -999,6 +1000,8 @@ private:
                  &PaProfilesFacade::staticMetaObject,
                  // Band stack plan Task 4: the Core's band stack, read-only.
                  &BandStackFacade::staticMetaObject,
+                 // logbookVersion 2: the state of the Core's log, read-only.
+                 &LogbookFacade::staticMetaObject,
                  // Recording plan Task 5: the Core's recordings, read-only.
                  &RecordingsFacade::staticMetaObject,
                  // Rotor control plan Task 4b: the Core's rotor, read-only.

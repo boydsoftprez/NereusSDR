@@ -1,0 +1,6371 @@
+{
+ "about": "What the contacts of awards.adi count for, worked out by hand. `line` is the contact's place in that file, from 1. Contacts marked deleted are deleted before counting. Written by make_awards_log.py.",
+ "rules": {
+  "dxcc": "Entities of the DXCC list. LoTW and cards confirm. 60 meters does not count (section I, rule 6). https://www.arrl.org/dxcc",
+  "states": "The 50 states; the District of Columbia counts as Maryland. LoTW and cards confirm. 60 meters does not count (rules 3 and 9). https://www.arrl.org/was",
+  "cqZones": "The 40 CQ zones. LoTW and cards confirm.",
+  "continents": "The six continents of Worked All Continents. LoTW, cards and eQSL confirm. https://www.wia.org.au/members/wiadxawards/wac/",
+  "grids": "Squares of four characters. A contact on a line or corner counts for each square in VUCC_GRIDS. https://www.arrl.org/vucc",
+  "wpx": "Prefixes as in section V.C of https://cqwpx.com/rules.htm and in https://cqwpx.com/rules_faq.htm",
+  "iota": "Island groups, as two letters, a dash and three digits.",
+  "counties": "Counties of the 50 states, as the state, a comma and the name in capital letters. https://qsl.net/w4ydy/MARAC-USACA-Award-Rules.pdf",
+  "parks": "Parks of the station that was worked. Two parks at once are two.",
+  "summits": "Summits of the station that was worked."
+ },
+ "confirmedBy": {
+  "dxcc": [
+   "lotw",
+   "card"
+  ],
+  "states": [
+   "lotw",
+   "card"
+  ],
+  "cqZones": [
+   "lotw",
+   "card"
+  ],
+  "continents": [
+   "lotw",
+   "card",
+   "eqsl"
+  ],
+  "grids": [
+   "lotw",
+   "card",
+   "eqsl",
+   "qrz"
+  ],
+  "wpx": [
+   "lotw",
+   "card",
+   "eqsl",
+   "qrz"
+  ],
+  "iota": [
+   "lotw",
+   "card",
+   "eqsl",
+   "qrz"
+  ],
+  "counties": [
+   "lotw",
+   "card",
+   "eqsl",
+   "qrz"
+  ],
+  "parks": [
+   "lotw",
+   "card",
+   "eqsl",
+   "qrz"
+  ],
+  "summits": [
+   "lotw",
+   "card",
+   "eqsl",
+   "qrz"
+  ]
+ },
+ "lines": [
+  {
+   "line": 1,
+   "call": "W1QRA",
+   "band": "20m",
+   "modeGroup": "PHONE",
+   "confirmedBy": [
+    "lotw"
+   ],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "K"
+    ],
+    "states": [
+     "MA"
+    ],
+    "cqZones": [
+     "5"
+    ],
+    "continents": [
+     "NA"
+    ],
+    "grids": [
+     "FN42"
+    ],
+    "wpx": [
+     "W1"
+    ],
+    "counties": [
+     "MA,MIDDLESEX"
+    ]
+   },
+   "why": "LoTW confirms it for every award."
+  },
+  {
+   "line": 2,
+   "call": "W1QRB",
+   "band": "40m",
+   "modeGroup": "CW",
+   "confirmedBy": [
+    "card"
+   ],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "K"
+    ],
+    "states": [
+     "MA"
+    ],
+    "cqZones": [
+     "5"
+    ],
+    "continents": [
+     "NA"
+    ],
+    "grids": [
+     "FN42"
+    ],
+    "wpx": [
+     "W1"
+    ],
+    "counties": [
+     "MA,ESSEX"
+    ]
+   },
+   "why": "Massachusetts again on a second band: still one state. A card confirms it for every award."
+  },
+  {
+   "line": 3,
+   "call": "K4QRC",
+   "band": "20m",
+   "modeGroup": "DATA",
+   "confirmedBy": [
+    "eqsl"
+   ],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "K"
+    ],
+    "states": [
+     "GA"
+    ],
+    "cqZones": [
+     "5"
+    ],
+    "continents": [
+     "NA"
+    ],
+    "grids": [
+     "EM73"
+    ],
+    "wpx": [
+     "K4"
+    ],
+    "counties": [
+     "GA,FULTON"
+    ]
+   },
+   "why": "eQSL only: Georgia is worked and not confirmed, while the grid, prefix, county and continent are."
+  },
+  {
+   "line": 4,
+   "call": "N5QRD",
+   "band": "15m",
+   "modeGroup": "CW",
+   "confirmedBy": [
+    "qrz"
+   ],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "K"
+    ],
+    "states": [
+     "TX"
+    ],
+    "cqZones": [
+     "4"
+    ],
+    "continents": [
+     "NA"
+    ],
+    "grids": [
+     "EM12"
+    ],
+    "wpx": [
+     "N5"
+    ],
+    "counties": [
+     "TX,DALLAS"
+    ]
+   },
+   "why": "QRZ only: Texas, zone 4 and the continent are not confirmed by it, the others are."
+  },
+  {
+   "line": 5,
+   "call": "W6QRE",
+   "band": "10m",
+   "modeGroup": "PHONE",
+   "confirmedBy": [
+    "card"
+   ],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "K"
+    ],
+    "states": [
+     "CA"
+    ],
+    "cqZones": [
+     "3"
+    ],
+    "continents": [
+     "NA"
+    ],
+    "grids": [
+     "DM04"
+    ],
+    "wpx": [
+     "W6"
+    ],
+    "counties": [
+     "CA,LOS ANGELES"
+    ]
+   },
+   "why": "Paper only: confirmed for every award."
+  },
+  {
+   "line": 6,
+   "call": "K7QRF",
+   "band": "20m",
+   "modeGroup": "PHONE",
+   "confirmedBy": [],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "K"
+    ],
+    "states": [
+     "WA"
+    ],
+    "cqZones": [
+     "3"
+    ],
+    "continents": [
+     "NA"
+    ],
+    "grids": [
+     "CN87"
+    ],
+    "wpx": [
+     "K7"
+    ]
+   },
+   "why": "Not confirmed by anyone. No county in the record."
+  },
+  {
+   "line": 7,
+   "call": "KL7QRG",
+   "band": "20m",
+   "modeGroup": "PHONE",
+   "confirmedBy": [
+    "lotw"
+   ],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "KL"
+    ],
+    "states": [
+     "AK"
+    ],
+    "cqZones": [
+     "1"
+    ],
+    "continents": [
+     "NA"
+    ],
+    "grids": [
+     "BP51"
+    ],
+    "wpx": [
+     "KL7"
+    ]
+   },
+   "why": "Alaska is a DXCC entity of its own and one of the 50 states. CQ zone 1."
+  },
+  {
+   "line": 8,
+   "call": "KH6QRH",
+   "band": "15m",
+   "modeGroup": "PHONE",
+   "confirmedBy": [
+    "card"
+   ],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "KH6"
+    ],
+    "states": [
+     "HI"
+    ],
+    "cqZones": [
+     "31"
+    ],
+    "continents": [
+     "OC"
+    ],
+    "grids": [
+     "BL11"
+    ],
+    "wpx": [
+     "KH6"
+    ],
+    "iota": [
+     "OC-019"
+    ]
+   },
+   "why": "Hawaii is a DXCC entity of its own, in Oceania, and one of the 50 states. CQ zone 31."
+  },
+  {
+   "line": 9,
+   "call": "W3QRI",
+   "band": "40m",
+   "modeGroup": "PHONE",
+   "confirmedBy": [
+    "lotw"
+   ],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "K"
+    ],
+    "states": [
+     "MD"
+    ],
+    "cqZones": [
+     "5"
+    ],
+    "continents": [
+     "NA"
+    ],
+    "grids": [
+     "FM18"
+    ],
+    "wpx": [
+     "W3"
+    ]
+   },
+   "why": "The ARRL lets the District of Columbia count as Maryland."
+  },
+  {
+   "line": 10,
+   "call": "W3QRJ",
+   "band": "20m",
+   "modeGroup": "CW",
+   "confirmedBy": [],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "K"
+    ],
+    "states": [
+     "MD"
+    ],
+    "cqZones": [
+     "5"
+    ],
+    "continents": [
+     "NA"
+    ],
+    "grids": [
+     "FM19"
+    ],
+    "wpx": [
+     "W3"
+    ]
+   },
+   "why": "Maryland on 20 m is not confirmed. Line 9 confirms it on 40 m."
+  },
+  {
+   "line": 11,
+   "call": "W1QRK/7",
+   "band": "20m",
+   "modeGroup": "CW",
+   "confirmedBy": [
+    "lotw"
+   ],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "K"
+    ],
+    "states": [
+     "AZ"
+    ],
+    "cqZones": [
+     "3"
+    ],
+    "continents": [
+     "NA"
+    ],
+    "grids": [
+     "DM33"
+    ],
+    "wpx": [
+     "W7"
+    ]
+   },
+   "why": "Portable in call area 7, which is then the prefix: W7."
+  },
+  {
+   "line": 12,
+   "call": "W1QRL/P",
+   "band": "40m",
+   "modeGroup": "CW",
+   "confirmedBy": [
+    "card"
+   ],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "K"
+    ],
+    "states": [
+     "NH"
+    ],
+    "cqZones": [
+     "5"
+    ],
+    "continents": [
+     "NA"
+    ],
+    "grids": [
+     "FN43"
+    ],
+    "wpx": [
+     "W1"
+    ],
+    "summits": [
+     "W1/ZZ-901"
+    ]
+   },
+   "why": "/P is no prefix, so W1 stands. A summit."
+  },
+  {
+   "line": 13,
+   "call": "W2QRM/MM",
+   "band": "20m",
+   "modeGroup": "PHONE",
+   "confirmedBy": [
+    "lotw"
+   ],
+   "deleted": false,
+   "counts": {
+    "wpx": [
+     "W2"
+    ]
+   },
+   "why": "At sea it is in no country, state, zone or continent. /MM is no prefix, so W2 counts for WPX."
+  },
+  {
+   "line": 14,
+   "call": "W4QRN",
+   "band": "6m",
+   "modeGroup": "DATA",
+   "confirmedBy": [
+    "lotw"
+   ],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "K"
+    ],
+    "states": [
+     "NC"
+    ],
+    "cqZones": [
+     "5"
+    ],
+    "continents": [
+     "NA"
+    ],
+    "grids": [
+     "EM85",
+     "EM95"
+    ],
+    "wpx": [
+     "W4"
+    ]
+   },
+   "why": "On the line between two squares: one contact counts for both, each once."
+  },
+  {
+   "line": 15,
+   "call": "K4QRO",
+   "band": "6m",
+   "modeGroup": "DATA",
+   "confirmedBy": [],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "K"
+    ],
+    "states": [
+     "TN"
+    ],
+    "cqZones": [
+     "5"
+    ],
+    "continents": [
+     "NA"
+    ],
+    "grids": [
+     "EM86",
+     "EM96"
+    ],
+    "wpx": [
+     "K4"
+    ]
+   },
+   "why": "Two squares with no GRIDSQUARE beside them."
+  },
+  {
+   "line": 16,
+   "call": "W8QRQ",
+   "band": "80m",
+   "modeGroup": "PHONE",
+   "confirmedBy": [
+    "lotw"
+   ],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "K"
+    ],
+    "states": [
+     "OH"
+    ],
+    "cqZones": [
+     "4"
+    ],
+    "continents": [
+     "NA"
+    ],
+    "grids": [
+     "EN80"
+    ],
+    "wpx": [
+     "W8"
+    ]
+   },
+   "why": "Ohio. The record says zone 4, which goes before the country's own zone 5."
+  },
+  {
+   "line": 17,
+   "call": "W9QRR",
+   "band": "80m",
+   "modeGroup": "CW",
+   "confirmedBy": [],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "K"
+    ],
+    "states": [
+     "IL"
+    ],
+    "cqZones": [
+     "4"
+    ],
+    "continents": [
+     "NA"
+    ],
+    "grids": [
+     "EN52"
+    ],
+    "wpx": [
+     "W9"
+    ]
+   },
+   "why": "Illinois, not confirmed."
+  },
+  {
+   "line": 18,
+   "call": "W0QRS",
+   "band": "40m",
+   "modeGroup": "DATA",
+   "confirmedBy": [
+    "eqsl"
+   ],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "K"
+    ],
+    "states": [
+     "CO"
+    ],
+    "cqZones": [
+     "4"
+    ],
+    "continents": [
+     "NA"
+    ],
+    "grids": [
+     "DM79"
+    ],
+    "wpx": [
+     "W0"
+    ],
+    "parks": [
+     "US-9901"
+    ]
+   },
+   "why": "A park, confirmed by eQSL. Colorado is not."
+  },
+  {
+   "line": 19,
+   "call": "DL1QRT",
+   "band": "20m",
+   "modeGroup": "PHONE",
+   "confirmedBy": [
+    "lotw"
+   ],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "DL"
+    ],
+    "cqZones": [
+     "14"
+    ],
+    "continents": [
+     "EU"
+    ],
+    "grids": [
+     "JO62"
+    ],
+    "wpx": [
+     "DL1"
+    ]
+   },
+   "why": "Germany."
+  },
+  {
+   "line": 20,
+   "call": "DL1QRU",
+   "band": "40m",
+   "modeGroup": "CW",
+   "confirmedBy": [
+    "card"
+   ],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "DL"
+    ],
+    "cqZones": [
+     "14"
+    ],
+    "continents": [
+     "EU"
+    ],
+    "grids": [
+     "JO62"
+    ],
+    "wpx": [
+     "DL1"
+    ]
+   },
+   "why": "The same country, square and prefix on a second band."
+  },
+  {
+   "line": 21,
+   "call": "DL2020QRV",
+   "band": "20m",
+   "modeGroup": "DATA",
+   "confirmedBy": [],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "DL"
+    ],
+    "cqZones": [
+     "14"
+    ],
+    "continents": [
+     "EU"
+    ],
+    "grids": [
+     "JO31"
+    ],
+    "wpx": [
+     "DL2020"
+    ]
+   },
+   "why": "Every digit up to the end of the first number belongs to the prefix: DL2020."
+  },
+  {
+   "line": 22,
+   "call": "GM3QRW",
+   "band": "20m",
+   "modeGroup": "PHONE",
+   "confirmedBy": [
+    "card"
+   ],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "GM"
+    ],
+    "cqZones": [
+     "14"
+    ],
+    "continents": [
+     "EU"
+    ],
+    "grids": [
+     "IO85"
+    ],
+    "wpx": [
+     "GM3"
+    ]
+   },
+   "why": "Scotland."
+  },
+  {
+   "line": 23,
+   "call": "IT9QSA",
+   "band": "20m",
+   "modeGroup": "CW",
+   "confirmedBy": [
+    "lotw"
+   ],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "I"
+    ],
+    "cqZones": [
+     "15"
+    ],
+    "continents": [
+     "EU"
+    ],
+    "grids": [
+     "JM68"
+    ],
+    "wpx": [
+     "IT9"
+    ],
+    "iota": [
+     "EU-025"
+    ]
+   },
+   "why": "Sicily is an entity of the Worked All Europe award only. For DXCC it is Italy."
+  },
+  {
+   "line": 24,
+   "call": "I2QSB",
+   "band": "40m",
+   "modeGroup": "PHONE",
+   "confirmedBy": [],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "I"
+    ],
+    "cqZones": [
+     "15"
+    ],
+    "continents": [
+     "EU"
+    ],
+    "grids": [
+     "JN45"
+    ],
+    "wpx": [
+     "I2"
+    ]
+   },
+   "why": "Italy again. Confirmed by line 23, but not on 40 m."
+  },
+  {
+   "line": 25,
+   "call": "IG9QSC",
+   "band": "15m",
+   "modeGroup": "PHONE",
+   "confirmedBy": [
+    "eqsl"
+   ],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "I"
+    ],
+    "cqZones": [
+     "33"
+    ],
+    "continents": [
+     "AF"
+    ],
+    "grids": [
+     "JM65"
+    ],
+    "wpx": [
+     "IG9"
+    ],
+    "iota": [
+     "AF-019"
+    ]
+   },
+   "why": "African Italy is Italy for DXCC, but the place is in Africa and in zone 33."
+  },
+  {
+   "line": 26,
+   "call": "TA1QSD",
+   "band": "20m",
+   "modeGroup": "DATA",
+   "confirmedBy": [
+    "qrz"
+   ],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "TA"
+    ],
+    "cqZones": [
+     "20"
+    ],
+    "continents": [
+     "EU"
+    ],
+    "grids": [
+     "KN41"
+    ],
+    "wpx": [
+     "TA1"
+    ]
+   },
+   "why": "European Turkey is Turkey for DXCC, and in Europe."
+  },
+  {
+   "line": 27,
+   "call": "LX2/W1QSE",
+   "band": "20m",
+   "modeGroup": "PHONE",
+   "confirmedBy": [
+    "lotw"
+   ],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "LX"
+    ],
+    "cqZones": [
+     "14"
+    ],
+    "continents": [
+     "EU"
+    ],
+    "grids": [
+     "JN39"
+    ],
+    "wpx": [
+     "LX2"
+    ]
+   },
+   "why": "Portable in Luxembourg: the country and the prefix are those in front."
+  },
+  {
+   "line": 28,
+   "call": "PA/N8QSF",
+   "band": "40m",
+   "modeGroup": "PHONE",
+   "confirmedBy": [
+    "card"
+   ],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "PA"
+    ],
+    "cqZones": [
+     "14"
+    ],
+    "continents": [
+     "EU"
+    ],
+    "grids": [
+     "JO22"
+    ],
+    "wpx": [
+     "PA0"
+    ]
+   },
+   "why": "A portable prefix without a number gets a zero after its second letter: PA0."
+  },
+  {
+   "line": 29,
+   "call": "W1QSG/KH6",
+   "band": "10m",
+   "modeGroup": "PHONE",
+   "confirmedBy": [],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "KH6"
+    ],
+    "states": [
+     "HI"
+    ],
+    "cqZones": [
+     "31"
+    ],
+    "continents": [
+     "OC"
+    ],
+    "grids": [
+     "BL01"
+    ],
+    "wpx": [
+     "KH6"
+    ]
+   },
+   "why": "Portable in Hawaii, with the place behind."
+  },
+  {
+   "line": 30,
+   "call": "F/DL1QSH",
+   "band": "17m",
+   "modeGroup": "CW",
+   "confirmedBy": [],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "F"
+    ],
+    "cqZones": [
+     "14"
+    ],
+    "continents": [
+     "EU"
+    ],
+    "grids": [
+     "JN18"
+    ],
+    "wpx": [
+     "F0"
+    ]
+   },
+   "why": "France. A prefix of one letter gets its zero after that letter."
+  },
+  {
+   "line": 31,
+   "call": "VE3QSI",
+   "band": "20m",
+   "modeGroup": "DATA",
+   "confirmedBy": [
+    "lotw"
+   ],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "VE"
+    ],
+    "cqZones": [
+     "4"
+    ],
+    "continents": [
+     "NA"
+    ],
+    "grids": [
+     "FN03"
+    ],
+    "wpx": [
+     "VE3"
+    ]
+   },
+   "why": "Ontario is a province, not one of the 50 states."
+  },
+  {
+   "line": 32,
+   "call": "VE7QSJ",
+   "band": "10m",
+   "modeGroup": "PHONE",
+   "confirmedBy": [],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "VE"
+    ],
+    "cqZones": [
+     "3"
+    ],
+    "continents": [
+     "NA"
+    ],
+    "grids": [
+     "CN89"
+    ],
+    "wpx": [
+     "VE7"
+    ]
+   },
+   "why": "British Columbia is no state either."
+  },
+  {
+   "line": 33,
+   "call": "JA1QSK",
+   "band": "20m",
+   "modeGroup": "CW",
+   "confirmedBy": [
+    "lotw"
+   ],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "JA"
+    ],
+    "cqZones": [
+     "25"
+    ],
+    "continents": [
+     "AS"
+    ],
+    "grids": [
+     "PM95"
+    ],
+    "wpx": [
+     "JA1"
+    ]
+   },
+   "why": "Japan."
+  },
+  {
+   "line": 34,
+   "call": "JA1QSM",
+   "band": "15m",
+   "modeGroup": "DATA",
+   "confirmedBy": [
+    "eqsl"
+   ],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "JA"
+    ],
+    "cqZones": [
+     "25"
+    ],
+    "continents": [
+     "AS"
+    ],
+    "grids": [
+     "PM96"
+    ],
+    "wpx": [
+     "JA1"
+    ]
+   },
+   "why": "Japan on 15 m by eQSL only."
+  },
+  {
+   "line": 35,
+   "call": "VK2QSN",
+   "band": "20m",
+   "modeGroup": "PHONE",
+   "confirmedBy": [
+    "card"
+   ],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "VK"
+    ],
+    "cqZones": [
+     "30"
+    ],
+    "continents": [
+     "OC"
+    ],
+    "grids": [
+     "QF56"
+    ],
+    "wpx": [
+     "VK2"
+    ]
+   },
+   "why": "Australia."
+  },
+  {
+   "line": 36,
+   "call": "ZL2QSO",
+   "band": "40m",
+   "modeGroup": "CW",
+   "confirmedBy": [],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "ZL"
+    ],
+    "cqZones": [
+     "32"
+    ],
+    "continents": [
+     "OC"
+    ],
+    "grids": [
+     "RE78"
+    ],
+    "wpx": [
+     "ZL2"
+    ]
+   },
+   "why": "New Zealand."
+  },
+  {
+   "line": 37,
+   "call": "PY2QST",
+   "band": "15m",
+   "modeGroup": "PHONE",
+   "confirmedBy": [
+    "lotw"
+   ],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "PY"
+    ],
+    "cqZones": [
+     "11"
+    ],
+    "continents": [
+     "SA"
+    ],
+    "grids": [
+     "GG66"
+    ],
+    "wpx": [
+     "PY2"
+    ]
+   },
+   "why": "Brazil."
+  },
+  {
+   "line": 38,
+   "call": "LU4QSU",
+   "band": "10m",
+   "modeGroup": "CW",
+   "confirmedBy": [],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "LU"
+    ],
+    "cqZones": [
+     "13"
+    ],
+    "continents": [
+     "SA"
+    ],
+    "grids": [
+     "GF05"
+    ],
+    "wpx": [
+     "LU4"
+    ]
+   },
+   "why": "Argentina."
+  },
+  {
+   "line": 39,
+   "call": "ZS6QSV",
+   "band": "20m",
+   "modeGroup": "PHONE",
+   "confirmedBy": [
+    "qrz"
+   ],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "ZS"
+    ],
+    "cqZones": [
+     "38"
+    ],
+    "continents": [
+     "AF"
+    ],
+    "grids": [
+     "KG33"
+    ],
+    "wpx": [
+     "ZS6"
+    ]
+   },
+   "why": "South Africa by QRZ only: the grid and the prefix are confirmed, the continent, country and zone are not."
+  },
+  {
+   "line": 40,
+   "call": "EA8QSW",
+   "band": "15m",
+   "modeGroup": "CW",
+   "confirmedBy": [
+    "lotw"
+   ],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "EA8"
+    ],
+    "cqZones": [
+     "33"
+    ],
+    "continents": [
+     "AF"
+    ],
+    "grids": [
+     "IL18"
+    ],
+    "wpx": [
+     "EA8"
+    ],
+    "iota": [
+     "AF-004"
+    ]
+   },
+   "why": "The Canary Islands, which are in Africa."
+  },
+  {
+   "line": 41,
+   "call": "EA1QSX/8",
+   "band": "20m",
+   "modeGroup": "PHONE",
+   "confirmedBy": [
+    "card"
+   ],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "EA8"
+    ],
+    "cqZones": [
+     "33"
+    ],
+    "continents": [
+     "AF"
+    ],
+    "wpx": [
+     "EA8"
+    ]
+   },
+   "why": "Portable in Spanish call area 8, which is the Canary Islands."
+  },
+  {
+   "line": 42,
+   "call": "OH2QSY",
+   "band": "80m",
+   "modeGroup": "CW",
+   "confirmedBy": [],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "OH"
+    ],
+    "cqZones": [
+     "15"
+    ],
+    "continents": [
+     "EU"
+    ],
+    "grids": [
+     "KP20"
+    ],
+    "wpx": [
+     "OH2"
+    ]
+   },
+   "why": "Finland."
+  },
+  {
+   "line": 43,
+   "call": "OH0QSZ",
+   "band": "20m",
+   "modeGroup": "PHONE",
+   "confirmedBy": [
+    "card"
+   ],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "OH0"
+    ],
+    "cqZones": [
+     "15"
+    ],
+    "continents": [
+     "EU"
+    ],
+    "grids": [
+     "JP90"
+    ],
+    "wpx": [
+     "OH0"
+    ],
+    "iota": [
+     "EU-002"
+    ]
+   },
+   "why": "The Aland Islands are not Finland for DXCC."
+  },
+  {
+   "line": 44,
+   "call": "UA9QTA",
+   "band": "20m",
+   "modeGroup": "CW",
+   "confirmedBy": [
+    "lotw"
+   ],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "UA9"
+    ],
+    "cqZones": [
+     "18"
+    ],
+    "continents": [
+     "AS"
+    ],
+    "grids": [
+     "NO14"
+    ],
+    "wpx": [
+     "UA9"
+    ]
+   },
+   "why": "Asiatic Russia. The record's zone 18 goes before the country's 17."
+  },
+  {
+   "line": 45,
+   "call": "9A1QTB",
+   "band": "20m",
+   "modeGroup": "DATA",
+   "confirmedBy": [],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "9A"
+    ],
+    "cqZones": [
+     "15"
+    ],
+    "continents": [
+     "EU"
+    ],
+    "grids": [
+     "JN75"
+    ],
+    "wpx": [
+     "9A1"
+    ]
+   },
+   "why": "Croatia. A digit in front is part of the prefix: 9A1."
+  },
+  {
+   "line": 46,
+   "call": "K5QTC",
+   "band": "20m",
+   "modeGroup": "PHONE",
+   "confirmedBy": [
+    "lotw"
+   ],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "K"
+    ],
+    "states": [
+     "AR"
+    ],
+    "cqZones": [
+     "4"
+    ],
+    "continents": [
+     "NA"
+    ],
+    "grids": [
+     "EM34"
+    ],
+    "wpx": [
+     "K5"
+    ],
+    "parks": [
+     "US-9902",
+     "US-9903"
+    ]
+   },
+   "why": "Two parks at once: each counts."
+  },
+  {
+   "line": 47,
+   "call": "K5QTD",
+   "band": "40m",
+   "modeGroup": "PHONE",
+   "confirmedBy": [
+    "card"
+   ],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "K"
+    ],
+    "states": [
+     "AR"
+    ],
+    "cqZones": [
+     "4"
+    ],
+    "continents": [
+     "NA"
+    ],
+    "grids": [
+     "EM34"
+    ],
+    "wpx": [
+     "K5"
+    ],
+    "parks": [
+     "US-9902"
+    ]
+   },
+   "why": "One of those parks on a second band."
+  },
+  {
+   "line": 48,
+   "call": "VE3QTE",
+   "band": "40m",
+   "modeGroup": "CW",
+   "confirmedBy": [],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "VE"
+    ],
+    "cqZones": [
+     "4"
+    ],
+    "continents": [
+     "NA"
+    ],
+    "grids": [
+     "FN03"
+    ],
+    "wpx": [
+     "VE3"
+    ],
+    "parks": [
+     "CA-9901"
+    ]
+   },
+   "why": "A park in Canada."
+  },
+  {
+   "line": 49,
+   "call": "HB9QTF/P",
+   "band": "40m",
+   "modeGroup": "CW",
+   "confirmedBy": [],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "HB"
+    ],
+    "cqZones": [
+     "14"
+    ],
+    "continents": [
+     "EU"
+    ],
+    "grids": [
+     "JN47"
+    ],
+    "wpx": [
+     "HB9"
+    ],
+    "summits": [
+     "HB/ZZ-902"
+    ]
+   },
+   "why": "Switzerland, on a summit."
+  },
+  {
+   "line": 50,
+   "call": "GW4QTG",
+   "band": "20m",
+   "modeGroup": "PHONE",
+   "confirmedBy": [
+    "lotw"
+   ],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "GW"
+    ],
+    "cqZones": [
+     "14"
+    ],
+    "continents": [
+     "EU"
+    ],
+    "grids": [
+     "IO82"
+    ],
+    "wpx": [
+     "GW4"
+    ],
+    "summits": [
+     "GW/ZZ-903"
+    ]
+   },
+   "why": "Wales, on a summit."
+  },
+  {
+   "line": 51,
+   "call": "GW3QTH",
+   "band": "40m",
+   "modeGroup": "CW",
+   "confirmedBy": [
+    "eqsl"
+   ],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "GW"
+    ],
+    "cqZones": [
+     "14"
+    ],
+    "continents": [
+     "EU"
+    ],
+    "grids": [
+     "IO82"
+    ],
+    "wpx": [
+     "GW3"
+    ],
+    "summits": [
+     "GW/ZZ-903"
+    ]
+   },
+   "why": "The same summit, another station and band."
+  },
+  {
+   "line": 52,
+   "call": "N8QTI",
+   "band": "12m",
+   "modeGroup": "PHONE",
+   "confirmedBy": [
+    "lotw"
+   ],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "K"
+    ],
+    "states": [
+     "MI"
+    ],
+    "cqZones": [
+     "4"
+    ],
+    "continents": [
+     "NA"
+    ],
+    "grids": [
+     "EN82"
+    ],
+    "wpx": [
+     "N8"
+    ]
+   },
+   "why": "Michigan."
+  },
+  {
+   "line": 53,
+   "call": "K1QTJ",
+   "band": "30m",
+   "modeGroup": "CW",
+   "confirmedBy": [
+    "lotw"
+   ],
+   "deleted": true,
+   "counts": {},
+   "why": "Deleted by the operator. It counts for nothing, so Maine, FN54 and prefix K1 are not worked."
+  },
+  {
+   "line": 54,
+   "call": "KP4QTK",
+   "band": "20m",
+   "modeGroup": "PHONE",
+   "confirmedBy": [
+    "lotw"
+   ],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "KP4"
+    ],
+    "cqZones": [
+     "8"
+    ],
+    "continents": [
+     "NA"
+    ],
+    "grids": [
+     "FK68"
+    ],
+    "wpx": [
+     "KP4"
+    ],
+    "iota": [
+     "NA-099"
+    ]
+   },
+   "why": "Puerto Rico is a DXCC entity and not one of the 50 states."
+  },
+  {
+   "line": 55,
+   "call": "W6QTL",
+   "band": "20m",
+   "modeGroup": "DATA",
+   "confirmedBy": [
+    "lotw"
+   ],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "K"
+    ],
+    "states": [
+     "CA"
+    ],
+    "cqZones": [
+     "3"
+    ],
+    "continents": [
+     "NA"
+    ],
+    "grids": [
+     "DM04"
+    ],
+    "wpx": [
+     "W6"
+    ],
+    "counties": [
+     "CA,LOS ANGELES"
+    ]
+   },
+   "why": "California and Los Angeles County on a second band."
+  },
+  {
+   "line": 56,
+   "call": "XE1QTM",
+   "band": "20m",
+   "modeGroup": "CW",
+   "confirmedBy": [],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "XE"
+    ],
+    "cqZones": [
+     "6"
+    ],
+    "continents": [
+     "NA"
+    ],
+    "grids": [
+     "EK09"
+    ],
+    "wpx": [
+     "XE1"
+    ]
+   },
+   "why": "Mexico."
+  },
+  {
+   "line": 57,
+   "call": "K6QTN",
+   "band": "40m",
+   "modeGroup": "PHONE",
+   "confirmedBy": [],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "K"
+    ],
+    "states": [
+     "CA"
+    ],
+    "cqZones": [
+     "3"
+    ],
+    "continents": [
+     "NA"
+    ],
+    "grids": [
+     "DM13"
+    ],
+    "wpx": [
+     "K6"
+    ]
+   },
+   "why": "A county without its state and an island number with two digits: neither can be counted."
+  },
+  {
+   "line": 58,
+   "call": "VU2QTO",
+   "band": "15m",
+   "modeGroup": "CW",
+   "confirmedBy": [],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "VU"
+    ],
+    "cqZones": [
+     "22"
+    ],
+    "continents": [
+     "AS"
+    ],
+    "grids": [
+     "MK82"
+    ],
+    "wpx": [
+     "VU2"
+    ]
+   },
+   "why": "Asked for on LoTW and not received: not confirmed."
+  },
+  {
+   "line": 59,
+   "call": "4X4QTQ",
+   "band": "20m",
+   "modeGroup": "DATA",
+   "confirmedBy": [
+    "lotw"
+   ],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "4X"
+    ],
+    "cqZones": [
+     "20"
+    ],
+    "continents": [
+     "AS"
+    ],
+    "grids": [
+     "KM72"
+    ],
+    "wpx": [
+     "4X4"
+    ]
+   },
+   "why": "V means that the award itself has checked it, so it is confirmed."
+  },
+  {
+   "line": 60,
+   "call": "7X2QTR",
+   "band": "40m",
+   "modeGroup": "PHONE",
+   "confirmedBy": [
+    "card"
+   ],
+   "deleted": false,
+   "counts": {
+    "dxcc": [
+     "7X"
+    ],
+    "cqZones": [
+     "33"
+    ],
+    "continents": [
+     "AF"
+    ],
+    "grids": [
+     "JM16"
+    ],
+    "wpx": [
+     "7X2"
+    ],
+    "iota": [
+     "AF-094"
+    ]
+   },
+   "why": "Small letters in the file mean the same."
+  },
+  {
+   "line": 61,
+   "call": "W7QTS",
+   "band": "60m",
+   "modeGroup": "CW",
+   "confirmedBy": [
+    "lotw"
+   ],
+   "deleted": false,
+   "counts": {
+    "cqZones": [
+     "3"
+    ],
+    "continents": [
+     "NA"
+    ],
+    "grids": [
+     "DN40"
+    ],
+    "wpx": [
+     "W7"
+    ],
+    "counties": [
+     "UT,SALT LAKE"
+    ]
+   },
+   "why": "The ARRL counts 60 meters for neither DXCC nor Worked All States, so Utah is still needed. Other awards take it."
+  },
+  {
+   "line": 62,
+   "call": "OY1QTT",
+   "band": "60m",
+   "modeGroup": "CW",
+   "confirmedBy": [
+    "card"
+   ],
+   "deleted": false,
+   "counts": {
+    "cqZones": [
+     "14"
+    ],
+    "continents": [
+     "EU"
+    ],
+    "grids": [
+     "IP62"
+    ],
+    "wpx": [
+     "OY1"
+    ],
+    "iota": [
+     "EU-018"
+    ]
+   },
+   "why": "The Faroe Islands on 60 meters only: worked, and still needed for DXCC."
+  }
+ ],
+ "awards": {
+  "dxcc": {
+   "worked": 29,
+   "confirmed": 19,
+   "byBand": {
+    "20m": {
+     "worked": 19,
+     "confirmed": 15
+    },
+    "40m": {
+     "worked": 9,
+     "confirmed": 4
+    },
+    "15m": {
+     "worked": 7,
+     "confirmed": 3
+    },
+    "10m": {
+     "worked": 4,
+     "confirmed": 1
+    },
+    "6m": {
+     "worked": 1,
+     "confirmed": 1
+    },
+    "80m": {
+     "worked": 2,
+     "confirmed": 1
+    },
+    "12m": {
+     "worked": 1,
+     "confirmed": 1
+    },
+    "17m": {
+     "worked": 1,
+     "confirmed": 0
+    }
+   },
+   "byModeGroup": {
+    "PHONE": {
+     "worked": 17,
+     "confirmed": 14
+    },
+    "CW": {
+     "worked": 15,
+     "confirmed": 6
+    },
+    "DATA": {
+     "worked": 7,
+     "confirmed": 3
+    }
+   },
+   "entries": {
+    "K": {
+     "contacts": 20,
+     "confirmed": 12,
+     "byBand": {
+      "20m": {
+       "contacts": 7,
+       "confirmed": 4
+      },
+      "40m": {
+       "contacts": 6,
+       "confirmed": 4
+      },
+      "15m": {
+       "contacts": 1,
+       "confirmed": 0
+      },
+      "10m": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "6m": {
+       "contacts": 2,
+       "confirmed": 1
+      },
+      "80m": {
+       "contacts": 2,
+       "confirmed": 1
+      },
+      "12m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 9,
+       "confirmed": 7
+      },
+      "CW": {
+       "contacts": 6,
+       "confirmed": 3
+      },
+      "DATA": {
+       "contacts": 5,
+       "confirmed": 2
+      }
+     }
+    },
+    "KL": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "KH6": {
+     "contacts": 2,
+     "confirmed": 1,
+     "byBand": {
+      "15m": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "10m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 2,
+       "confirmed": 1
+      }
+     }
+    },
+    "DL": {
+     "contacts": 3,
+     "confirmed": 2,
+     "byBand": {
+      "20m": {
+       "contacts": 2,
+       "confirmed": 1
+      },
+      "40m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "DATA": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "GM": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "I": {
+     "contacts": 3,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "40m": {
+       "contacts": 1,
+       "confirmed": 0
+      },
+      "15m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "PHONE": {
+       "contacts": 2,
+       "confirmed": 0
+      }
+     }
+    },
+    "TA": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "DATA": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "LX": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "PA": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "40m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "F": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "17m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "VE": {
+     "contacts": 3,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "10m": {
+       "contacts": 1,
+       "confirmed": 0
+      },
+      "40m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "DATA": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 0
+      },
+      "CW": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "JA": {
+     "contacts": 2,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "15m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "DATA": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "VK": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "ZL": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "40m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "PY": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "15m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "LU": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "10m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "ZS": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "EA8": {
+     "contacts": 2,
+     "confirmed": 2,
+     "byBand": {
+      "15m": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "OH": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "80m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "OH0": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "UA9": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "9A": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "DATA": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "HB": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "40m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "GW": {
+     "contacts": 2,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "40m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "CW": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "KP4": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "XE": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "VU": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "15m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "4X": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "DATA": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "7X": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "40m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    }
+   }
+  },
+  "states": {
+   "worked": 17,
+   "confirmed": 11,
+   "byBand": {
+    "20m": {
+     "worked": 8,
+     "confirmed": 5
+    },
+    "40m": {
+     "worked": 6,
+     "confirmed": 4
+    },
+    "15m": {
+     "worked": 2,
+     "confirmed": 1
+    },
+    "10m": {
+     "worked": 2,
+     "confirmed": 1
+    },
+    "6m": {
+     "worked": 2,
+     "confirmed": 1
+    },
+    "80m": {
+     "worked": 2,
+     "confirmed": 1
+    },
+    "12m": {
+     "worked": 1,
+     "confirmed": 1
+    }
+   },
+   "byModeGroup": {
+    "PHONE": {
+     "worked": 9,
+     "confirmed": 8
+    },
+    "CW": {
+     "worked": 6,
+     "confirmed": 3
+    },
+    "DATA": {
+     "worked": 5,
+     "confirmed": 2
+    }
+   },
+   "entries": {
+    "MA": {
+     "contacts": 2,
+     "confirmed": 2,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "40m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "GA": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "DATA": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "TX": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "15m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "CA": {
+     "contacts": 3,
+     "confirmed": 2,
+     "byBand": {
+      "10m": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "40m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 2,
+       "confirmed": 1
+      },
+      "DATA": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "WA": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "AK": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "HI": {
+     "contacts": 2,
+     "confirmed": 1,
+     "byBand": {
+      "15m": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "10m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 2,
+       "confirmed": 1
+      }
+     }
+    },
+    "MD": {
+     "contacts": 2,
+     "confirmed": 1,
+     "byBand": {
+      "40m": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "20m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "CW": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "AZ": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "NH": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "40m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "NC": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "6m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "DATA": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "TN": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "6m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "DATA": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "OH": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "80m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "IL": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "80m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "CO": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "40m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "DATA": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "AR": {
+     "contacts": 2,
+     "confirmed": 2,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "40m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 2,
+       "confirmed": 2
+      }
+     }
+    },
+    "MI": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "12m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    }
+   }
+  },
+  "cqZones": {
+   "worked": 19,
+   "confirmed": 14,
+   "byBand": {
+    "20m": {
+     "worked": 14,
+     "confirmed": 12
+    },
+    "40m": {
+     "worked": 7,
+     "confirmed": 4
+    },
+    "6m": {
+     "worked": 1,
+     "confirmed": 1
+    },
+    "15m": {
+     "worked": 6,
+     "confirmed": 3
+    },
+    "80m": {
+     "worked": 2,
+     "confirmed": 1
+    },
+    "12m": {
+     "worked": 1,
+     "confirmed": 1
+    },
+    "10m": {
+     "worked": 3,
+     "confirmed": 1
+    },
+    "60m": {
+     "worked": 2,
+     "confirmed": 2
+    },
+    "17m": {
+     "worked": 1,
+     "confirmed": 0
+    }
+   },
+   "byModeGroup": {
+    "PHONE": {
+     "worked": 12,
+     "confirmed": 11
+    },
+    "CW": {
+     "worked": 12,
+     "confirmed": 7
+    },
+    "DATA": {
+     "worked": 7,
+     "confirmed": 4
+    }
+   },
+   "entries": {
+    "5": {
+     "contacts": 8,
+     "confirmed": 5,
+     "byBand": {
+      "20m": {
+       "contacts": 3,
+       "confirmed": 1
+      },
+      "40m": {
+       "contacts": 3,
+       "confirmed": 3
+      },
+      "6m": {
+       "contacts": 2,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 2,
+       "confirmed": 2
+      },
+      "CW": {
+       "contacts": 3,
+       "confirmed": 2
+      },
+      "DATA": {
+       "contacts": 3,
+       "confirmed": 1
+      }
+     }
+    },
+    "4": {
+     "contacts": 9,
+     "confirmed": 5,
+     "byBand": {
+      "15m": {
+       "contacts": 1,
+       "confirmed": 0
+      },
+      "80m": {
+       "contacts": 2,
+       "confirmed": 1
+      },
+      "40m": {
+       "contacts": 3,
+       "confirmed": 1
+      },
+      "20m": {
+       "contacts": 2,
+       "confirmed": 2
+      },
+      "12m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 3,
+       "confirmed": 0
+      },
+      "PHONE": {
+       "contacts": 4,
+       "confirmed": 4
+      },
+      "DATA": {
+       "contacts": 2,
+       "confirmed": 1
+      }
+     }
+    },
+    "3": {
+     "contacts": 7,
+     "confirmed": 4,
+     "byBand": {
+      "10m": {
+       "contacts": 2,
+       "confirmed": 1
+      },
+      "20m": {
+       "contacts": 3,
+       "confirmed": 2
+      },
+      "40m": {
+       "contacts": 1,
+       "confirmed": 0
+      },
+      "60m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 4,
+       "confirmed": 1
+      },
+      "CW": {
+       "contacts": 2,
+       "confirmed": 2
+      },
+      "DATA": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "1": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "31": {
+     "contacts": 2,
+     "confirmed": 1,
+     "byBand": {
+      "15m": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "10m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 2,
+       "confirmed": 1
+      }
+     }
+    },
+    "14": {
+     "contacts": 11,
+     "confirmed": 7,
+     "byBand": {
+      "20m": {
+       "contacts": 5,
+       "confirmed": 4
+      },
+      "40m": {
+       "contacts": 4,
+       "confirmed": 2
+      },
+      "17m": {
+       "contacts": 1,
+       "confirmed": 0
+      },
+      "60m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 5,
+       "confirmed": 5
+      },
+      "CW": {
+       "contacts": 5,
+       "confirmed": 2
+      },
+      "DATA": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "15": {
+     "contacts": 5,
+     "confirmed": 2,
+     "byBand": {
+      "20m": {
+       "contacts": 3,
+       "confirmed": 2
+      },
+      "40m": {
+       "contacts": 1,
+       "confirmed": 0
+      },
+      "80m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 2,
+       "confirmed": 1
+      },
+      "PHONE": {
+       "contacts": 2,
+       "confirmed": 1
+      },
+      "DATA": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "33": {
+     "contacts": 4,
+     "confirmed": 3,
+     "byBand": {
+      "15m": {
+       "contacts": 2,
+       "confirmed": 1
+      },
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "40m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 3,
+       "confirmed": 2
+      },
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "20": {
+     "contacts": 2,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 2,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "DATA": {
+       "contacts": 2,
+       "confirmed": 1
+      }
+     }
+    },
+    "25": {
+     "contacts": 2,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "15m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "DATA": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "30": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "32": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "40m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "11": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "15m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "13": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "10m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "38": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "18": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "8": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "6": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "22": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "15m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    }
+   }
+  },
+  "continents": {
+   "worked": 6,
+   "confirmed": 6,
+   "byBand": {
+    "20m": {
+     "worked": 5,
+     "confirmed": 5
+    },
+    "40m": {
+     "worked": 4,
+     "confirmed": 3
+    },
+    "15m": {
+     "worked": 5,
+     "confirmed": 4
+    },
+    "10m": {
+     "worked": 3,
+     "confirmed": 1
+    },
+    "6m": {
+     "worked": 1,
+     "confirmed": 1
+    },
+    "80m": {
+     "worked": 2,
+     "confirmed": 1
+    },
+    "12m": {
+     "worked": 1,
+     "confirmed": 1
+    },
+    "60m": {
+     "worked": 2,
+     "confirmed": 2
+    },
+    "17m": {
+     "worked": 1,
+     "confirmed": 0
+    }
+   },
+   "byModeGroup": {
+    "PHONE": {
+     "worked": 5,
+     "confirmed": 5
+    },
+    "CW": {
+     "worked": 6,
+     "confirmed": 4
+    },
+    "DATA": {
+     "worked": 3,
+     "confirmed": 2
+    }
+   },
+   "entries": {
+    "NA": {
+     "contacts": 27,
+     "confirmed": 18,
+     "byBand": {
+      "20m": {
+       "contacts": 11,
+       "confirmed": 8
+      },
+      "40m": {
+       "contacts": 7,
+       "confirmed": 5
+      },
+      "15m": {
+       "contacts": 1,
+       "confirmed": 0
+      },
+      "10m": {
+       "contacts": 2,
+       "confirmed": 1
+      },
+      "6m": {
+       "contacts": 2,
+       "confirmed": 1
+      },
+      "80m": {
+       "contacts": 2,
+       "confirmed": 1
+      },
+      "12m": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "60m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 12,
+       "confirmed": 9
+      },
+      "CW": {
+       "contacts": 9,
+       "confirmed": 4
+      },
+      "DATA": {
+       "contacts": 6,
+       "confirmed": 5
+      }
+     }
+    },
+    "OC": {
+     "contacts": 4,
+     "confirmed": 2,
+     "byBand": {
+      "15m": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "10m": {
+       "contacts": 1,
+       "confirmed": 0
+      },
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "40m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 3,
+       "confirmed": 2
+      },
+      "CW": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "EU": {
+     "contacts": 17,
+     "confirmed": 10,
+     "byBand": {
+      "20m": {
+       "contacts": 9,
+       "confirmed": 6
+      },
+      "40m": {
+       "contacts": 5,
+       "confirmed": 3
+      },
+      "17m": {
+       "contacts": 1,
+       "confirmed": 0
+      },
+      "80m": {
+       "contacts": 1,
+       "confirmed": 0
+      },
+      "60m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 7,
+       "confirmed": 6
+      },
+      "CW": {
+       "contacts": 7,
+       "confirmed": 4
+      },
+      "DATA": {
+       "contacts": 3,
+       "confirmed": 0
+      }
+     }
+    },
+    "AF": {
+     "contacts": 5,
+     "confirmed": 4,
+     "byBand": {
+      "15m": {
+       "contacts": 2,
+       "confirmed": 2
+      },
+      "20m": {
+       "contacts": 2,
+       "confirmed": 1
+      },
+      "40m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 4,
+       "confirmed": 3
+      },
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "AS": {
+     "contacts": 5,
+     "confirmed": 4,
+     "byBand": {
+      "20m": {
+       "contacts": 3,
+       "confirmed": 3
+      },
+      "15m": {
+       "contacts": 2,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 3,
+       "confirmed": 2
+      },
+      "DATA": {
+       "contacts": 2,
+       "confirmed": 2
+      }
+     }
+    },
+    "SA": {
+     "contacts": 2,
+     "confirmed": 1,
+     "byBand": {
+      "15m": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "10m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "CW": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    }
+   }
+  },
+  "grids": {
+   "worked": 55,
+   "confirmed": 37,
+   "byBand": {
+    "20m": {
+     "worked": 25,
+     "confirmed": 20
+    },
+    "40m": {
+     "worked": 14,
+     "confirmed": 9
+    },
+    "15m": {
+     "worked": 7,
+     "confirmed": 6
+    },
+    "10m": {
+     "worked": 4,
+     "confirmed": 1
+    },
+    "6m": {
+     "worked": 4,
+     "confirmed": 2
+    },
+    "80m": {
+     "worked": 3,
+     "confirmed": 1
+    },
+    "17m": {
+     "worked": 1,
+     "confirmed": 0
+    },
+    "12m": {
+     "worked": 1,
+     "confirmed": 1
+    },
+    "60m": {
+     "worked": 2,
+     "confirmed": 2
+    }
+   },
+   "byModeGroup": {
+    "PHONE": {
+     "worked": 25,
+     "confirmed": 20
+    },
+    "CW": {
+     "worked": 22,
+     "confirmed": 12
+    },
+    "DATA": {
+     "worked": 13,
+     "confirmed": 9
+    }
+   },
+   "entries": {
+    "FN42": {
+     "contacts": 2,
+     "confirmed": 2,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "40m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "EM73": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "DATA": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "EM12": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "15m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "DM04": {
+     "contacts": 2,
+     "confirmed": 2,
+     "byBand": {
+      "10m": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "DATA": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "CN87": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "BP51": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "BL11": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "15m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "FM18": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "40m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "FM19": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "DM33": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "FN43": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "40m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "EM85": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "6m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "DATA": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "EM95": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "6m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "DATA": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "EM86": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "6m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "DATA": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "EM96": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "6m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "DATA": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "EN80": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "80m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "EN52": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "80m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "DM79": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "40m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "DATA": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "JO62": {
+     "contacts": 2,
+     "confirmed": 2,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "40m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "JO31": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "DATA": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "IO85": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "JM68": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "JN45": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "40m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "JM65": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "15m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "KN41": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "DATA": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "JN39": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "JO22": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "40m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "BL01": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "10m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "JN18": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "17m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "FN03": {
+     "contacts": 2,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "40m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "DATA": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "CW": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "CN89": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "10m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "PM95": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "PM96": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "15m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "DATA": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "QF56": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "RE78": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "40m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "GG66": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "15m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "GF05": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "10m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "KG33": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "IL18": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "15m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "KP20": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "80m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "JP90": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "NO14": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "JN75": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "DATA": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "EM34": {
+     "contacts": 2,
+     "confirmed": 2,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "40m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 2,
+       "confirmed": 2
+      }
+     }
+    },
+    "JN47": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "40m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "IO82": {
+     "contacts": 2,
+     "confirmed": 2,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "40m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "EN82": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "12m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "FK68": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "EK09": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "DM13": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "40m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "MK82": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "15m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "KM72": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "DATA": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "JM16": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "40m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "DN40": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "60m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "IP62": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "60m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    }
+   }
+  },
+  "wpx": {
+   "worked": 49,
+   "confirmed": 35,
+   "byBand": {
+    "20m": {
+     "worked": 27,
+     "confirmed": 22
+    },
+    "40m": {
+     "worked": 13,
+     "confirmed": 8
+    },
+    "6m": {
+     "worked": 2,
+     "confirmed": 1
+    },
+    "15m": {
+     "worked": 7,
+     "confirmed": 6
+    },
+    "10m": {
+     "worked": 4,
+     "confirmed": 1
+    },
+    "60m": {
+     "worked": 2,
+     "confirmed": 2
+    },
+    "80m": {
+     "worked": 3,
+     "confirmed": 1
+    },
+    "17m": {
+     "worked": 1,
+     "confirmed": 0
+    },
+    "12m": {
+     "worked": 1,
+     "confirmed": 1
+    }
+   },
+   "byModeGroup": {
+    "PHONE": {
+     "worked": 26,
+     "confirmed": 22
+    },
+    "CW": {
+     "worked": 20,
+     "confirmed": 10
+    },
+    "DATA": {
+     "worked": 10,
+     "confirmed": 8
+    }
+   },
+   "entries": {
+    "W1": {
+     "contacts": 3,
+     "confirmed": 3,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "40m": {
+       "contacts": 2,
+       "confirmed": 2
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "CW": {
+       "contacts": 2,
+       "confirmed": 2
+      }
+     }
+    },
+    "K4": {
+     "contacts": 2,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "6m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "DATA": {
+       "contacts": 2,
+       "confirmed": 1
+      }
+     }
+    },
+    "N5": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "15m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "W6": {
+     "contacts": 2,
+     "confirmed": 2,
+     "byBand": {
+      "10m": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "DATA": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "K7": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "KL7": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "KH6": {
+     "contacts": 2,
+     "confirmed": 1,
+     "byBand": {
+      "15m": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "10m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 2,
+       "confirmed": 1
+      }
+     }
+    },
+    "W3": {
+     "contacts": 2,
+     "confirmed": 1,
+     "byBand": {
+      "40m": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "20m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "CW": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "W7": {
+     "contacts": 2,
+     "confirmed": 2,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "60m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 2,
+       "confirmed": 2
+      }
+     }
+    },
+    "W2": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "W4": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "6m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "DATA": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "W8": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "80m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "W9": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "80m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "W0": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "40m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "DATA": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "DL1": {
+     "contacts": 2,
+     "confirmed": 2,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "40m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "DL2020": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "DATA": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "GM3": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "IT9": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "I2": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "40m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "IG9": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "15m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "TA1": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "DATA": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "LX2": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "PA0": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "40m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "F0": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "17m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "VE3": {
+     "contacts": 2,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "40m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "DATA": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "CW": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "VE7": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "10m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "JA1": {
+     "contacts": 2,
+     "confirmed": 2,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "15m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "DATA": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "VK2": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "ZL2": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "40m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "PY2": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "15m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "LU4": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "10m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "ZS6": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "EA8": {
+     "contacts": 2,
+     "confirmed": 2,
+     "byBand": {
+      "15m": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "OH2": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "80m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "OH0": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "UA9": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "9A1": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "DATA": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "K5": {
+     "contacts": 2,
+     "confirmed": 2,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "40m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 2,
+       "confirmed": 2
+      }
+     }
+    },
+    "HB9": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "40m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "GW4": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "GW3": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "40m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "N8": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "12m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "KP4": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "XE1": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "K6": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "40m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "VU2": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "15m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "4X4": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "DATA": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "7X2": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "40m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "OY1": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "60m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    }
+   }
+  },
+  "iota": {
+   "worked": 8,
+   "confirmed": 8,
+   "byBand": {
+    "15m": {
+     "worked": 3,
+     "confirmed": 3
+    },
+    "20m": {
+     "worked": 3,
+     "confirmed": 3
+    },
+    "40m": {
+     "worked": 1,
+     "confirmed": 1
+    },
+    "60m": {
+     "worked": 1,
+     "confirmed": 1
+    }
+   },
+   "byModeGroup": {
+    "PHONE": {
+     "worked": 5,
+     "confirmed": 5
+    },
+    "CW": {
+     "worked": 3,
+     "confirmed": 3
+    }
+   },
+   "entries": {
+    "OC-019": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "15m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "EU-025": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "AF-019": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "15m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "AF-004": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "15m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "EU-002": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "NA-099": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "AF-094": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "40m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "EU-018": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "60m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    }
+   }
+  },
+  "counties": {
+   "worked": 6,
+   "confirmed": 6,
+   "byBand": {
+    "20m": {
+     "worked": 3,
+     "confirmed": 3
+    },
+    "40m": {
+     "worked": 1,
+     "confirmed": 1
+    },
+    "15m": {
+     "worked": 1,
+     "confirmed": 1
+    },
+    "10m": {
+     "worked": 1,
+     "confirmed": 1
+    },
+    "60m": {
+     "worked": 1,
+     "confirmed": 1
+    }
+   },
+   "byModeGroup": {
+    "PHONE": {
+     "worked": 2,
+     "confirmed": 2
+    },
+    "CW": {
+     "worked": 3,
+     "confirmed": 3
+    },
+    "DATA": {
+     "worked": 2,
+     "confirmed": 2
+    }
+   },
+   "entries": {
+    "MA,MIDDLESEX": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "MA,ESSEX": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "40m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "GA,FULTON": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "DATA": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "TX,DALLAS": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "15m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "CA,LOS ANGELES": {
+     "contacts": 2,
+     "confirmed": 2,
+     "byBand": {
+      "10m": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "DATA": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "UT,SALT LAKE": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "60m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    }
+   }
+  },
+  "parks": {
+   "worked": 4,
+   "confirmed": 3,
+   "byBand": {
+    "40m": {
+     "worked": 3,
+     "confirmed": 2
+    },
+    "20m": {
+     "worked": 2,
+     "confirmed": 2
+    }
+   },
+   "byModeGroup": {
+    "DATA": {
+     "worked": 1,
+     "confirmed": 1
+    },
+    "PHONE": {
+     "worked": 2,
+     "confirmed": 2
+    },
+    "CW": {
+     "worked": 1,
+     "confirmed": 0
+    }
+   },
+   "entries": {
+    "US-9901": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "40m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "DATA": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "US-9902": {
+     "contacts": 2,
+     "confirmed": 2,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "40m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 2,
+       "confirmed": 2
+      }
+     }
+    },
+    "US-9903": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "CA-9901": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "40m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    }
+   }
+  },
+  "summits": {
+   "worked": 3,
+   "confirmed": 2,
+   "byBand": {
+    "40m": {
+     "worked": 3,
+     "confirmed": 2
+    },
+    "20m": {
+     "worked": 1,
+     "confirmed": 1
+    }
+   },
+   "byModeGroup": {
+    "CW": {
+     "worked": 3,
+     "confirmed": 2
+    },
+    "PHONE": {
+     "worked": 1,
+     "confirmed": 1
+    }
+   },
+   "entries": {
+    "W1/ZZ-901": {
+     "contacts": 1,
+     "confirmed": 1,
+     "byBand": {
+      "40m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    },
+    "HB/ZZ-902": {
+     "contacts": 1,
+     "confirmed": 0,
+     "byBand": {
+      "40m": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     },
+     "byModeGroup": {
+      "CW": {
+       "contacts": 1,
+       "confirmed": 0
+      }
+     }
+    },
+    "GW/ZZ-903": {
+     "contacts": 2,
+     "confirmed": 2,
+     "byBand": {
+      "20m": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "40m": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     },
+     "byModeGroup": {
+      "PHONE": {
+       "contacts": 1,
+       "confirmed": 1
+      },
+      "CW": {
+       "contacts": 1,
+       "confirmed": 1
+      }
+     }
+    }
+   }
+  }
+ },
+ "needed": [
+  {
+   "award": "states",
+   "band": "",
+   "modeGroup": "",
+   "entries": [
+    "AL",
+    "CO",
+    "CT",
+    "DE",
+    "FL",
+    "GA",
+    "ID",
+    "IL",
+    "IN",
+    "IA",
+    "KS",
+    "KY",
+    "LA",
+    "ME",
+    "MN",
+    "MS",
+    "MO",
+    "MT",
+    "NE",
+    "NV",
+    "NJ",
+    "NM",
+    "NY",
+    "ND",
+    "OK",
+    "OR",
+    "PA",
+    "RI",
+    "SC",
+    "SD",
+    "TN",
+    "TX",
+    "UT",
+    "VT",
+    "VA",
+    "WA",
+    "WV",
+    "WI",
+    "WY"
+   ]
+  },
+  {
+   "award": "states",
+   "band": "20m",
+   "modeGroup": "",
+   "entries": [
+    "AL",
+    "CO",
+    "CT",
+    "DE",
+    "FL",
+    "GA",
+    "HI",
+    "ID",
+    "IL",
+    "IN",
+    "IA",
+    "KS",
+    "KY",
+    "LA",
+    "ME",
+    "MD",
+    "MI",
+    "MN",
+    "MS",
+    "MO",
+    "MT",
+    "NE",
+    "NV",
+    "NH",
+    "NJ",
+    "NM",
+    "NY",
+    "NC",
+    "ND",
+    "OH",
+    "OK",
+    "OR",
+    "PA",
+    "RI",
+    "SC",
+    "SD",
+    "TN",
+    "TX",
+    "UT",
+    "VT",
+    "VA",
+    "WA",
+    "WV",
+    "WI",
+    "WY"
+   ]
+  },
+  {
+   "award": "states",
+   "band": "40m",
+   "modeGroup": "CW",
+   "entries": [
+    "AL",
+    "AK",
+    "AZ",
+    "AR",
+    "CA",
+    "CO",
+    "CT",
+    "DE",
+    "FL",
+    "GA",
+    "HI",
+    "ID",
+    "IL",
+    "IN",
+    "IA",
+    "KS",
+    "KY",
+    "LA",
+    "ME",
+    "MD",
+    "MI",
+    "MN",
+    "MS",
+    "MO",
+    "MT",
+    "NE",
+    "NV",
+    "NJ",
+    "NM",
+    "NY",
+    "NC",
+    "ND",
+    "OH",
+    "OK",
+    "OR",
+    "PA",
+    "RI",
+    "SC",
+    "SD",
+    "TN",
+    "TX",
+    "UT",
+    "VT",
+    "VA",
+    "WA",
+    "WV",
+    "WI",
+    "WY"
+   ]
+  },
+  {
+   "award": "cqZones",
+   "band": "20m",
+   "modeGroup": "",
+   "entries": [
+    "2",
+    "6",
+    "7",
+    "9",
+    "10",
+    "11",
+    "12",
+    "13",
+    "16",
+    "17",
+    "19",
+    "21",
+    "22",
+    "23",
+    "24",
+    "26",
+    "27",
+    "28",
+    "29",
+    "31",
+    "32",
+    "34",
+    "35",
+    "36",
+    "37",
+    "38",
+    "39",
+    "40"
+   ]
+  },
+  {
+   "award": "continents",
+   "band": "15m",
+   "modeGroup": "",
+   "entries": [
+    "NA",
+    "EU"
+   ]
+  },
+  {
+   "award": "continents",
+   "band": "160m",
+   "modeGroup": "",
+   "entries": [
+    "NA",
+    "SA",
+    "EU",
+    "AF",
+    "AS",
+    "OC"
+   ]
+  },
+  {
+   "award": "grids",
+   "band": "40m",
+   "modeGroup": "",
+   "entries": [
+    "DM13",
+    "FN03",
+    "JN45",
+    "JN47",
+    "RE78"
+   ]
+  },
+  {
+   "award": "wpx",
+   "band": "",
+   "modeGroup": "",
+   "entries": [
+    "9A1",
+    "DL2020",
+    "F0",
+    "HB9",
+    "I2",
+    "K6",
+    "K7",
+    "LU4",
+    "OH2",
+    "VE7",
+    "VU2",
+    "W9",
+    "XE1",
+    "ZL2"
+   ]
+  },
+  {
+   "award": "parks",
+   "band": "",
+   "modeGroup": "",
+   "entries": [
+    "CA-9901"
+   ]
+  },
+  {
+   "award": "summits",
+   "band": "40m",
+   "modeGroup": "",
+   "entries": [
+    "HB/ZZ-902"
+   ]
+  }
+ ],
+ "prefixes": [
+  {
+   "call": "N8ABC",
+   "prefix": "N8",
+   "why": "The first letters and number."
+  },
+  {
+   "call": "WB2ABC",
+   "prefix": "WB2",
+   "why": "Two letters and a number."
+  },
+  {
+   "call": "DL2020ABC",
+   "prefix": "DL2020",
+   "why": "All digits of the first number."
+  },
+  {
+   "call": "9A1A",
+   "prefix": "9A1",
+   "why": "A digit in front."
+  },
+  {
+   "call": "LX2/W1AAA",
+   "prefix": "LX2",
+   "why": "The portable prefix counts."
+  },
+  {
+   "call": "W1AAA/7",
+   "prefix": "W7",
+   "why": "Another call area."
+  },
+  {
+   "call": "RAEM",
+   "prefix": "RA0",
+   "why": "No number: a zero after the first two letters."
+  },
+  {
+   "call": "PA/N8AAA",
+   "prefix": "PA0",
+   "why": "A portable prefix with no number: a zero after its second letter."
+  },
+  {
+   "call": "KL7RA/WK9",
+   "prefix": "WK9",
+   "why": "Example in the rules' questions."
+  },
+  {
+   "call": "OE/K5ZD",
+   "prefix": "OE0",
+   "why": "Example in the rules' questions."
+  },
+  {
+   "call": "OL25LP",
+   "prefix": "OL25",
+   "why": "Example in the rules' questions."
+  },
+  {
+   "call": "DR2006Q",
+   "prefix": "DR2006",
+   "why": "Example in the rules' questions."
+  },
+  {
+   "call": "9A800VZ",
+   "prefix": "9A800",
+   "why": "Example in the rules' questions."
+  },
+  {
+   "call": "LY1000CW",
+   "prefix": "LY1000",
+   "why": "Example in the rules' questions."
+  },
+  {
+   "call": "XEFTJW",
+   "prefix": "XE0",
+   "why": "Example in the rules."
+  },
+  {
+   "call": "N8ABC/P",
+   "prefix": "N8",
+   "why": "/P does not count."
+  },
+  {
+   "call": "N8ABC/MM",
+   "prefix": "N8",
+   "why": "Nor does maritime mobile."
+  },
+  {
+   "call": "N8ABC/M",
+   "prefix": "N8",
+   "why": "Nor does mobile."
+  },
+  {
+   "call": "LX2/W1AAA/P",
+   "prefix": "LX2",
+   "why": "Both at once."
+  },
+  {
+   "call": "3DA0XYZ",
+   "prefix": "3DA0",
+   "why": "A digit and two letters in front of the number."
+  },
+  {
+   "call": "VP2M/W1AAA",
+   "prefix": "VP2",
+   "why": "The portable part has letters after its number."
+  },
+  {
+   "call": "8J1H70T",
+   "prefix": "8J1",
+   "why": "Only the first number."
+  },
+  {
+   "call": "n8abc",
+   "prefix": "N8",
+   "why": "Small letters mean the same."
+  },
+  {
+   "call": "",
+   "prefix": "",
+   "why": "Nothing."
+  },
+  {
+   "call": "ABC",
+   "prefix": "AB0",
+   "why": "No number."
+  },
+  {
+   "call": "/P",
+   "prefix": "",
+   "why": "No callsign."
+  }
+ ]
+}

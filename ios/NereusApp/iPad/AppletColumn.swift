@@ -11,6 +11,10 @@
 // 2026-11-16: Recording plan Task 19, the optional Recordings panel under the
 //   S-Meter.
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-22: Station logbook plan Task 34, the Log panel under the S-Meter, with PTT and
+//   Log contact over the keyboard. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-23: Station logbook plan Task 34, Spot beside Log contact.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import SwiftUI
 
@@ -24,7 +28,8 @@ import SwiftUI
 /// Roundtable's room list beside the room. The toolbar's corner button
 /// hides the column and brings it back. The Recordings panel, when this
 /// iPad turns it on in Setup > Recording settings, sits under the S-meter
-/// and pushes the rest down the scroll.
+/// and pushes the rest down the scroll. So does the Log panel, above it,
+/// while Logbook settings have it on.
 struct AppletColumn: View {
     @ObservedObject var main: MainScreenModel
     @ObservedObject var rx: RxPanelModel
@@ -38,6 +43,8 @@ struct AppletColumn: View {
     let roundtable: RoundtableAppletConfig?
     /// The Recordings panel, shown while this iPad turns it on; nil leaves it out.
     let recordings: RecordingsAppletConfig?
+    /// The Log panel; nil leaves it out.
+    let log: LogPanelConfig?
 
     @State private var roundtablePosition: Int
     @StateObject private var roomScroll = RoundtableRoomScroll()
@@ -49,10 +56,18 @@ struct AppletColumn: View {
     /// Where the applet sits in the scroll, held where a write redraws nothing.
     @State private var appletPlace = AppletPlace()
     @State private var footHeight: CGFloat = 0
+    /// The panel's field that takes the typing.
+    @State private var logField: String?
+    /// Each press of Log contact in the foot over the keyboard.
+    @State private var logPresses = 0
+    @State private var spotPresses = 0
+    /// The column's foot on the screen, where the keyboard's top is measured.
+    @State private var columnFoot: CGFloat = 0
+    @Environment(\.keyboardTop) private var keyboardTop
 
     init(main: MainScreenModel, openRadio: @escaping () -> Void = {}, openSettings: @escaping () -> Void = {},
          openBandStackSetup: @escaping () -> Void = {}, roundtable: RoundtableAppletConfig? = nil,
-         recordings: RecordingsAppletConfig? = nil) {
+         recordings: RecordingsAppletConfig? = nil, log: LogPanelConfig? = nil) {
         self.main = main
         rx = main.rx
         transmit = main.transmit
@@ -61,6 +76,7 @@ struct AppletColumn: View {
         self.openBandStackSetup = openBandStackSetup
         self.roundtable = roundtable
         self.recordings = recordings
+        self.log = log
         _roundtablePosition = State(initialValue: roundtable?.settings.roundtableAppletPosition
                                     ?? AppletOrder.roundtableDefault)
     }
@@ -76,7 +92,7 @@ struct AppletColumn: View {
     /// The applets in the scroll. The Recordings panel's place is always
     /// there with a config; the panel draws nothing while it is off.
     private var order: [AppletKind] {
-        let kinds = AppletOrder.order(roundtableAt: roundtablePosition, recordings: recordings != nil)
+        let kinds = AppletOrder.order(roundtableAt: roundtablePosition, recordings: recordings != nil, log: log != nil)
         return roundtable == nil ? kinds.filter { $0 != .roundtable } : kinds
     }
 
@@ -87,6 +103,9 @@ struct AppletColumn: View {
         }
         return appletInView
     }
+
+    /// How much of the column the keyboard covers while the Log panel is typed in.
+    private var covered: CGFloat { log == nil || logField == nil ? 0 : max(0, columnFoot - keyboardTop) }
 
     var body: some View {
         Group {
@@ -129,7 +148,10 @@ struct AppletColumn: View {
                 placeApplet()
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if pinned, let roundtable {
+                if covered > 0, let log {
+                    LogPanelFoot(config: log, log: { logPresses += 1 }, spot: { spotPresses += 1 })
+                        .padding(.bottom, covered)
+                } else if pinned, let roundtable {
                     RoundtableAppletFoot(roundtable: roundtable.roundtable, transmit: transmit, scroll: roomScroll,
                                          stationCallsign: roundtable.stationCallsign,
                                          jump: { id in withAnimation { reader.scrollTo(id, anchor: .center) } },
@@ -146,6 +168,21 @@ struct AppletColumn: View {
                 // The column scrolls both panels, so it shows their number pad.
                 ValuePadLayer(pad: rx.pad ?? transmit.pad)
             }
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { columnFoot = $0 }
+            .onChange(of: log?.request ?? 0) {
+                withAnimation { reader.scrollTo(LogPanel.id, anchor: .top) }
+            }
+            // The form comes up from under the keyboard, and then each field that is still under it.
+            .onChange(of: covered > 0) { _, covers in
+                if covers {
+                    withAnimation { reader.scrollTo(LogPanel.id, anchor: .top) }
+                }
+            }
+            .onChange(of: logField) { before, field in
+                if before != nil, let field, covered > 0 {
+                    withAnimation { reader.scrollTo(field) }
+                }
+            }
             .onChange(of: roundtable?.scrollRequest ?? 0) {
                 withAnimation { reader.scrollTo(RoundtableApplet.id, anchor: .top) }
             }
@@ -157,6 +194,12 @@ struct AppletColumn: View {
         switch kind {
         case .sMeter:
             AnalogSMeter(model: main.sMeter)
+        case .log:
+            if let log {
+                LogPanel(log, hasForm: true, asks: EntrySheet.Asks(callsign: log.request, log: logPresses, spot: spotPresses),
+                         footIsApart: covered > 0, typingIn: { logField = $0 })
+                    .id(LogPanel.id)
+            }
         case .recordings:
             if let recordings {
                 RecordingsApplet(recordings)
