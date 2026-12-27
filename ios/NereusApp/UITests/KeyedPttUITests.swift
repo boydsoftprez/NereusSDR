@@ -183,13 +183,8 @@ final class KeyedPttUITests: XCTestCase {
         app.buttons["flagMoreA"].tap()
         let row = app.buttons["flagMoreDiversity"]
         XCTAssertTrue(row.waitForExistence(timeout: 10), "The flag's more menu has no Diversity...")
-        // The keyed meters lie over the menu's lower half: scrolled by its first row, above them.
-        let first = app.buttons["flagMoreTransmit"].coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5))
-        for _ in 0..<6 where !row.isHittable {
-            first.press(forDuration: 0.05, thenDragTo: first.withOffset(CGVector(dx: 0, dy: -60)))
-        }
-        XCTAssertTrue(row.isHittable, "Diversity... cannot be reached under the keyed meters")
-        row.tap()
+        // The keyed meters lie over the middle of the menu: the row's left end is clear of them.
+        row.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 12, dy: 0)).tap()
         unkeyInSheet(app, "Diversity", done: app.navigationBars["Diversity"].buttons["Done"])
     }
 
@@ -201,6 +196,11 @@ final class KeyedPttUITests: XCTestCase {
         let app = launch(extra: ["-NereusLogFixture"])
         key(app)
         app.buttons["tab.tools"].tap()
+        // Tools opens where an earlier test left it.
+        let back = app.buttons["connectBack"]
+        for _ in 0..<3 where waitUntil(1, { back.exists && back.isHittable }) {
+            back.tap()
+        }
         let row = app.descendants(matching: .any)["tools.logbook"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 20), "The Logbook is not under Tools")
         row.tap()
@@ -272,8 +272,8 @@ final class KeyedPttUITests: XCTestCase {
     }
 
     @MainActor
-    private func waitUntil(_ condition: () -> Bool) -> Bool {
-        for _ in 0..<100 {
+    private func waitUntil(_ seconds: Int = 10, _ condition: () -> Bool) -> Bool {
+        for _ in 0..<(seconds * 10) {
             if condition() {
                 return true
             }
