@@ -347,6 +347,7 @@
 #include "core/accessories/AlexController.h"
 #include "core/dsp/DspAssetService.h"
 #include "core/meters/SliceMeterPump.h"
+#include "core/plugins/PluginHost.h"
 #include "core/session/DeviceSessionRegistry.h"
 #include "core/session/LinkVersion.h"
 #include "core/session/PureSignalSessionFacade.h"
@@ -558,6 +559,11 @@ QString buildStation(const QJsonObject& setup, Station* station, quint16 major)
     // below.
     LogManager::instance().setEnabledList(defaultLogCategories);
     AppSettings::instance().clear();
+#ifdef HAVE_PLUGIN_HOST
+    // So is the plugin catalog: a scan that ends as the last fixture's did
+    // changes nothing in it, and the Core then has nothing to send.
+    PluginCatalog::instance().forgetForTest();
+#endif
     station->settings = std::make_unique<AppSettings>(
         station->dir.filePath(QStringLiteral("NereusSDR.settings")));
 

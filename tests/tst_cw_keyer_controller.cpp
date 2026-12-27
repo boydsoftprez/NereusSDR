@@ -898,6 +898,17 @@ private slots:
         QVERIFY(!rig.conn.states.last().enable);
         rig.key(false, false, false);
         QVERIFY(rig.conn.states.last().enable);
+        // Off the band meanwhile, tuned back with the paddle still down.
+        rig.key(false, true, false);
+        rig.slice->setFrequency(14'400'000.0);
+        k->onPluginHoldChanged(false);
+        pump();
+        QCOMPARE(k->refusal(), TxRefusals::pluginStarting());
+        rig.slice->setFrequency(14'050'000.0);
+        pump();
+        QVERIFY(!rig.conn.states.last().enable);
+        rig.key(false, false, false);
+        QVERIFY(rig.conn.states.last().enable);
         // Up when it started: nothing to wait for.
         k->onPluginHoldChanged(false);
         pump();

@@ -94,6 +94,9 @@ public:
     void setIncludeStandardFolders(bool include) { m_includeStandard = include; }
     int describeRunsForTest() const { return m_describeRuns; }
     void setListTimeoutMsForTest(int ms) { m_listTimeoutMs = ms; }
+    // Forgets the list and what the last scan could not read, as in a
+    // process that has not scanned: the one catalog outlives a test's Core.
+    void forgetForTest();
 
 private:
     struct CacheEntry {
