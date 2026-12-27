@@ -19,3 +19,5 @@ tests/data/logbook/*.cbr text eol=lf
 # Park and summit files that the tests compare byte for byte, on Windows too.
 tests/data/logbook/pota.adi text eol=lf
 tests/data/logbook/sota.csv text eol=lf
+# Older Setup texts whose bytes the tests pin, on Windows too.
+resources/setup/legacy/*.json text eol=lf
