@@ -24,6 +24,8 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QMessageBox>
+#include <QPushButton>
 #include <QPlainTextEdit>
 #include <QScrollBar>
 #include <QSemaphore>
@@ -81,6 +83,9 @@ QVector<LogContact> rows(LogbookWorker* log, const LogFilter& filter = {})
 {
     return inLog<QVector<LogContact>>(log, [filter](LogbookStore& store) { return store.page(filter, {}, 0, -1).rows; });
 }
+
+// The question that comes before many contacts are deleted.
+QMessageBox* deleteQuestion(const QWidget& panel) { return panel.findChild<QMessageBox*>("deleteQuestion"); }
 
 template <typename T>
 T* child(const QObject& in, const QString& name) { return in.findChild<T*>(name); }
@@ -292,6 +297,8 @@ private slots:
         table->setFocus();
         table->selectAll();
         QTest::keyClick(table, Qt::Key_Delete); // Before the ones that were not read are known.
+        QTRY_VERIFY(deleteQuestion(*panel));
+        child<QAbstractButton>(*deleteQuestion(*panel), "deleteThem")->click();
         QTRY_COMPARE_WITH_TIMEOUT(panel->shownCount(), 0, 10000);
         QCOMPARE(message(*panel), "Moved 150 contacts to Deleted.");
         QCOMPARE(log.applied.size(), 3); // 64 at a time, in one group.
@@ -314,6 +321,67 @@ private slots:
         QCOMPARE(panel->model()->contactAt(0)->uid, who);
         child<QAbstractButton>(*panel, "logUndo")->click();
         QTRY_COMPARE(panel->shownCount(), 0);
+    }
+
+    // One wrong key does not empty a log, nor the one at Wavelog.
+    void askedBeforeTwentyAreDeleted()
+    {
+        QTemporaryDir dir;
+        FakeLogbookAccess log;
+        log.openLog(dir.filePath("log.sqlite"));
+        QVERIFY(fill(log.worker.get(), 45));
+        QJsonObject wavelog{{"ok", true}, {"state", "off"}, {"enabled", false}};
+        log.answers = [&wavelog](const QJsonObject& asked) {
+            return asked.value("service") == "wavelog" && asked.value("do") == "state" ? wavelog : QJsonObject{{"ok", true}};
+        };
+        const auto panel = open(log);
+        auto* const table = child<QTableView>(*panel, "logTable");
+        const auto choose = [&](int count) {
+            table->setFocus();
+            table->clearSelection();
+            for (int row = 0; row < count; ++row) {
+                table->selectionModel()->select(table->model()->index(row, 0), QItemSelectionModel::Select | QItemSelectionModel::Rows);
+            }
+            return panel->selected().size() == count;
+        };
+        log.applied.clear();
+        // The key, the menu and the button's menu all come here.
+        QVERIFY(choose(20));
+        QTest::keyClick(table, Qt::Key_Delete);
+        QMessageBox* box = deleteQuestion(*panel);
+        QVERIFY(box && box->isVisible());
+        QVERIFY2(box->text().contains("20 contacts"), qPrintable(box->text()));
+        QVERIFY(!box->informativeText().contains("Wavelog"));
+        QCOMPARE(box->defaultButton(), box->button(QMessageBox::Cancel));
+        QCOMPARE(box->escapeButton(), box->button(QMessageBox::Cancel));
+        QTest::keyClick(box, Qt::Key_Return); // Whoever does not read it.
+        QTRY_VERIFY(!deleteQuestion(*panel));
+        QVERIFY(log.applied.isEmpty());
+        QCOMPARE(panel->shownCount(), 45);
+
+        // With Wavelog on, that is said, and not when its key can only add.
+        wavelog = {{"ok", true}, {"state", "ok"}, {"enabled", true}, {"check", QJsonObject{{"compared", true}}}};
+        panel->deleteSelected();
+        box = deleteQuestion(*panel);
+        QVERIFY(box);
+        QTRY_VERIFY(box->informativeText().contains("Wavelog"));
+        box->reject();
+        QTRY_VERIFY(!deleteQuestion(*panel));
+        wavelog.remove("check");
+        panel->deleteSelected();
+        box = deleteQuestion(*panel);
+        QVERIFY(box);
+        QTRY_VERIFY(!box->informativeText().contains("Wavelog"));
+        QVERIFY(log.applied.isEmpty());
+        child<QAbstractButton>(*box, "deleteThem")->click();
+        QTRY_COMPARE(panel->shownCount(), 25);
+
+        // Fewer go at once, as before.
+        settled(*panel);
+        QVERIFY(choose(19));
+        QTest::keyClick(table, Qt::Key_Delete);
+        QVERIFY(!deleteQuestion(*panel));
+        QTRY_COMPARE(panel->shownCount(), 6);
     }
 
     // Rows move when a contact comes in. Whoever was chosen stays chosen.
@@ -510,6 +578,8 @@ private slots:
         connect(&log, &LogbookAccess::changed, &log, [&window] { window.reset(); });
         log.applied.clear();
         actions->remove(who);
+        QVERIFY(deleteQuestion(*window));
+        child<QAbstractButton>(*deleteQuestion(*window), "deleteThem")->click();
         LogFilter deleted;
         deleted.deleted = true;
         QTRY_COMPARE_WITH_TIMEOUT(rows(log.worker.get(), deleted).size(), 1000, 20000);
