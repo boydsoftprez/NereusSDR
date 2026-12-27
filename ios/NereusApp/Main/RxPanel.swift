@@ -301,6 +301,8 @@ struct PanelButton: View {
                 .font(.system(size: 12 * textScale, weight: .bold))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
+                // A narrow key's word stays off its edges (2-Tone on a small iPad).
+                .padding(.horizontal, 3)
                 .frame(maxWidth: .infinity, minHeight: height)
                 .overlay {
                     if warning {
