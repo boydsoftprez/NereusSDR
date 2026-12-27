@@ -251,9 +251,9 @@ void DisplayApplet::buildUI()
     m_gainSlider = new GuardedSlider(Qt::Horizontal, this);
     m_gainSlider->setRange(0, 100);
     m_gainSlider->setToolTip(QStringLiteral(
-        "3D surface colour gain: how far down the signal range the colormap "
-        "reaches.\nHigher = colour down toward the noise floor; lower = "
-        "colour only on the strongest signals."));
+        "3D surface color gain: how far down the signal range the colormap "
+        "reaches.\nHigher = color down toward the noise floor; lower = "
+        "color only on the strongest signals."));
     m_gainValue = insetValue(QStringLiteral("0"));
     addSliderRow(vbox, QStringLiteral("3D Gain:"), m_gainSlider, m_gainValue,
                  QStringLiteral("100"));

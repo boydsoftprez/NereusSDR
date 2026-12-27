@@ -8,6 +8,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - American spelling in the words shown. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-10-26 - Colour swatches show the colour drawn and say when it
 //                 follows the workspace look (ItemColourLook::paintSwatch).
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -300,7 +302,7 @@ void RotatorItemEditor::buildTypeSpecific()
     m_chkFullBackground = makeCheckRow(QStringLiteral("Full background"));
     m_chkFullBackground->setObjectName(QStringLiteral("rotatorFullBackground"));
     m_chkFullBackground->setToolTip(QStringLiteral(
-        "Fill the whole item with the background colour, not only the compass."));
+        "Fill the whole item with the background color, not only the compass."));
     connect(m_chkFullBackground, &QCheckBox::toggled, this, [this](bool on) {
         if (isProgrammaticUpdate()) { return; }
         RotatorItem* r = qobject_cast<RotatorItem*>(m_item);
@@ -375,7 +377,7 @@ void RotatorItemEditor::buildTypeSpecific()
     m_chkAllowControl = makeCheckRow(QStringLiteral("Allow control"));
     m_chkAllowControl->setObjectName(QStringLiteral("rotatorAllowControl"));
     m_chkAllowControl->setToolTip(QStringLiteral(
-        "Let a drag on the dial turn the rotor and a click on its centre stop it."));
+        "Let a drag on the dial turn the rotor and a click on its center stop it."));
     connect(m_chkAllowControl, &QCheckBox::toggled, this, [this](bool on) {
         updateControlRows();
         if (isProgrammaticUpdate()) { return; }

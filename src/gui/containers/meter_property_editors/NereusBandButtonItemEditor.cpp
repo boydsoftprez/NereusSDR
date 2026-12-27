@@ -25,7 +25,7 @@ void applySwatch(QPushButton* button, const QString& field, const QColor& color)
 NereusBandButtonItemEditor::NereusBandButtonItemEditor(QWidget* parent)
     : BandButtonItemEditor(parent)
 {
-    addHeader(QStringLiteral("Nereus colours"));
+    addHeader(QStringLiteral("Nereus colors"));
 
     auto addColor = [this](const QString& label, const QString& objectName,
                            const QString& tip, QPushButton*& slot,
@@ -53,14 +53,14 @@ NereusBandButtonItemEditor::NereusBandButtonItemEditor(QWidget* parent)
 
     addColor(QStringLiteral("Button text"),
              QStringLiteral("nereusBandButtonTextColor"),
-             QStringLiteral("Label colour on every band button."),
+             QStringLiteral("Label color on every band button."),
              m_textColorButton,
              QStringLiteral("NereusBand.buttonTextColor"),
              &NereusBandButtonItem::buttonTextColor,
              &NereusBandButtonItem::setButtonTextColor);
     addColor(QStringLiteral("Background top"),
              QStringLiteral("nereusBandBackgroundTop"),
-             QStringLiteral("Top colour of a band that is not selected. "
+             QStringLiteral("Top color of a band that is not selected. "
                             "Defaults to the PureSignal button."),
              m_backgroundTopButton,
              QStringLiteral("NereusBand.backgroundTopColor"),
@@ -68,7 +68,7 @@ NereusBandButtonItemEditor::NereusBandButtonItemEditor(QWidget* parent)
              &NereusBandButtonItem::setBackgroundTopColor);
     addColor(QStringLiteral("Background bottom"),
              QStringLiteral("nereusBandBackgroundBottom"),
-             QStringLiteral("Bottom colour of a band that is not selected. "
+             QStringLiteral("Bottom color of a band that is not selected. "
                             "Defaults to the PureSignal button."),
              m_backgroundBottomButton,
              QStringLiteral("NereusBand.backgroundBottomColor"),
@@ -76,7 +76,7 @@ NereusBandButtonItemEditor::NereusBandButtonItemEditor(QWidget* parent)
              &NereusBandButtonItem::setBackgroundBottomColor);
     addColor(QStringLiteral("Selected top"),
              QStringLiteral("nereusBandSelectedTop"),
-             QStringLiteral("Top colour of the selected band. "
+             QStringLiteral("Top color of the selected band. "
                             "Defaults to the checked PureSignal button."),
              m_selectedTopButton,
              QStringLiteral("NereusBand.selectedTopColor"),
@@ -84,7 +84,7 @@ NereusBandButtonItemEditor::NereusBandButtonItemEditor(QWidget* parent)
              &NereusBandButtonItem::setSelectedTopColor);
     addColor(QStringLiteral("Selected bottom"),
              QStringLiteral("nereusBandSelectedBottom"),
-             QStringLiteral("Bottom colour of the selected band. "
+             QStringLiteral("Bottom color of the selected band. "
                             "Defaults to the checked PureSignal button."),
              m_selectedBottomButton,
              QStringLiteral("NereusBand.selectedBottomColor"),

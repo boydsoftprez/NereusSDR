@@ -116,7 +116,7 @@ bool CoreAddressController::removeAddress(const QString& address, QString* error
 
 void CoreAddressController::cancel()
 {
-    if (m_operation) { finish(Outcome::Cancelled, QStringLiteral("Address check cancelled.")); }
+    if (m_operation) { finish(Outcome::Cancelled, QStringLiteral("Address check canceled.")); }
     m_probe.cancel();
 }
 

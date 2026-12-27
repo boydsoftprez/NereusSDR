@@ -8,6 +8,8 @@
 // remain stubs).
 //
 // Modification history (NereusSDR):
+//   2026-12-26 - American spelling in the words shown. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-11-30: Lookup on QRZ asks the window's QRZ container
 //               (setQrzLookup); without one it opens the call's QRZ page.
 //               Brian Sutton (W4KZO), AI-assisted via xAI Grok. History
@@ -3941,7 +3943,7 @@ void SpotHubDialog::buildRoundtableTab(QTabWidget* tabs)
     m_rtDistanceCombo = new GuardedComboBox;
     m_rtDistanceCombo->setObjectName(QStringLiteral("roundtableDistanceUnits"));
     m_rtDistanceCombo->addItem(QStringLiteral("Miles (mi)"), QStringLiteral("mi"));
-    m_rtDistanceCombo->addItem(QStringLiteral("Kilometres (km)"), QStringLiteral("km"));
+    m_rtDistanceCombo->addItem(QStringLiteral("Kilometers (km)"), QStringLiteral("km"));
     connect(m_rtDistanceCombo, &QComboBox::currentIndexChanged, this, [this](int) {
         if (m_roundtable) {
             m_roundtable->setStationSetting(QStringLiteral("DistanceUnits"),

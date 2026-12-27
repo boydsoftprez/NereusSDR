@@ -561,7 +561,7 @@ void AudioTxInputPage::buildPage(bool radioMicSelectable, HPSDRHW hw)
     // R-SPK-21: every source's section stays in view (audio-setup.html).
     auto* srcNote = new QLabel(QStringLiteral(
         "Pick where transmit audio comes from. The other sections stay visible "
-        "but greyed out until you pick them."), srcGrp);
+        "but grayed out until you pick them."), srcGrp);
     srcNote->setObjectName(QStringLiteral("micSourceNote"));
     srcNote->setWordWrap(true);
     srcLayout->addWidget(srcNote);

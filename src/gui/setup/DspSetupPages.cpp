@@ -8,6 +8,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - American spelling in the words shown. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-26: The ANF tab and the CW page's APF say in the page why their
 //               settings are disabled on an older Core. J.J. Boyd (KG4VCF),
 //               AI-assisted via Anthropic Claude Code.
@@ -2334,7 +2336,7 @@ NbSnbSetupPage::NbSnbSetupPage(RadioModel* model, QWidget* parent,
     nb1Mode->setCurrentIndex(slice ? slice->nb2Mode() : 0);
     nb1Mode->setToolTip(tr(
         "Method used to fill in the blanked samples when NB2 triggers.\n"
-        "Zero silences the impulse entirely; the other modes synthesise\n"
+        "Zero silences the impulse entirely; the other modes synthesize\n"
         "a replacement waveform from surrounding samples to reduce\n"
         "audible artifacts on voice peaks."));
     addLabeledCombo(nb1Lay, "NB2 Mode", nb1Mode);

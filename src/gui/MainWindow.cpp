@@ -11,6 +11,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - American spelling in the words shown. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-26 - A new container in a remote window starts on the window's
 //                 active slice. J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
@@ -17103,10 +17105,10 @@ void MainWindow::buildMenuBar()
         // containers where the main pan area is (Blank Canvas, or Show Main
         // Pan Area off). With the pans shown they cover it.
         QAction* canvasColorAction = containersMenu->addAction(
-            QStringLiteral("Canvas &Background Colour\u2026"));
+            QStringLiteral("Canvas &Background Color\u2026"));
         canvasColorAction->setObjectName(QStringLiteral("containersCanvasColor"));
         canvasColorAction->setToolTip(QStringLiteral(
-            "The colour behind your containers where the main pan area is, when it is off. "
+            "The color behind your containers where the main pan area is, when it is off. "
             "Saved with the workspace profile."));
         QAction* canvasDefaultAction = containersMenu->addAction(
             QStringLiteral("Default Canvas Background"));
@@ -17135,7 +17137,7 @@ void MainWindow::buildMenuBar()
             // avoids it for the same kind of reason.
             const QColor chosen = QColorDialog::getColor(
                 current.isValid() ? current : QColor(Style::kAppBg), this,
-                QStringLiteral("Canvas Background Colour"), QColorDialog::DontUseNativeDialog);
+                QStringLiteral("Canvas Background Color"), QColorDialog::DontUseNativeDialog);
             if (chosen.isValid()) { m_containerManager->setCanvasColor(chosen); }
         });
         connect(canvasDefaultAction, &QAction::triggered, m_containerManager,

@@ -429,6 +429,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
   resize grip could open in the middle of the window.
 - **Fixed:** a signal just above S9 could read **S9+0**. It now reads **S9**.
   Thanks to Joe Torrey (WD5Y).
+- **Canvas Background Color** in the **Containers** menu and other labels use
+  American spelling.
 - The waterfall takes less processor time to color each line. It looks the
   same. Thanks to Joe Torrey (WD5Y).
 
