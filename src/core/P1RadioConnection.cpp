@@ -17,6 +17,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - No drive goes out above 61.44 MHz (wireTxDrive), as on
+//                Protocol 2. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                Claude Code.
 //   2026-12-26 - A connect that times out stops the radio it started.
 //                J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
@@ -657,6 +660,7 @@ mw0lge@grange-lane.co.uk
 #include "codec/AlexFilterMap.h"
 #include "models/Band.h"
 #include "models/BandDefaults.h"
+#include "models/SliceModel.h"
 
 #include <array>
 #include <algorithm>
@@ -1690,7 +1694,13 @@ void P1RadioConnection::applyReceiveAlexLpf(quint64 rx1Hz, quint64 fallbackHz)
 
 void P1RadioConnection::setTxFrequency(quint64 frequencyHz)
 {
+    const bool hadDrive = wireTxDrive() != 0;
     m_txFreqHz = frequencyHz;
+    // Onto 2 m the drive goes off in the next frame, not when bank 10 next
+    // comes round. Back on HF it waits its turn, behind the frequency.
+    if (hadDrive && wireTxDrive() == 0) {
+        m_forceBank10Next = true;
+    }
     // TX freq drives Alex LPF — recompute on every change.
     // Source: console.cs:7177-7243 [v2.10.3.15]
     //
@@ -2592,6 +2602,18 @@ void P1RadioConnection::setTxDrive(int level)
     // frames (~45 ms), which is plenty long for a TUN tap to land mid-
     // round-robin and never see a non-zero drive.
     m_forceBank10Next = true;
+}
+
+// NereusSDR's own, the part of Protocol 2's drive gate
+// (P2RadioConnection::buildCodecContext) above the radio's 61.44 MHz: it does
+// not transmit there, and on the HL2 the 2 m drive would be full output. By
+// the carrier, which XIT can take past the ends of 2 m. General coverage on
+// HF keeps its drive for extended transmit.
+int P1RadioConnection::wireTxDrive() const
+{
+    const bool tooHigh =
+        static_cast<double>(m_txFreqHz) > SliceModel::kMaxReceiveFrequencyHz;
+    return tooHigh ? 0 : m_txDrive;
 }
 
 // ---------------------------------------------------------------------------
@@ -4588,7 +4610,7 @@ CodecContext P1RadioConnection::buildCodecContext() const
                        : (m_sampleRate >= 192000) ? 2
                        : (m_sampleRate >=  96000) ? 1 : 0;
     ctx.activeRxCount  = m_activeRxCount;
-    ctx.txDrive        = m_txDrive;
+    ctx.txDrive        = wireTxDrive();
     ctx.paEnabled      = m_paEnabled;
     ctx.trxRelay       = m_trxRelay;
     ctx.txPaDisabled   = m_paDisabled;  // "Disable HF PA" (setPaDisabled)
@@ -4736,7 +4758,7 @@ CodecContext P1RadioConnection::buildCodecContext() const
         }
         TxEdgeLogLine line;
         line.mox = int(m_mox);
-        line.txDrive = m_txDrive;
+        line.txDrive = wireTxDrive();
         line.txFreqHz = static_cast<unsigned long long>(m_txFreqHz);
         // effectiveAlexLpfBits(), not a raw member: PR #293 split the
         // single m_alexLpfBits this diagnostic was written against
@@ -6880,7 +6902,7 @@ void P1RadioConnection::composeCcForBankLegacy(int bankIdx, quint8 out[5]) const
         // is INVERTED — it asserted "disable" when PA was enabled.  Latent from
         // 3M-0; never surfaced because no TX I/Q was live on EP2 before E.4.
         out[0] = C0base | 0x12;
-        out[1] = static_cast<quint8>(m_txDrive & 0xFF);
+        out[1] = static_cast<quint8>(wireTxDrive() & 0xFF);
         // C2: mic_boost → bit 0 (0x01); line_in → bit 1 (0x02); bit 6 always set per upstream default.
         // From Thetis ChannelMaster/networkproto1.c:581 [v2.10.3.13]
         //   C2 = ((prn->mic.mic_boost & 1) | ((prn->mic.line_in & 1) << 1) | ... | 0b01000000) & 0x7f;

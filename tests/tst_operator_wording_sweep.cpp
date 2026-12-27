@@ -31,6 +31,8 @@
 // 2026-10-27: CW transmit final fix wave F4: the QSK protocol reason is
 // plain now, so its exemption is gone. J.J. Boyd (KG4VCF), AI-assisted via
 // Claude Code.
+// 2026-12-27: the refusal above 61.44 MHz. J.J. Boyd (KG4VCF), AI-assisted via
+// Anthropic Claude Code.
 
 #include <QtTest/QtTest>
 
@@ -1240,7 +1242,8 @@ private slots:
              {"FM transmit is not available on this Core",
               "DRM transmit is not available on this Core",
               "Transmit would be on %1 while another slice you have open is on %2, and Setup "
-              "is set to prevent transmitting on a different band."}},
+              "is set to prevent transmitting on a different band.",
+              "This radio does not transmit above 61.44 MHz."}},
             {"src/gui/applets/TxApplet.cpp", true,
              {"coming in Phase"},
              {"FM transmit is not available on this Core",

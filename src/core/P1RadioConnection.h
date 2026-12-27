@@ -8,6 +8,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - wireTxDrive: no drive above 61.44 MHz. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-02 - Test seams setDiscoveredRadioForTest and codecForTest, for
 //                the two-receiver PureSignal map tests. J.J. Boyd (KG4VCF),
 //                AI-assisted via Claude Code.
@@ -1548,6 +1550,9 @@ private:
 
     // Hardware config from profile
     int     m_txDrive{0};
+    // The drive bank 10 C1 carries: m_txDrive, or 0 while the radio would
+    // transmit above 61.44 MHz.
+    int wireTxDrive() const;
     bool    m_paEnabled{false};
     bool    m_duplex{true};
     bool    m_diversity{false};

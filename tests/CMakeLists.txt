@@ -2113,6 +2113,9 @@ target_compile_definitions(tst_tx_band_edge_on_air PRIVATE NEREUS_BUILD_TESTS)
 # The transmit slice closed under a key.
 nereus_add_test(tst_tx_slice_closed_on_air)
 target_compile_definitions(tst_tx_slice_closed_on_air PRIVATE NEREUS_BUILD_TESTS)
+# Protocol 1 sends no drive above 61.44 MHz.
+nereus_add_test(tst_p1_no_drive_above_hf)
+target_compile_definitions(tst_p1_no_drive_above_hf PRIVATE NEREUS_BUILD_TESTS)
 
 # ── Phase 3M-1c F: MicProfileManager (load/save/delete/setActive) ────────────
 # Verifies the per-MAC mic-profile-bank API: F.1 class skeleton + load/save,

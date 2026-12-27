@@ -276,6 +276,9 @@ the time of writing nobody had tried them on the equipment they are meant for:
   to the next slice's frequency before the transmitter was off.
 - **Fixed:** a tune that was refused, because no receiver was free for it,
   still switched the antenna to the band you never reached.
+- **Fixed on Protocol 1 radios, Hermes Lite 2 included:** with extended
+  transmit on, a slice above 61.44 MHz, such as on 2 m, could key the radio.
+  Transmit there is now refused on every radio, with a message.
 
 ### Radio control
 

@@ -221,6 +221,7 @@ public:
     /// Mode check runs first (cheaper and more user-facing), then the
     /// different-band check, then the US 60 m mode check and the band edges,
     /// in Thetis's order.
+    /// A carrier above 61.44 MHz (2 m) is refused whatever \p extended says.
     struct MoxCheckResult {
         bool    ok;
         QString reason; ///< empty when ok==true
@@ -242,7 +243,7 @@ public:
                                    bool extended, int filterLowHz = 0,
                                    int filterHighHz = 0, bool ignoreFilter = false) const noexcept;
 
-    /// checkMoxAllowed's band plan alone (the US 60 m rules and the band
+    /// checkMoxAllowed's band plan alone (the 61.44 MHz limit, the US 60 m rules and the band
     /// edges), for a change on the air.
     MoxCheckResult checkBandEdges(Region region, std::int64_t freqHz, DSPMode mode, Band txBand,
                                   bool extended, int filterLowHz, int filterHighHz,
