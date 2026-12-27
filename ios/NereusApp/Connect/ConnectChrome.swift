@@ -46,13 +46,8 @@ enum ConnectChrome {
         @Environment(\.sheetTransmit) private var transmit
 
         var body: some View {
-            ZStack {
-                Text(title)
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(ChromeColours.textBright)
-                    .lineLimit(1)
-                    .accessibilityAddTraits(.isHeader)
-                HStack {
+            BarLayout {
+                HStack(spacing: 0) {
                     if let back {
                         Button(action: onBack) {
                             Text("\u{2039} \(back)")
@@ -64,7 +59,13 @@ enum ConnectChrome {
                         .accessibilityLabel("Back to \(back)")
                         .accessibilityIdentifier(backIdentifier)
                     }
-                    Spacer()
+                }
+                Text(title)
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(ChromeColours.textBright)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                HStack {
                     trailing()
                     // While this device transmits, the root lays the TX pill here:
                     // the bar's own buttons stand beside it, not under it.
@@ -81,6 +82,34 @@ enum ConnectChrome {
             .overlay(alignment: .bottom) {
                 Rectangle().fill(ChromeColours.barBorder).frame(height: 1)
             }
+        }
+    }
+
+    /// A title bar's back button, title and buttons, left to right. The
+    /// title stands in the bar's middle, and gives way, then is cut short,
+    /// where the buttons beside it reach that far.
+    private struct BarLayout: Layout {
+        private static let gap: CGFloat = 8
+
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+            let width = sizes.map(\.width).reduce(0, +) + 2 * Self.gap
+            return CGSize(width: proposal.width ?? width, height: sizes.map(\.height).max() ?? 0)
+        }
+
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            guard subviews.count == 3 else {
+                return
+            }
+            let back = subviews[0].sizeThatFits(.unspecified), buttons = subviews[2].sizeThatFits(.unspecified)
+            subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading, proposal: .unspecified)
+            subviews[2].place(at: CGPoint(x: bounds.maxX, y: bounds.midY), anchor: .trailing, proposal: .unspecified)
+            let left = bounds.minX + (back.width > 0 ? back.width + Self.gap : 0)
+            let right = bounds.maxX - (buttons.width > 0 ? buttons.width + Self.gap : 0)
+            let room = ProposedViewSize(width: max(0, right - left), height: nil)
+            let title = subviews[1].sizeThatFits(room)
+            let middle = max(min(bounds.midX, right - title.width / 2), left + title.width / 2)
+            subviews[1].place(at: CGPoint(x: middle, y: bounds.midY), anchor: .center, proposal: room)
         }
     }
 

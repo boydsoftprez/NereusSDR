@@ -183,9 +183,12 @@ final class KeyedPttUITests: XCTestCase {
         app.buttons["flagMoreA"].tap()
         let row = app.buttons["flagMoreDiversity"]
         XCTAssertTrue(row.waitForExistence(timeout: 10), "The flag's more menu has no Diversity...")
-        for _ in 0..<4 where !row.isHittable {
-            app.swipeUp()
+        // The keyed meters lie over the menu's lower half: scrolled by its first row, above them.
+        let first = app.buttons["flagMoreTransmit"].coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5))
+        for _ in 0..<6 where !row.isHittable {
+            first.press(forDuration: 0.05, thenDragTo: first.withOffset(CGVector(dx: 0, dy: -60)))
         }
+        XCTAssertTrue(row.isHittable, "Diversity... cannot be reached under the keyed meters")
         row.tap()
         unkeyInSheet(app, "Diversity", done: app.navigationBars["Diversity"].buttons["Done"])
     }
@@ -213,12 +216,8 @@ final class KeyedPttUITests: XCTestCase {
         name.tap()
         name.typeText("Alma")
         let close = app.buttons["logbook.sheet.close"]
-        // The page behind has a pill of its own; the one that can be tapped is the sheet's.
-        func pill() -> XCUIElement? {
-            app.buttons.matching(identifier: "txPill").allElementsBoundByIndex.first { $0.isHittable }
-        }
-        XCTAssertTrue(waitUntil { pill() != nil }, "Keyed, the Edit sheet shows no way to unkey")
-        let stop = try XCTUnwrap(pill())
+        XCTAssertTrue(waitUntil { self.pill(app) != nil }, "Keyed, the Edit sheet shows no way to unkey")
+        let stop = try XCTUnwrap(pill(app))
         XCTAssertFalse(stop.frame.intersects(close.frame), "The Edit sheet's TX pill covers Close")
         stop.tap()
         XCTAssertTrue(waitUntil { app.buttons.matching(identifier: "txPill").count == 0 }, "Stop in the Edit sheet did not unkey")
@@ -242,17 +241,24 @@ final class KeyedPttUITests: XCTestCase {
         XCTAssertTrue(waitUntil { ptt.isSelected }, "A tap at the PTT did not key")
     }
 
+    /// The TX pill that can be tapped. The tabs behind have pills of their own.
+    @MainActor
+    private func pill(_ app: XCUIApplication) -> XCUIElement? {
+        app.buttons.matching(identifier: "txPill").allElementsBoundByIndex.first { $0.isHittable }
+    }
+
     /// The sheet that just opened over a keyed PTT has the TX pill, clear of
     /// Done; Stop unkeys with the sheet still open, and PTT then reads so.
     @MainActor
     private func unkeyInSheet(_ app: XCUIApplication, _ sheet: String, done: XCUIElement) {
         XCTAssertTrue(done.waitForExistence(timeout: 10), "The \(sheet) sheet did not open")
-        let pill = app.buttons["txPill"].firstMatch
-        XCTAssertTrue(pill.waitForExistence(timeout: 5), "Keyed, the \(sheet) sheet shows no way to unkey")
-        XCTAssertTrue(waitUntil { pill.isHittable }, "The \(sheet) sheet's TX pill cannot be tapped")
+        XCTAssertTrue(waitUntil { self.pill(app) != nil }, "Keyed, the \(sheet) sheet has no TX pill to tap")
+        guard let pill = pill(app) else {
+            return
+        }
         XCTAssertFalse(pill.frame.intersects(done.frame), "The \(sheet) sheet's TX pill covers Done")
         pill.tap()
-        XCTAssertTrue(pill.waitForNonExistence(timeout: 10), "Stop in the \(sheet) sheet did not unkey")
+        XCTAssertTrue(waitUntil { app.buttons.matching(identifier: "txPill").count == 0 }, "Stop in the \(sheet) sheet did not unkey")
         XCTAssertTrue(done.exists, "Stop closed the \(sheet) sheet")
         done.tap()
         let ptt = app.buttons["ptt"]
