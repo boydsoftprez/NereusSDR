@@ -2132,6 +2132,8 @@ private slots:
         pan.widget.setTxActiveForTest(true);
         QVERIFY(!pan.widget.roundtablePanLevel(viewed, QStringLiteral("lsb")).has_value());
         pan.widget.setTxActiveForTest(false);
+        // Transmit drops the receive trace; the next frame brings a level back.
+        pan.widget.setRenderedPixelsForTest(pixels);
         QVERIFY(pan.widget.roundtablePanLevel(viewed, QStringLiteral("lsb")).has_value());
     }
 

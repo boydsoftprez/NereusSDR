@@ -44,6 +44,9 @@
 //   2026-12-21 - prepareWithState: saved settings after prepare().
 //                 Brian Sutton (W4KZO), AI-assisted via Anthropic
 //                 Claude Code.
+//   2026-12-27 - The hold after a load lasts until the Core has caught up.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 // =================================================================
 
 #pragma once
@@ -93,6 +96,10 @@ public:
     // How long after a load transmit stays held: time for every key press
     // that waited behind it, from any device, to arrive and be refused.
     static constexpr int kTransmitHoldAfterMs = 500;
+    // A Core that is still catching up then holds on, and once more this long
+    // after it has: a remote press it kept back (RemoteKeying's old presses,
+    // looked at every 50 ms) is refused too, not keyed when the hold ends.
+    static constexpr int kCatchUpLookMs = 100;
     // How long a started plugin is watched before its start counts as
     // finished: a crash in its first moments of audio is one of its start.
     static constexpr int kSettleMs = 5000;
@@ -120,6 +127,9 @@ public:
         // else why not.
         std::function<QString(const QString& verb, const QJsonObject& arguments)>
             sendRemote = {};
+        // A press read now may be from before this thread was held
+        // (HeldLoopWatch).
+        std::function<bool()> pressesMayBeOld = {};
     };
 
     explicit RxPluginController(Hooks hooks, QObject* parent = nullptr);
@@ -259,6 +269,7 @@ private:
     PluginLoadGuard m_loadGuard;
     bool m_loading{false};          // inside a load
     QTimer m_holdAfterLoad;
+    bool m_caughtUpAtLastLook{false};
     bool m_transmitHeld{false};     // as last reported
     QPointer<RxPluginsFacade> m_remote;
     std::unique_ptr<PluginListSource> m_remoteList;

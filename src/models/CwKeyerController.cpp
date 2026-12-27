@@ -4,6 +4,9 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-27: a paddle held past a plugin's start keys only after its
+//               release. J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
 //   2026-12-22: the keyer is refused while a receive plugin starts. Brian
 //               Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
 //   2026-10-26: CW transmit, the CW keyer controller (R-CW-05, R-CW-06,
@@ -142,14 +145,21 @@ void CwKeyerController::reevaluate()
     evaluate();
 }
 
+void CwKeyerController::onPluginHoldChanged(bool holds)
+{
+    m_heldPastPluginStart = !holds && radioKeyDown();
+    evaluate();
+}
+
 void CwKeyerController::onRadioKeyStatus(bool dot, bool dash, bool keyOut)
 {
     const bool changed = m_dot != dot || m_dash != dash || m_keyOut != keyOut;
     m_dot = dot;
     m_dash = dash;
     m_keyOut = keyOut;
-    if (m_stopLatched && !dot && !dash && !keyOut) {
+    if ((m_stopLatched || m_heldPastPluginStart) && !dot && !dash && !keyOut) {
         m_stopLatched = false;
+        m_heldPastPluginStart = false;
         evaluate();
     }
     if (changed) {
@@ -220,9 +230,12 @@ safety::CwKeyerGateInputs CwKeyerController::gateInputs() const
         // [v2.10.3.15]); BandPlanGuard ignores the filter for CW anyway.
         in.bandPlan = m_radio.bandPlanCheckForTxSlice(/*ignoreFilter=*/true);
         // Receive plugins: nor while one is starting (the MOX check's words).
-        if (in.bandPlan.ok && m_radio.rxPlugins() != nullptr
-            && m_radio.rxPlugins()->holdsTransmit()) {
-            in.bandPlan = {false, TxRefusals::pluginStarting().text, /*notQueued=*/true};
+        if (in.bandPlan.ok && (m_heldPastPluginStart
+                               || (m_radio.rxPlugins() != nullptr
+                                   && m_radio.rxPlugins()->holdsTransmit()))) {
+            const TxRefusal starting = TxRefusals::pluginStarting();
+            in.bandPlan = {false, starting.text, /*notQueued=*/true};
+            in.bandPlan.refusalCode = starting.code;
         }
     }
     in.receiveOnly = m_radio.receiveOnlyTxOperationsBlocked() || m_radio.isRxOnly();

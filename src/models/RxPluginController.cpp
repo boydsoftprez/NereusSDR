@@ -166,9 +166,16 @@ Status RxPluginController::statusFromKey(const QString& key)
 RxPluginController::RxPluginController(Hooks hooks, QObject* parent)
     : QObject(parent), m_hooks(std::move(hooks))
 {
-    m_holdAfterLoad.setInterval(kTransmitHoldAfterMs);
     m_holdAfterLoad.setSingleShot(true);
-    connect(&m_holdAfterLoad, &QTimer::timeout, this, &RxPluginController::noteTransmitHold);
+    connect(&m_holdAfterLoad, &QTimer::timeout, this, [this]() {
+        const bool caughtUp = !m_hooks.pressesMayBeOld || !m_hooks.pressesMayBeOld();
+        if (!caughtUp || !m_caughtUpAtLastLook) {
+            m_caughtUpAtLastLook = caughtUp;
+            m_holdAfterLoad.start(kCatchUpLookMs);
+            return;
+        }
+        noteTransmitHold();
+    });
     m_remoteSend.setInterval(kRemoteSendMs);
     m_remoteSend.setSingleShot(true);
     connect(&m_remoteSend, &QTimer::timeout, this, &RxPluginController::flushRemoteParameters);
@@ -534,7 +541,8 @@ void RxPluginController::loadNow(SliceModel* slice, quint64 generation)
     m_loading = true;
     const auto ended = qScopeGuard([this]() {
         m_loading = false;
-        m_holdAfterLoad.start();
+        m_caughtUpAtLastLook = false;
+        m_holdAfterLoad.start(kTransmitHoldAfterMs - kCatchUpLookMs);
     });
     emit pluginLoadStarted(slice, knownNames(slice).first);
     m_loadGuard.starting(id);

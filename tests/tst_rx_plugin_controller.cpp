@@ -444,6 +444,29 @@ private slots:
         QVERIFY(!controller.holdsTransmit());
     }
 
+    // A Core still catching up after the load keeps transmit held, and a
+    // moment more, so a press kept back meanwhile is refused.
+    void theHoldLastsUntilTheCoreHasCaughtUp()
+    {
+        auto channel = makeChannel(10);
+        RxChannel* rx = channel.get();
+        SliceModel slice(10);
+        bool old = true;
+        RxPluginController::Hooks hooks{
+            [rx](int) { return rx; }, []() { return false; }, [](SliceModel*) {}};
+        hooks.pressesMayBeOld = [&old]() { return old; };
+        RxPluginController controller(std::move(hooks));
+        controller.attachSlice(&slice);
+        PluginDescriptor d;
+        d.identifier = m_adelayId;
+        controller.choose(&slice, d);
+        QTRY_VERIFY(controller.plugin(&slice) != nullptr);
+        QTest::qWait(RxPluginController::kTransmitHoldAfterMs + 2 * RxPluginController::kCatchUpLookMs);
+        QVERIFY(controller.holdsTransmit());
+        old = false;
+        QTRY_VERIFY(!controller.holdsTransmit());
+    }
+
     // A plugin running alone may use half a block; as soon as a second one
     // runs, each has a quarter. One that is off or bypassed does not count.
     void aPluginRunningAloneHasTheLargerBudget()

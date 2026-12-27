@@ -20,6 +20,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - No receive plugin loads while CW keys the radio with MOX off
+//                 or a release is under way, and the transmit hold after a
+//                 load lasts until this thread has caught up. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-26 - A window keeps the transmit profiles it shows while the
 //                 Core's radio is gone. J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
@@ -2196,6 +2200,7 @@ mw0lge@grange-lane.co.uk
 #include "core/AlexSettingsKeys.h"
 #include "models/PureSignalSettings.h"
 #include "models/CwKeyerController.h"
+#include "core/HeldLoopWatch.h"
 #include "models/RxPluginController.h"
 #include "core/session/RxPluginsFacade.h"
 #include "core/CwxSender.h"
@@ -2867,7 +2872,11 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
             },
             [this]() { return m_role == Role::Remote; },
             [this](SliceModel* slice) { scheduleSettingsSave(slice); },
-            [this]() { return isTransmitting(); },
+            // CW from the radio's keyer or the text sender keys with MOX off,
+            // and a release under way must finish before this thread is held.
+            [this]() {
+                return isTransmitting() || anythingKeyed() || transmitReleaseInProgress();
+            },
             [this]() -> QString {
                 if (m_station == nullptr || !m_station->stationLinkReady()) {
                     return QStringLiteral("Not connected to a Core.");
@@ -2887,12 +2896,13 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
                 }
                 m_rxPluginCommands.insert(outcome.commandId);
                 return {};
-            }},
+            },
+            []() { return HeldLoopWatch::programPressMayBeOld(); }},
         this);
     // The radio's own CW keyer is told before a load holds this thread.
-    connect(m_rxPlugins, &RxPluginController::transmitHoldChanged, this, [this]() {
+    connect(m_rxPlugins, &RxPluginController::transmitHoldChanged, this, [this](bool holds) {
         if (m_cwKeyerController) {
-            m_cwKeyerController->reevaluate();
+            m_cwKeyerController->onPluginHoldChanged(holds);
         }
     });
     // Receive plugins phase 2: the `rxPlugins` object. The Core fills it
