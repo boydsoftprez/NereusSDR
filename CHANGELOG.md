@@ -73,6 +73,17 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - **macOS and Linux:** the new screens and the last fixes had been tried only
   on Windows.
 
+### RADE V2
+
+- RADE2-U and RADE2-L now use a 1000 Hz filter (1000 to 2000 Hz) on receive
+  and transmit instead of RADE V1's 1700 Hz. Strong signals close to a V2
+  station no longer reach the decoder. A saved filter still at the old width
+  changes once after the update, and any other width you set stays. RADE V1
+  is unchanged.
+- Moving transmit to another slice sets the transmit filter for that slice's
+  RADE version, and puts your own filter back when it is not in RADE.
+- The mode tab in the VFO flag shows all of RADE2-U and RADE2-L.
+
 ### WDSP 2.2.0
 
 - Choose Voice Standard, Voice Premium, CW Standard or CW Premium in NNR.

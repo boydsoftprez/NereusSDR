@@ -132,7 +132,7 @@ private slots:
             for (QWidget* widget : {static_cast<QWidget*>(&vfo), static_cast<QWidget*>(&rx)}) {
                 for (QPushButton* button : widget->findChildren<QPushButton*>()) {
                     QVERIFY(!button->property("filterLow").isValid());
-                    QVERIFY(!button->toolTip().contains(QStringLiteral("-2350 Hz to -650 Hz")));
+                    QVERIFY(!button->toolTip().contains(QStringLiteral("-2000 Hz to -1000 Hz")));
                 }
             }
         }

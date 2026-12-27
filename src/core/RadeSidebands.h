@@ -20,7 +20,7 @@ class RadeSidebands {
     static constexpr int kOutputRate = 24000;  // RadeChannel::decodeRxBlock
     static constexpr int kStages = 6;  // SampleRateCatalog.h:98-101, 48..1536 kHz
     static constexpr double kTau = 2.0 * std::numbers::pi;
-    // SliceModel.cpp:3375-3385 sets the RADE passband to 650..2350 Hz.
+    // The wider RADE passband, V1's, is 650..2350 Hz (WdspTypes.h).
     // Leave transition room outside those edges. 193 taps give 4 ms delay.
     static constexpr double kCenter = 1500.0;
     static constexpr double kCutoff = 1100.0;
