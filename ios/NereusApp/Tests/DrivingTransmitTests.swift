@@ -10,7 +10,7 @@ import NereusMirror
 @testable import NereusSDR
 import Testing
 
-/// R-IOS-02, R-IOS-64: the real app on a fake Core that lets this phone
+/// R-IOS-02, R-IOS-66: the real app on a fake Core that lets this phone
 /// transmit, with slices A and B. Every case counts the keys the fake
 /// received; one where nothing may key first moves the test's clock past a
 /// move's limit and waits for everything the app had queued.
@@ -23,13 +23,20 @@ struct DrivingTransmitTests {
 
     // MARK: Keying
 
-    @Test("holding on A with A in view: one tap keys once and names no slice")
+    @Test("holding on A with A in view: the first key names A, and from the second on one tap keys and names nothing")
     func keysAtOnce() async throws {
         let rig = try await Rig()
+        // The badge is on A, but this app run has not heard the Core take it.
+        rig.driving.tap()
+        await rig.settled()
+        try #require(rig.order == [BandSlicesModel.setTxSliceVerb] && rig.namedSlices == [0])
+        try await rig.answer(BandSlicesModel.setTxSliceVerb)
+        #expect(await rig.keyed())
+        await rig.unkey()
         rig.driving.tap()
         #expect(await rig.keyed())
         await rig.settled()
-        #expect(rig.order == ["tx.key"])
+        #expect(rig.order == [BandSlicesModel.setTxSliceVerb, "tx.key", "tx.key"])
         #expect(rig.driving.moving == nil && rig.driving.note == nil)
         await rig.end()
     }
@@ -115,11 +122,10 @@ struct DrivingTransmitTests {
     @Test("a radio still leaving transmit on A keys B only once the Core shows it is off the air")
     func waitsForTheRadioToUnkey() async throws {
         let rig = try await Rig(inView: 1)
-        await rig.fake.deliver(TransmitScreenTests.txStateDelta([.init(ordinal: 0, name: "keyed", value: .bool(true))]))
-        #expect(await Eventually.holds { rig.transmit.report.keyed })
         rig.driving.tap()
         #expect(await rig.sent(BandSlicesModel.setTxSliceVerb))
-        try await rig.answer(BandSlicesModel.setTxSliceVerb)
+        await rig.onAir(true)
+        try await rig.answer(BandSlicesModel.setTxSliceVerb, moves: false)
         #expect(await Eventually.holds { rig.model.main.slices.transmitSliceIsSettled(1) == false && rig.driving.moving != nil })
         await rig.settled()
         #expect(rig.keys == 0)
@@ -136,6 +142,7 @@ struct DrivingTransmitTests {
     @Test("a tap while keyed unkeys, with B in view and transmit on A")
     func unkeysFirst() async throws {
         let rig = try await Rig()
+        try await rig.nameInView()
         rig.driving.tap()
         #expect(await rig.keyed())
         await rig.look(at: 1)
@@ -143,19 +150,268 @@ struct DrivingTransmitTests {
         #expect(await rig.sent("tx.unkey"))
         #expect(await Eventually.holds { !rig.fake.keyed })
         await rig.expectKeys(1)
-        #expect(rig.namedSlices.isEmpty)
+        #expect(rig.namedSlices == [0])
         await rig.end()
     }
 
-    @Test("a tap while a voice message sends stops the message and keys nothing")
-    func stopsTheMessage() async throws {
+    /// The review's I1: the Core stopped the key and the PTT knows, but the
+    /// screen has not heard. The main queue is held, so nothing can tell it.
+    @Test("a tap to unkey a key the Core has just stopped never keys again")
+    func unkeyTapNeverKeys() async throws {
+        let rig = try await Rig()
+        try await rig.nameInView()
+        rig.driving.tap()
+        #expect(await rig.keyed())
+        await rig.look(at: 1)
+        var stopped = rig.transmit.report
+        stopped.stopEpoch = rig.fake.stopKeyOnItsOwn()
+        stopped.stopSerial += 1
+        stopped.stopReason = "timeOut"
+        let controller = rig.transmit.controller
+        Self.holdingTheMainQueue { [stopped] in
+            await controller.update(stopped)
+            #expect(await controller.state == .idle)
+        }
+        try #require(rig.transmit.ptt.transmitting)
+        rig.driving.tap()
+        await rig.expectKeys(1)
+        try #require(!rig.fake.keyed)
+        #expect(rig.namedSlices == [0])
+        #expect(await Eventually.holds { rig.transmit.ptt.state == .idle })
+        await rig.end()
+    }
+
+    /// Runs `work` to its end while the main queue does nothing else.
+    private static func holdingTheMainQueue(_ work: @escaping @Sendable () async -> Void) {
+        let done = DispatchSemaphore(value: 0)
+        Task.detached {
+            await work()
+            done.signal()
+        }
+        done.wait()
+    }
+
+    @Test("a tap while this phone is on the air by VOX unkeys, moves nothing, keys nothing and leaves VOX on",
+          arguments: [0, 1])
+    func unkeysVox(inView: Int) async throws {
+        let rig = try await Rig(inView: inView)
+        await rig.onAir(true)
+        #expect(rig.transmit.ptt.state == .idle)
+        rig.driving.tap()
+        #expect(rig.driving.moving == nil)
+        await rig.settled()
+        try #require(rig.order.isEmpty)
+        #expect(rig.unkeys == 1)
+        await rig.expectKeys(0)
+        #expect(!rig.fake.messages.contains {
+            if case .propertyWrite(let write) = $0 {
+                return write.key == TransmitModel.transmitKey
+            }
+            return false
+        })
+        #expect(await Eventually.holds { rig.transmit.ptt.state == .idle })
+        await rig.onAir(false)
+        try await rig.tapAndKey()
+        await rig.expectKeys(1)
+        await rig.end()
+    }
+
+    @Test("a tap while a voice message sends stops the message and keys nothing", arguments: [false, true])
+    func stopsTheMessage(onAir: Bool) async throws {
         let rig = try await Rig(inView: 1)
+        if onAir {
+            await rig.onAir(true)
+        }
         var stops = 0
         rig.transmit.voiceMessageStop = { stops += 1; return true }
         rig.driving.tap()
         #expect(stops == 1 && rig.driving.moving == nil)
         await rig.expectKeys(0)
-        #expect(rig.order.isEmpty)
+        #expect(rig.order.isEmpty && rig.unkeys == 0)
+        await rig.end()
+    }
+
+    // MARK: The microphone
+
+    enum Wait: CaseIterable, Sendable {
+        case limit, pageLeft, appLeft, otherSlice, lostLink, tapAgain
+    }
+
+    /// The review's C1: `tx.key` waits for the microphone after the Core's
+    /// answer, or after the tap itself when transmit is settled.
+    @Test("a change, or the limit, while a key waits for the microphone: no key, and the next tap keys",
+          arguments: Wait.allCases, [false, true])
+    func microphoneWait(_ change: Wait, settled: Bool) async throws {
+        let rig = try await Rig(inView: 1)
+        if settled {
+            try await rig.nameInView()
+        }
+        let microphone = rig.holdMicrophone()
+        rig.driving.tap()
+        if !settled {
+            #expect(await rig.sent(BandSlicesModel.setTxSliceVerb))
+            if change == .limit {
+                rig.clock.advance(by: .milliseconds(1900))
+            }
+            try await rig.answer(BandSlicesModel.setTxSliceVerb)
+        }
+        #expect(await Eventually.holds { microphone.waiting > 0 && rig.transmit.ptt.state == .keying })
+        switch change {
+        case .limit:
+            rig.clock.advance(by: settled ? DrivingTransmit.limit : .milliseconds(100))
+        case .pageLeft:
+            rig.driving.pageChanged(onScreen: false)
+        case .appLeft:
+            rig.driving.sceneChanged(active: false)
+        case .otherSlice:
+            await rig.look(at: 0)
+        case .lostLink:
+            await rig.reconnect()
+        case .tapAgain:
+            rig.driving.tap()
+        }
+        // The microphone starts now: a late key would go here.
+        await MainQueue.drained()
+        microphone.open()
+        await rig.settled()
+        await rig.settled()
+        try #require(rig.keys == 0)
+        #expect(await Eventually.holds { rig.transmit.ptt.state == .idle })
+        #expect(rig.driving.moving == nil)
+        #expect(rig.driving.note == (change == .limit ? PttController.microphoneDidNotStartText : nil))
+        rig.driving.pageChanged(onScreen: true)
+        rig.driving.sceneChanged(active: true)
+        await rig.look(at: 1)
+        try await rig.tapAndKey()
+        await rig.expectKeys(1)
+        await rig.end()
+    }
+
+    @Test("a microphone that starts within the limit keys, once")
+    func microphoneInTime() async throws {
+        let rig = try await Rig(inView: 1)
+        let microphone = rig.holdMicrophone()
+        rig.driving.tap()
+        #expect(await rig.sent(BandSlicesModel.setTxSliceVerb))
+        try await rig.answer(BandSlicesModel.setTxSliceVerb)
+        #expect(await Eventually.holds { microphone.waiting > 0 })
+        rig.clock.advance(by: .milliseconds(1900))
+        #expect(rig.keys == 0)
+        microphone.open()
+        #expect(await rig.keyed())
+        await rig.expectKeys(1)
+        #expect(rig.driving.note == nil)
+        await rig.end()
+    }
+
+    // MARK: Where transmit is
+
+    enum Moved: CaseIterable, Sendable {
+        case awayAndBack, coreSaysElsewhere, otherHolder, newSession
+    }
+
+    /// The review's I2: a lit badge alone is not the Core's word.
+    @Test("once transmit may have moved, the slice is named again before a key", arguments: Moved.allCases)
+    func namesAgain(_ moved: Moved) async throws {
+        let rig = try await Rig()
+        try await rig.nameInView()
+        switch moved {
+        case .awayAndBack:
+            await rig.bind(1)
+            #expect(await Eventually.holds { rig.station.controlled.last?.slice.txSlice == true })
+            await rig.bind(0)
+            #expect(await Eventually.holds { rig.station.inView?.slice.txSlice == true })
+        case .coreSaysElsewhere:
+            await rig.fake.deliver(TransmitScreenTests.txStateDelta([.init(ordinal: 3, name: "txSliceId", value: .i64(1))]))
+        case .otherHolder:
+            await rig.hold(by: Self.macBookId, epoch: 5)
+            await rig.hold(by: Self.phoneId, epoch: 6)
+        case .newSession:
+            await rig.reconnect()
+        }
+        await rig.settled()
+        rig.driving.tap()
+        await rig.settled()
+        try #require(rig.keys == 0)
+        #expect(rig.namedSlices == [0, 0])
+        try await rig.answer(BandSlicesModel.setTxSliceVerb)
+        #expect(await rig.keyed())
+        await rig.expectKeys(1)
+        await rig.end()
+    }
+
+    @Test("an accepted slice keys only once the Core says transmit is on it")
+    func waitsForTheCoresOwnWord() async throws {
+        let rig = try await Rig(inView: 1)
+        rig.driving.tap()
+        #expect(await rig.sent(BandSlicesModel.setTxSliceVerb))
+        try await rig.answer(BandSlicesModel.setTxSliceVerb, moves: false)
+        await rig.settled()
+        try #require(rig.keys == 0)
+        #expect(rig.driving.moving != nil)
+        await rig.bind(1)
+        #expect(await rig.keyed())
+        await rig.expectKeys(1)
+        await rig.end()
+    }
+
+    @Test("a slice change the page has not drawn yet stops the key it would have been under")
+    func lastLookCatchesUp() async throws {
+        let rig = try await Rig(inView: 1)
+        rig.driving.tap()
+        #expect(await rig.sent(BandSlicesModel.setTxSliceVerb))
+        await rig.onAir(true)
+        try await rig.answer(BandSlicesModel.setTxSliceVerb, moves: false)
+        await rig.settled()
+        #expect(rig.driving.moving != nil && rig.keys == 0)
+        // In one turn: A comes into view, the radio is free on B, and the page looks.
+        let mirror = rig.model.mirror
+        for id in [0, 1] {
+            mirror.apply(.delta(LinkMessage.Delta(key: "slice:\(id)", properties: [
+                .init(ordinal: 11, name: "active", value: .bool(id == 0)),
+            ])))
+        }
+        mirror.apply(TransmitScreenTests.txStateDelta([.init(ordinal: 0, name: "keyed", value: .bool(false)),
+                                                       .init(ordinal: 3, name: "txSliceId", value: .i64(1))]))
+        rig.driving.pageChanged(onScreen: true)
+        await rig.expectKeys(0)
+        #expect(rig.driving.moving == nil)
+        await rig.end()
+    }
+
+    /// The review's I4, with the command's own five seconds.
+    @Test("an answer that never came does not stop the next tap from keying")
+    func unansweredChoice() async throws {
+        let rig = try await Rig(inView: 1)
+        rig.driving.tap()
+        #expect(await rig.sent(BandSlicesModel.setTxSliceVerb))
+        await rig.bind(1)
+        rig.clock.advance(by: DrivingTransmit.limit)
+        #expect(await Eventually.holds { rig.driving.note == Self.missed })
+        #expect(await Eventually.holds {
+            rig.model.mirror.isUnconfirmed("slice:0", property: "txSlice")
+                && rig.model.mirror.isUnconfirmed("slice:1", property: "txSlice")
+        })
+        rig.driving.tap()
+        #expect(await Eventually.holds { rig.namedSlices == [1, 1] })
+        try await rig.answer(BandSlicesModel.setTxSliceVerb)
+        await rig.settled()
+        await rig.settled()
+        try #require(rig.keys == 1)
+        await rig.expectKeys(1)
+        await rig.end()
+    }
+
+    @Test("a slice named from one pan is no longer marked as taken on another")
+    func choiceClearsTheMarkEverywhere() async throws {
+        let rig = try await Rig(inView: 1, pans: 2)
+        rig.model.main.slices.tookControl(1, revision: 0)
+        rig.station.slices.sendTransmitSlice(1)
+        #expect(await rig.sent(BandSlicesModel.setTxSliceVerb))
+        #expect(rig.model.main.slices.takenHere == [1])
+        try await rig.answer(BandSlicesModel.setTxSliceVerb)
+        await rig.settled()
+        #expect(rig.model.main.slices.takenHere.isEmpty)
         await rig.end()
     }
 
@@ -185,6 +441,40 @@ struct DrivingTransmitTests {
         #expect(await rig.keyed())
         await rig.settled()
         #expect(rig.order == [TransmitTakeModel.takeVerb, BandSlicesModel.setTxSliceVerb, "tx.key"])
+        await rig.end()
+    }
+
+    @Test("transmit granted here but taken by a third device first: a later take names nothing by itself")
+    func grantOvertaken() async throws {
+        let rig = try await Rig(holder: Self.macBookId, inView: 1)
+        rig.driving.tap()
+        let confirming = Task { await rig.model.main.take.confirm() }
+        #expect(await rig.sent(TransmitTakeModel.takeVerb))
+        try await rig.answer(TransmitTakeModel.takeVerb)
+        await confirming.value
+        await rig.hold(by: "other-id", epoch: 7)
+        await rig.settled()
+        await rig.hold(by: Self.phoneId, epoch: 8)
+        await rig.expectKeys(0)
+        #expect(rig.namedSlices.isEmpty)
+        await rig.end()
+    }
+
+    @Test("the Core's own question about a move's take ends the move; answered, it takes transmit and keys nothing")
+    func coreAsksAboutTheTake() async throws {
+        let rig = try await Rig(holder: "", inView: 1)
+        rig.driving.tap()
+        #expect(await rig.sent(TransmitTakeModel.takeVerb))
+        let takeId = try await rig.answer(TransmitTakeModel.takeVerb, refused: SeveralDevices.waitingReason, asks: true)
+        await rig.fake.deliver(TransmitTakeTests.takeQuestion(id: 60, keyed: false, forCommandId: Int64(takeId)))
+        #expect(await Eventually.holds { rig.model.main.take.questionUp && rig.driving.moving == nil })
+        let proceeding = Task { await rig.model.main.take.proceedCore() }
+        #expect(await rig.sent(SeveralDevices.proceedVerb))
+        try await rig.answer(SeveralDevices.proceedVerb)
+        await proceeding.value
+        await rig.hold(by: Self.phoneId)
+        await rig.expectKeys(0)
+        #expect(rig.order == [TransmitTakeModel.takeVerb])
         await rig.end()
     }
 
@@ -229,15 +519,32 @@ struct DrivingTransmitTests {
         await rig.end()
     }
 
+    @Test("a take answered after two seconds names nothing and keys nothing")
+    func lateTake() async throws {
+        let rig = try await Rig(holder: "", inView: 1)
+        rig.driving.tap()
+        #expect(await rig.sent(TransmitTakeModel.takeVerb))
+        rig.clock.advance(by: DrivingTransmit.limit)
+        #expect(await Eventually.holds { rig.driving.note == Self.missed && rig.driving.moving == nil })
+        try await rig.answer(TransmitTakeModel.takeVerb)
+        await rig.hold(by: Self.phoneId)
+        await rig.expectKeys(0)
+        #expect(rig.order == [TransmitTakeModel.takeVerb])
+        #expect(rig.driving.note == Self.missed)
+        await rig.end()
+    }
+
     enum Change: CaseIterable, Sendable {
         case tapAgain, otherSlice, pageLeft, appLeft, otherDevice
     }
 
-    @Test("a change during a move ends it, and the Core's later answer keys nothing", arguments: Change.allCases)
-    func changeEndsTheMove(_ change: Change) async throws {
-        let rig = try await Rig(inView: 1)
+    @Test("a change during a move ends it, and the Core's later answer keys nothing",
+          arguments: Change.allCases, [false, true])
+    func changeEndsTheMove(_ change: Change, taking: Bool) async throws {
+        let verb = taking ? TransmitTakeModel.takeVerb : BandSlicesModel.setTxSliceVerb
+        let rig = try await Rig(holder: taking ? "" : Self.phoneId, inView: 1)
         rig.driving.tap()
-        #expect(await rig.sent(BandSlicesModel.setTxSliceVerb))
+        #expect(await rig.sent(verb))
         #expect(rig.driving.moving != nil)
         switch change {
         case .tapAgain:
@@ -257,23 +564,26 @@ struct DrivingTransmitTests {
         }
         #expect(await Eventually.holds { rig.driving.moving == nil })
         #expect(rig.driving.note == nil)
-        try await rig.answer(BandSlicesModel.setTxSliceVerb)
+        try await rig.answer(verb)
+        if taking {
+            await rig.hold(by: Self.phoneId, epoch: 9)
+        }
         await rig.expectKeys(0)
-        #expect(rig.order == [BandSlicesModel.setTxSliceVerb])
+        #expect(rig.order == [verb])
         await rig.end()
     }
 
-    @Test("a lost link during a move ends it, and nothing keys")
-    func lostLinkEndsTheMove() async throws {
-        let rig = try await Rig(inView: 1)
+    @Test("a lost link during a move ends it, and nothing keys once the link is back", arguments: [false, true])
+    func lostLinkEndsTheMove(taking: Bool) async throws {
+        let rig = try await Rig(holder: taking ? "" : Self.phoneId, inView: 1)
         rig.driving.tap()
-        #expect(await rig.sent(BandSlicesModel.setTxSliceVerb))
-        await rig.fake.dropLink()
-        #expect(await Eventually.holds { rig.driving.moving == nil })
-        rig.clock.advance(by: .seconds(3))
-        await MainQueue.drained()
-        await rig.transmit.controller.settle()
-        #expect(rig.keys == 0)
+        #expect(await rig.sent(taking ? TransmitTakeModel.takeVerb : BandSlicesModel.setTxSliceVerb))
+        await rig.reconnect()
+        #expect(rig.driving.moving == nil)
+        // The link is up, so a key would reach the Core now.
+        await rig.expectKeys(0)
+        try await rig.tapAndKey()
+        await rig.expectKeys(1)
         await rig.end()
     }
 
@@ -364,22 +674,49 @@ struct DrivingTransmitTests {
         let station: DrivingStation
         let driving: DrivingTransmit
         let clock = HandClock()
+        let microphone = FakeMicrophone()
         private let suite: String
+        private let pans: Int
+        private let remoteTxVersion: Int64
 
         var transmit: TransmitModel { model.main.transmit }
 
         init(holder: String = DrivingTransmitTests.phoneId, inView: Int = 0, onAir: Int = 0, pans: Int = 1,
              remoteTxVersion: Int64 = 2) async throws {
             suite = "DrivingTransmitTests-\(UUID().uuidString)"
+            self.pans = pans
+            self.remoteTxVersion = remoteTxVersion
             let defaults = try #require(UserDefaults(suiteName: suite))
             model = AppModel(phoneSettings: PhoneSettings(defaults: defaults), mediaPeerFactory: { DrivingSilentPeer() },
+                             microphone: { [microphone] _ in microphone },
                              displaySettings: BandDisplaySettingsStore(defaults: defaults))
             fake = try FakeStation(additions: FakeStation.Additions.all.union(.remoteTx))
             model.main.panStack.allowsMorePans = pans > 1
             model.main.transmit.thisDeviceId = DrivingTransmitTests.phoneId
+            station = DrivingStation(main: model.main)
+            driving = DrivingTransmit(station: station, transmit: model.main.transmit, take: model.main.take, clock: clock)
+            driving.pageChanged(onScreen: true)
+            driving.sceneChanged(active: true)
             await model.connect(to: fake.endpoint, trust: fake.trust, authenticator: fake.authenticator,
                                 transportFactory: fake.transportFactory)
             #expect(await fake.waitUntilLive())
+            try await fill(holder: holder, onAir: onAir)
+            if pans > 1 {
+                let main = model.main
+                main.panStack.addPan()
+                #expect(await Eventually.holds { main.panStack.open.count == 2 && main.toolbarPan != .first })
+            }
+            await look(at: inView)
+            let elsewhere = !holder.isEmpty && holder != DrivingTransmitTests.phoneId
+            #expect(await Eventually.holds {
+                self.station.controlled.count == 2
+                    && self.station.controlled.first { $0.slice.txSlice }?.id == onAir
+                    && (elsewhere == (self.transmit.ptt.state != .idle))
+            })
+        }
+
+        /// What the Core sends of its slices and its transmit state.
+        private func fill(holder: String, onAir: Int) async throws {
             try await MainScreenShotTests.fill(fake)
             for id in [0, 1] {
                 await fake.deliver(.delta(LinkMessage.Delta(key: "slice:\(id)", properties: [
@@ -399,34 +736,38 @@ struct DrivingTransmitTests {
                 .init(ordinal: 2, name: "deviceLimit", value: .i64(4)),
             ])))
             await fake.deliver(SeveralDevicesScreenTests.connectedDevices(macBookAwayFor: nil))
-            station = DrivingStation(main: model.main)
-            driving = DrivingTransmit(station: station, transmit: model.main.transmit, take: model.main.take, clock: clock)
-            driving.pageChanged(onScreen: true)
-            driving.sceneChanged(active: true)
             await setCapabilities([SeveralDevices.capability: .i64(1), "remoteTxVersion": .i64(remoteTxVersion),
                                    "txPermitted": .bool(holder.isEmpty || holder == DrivingTransmitTests.phoneId)])
             let main = model.main
             #expect(await Eventually.holds {
                 main.transmit.offered && main.transmit.report.held == !holder.isEmpty
                     && main.transmit.keyedReadingsCurrent && main.band.catalog != nil
-                    && main.take.available == (remoteTxVersion >= 2)
+                    && main.take.available == (self.remoteTxVersion >= 2)
                     && main.slices.canSelectTransmitSlice && !main.slices.entries.isEmpty
             })
-            if pans > 1 {
-                main.panStack.addPan()
-                #expect(await Eventually.holds { main.panStack.open.count == 2 && main.toolbarPan != .first })
+        }
+
+        /// The link drops, the app signs in again by itself, and the Core
+        /// sends its state: this phone still holds transmit, on the slice in view.
+        func reconnect() async {
+            let inView = station.inView?.id ?? 0
+            await fake.dropLink()
+            #expect(await Eventually.holds { self.driving.moving == nil && !self.transmit.keyedReadingsCurrent })
+            #expect(await Eventually.holds { self.fake.connectionCount == 2 && self.fake.isLive })
+            do {
+                try await fill(holder: DrivingTransmitTests.phoneId, onAir: inView)
+            } catch {
+                Issue.record(error)
             }
             await look(at: inView)
-            let elsewhere = !holder.isEmpty && holder != DrivingTransmitTests.phoneId
             #expect(await Eventually.holds {
-                self.station.controlled.count == 2
-                    && self.station.controlled.first { $0.slice.txSlice }?.id == onAir
-                    && (elsewhere == (self.transmit.ptt.state != .idle))
+                self.station.controlled.count == 2 && self.transmit.ptt.state == .idle
+                    && self.station.controlled.first { $0.slice.txSlice }?.id == inView
             })
         }
 
         static func short(_ holder: String) -> String {
-            holder == DrivingTransmitTests.phoneId ? "iPhone" : holder.isEmpty ? "" : "MacBook"
+            holder == DrivingTransmitTests.phoneId ? "iPhone" : holder.isEmpty ? "" : holder == DrivingTransmitTests.macBookId ? "MacBook" : "iPad"
         }
 
         /// The Core makes `sliceId` the active slice.
@@ -440,12 +781,72 @@ struct DrivingTransmitTests {
         }
 
         /// The Core says who holds transmit now.
-        func hold(by id: String) async {
-            await fake.deliver(TransmitScreenTests.txStateDelta(
-                TransmitScreenTests.holder(id, short: Self.short(id), keyed: false)))
+        func hold(by id: String, epoch: Int64 = 1) async {
+            var state = TransmitScreenTests.holder(id, short: Self.short(id), keyed: false)
+            state.removeAll { $0.name == "holderEpoch" }
+            state.append(.init(ordinal: 24, name: "holderEpoch", value: .i64(epoch)))
+            await fake.deliver(TransmitScreenTests.txStateDelta(state))
             #expect(await Eventually.holds {
                 self.transmit.report.held && self.transmit.report.heldHere == (id == DrivingTransmitTests.phoneId)
+                    && self.transmit.report.holderEpoch == epoch
             })
+        }
+
+        /// The Core moves transmit to `sliceId`: the badges, and its own word.
+        func bind(_ sliceId: Int) async {
+            for id in [0, 1] {
+                await fake.deliver(.delta(LinkMessage.Delta(key: "slice:\(id)", properties: [
+                    .init(name: "txSlice", value: .bool(id == sliceId)),
+                ])))
+            }
+            await fake.deliver(TransmitScreenTests.txStateDelta([
+                .init(ordinal: 3, name: "txSliceId", value: .i64(Int64(sliceId))),
+            ]))
+        }
+
+        /// The radio goes on the air for this phone, by no key of its PTT, or off it.
+        func onAir(_ keyed: Bool) async {
+            await fake.deliver(TransmitScreenTests.txStateDelta([.init(ordinal: 0, name: "keyed", value: .bool(keyed))]))
+            #expect(await Eventually.holds { self.transmit.report.keyed == keyed })
+        }
+
+        /// Every start of the microphone waits until the gate opens.
+        func holdMicrophone() -> MicrophoneGate {
+            let gate = MicrophoneGate()
+            microphone.hold = { await gate.pass() }
+            return gate
+        }
+
+        // MARK: The operator
+
+        /// The TX button on the slice in view: the Core takes it as the transmit slice.
+        func nameInView() async throws {
+            let id = try #require(station.inView?.id)
+            station.slices.sendTransmitSlice(id, evenIfShown: true)
+            #expect(await sent(BandSlicesModel.setTxSliceVerb))
+            try await answer(BandSlicesModel.setTxSliceVerb)
+            await settled()
+            #expect(station.slices.transmitSliceIsSettled(id))
+        }
+
+        /// One tap that keys, the Core answering whatever it asks first.
+        func tapAndKey() async throws {
+            let before = keys
+            let asked = order.count
+            driving.tap()
+            var answered = asked
+            #expect(await Eventually.holds { self.order.count > answered })
+            while keys == before, let verb = order.last {
+                try await answer(verb)
+                answered = order.count
+                #expect(await Eventually.holds { self.order.count > answered })
+            }
+            #expect(await keyed())
+        }
+
+        func unkey() async {
+            driving.tap()
+            #expect(await Eventually.holds { !self.fake.keyed && self.transmit.ptt.state == .idle })
         }
 
         func setCapabilities(_ changes: [String: LinkMessage.PropertyValue]) async {
@@ -471,6 +872,9 @@ struct DrivingTransmitTests {
             let verbs: Set<String> = [TransmitTakeModel.takeVerb, BandSlicesModel.setTxSliceVerb, "tx.key"]
             return invokes.map(\.verb).filter(verbs.contains)
         }
+
+        /// Releases of a key.
+        var unkeys: Int { invokes.filter { $0.verb == "tx.unkey" }.count }
 
         var keys: Int { order.filter { $0 == "tx.key" }.count }
 
@@ -508,16 +912,57 @@ struct DrivingTransmitTests {
             #expect(keys == count, sourceLocation: sourceLocation)
         }
 
-        func answer(_ verb: String, refused reason: String? = nil) async throws {
+        /// Answers the last `verb`; an accepted slice also moves transmit,
+        /// unless `moves` is false. `asks`: held for the Core's own question.
+        @discardableResult
+        func answer(_ verb: String, refused reason: String? = nil, moves: Bool = true,
+                    asks: Bool = false) async throws -> UInt32 {
             let invoke = try #require(invokes.last { $0.verb == verb })
             await fake.deliver(.commandResult(LinkMessage.CommandResult(
-                verb: verb, id: invoke.id, accepted: reason == nil, reason: reason ?? "", affected: [], values: nil)))
+                verb: verb, id: invoke.id, accepted: reason == nil, reason: reason ?? "", affected: [],
+                values: asks ? [.init(name: "phase", value: .utf8(SeveralDevices.needsConfirmationPhase))] : nil)))
+            if verb == BandSlicesModel.setTxSliceVerb, reason == nil, moves, case .i64(let id)? = invoke.args.first?.value {
+                await bind(Int(id))
+            }
+            return invoke.id
         }
 
         func end() async {
             await model.disconnect()
             UserDefaults.standard.removePersistentDomain(forName: suite)
         }
+    }
+}
+
+/// Holds each start of the microphone until it opens.
+private final class MicrophoneGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var isOpen = false
+    private var held: [CheckedContinuation<Void, Never>] = []
+
+    var waiting: Int { lock.withLock { held.count } }
+
+    func pass() async {
+        await withCheckedContinuation { (go: CheckedContinuation<Void, Never>) in
+            let now = lock.withLock { () -> Bool in
+                if !isOpen {
+                    held.append(go)
+                }
+                return isOpen
+            }
+            if now {
+                go.resume()
+            }
+        }
+    }
+
+    func open() {
+        let ready = lock.withLock { () -> [CheckedContinuation<Void, Never>] in
+            isOpen = true
+            defer { held = [] }
+            return held
+        }
+        ready.forEach { $0.resume() }
     }
 }
 
