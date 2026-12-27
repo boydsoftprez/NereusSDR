@@ -64,6 +64,8 @@ enum ConnectChrome {
                     .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(ChromeColours.textBright)
                     .lineLimit(1)
+                    // "Logbook settings" beside the TX pill on the smallest iPhone.
+                    .minimumScaleFactor(0.7)
                     .accessibilityAddTraits(.isHeader)
                 HStack {
                     trailing()
