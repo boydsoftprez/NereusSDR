@@ -98,8 +98,15 @@ private slots:
         QVERIFY(model);
         QVERIFY(poller);
         model->audioEngine()->setStartInitializerForTest(installFakeAudio);
-        model->wdspEngine()->setSynchronousInitForTest(true);
+        // As in the app: WDSP starts from the event loop, and the connect
+        // waits for it.
+        model->wdspEngine()->setDeferredInitForTest(true);
         Test::useNoCaptureHelper(*model);
+        // The window's own pass after WDSP starts may run before or after the
+        // connect builds its TX channel, by platform and by what turns the
+        // event loop meanwhile. Turn it here, so that pass always comes first.
+        connect(model->wdspEngine(), &WdspEngine::initializedChanged, window.get(),
+                [] { QCoreApplication::processEvents(); });
 
         for (int connect = 1; connect <= 3; ++connect) {
             RadioDiscovery::clearHoldOffForTest();
