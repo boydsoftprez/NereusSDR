@@ -11,6 +11,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - A Connect that gets no answer says so. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - Closing clears RadioModel's FFT engine pointer with the pool.
 //                Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
 //   2026-12-26 - American spelling in the words shown. J.J. Boyd (KG4VCF),
@@ -2651,6 +2653,8 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
         }
         showToast(message, ToastSeverity::Warning, 8000);
     });
+    connect(m_radioModel, &RadioModel::operatorConnectFailed, this,
+            &MainWindow::showRadioConnectFailure);
     // The operator chose Disconnect, which ends the connection itself.
     connect(m_radioModel, &RadioModel::radioDisconnectRequested, this,
             &MainWindow::leaveStartupRadioWait);
@@ -16007,13 +16011,14 @@ void MainWindow::buildMenuBar()
                     if (mo != HPSDRModel::FIRST) {
                         ri.modelOverride = mo;
                     }
-                    m_radioModel->connectToRadio(ri);
+                    m_radioModel->connectToRadioForOperator(ri);
                 });
             *failPtr = connect(disc, &RadioDiscovery::probeFailed,
-                this, [cleanup, lastMac](const QHostAddress&, quint16) {
+                this, [this, cleanup, lastMac](const QHostAddress&, quint16) {
                     qCInfo(lcConnection) << "Connect: probe failed for"
                                          << lastMac;
                     cleanup();
+                    showRadioConnectFailure(ConnectFailure::Timeout);
                 });
             disc->probeAddress(saved->info.address, saved->info.port);
         });
@@ -24969,6 +24974,15 @@ void MainWindow::leaveStartupRadioWait()
     qCInfo(lcConnection) << "Startup: the operator ended the wait for" << m_startupWaitKey;
     m_radioModel->setAutoConnectInProgress(false);
     endStartupRadioWait();
+}
+
+void MainWindow::showRadioConnectFailure(ConnectFailure reason)
+{
+    showToast(reason == ConnectFailure::Timeout
+                  ? tr("The radio did not answer. Check that it is on and that no other program is "
+                       "using it.")
+                  : tr("The radio returned an error."),
+              ToastSeverity::Warning, 8000);
 }
 
 void MainWindow::setStartupRadioWaitText(const QString& text)

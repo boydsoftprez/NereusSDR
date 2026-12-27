@@ -347,6 +347,12 @@ the time of writing nobody had tried them on the equipment they are meant for:
   down no longer makes the radio key when the link comes back.
 - **Fixed:** after a connection try that timed out, the radio could be left
   running and then show as in use. NereusSDR now stops it.
+- **Fixed:** a Hermes Lite 2 or another Protocol 1 radio that missed the first
+  start message did not connect, and you had to press **Connect** again.
+  NereusSDR now sends the message up to five times. It has not been tried on a
+  real radio.
+- **Fixed:** when you pressed **Connect** and the radio did not answer, nothing
+  said so. The window now tells you, and what to check.
 - The radio lists, and **Connections** in a remote window, show the **model
   you chose**, or the one the radio reports, instead of the name of its board.
   A radio you added by address and the same radio found on the network are one

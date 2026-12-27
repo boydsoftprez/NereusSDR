@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - connectToRadioForOperator and operatorConnectFailed: a
+//                Connect the operator pressed says when no radio answers.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-26 - A PA gain calibration holds the amp pins off until the
 //                 radio is unkeyed (syncAmpHold). J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
@@ -6380,6 +6383,9 @@ public:
 
     // Connection
     void connectToRadio(const RadioInfo& info);
+    // A Connect the operator pressed: as connectToRadio, and a failure is
+    // reported once, as operatorConnectFailed.
+    void connectToRadioForOperator(const RadioInfo& info);
     // Same selected radio, retaining live receiver state and active selection.
     void connectToRadioPreservingSlices(const RadioInfo& info);
     // The operator's disconnect (and an application shutdown). It also lifts
@@ -7574,6 +7580,10 @@ signals:
     // MainWindow reacts by opening the ConnectionPanel and posting a status-bar message.
     void autoConnectFailed(const QString& mac, NereusSDR::ConnectFailure reason);
 
+    // A connect made with connectToRadioForOperator failed. Automatic tries
+    // never emit it.
+    void operatorConnectFailed(NereusSDR::ConnectFailure reason);
+
     // autoConnectAmbiguous — emitted when tryAutoReconnect finds more than one
     // saved radio with autoConnect = true. The most-recently-connected MAC wins;
     // MainWindow surfaces a one-time status-bar warning pointing to Manage Radios.
@@ -7915,7 +7925,7 @@ private:
     // transmit label only.
     void refreshSliceLabelsOnStationBand(SliceModel* slice, Band band);
 
-    void connectToRadioImpl(const RadioInfo& info, bool preserveSlices);
+    void connectToRadioImpl(const RadioInfo& info, bool preserveSlices, bool byOperator = false);
     void wireConnectionSignals(int wdspInSize);
     // The ReceiverManager -> RadioConnection hardware pushes (live slots,
     // receiver count, per-slot frequency). Part of wireConnectionSignals;
@@ -9873,6 +9883,8 @@ private:
     // user-initiated Connect does not trip the failure handler.
     bool    m_autoConnectInProgress{false};
     QString m_autoConnectChosenMac;
+    // The connect under way is the operator's (connectToRadioForOperator).
+    bool    m_operatorConnect{false};
 
     // AGC bidirectional sync guard — prevents infinite feedback loop between
     // agcThresholdChanged and rfGainChanged handlers.

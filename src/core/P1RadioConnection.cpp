@@ -17,6 +17,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - A connect sends its start again until the radio's first
+//                data (onStartRepeat). J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-12-26 - A connect that times out stops the radio it started.
 //                J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
@@ -1055,6 +1058,10 @@ void P1RadioConnection::init()
     m_connectWatchdog->setSingleShot(true);
     connect(m_connectWatchdog, &QTimer::timeout, this, &P1RadioConnection::onConnectTimeout);
 
+    m_startRepeatTimer = new QTimer(this);
+    m_startRepeatTimer->setSingleShot(true);
+    connect(m_startRepeatTimer, &QTimer::timeout, this, &P1RadioConnection::onStartRepeat);
+
     qCDebug(lcConnection) << "P1: init() socket port:" << m_socket->localPort();
 }
 
@@ -1352,6 +1359,10 @@ void P1RadioConnection::connectToRadio(const RadioInfo& info)
     if (m_connectWatchdog) {
         m_connectWatchdog->start(kConnectTimeoutMs);
     }
+    m_startsSent = 1;
+    if (m_startRepeatTimer) {
+        m_startRepeatTimer->start(kStartRepeatMs);
+    }
 
     qCDebug(lcConnection) << "P1: Connecting (metis-start sent, awaiting first ep6)";
 }
@@ -1391,6 +1402,9 @@ void P1RadioConnection::disconnect()
     // trigger connectFailed() after the user has already moved on.
     if (m_connectWatchdog) {
         m_connectWatchdog->stop();
+    }
+    if (m_startRepeatTimer) {
+        m_startRepeatTimer->stop();
     }
 
     // Clear reconnect state on explicit disconnect.
@@ -4905,6 +4919,7 @@ void P1RadioConnection::onReadyRead()
             // the radio successfully. Design §4.1.
             if (m_connectWatchdog && m_connectWatchdog->isActive()) {
                 m_connectWatchdog->stop();
+                m_startRepeatTimer->stop();   // armed together
             }
 
             // Per-frame activity signal for TitleBar LED (throttled to 10 Hz
@@ -5725,6 +5740,7 @@ void P1RadioConnection::onConnectTimeout()
     stopEp2Sender();  // joined before the socket closes
     drainEp2BytesSent();  // its last frames reach the upload readout
     if (m_reconnectTimer) { m_reconnectTimer->stop(); }
+    if (m_startRepeatTimer) { m_startRepeatTimer->stop(); }
     // The start may have reached a radio whose data does not reach us; left
     // running it is in use for our next try.
     if (!m_radioInfo.address.isNull()) { sendMetisStop(); }
@@ -5735,6 +5751,49 @@ void P1RadioConnection::onConnectTimeout()
                        QStringLiteral("No response from radio within %1 ms. Check the "
                                       "IP address, radio power and network.")
                            .arg(kConnectTimeoutMs));
+}
+
+// ---------------------------------------------------------------------------
+// onStartRepeat: the start again, for a radio that has not sent data yet.
+//
+// From Thetis networkproto1.c:52-62 [v2.10.3.15] (mi0bot-Thetis v2.10.3.13
+// has the same lines):
+//   starting_seq = MetisLastRecvSeq;
+//   for (i = 0; i < 5; i++) {
+//       ForceCandCFrame(1);
+//       sendPacket(listenSock, (char*)&outpacket, sizeof(outpacket), prn->base_outbound_port);// 1024);
+//       MetisReadDirect((unsigned char*)&inpacket);
+//       if (MetisLastRecvSeq != starting_seq) {
+//           break;
+//       }
+//
+//       Sleep(10);
+//   }
+// Ours differs: a timer instead of the blocking read (500 ms at most,
+// network.c:88), and no ForceCandCFrame. The EP2 sender already sends the
+// same C&C frames, unkeyed, all through the wait. A reconnect after a lost
+// link has its own tries (onReconnectTimeout) and does not come here.
+// ---------------------------------------------------------------------------
+void P1RadioConnection::onStartRepeat()
+{
+    FrameLock frameLock(*this);
+    if (m_intentionalDisconnect || !m_running || !m_socket || m_lastEp6At.isValid()
+        || state() != ConnectionState::Connecting || m_startsSent >= kMaxStartSends) {
+        return;
+    }
+    // A key held now must not meet a fresh start, and a datagram not read
+    // yet may be the radio's answer: look again shortly.
+    if (m_mox || m_socket->hasPendingDatagrams()) {
+        m_startRepeatTimer->start(kWatchdogTickMs);
+        return;
+    }
+    ++m_startsSent;
+    qCInfo(lcConnection) << "P1: no data yet; sending the start again, number" << m_startsSent
+                         << "of" << kMaxStartSends;
+    sendMetisStart(false);
+    if (m_startsSent < kMaxStartSends) {
+        m_startRepeatTimer->start(kStartRepeatMs);
+    }
 }
 
 // ---------------------------------------------------------------------------
