@@ -17,7 +17,7 @@ import os
 /// document sections 7.1, 7.7 and 9.1). This model lists those stations,
 /// tints them, filters them, and asks the Core to start or stop the
 /// reporter, hide the station, send the status message and pass a QSY
-/// request. Miles or kilometres, kHz or MHz, the band filter and "follow the
+/// request. Miles or kilometers, kHz or MHz, the band filter and "follow the
 /// radio" are this phone's own.
 ///
 /// It lives on ``AppModel`` beside ``SpotsModel``: the Tools tab is rebuilt
