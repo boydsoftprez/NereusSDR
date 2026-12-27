@@ -10,6 +10,9 @@ public enum DialEvent: Equatable, Sendable {
     /// That detent reached or passed a whole kilohertz, landing here: the
     /// firmer bump.
     case wholeKilohertz(Double)
+    /// That detent reached or passed a multiple of ten steps, landing here:
+    /// the firmer bump of a dial that bumps every tenth step.
+    case tenthStep(Double)
 }
 
 /// The tuning dial's arithmetic (D12, R-IOS-12, spec section 5.1 item 8):
@@ -21,6 +24,10 @@ public enum DialEvent: Equatable, Sendable {
 /// and adds to the next one. A new step applies from the next detent. The
 /// thumbwheel rolls the same dial, one detent every 12 points, rolling
 /// left bringing higher frequencies to its mark, like a ruler.
+///
+/// Two options, both off here, are the Driving page's (R-IOS-64): every
+/// detent lands on a whole step, and the bump comes on each tenth step in
+/// place of each whole kilohertz.
 public struct DialModel: Equatable, Sendable {
     /// Detents in one full turn.
     public static let detentsPerTurn = 36
@@ -35,6 +42,11 @@ public struct DialModel: Equatable, Sendable {
     public var stepHz: Double?
     /// Turns the other way: clockwise tunes down.
     public var reversed: Bool
+    /// Each detent lands on a whole multiple of the step, so the first one
+    /// from an offset frequency moves less than a step.
+    public var landsOnWholeSteps = false
+    /// ``DialEvent/tenthStep(_:)`` takes the place of ``DialEvent/wholeKilohertz(_:)``.
+    public var bumpsEveryTenthStep = false
 
     /// The turn not yet made into detents, in detents (less than one either way).
     private var pending = 0.0
@@ -92,29 +104,61 @@ public struct DialModel: Equatable, Sendable {
         guard let stepHz, stepHz > 0 else {
             return false
         }
-        let next = up ? hz + stepHz : hz - stepHz
+        let next: Double
+        if landsOnWholeSteps {
+            next = Self.wholeStep(from: hz, stepHz: stepHz, up: up)
+        } else {
+            next = up ? hz + stepHz : hz - stepHz
+        }
         guard next >= 0 else {
             return false
         }
-        let passed = Self.reachesWholeKilohertz(from: hz, to: next)
+        let passed = bumpsEveryTenthStep
+            ? Self.reachesTenthStep(from: hz, to: next, stepHz: stepHz)
+            : Self.reachesWholeKilohertz(from: hz, to: next)
         hz = next
         events.append(.detent(next))
         if passed {
-            events.append(.wholeKilohertz(next))
+            events.append(bumpsEveryTenthStep ? .tenthStep(next) : .wholeKilohertz(next))
         }
         return true
+    }
+
+    /// The next whole multiple of `stepHz` above or below `hz`: a whole step
+    /// away when `hz` is on one already, whatever the last bits of its
+    /// division say. Below zero when there is none down there.
+    public static func wholeStep(from hz: Double, stepHz: Double, up: Bool) -> Double {
+        guard stepHz > 0, hz.isFinite else {
+            return hz
+        }
+        let slack = 1e-6
+        let steps = hz / stepHz
+        return (up ? (steps + slack).rounded(.down) + 1 : (steps - slack).rounded(.up) - 1) * stepHz
+    }
+
+    /// Whether moving from `from` to `to` reaches or passes a multiple of
+    /// ten steps.
+    public static func reachesTenthStep(from: Double, to: Double, stepHz: Double) -> Bool {
+        reaches(multipleOf: Int64((stepHz * 10).rounded()), from: from, to: to)
     }
 
     /// Whether moving from `from` to `to` reaches or passes a whole
     /// kilohertz: one lies in (from, to] going up, or in [to, from) going down.
     static func reachesWholeKilohertz(from: Double, to: Double) -> Bool {
+        reaches(multipleOf: 1_000, from: from, to: to)
+    }
+
+    private static func reaches(multipleOf unit: Int64, from: Double, to: Double) -> Bool {
+        guard unit > 0 else {
+            return false
+        }
         let a = Int64(from.rounded())
         let b = Int64(to.rounded())
         if b > a {
-            return floorDiv(b, 1_000) > floorDiv(a, 1_000)
+            return floorDiv(b, unit) > floorDiv(a, unit)
         }
         if b < a {
-            return ceilDiv(a, 1_000) > ceilDiv(b, 1_000)
+            return ceilDiv(a, unit) > ceilDiv(b, unit)
         }
         return false
     }

@@ -5,12 +5,26 @@ import Foundation
 import NereusBand
 import QuartzCore
 
+/// What a dial turns: the band's tuning, or the Driving page's.
+@MainActor
+protocol DialTurning: AnyObject {
+    /// Whether the dial can tune now.
+    var dialTunes: Bool { get }
+    func beginTurn(reversed: Bool)
+    /// The dial turned by `radians`, clockwise positive: the detents it made.
+    @discardableResult
+    func turn(byRadians radians: Double) -> [DialEvent]
+    func endTurn()
+}
+
+extension BandTuningModel: DialTurning {}
+
 /// One dial's motion (R-IOS-12, Task 61 fix round 1): the knob or wheel
 /// turns with the finger on every touch the screen reports (120 a second
 /// on ProMotion), never snapping to detents; when the finger lifts while
 /// moving, a display link keeps it turning at the finger's speed, slowing
 /// under ``DialFeel``'s friction to a stop. Every turn, the finger's or the
-/// coast's, goes to ``BandTuningModel/turn(byRadians:)`` at once, so the
+/// coast's, goes to ``DialTurning/turn(byRadians:)`` at once, so the
 /// detents (their writes and ticks) fire as the turn passes them and the
 /// drawing never waits for them or for the Core. A touch during a coast
 /// stops it where it is. The thumbwheel's roll is carried in the same dial
@@ -25,7 +39,7 @@ final class DialSpinner: ObservableObject {
     private(set) var momentum: DialMomentum
     private let clock: () -> TimeInterval
     private let drivesItself: Bool
-    private weak var tuning: BandTuningModel?
+    private weak var tuning: (any DialTurning)?
     private var link: CADisplayLink?
     private var flashUntil: TimeInterval = 0
     private var flashTask: Task<Void, Never>?
@@ -44,7 +58,7 @@ final class DialSpinner: ObservableObject {
 
     /// A finger comes down on the dial: a coast stops where it is, and a
     /// turn begins on the active slice.
-    func touchDown(tuning: BandTuningModel, reversed: Bool) {
+    func touchDown(tuning: any DialTurning, reversed: Bool) {
         stopLink()
         momentum.touch(at: clock())
         self.tuning = tuning
