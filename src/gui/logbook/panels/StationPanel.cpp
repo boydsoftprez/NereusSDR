@@ -53,7 +53,7 @@ StationPanel::StationPanel(ContactInProgress* contact, RotorCommandSink* rotor, 
 
     auto* top = new QHBoxLayout;
     top->setSpacing(10);
-    top->addWidget(new StationPhoto(contact, {86, 86}, m_body), 0, Qt::AlignTop);
+    top->addWidget(new StationPhoto(contact, {kStationPhotoPx, kStationPhotoPx}, m_body), 0, Qt::AlignTop);
     auto* names = new QVBoxLayout;
     names->setSpacing(3);
     const auto line = [&](const char* name, int px, const char* tone, bool bold) {
@@ -64,7 +64,7 @@ StationPanel::StationPanel(ContactInProgress* contact, RotorCommandSink* rotor, 
         return label;
     };
     m_call = line("stationCall", 20, Style::kAccent, true);
-    m_name = line("stationName", 14, Style::kTextPrimary, true);
+    m_name = line("stationName", 13 + kNameStepPx, Style::kTextPrimary, true);
     m_country = line("stationCountry", 13, Style::kTextPrimary, false);
     m_place = line("stationPlace", 13, Style::kTextSecondary, false);
     names->addStretch();

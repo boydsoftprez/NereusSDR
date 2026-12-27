@@ -527,7 +527,9 @@ its states; nothing connects or sends.
 `look-logbook-parks` is the Parks and summits layout during an activation, and
 `look-logbook-parks-states` that panel by itself, an image for each state.
 `look-logbook-main-window` is the main window with the QSO Log and QRZ panels
-and the same station.
+and the same station. `-no-call`, `-signed-out`, `-sign-in-form` and
+`-own-sign-in` (the last two: this computer signs in, not the Core) are what the QRZ panel shows instead, and
+`-qrz-alone` is it without the QSO Log, with its own callsign box.
 
 ```
 python3 tests/visual/capture.py --out <dir> --scenes 'look-logbook-*' \

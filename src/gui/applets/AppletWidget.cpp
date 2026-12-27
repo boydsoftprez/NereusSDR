@@ -28,6 +28,9 @@
 //   2026-10-16 - setUnavailableReason (NereusSDR-original): grays the
 //                 applet with its reason instead of hiding it. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-27 - The size of a panel's text has a name, for a panel that
+//                 must match another's. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 // =================================================================
 
 #include "AppletWidget.h"
@@ -49,8 +52,8 @@ AppletWidget::AppletWidget(RadioModel* model, QWidget* parent)
     , m_model(model)
 {
     setStyleSheet(QStringLiteral(
-        "QLabel { color: %1; font-size: 11px; }"
-    ).arg(Style::kTextPrimary)
+        "QLabel { color: %1; font-size: %2px; }"
+    ).arg(Style::kTextPrimary).arg(kTextPx)
     + Style::buttonBaseStyle()
     + Style::sliderHStyle());
 }
