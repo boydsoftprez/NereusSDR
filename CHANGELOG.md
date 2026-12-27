@@ -490,6 +490,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - **Fixed:** **Values received** in **Tools > Meter Data Sources (MMIO)** did
   not change while the window was open. It now follows what arrives, and
   **Remove** there is gray when no source is picked.
+- **Fixed:** with an amplifier, the small text under a power bar in a narrow
+  panel was cut in the middle of **LIM**. It now shows the peak alone there.
 - **Fixed:** on a 200 W radio, the watt numbers on the **S-Meter** lay over each
   other. Numbers that do not fit are now left out.
 - **Fixed:** with **AM Mod Monitor** open, the window stayed slow after a

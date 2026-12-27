@@ -73,6 +73,7 @@ private slots:
     void compactNoteIsDrawn();
     void compactValueSizeIsUsed();
     void footerDetailCanBeLeftOff();
+    void footerShowsOnlyWholeParts();
     void boundReadingIsUnchanged();
     void footerKeepsItsFontSizesUnderAHostRule();
     void makersSetTheSizes();
@@ -339,6 +340,31 @@ void TstAccessoryReadouts::footerDetailCanBeLeftOff()
     QCOMPARE(footerLabels(bar).at(2)->text(), QStringLiteral("1300 W"));
     bar.setFooterDetailVisible(true);
     QCOMPARE(footerLabels(bar).at(1)->text(), QStringLiteral("PK 1300 · LIM 1500"));
+}
+
+// In the 260 px panel an amplifier's peak and limit do not both fit beside
+// the value: the limit goes whole, and comes back with the room.
+void TstAccessoryReadouts::footerShowsOnlyWholeParts()
+{
+    BarInstrument bar;
+    bar.setReading(AccessoryReadouts::forwardPower(), QStringLiteral("Power"));
+    bar.setValue(1236.0);
+    bar.resize(520, bar.sizeHint().height());
+    bar.show();
+    QLabel* middle = footerLabels(bar).at(1);
+    QTRY_COMPARE(middle->text(), QStringLiteral("PK 1236 · LIM 1500"));
+    for (int width = 520; width >= 100; width -= 5) {
+        bar.resize(width, bar.height());
+        QCoreApplication::processEvents();
+        const QString text = middle->text();
+        QVERIFY2(text.isEmpty() || text == QStringLiteral("PK 1236")
+                     || text == QStringLiteral("PK 1236 · LIM 1500"), qPrintable(text));
+        QVERIFY2(text.isEmpty() || middle->width() >= middle->fontMetrics().horizontalAdvance(text),
+                 qPrintable(QStringLiteral("%1 px: %2").arg(width).arg(text)));
+    }
+    QVERIFY(middle->text().isEmpty());
+    bar.resize(520, bar.height());
+    QTRY_COMPARE(middle->text(), QStringLiteral("PK 1236 · LIM 1500"));
 }
 
 void TstAccessoryReadouts::boundReadingIsUnchanged()

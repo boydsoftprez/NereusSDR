@@ -45,6 +45,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - The limit, then the peak, is left out where it does not
+//                 fit whole. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-10-07 - Ported in C++20/Qt6 for NereusSDR by J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-12 - setDetailVisible(): the footer without its peak and
@@ -94,10 +97,19 @@ public:
     void setDetailVisible(bool on);
     bool detailVisible() const { return m_detailVisible; }
 
+protected:
+    void resizeEvent(QResizeEvent* event) override;
+
 private:
+    // NereusSDR: shows the parts of the middle line that fit whole.
+    void fitMiddle();
     QLabel* m_caption{nullptr};
     QLabel* m_middle{nullptr};
     QLabel* m_value{nullptr};
+    QString m_peakPart;       // NereusSDR: "PK 1236", see fitMiddle()
+    QString m_limitPart;      // NereusSDR: "LIM 1500"
+    int     m_peakWidth{0};   // widest peak shown for this reading
+    int     m_fitWidth{-1};   // the footer's laid-out width; -1 before that
     bool    m_detailVisible{true};   // NereusSDR: see setDetailVisible()
     int     m_valueWidth{0};   // groesste bisher gezeigte Breite (2026-09-27)
     int     m_valueSheetSets{0};   // NereusSDR: see setValueColour()
