@@ -20,6 +20,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - After a slice closes, the receive antenna is the first
+//                receiver's again (followFirstReceiverAntenna).
+//                J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-12-27 - A tune, XIT or filter past a band edge, or a band change,
 //                 during a RADE end-of-over tail ends the tail and waits for
 //                 receive; the radio's keyer goes off ahead of a frequency
@@ -20194,6 +20198,8 @@ void RadioModel::removeSliceImpl(int sliceId, bool persist, bool mayCloseLast, b
         closeRemarkSequence();
         applyActiveSlices();
         if (!currentVictim()) { return; }
+        followFirstReceiverAntenna();
+        if (!currentVictim()) { return; }
     } else if (m_activeSlice == slice) {
         // Clear the active flag before reassigning. The deleted slice's flag
         // is moot, but the new active slice needs to be marked.
@@ -28848,6 +28854,44 @@ void RadioModel::crossBandForSlice(SliceModel* slice, Band newBand)
         const SkuUiProfile sku = skuUiProfileFor(m_hardwareProfile.model);
         slice->refreshAntennasFromAlex(m_alexController, newBand, &sku);
     }
+}
+
+// A closed slice may be the one that last took the station to its band. The
+// relays then go back to the first receiver's band, as Thetis always routes
+// RX1's:
+// From Thetis console.cs:31713-31717 [v2.10.3.15] txtVFOAFreq_LostFocus
+//   undoXVTRantennaModify(0);
+//   Alex.getAlex().UpdateAlexAntSelection(RX1Band, _mox, alex_ant_ctrl_enabled, false);
+void RadioModel::followFirstReceiverAntenna()
+{
+    SliceModel* first = nullptr;
+    for (SliceModel* const slice : std::as_const(m_slices)) {
+        if (first == nullptr
+            || (slice->streamIndex() >= 0
+                && (first->streamIndex() < 0 || slice->streamIndex() < first->streamIndex()))) {
+            first = slice;
+        }
+    }
+    if (first == nullptr) {
+        return;
+    }
+    const Band band = bandFromFrequency(first->frequency());
+    const Band before = std::exchange(m_lastBand, band);
+    if (m_keptRxAntennaBand
+        && first->rxAntenna() == receiveAntennaLabel(*m_keptRxAntennaBand)) {
+        // It listens through the antenna kept on the relay: that stays.
+        return;
+    }
+    const bool wasKept = m_keptRxAntennaBand.has_value();
+    m_keptRxAntennaBand.reset();
+    // Keyed, the receive routing goes out when the radio returns to receive
+    // (onMoxHardwareFlipped).
+    if (!m_alexRoutingTx && (wasKept || band != before)) {
+        applyAlexAntennaForBand(band);
+    }
+    // Another slice may have chosen this band's antenna since.
+    const SkuUiProfile sku = skuUiProfileFor(m_hardwareProfile.model);
+    first->setRxAntenna(SliceModel::rxAntennaLabelFor(m_alexController, band, &sku));
 }
 
 void RadioModel::followKeyedTransmitSlice(const SliceModel* slice, Band band)

@@ -224,6 +224,72 @@ private slots:
         QCOMPARE(text(panel, "bandMapWords"), "Connect a radio to see the band around it.");
     }
 
+    // The shaded part is the slice's filter: below the frequency in LSB, on both
+    // sides in AM, and as wide as it is now.
+    void theBandMapShadesTheFilter_data()
+    {
+        QTest::addColumn<QString>("mode");
+        QTest::addColumn<double>("low");
+        QTest::addColumn<double>("high");
+        QTest::newRow("LSB") << "LSB" << -2900.0 << -100.0;
+        QTest::newRow("USB") << "USB" << 100.0 << 2900.0;
+        QTest::newRow("AM") << "AM" << -4000.0 << 4000.0;
+        QTest::newRow("a narrow LSB") << "LSB" << -1500.0 << -300.0;
+    }
+    void theBandMapShadesTheFilter()
+    {
+        QFETCH(QString, mode);
+        QFETCH(double, low);
+        QFETCH(double, high);
+        Desk desk;
+        BandMapPanel panel(desk.live.get(), &desk.contact, desk.go(), {}, nullptr);
+        panel.resize(300, 500);
+        panel.show();
+        auto* const closer = panel.findChild<QPushButton*>("bandMapCloser");
+        while (closer->isEnabled()) { closer->click(); } // 12 kHz to each side.
+        // Another filter first, so that the panel has to follow.
+        RadioNow radio = RadioNow::from(WavelogRadio{{7152000, mode, 'A'}, std::nullopt});
+        radio.lowHz = 7152000 + 200;
+        radio.highHz = 7152000 + 600;
+        desk.contact.setRadio(radio);
+        radio.lowHz = 7152000 + low;
+        radio.highHz = 7152000 + high;
+        desk.contact.setRadio(radio);
+        auto* const scale = panel.findChild<QWidget*>("bandMapScale");
+        const QImage picture = scale->grab().toImage();
+        const double k = picture.devicePixelRatio();
+        const double perHz = scale->height() / 24000.0;
+        const int middle = scale->height() / 2;
+        const int x = int(80 * k); // Between the numbers and the callsigns: both are kept clear.
+        const QColor plain = picture.pixelColor(x, int(2 * k));
+        const auto shaded = [&](double hz) { return picture.pixelColor(x, int((middle + hz * perHz) * k)) != plain; };
+        QVERIFY(shaded(low + 150));
+        QVERIFY(shaded((low + high) / 2 + 60));
+        QVERIFY(shaded(high - 150));
+        QVERIFY(!shaded(low - 250));
+        QVERIFY(!shaded(high + 250));
+    }
+
+    // What the window tells the band map: the edges the main window draws.
+    void theRadioIsReadWithItsFilter()
+    {
+        const auto window = makeWindow();
+        RadioModel* const model = window->radioModel();
+        QTRY_VERIFY(model->activeSlice());
+        SliceModel* const slice = model->activeSlice();
+        ContactInProgress* const contact = model->contactInProgress();
+        slice->setFrequency(7.152e6);
+        for (const DSPMode mode : {DSPMode::LSB, DSPMode::AM, DSPMode::CWU, DSPMode::USB}) {
+            slice->setDspMode(mode);
+            contact->readRadio();
+            QCOMPARE(contact->radio().lowHz, slice->passbandOriginHz() + slice->filterLow());
+            QCOMPARE(contact->radio().highHz, slice->passbandOriginHz() + slice->filterHigh());
+        }
+        slice->setFilter(200, 1800);
+        QTRY_COMPARE(contact->radio().highHz, 7153800.0);
+        QCOMPARE(contact->radio().lowHz, 7152200.0);
+    }
+
     // The tuned frequency is marked, and its line goes through nobody's callsign.
     void theBandMapsLineLeavesTheCallsigns()
     {

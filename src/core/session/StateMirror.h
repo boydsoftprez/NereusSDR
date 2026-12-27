@@ -412,7 +412,9 @@ public:
     ///
     /// What only the Core sets (MirrorPolicy Outbound) on an object other
     /// than `written`, the one written to, still reaches `writer`: it wrote
-    /// no such value, so it is no echo. Nothing does with `written` null.
+    /// no such value, so it is no echo. The rest of what changes there is
+    /// kept for `writer` until its MirrorView::releaseSideEffects(). Neither
+    /// happens with `written` null.
     class WriterScope {
     public:
         WriterScope(StateMirror& mirror, const MirrorView* writer,

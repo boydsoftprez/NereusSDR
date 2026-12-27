@@ -8,6 +8,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - profileFilePath(): a log or data file of the running
+//                profile. J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-12-25 - A typed-in radio remembers the MAC that
 //                 answered (reportedMac). Idea by Joe Torrey (WD5Y). J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -539,6 +542,11 @@ public:
     // and the pre-QApplication UiScalePercent read.
     static QString resolveSettingsPath(const QString& profile);
     static QString resolveConfigDir(const QString& profile);
+
+    // Where the running program keeps a log or data file of its own, for
+    // example "dxcluster.log": in its profile, or without one in Qt's
+    // AppConfigLocation, where these files have always been.
+    static QString profileFilePath(const QString& fileName);
 
     // Profile names are restricted to [A-Za-z0-9_-] and non-empty.
     // Anything else (path traversal, whitespace, separators) falls back

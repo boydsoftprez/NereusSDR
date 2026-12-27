@@ -52,10 +52,12 @@ public:
         RankedSpot spot;
         double y{0}, line{0}; // Where the station is, and where its name is.
     };
-    void put(const QVector<RankedSpot>& spots, qint64 hz, int span)
+    void put(const QVector<RankedSpot>& spots, const RadioNow& radio, int span)
     {
         m_all = spots;
-        m_hz = hz;
+        m_hz = radio.known ? radio.hz : 0;
+        m_lowHz = radio.lowHz;
+        m_highHz = radio.highHz;
         m_span = span;
         place();
     }
@@ -113,7 +115,12 @@ protected:
         QColor band = QColor::fromString(QLatin1String(kCallColour));
         p.fillRect(QRectF(0, here - 0.5, width(), 1), band);
         band.setAlpha(45);
-        p.fillRect(QRectF(0, here, width(), std::max(3.0, height() * 2.9 / (2 * m_span))), band);
+        if (m_highHz > m_lowHz) {
+            // The slice's filter, and never too thin to see.
+            const double middle = yOf((m_lowHz + m_highHz) / 2);
+            const double tall = std::max(3.0, yOf(m_highHz) - yOf(m_lowHz));
+            p.fillRect(QRectF(0, middle - tall / 2, width(), tall), band);
+        }
         p.setClipping(false);
 
         p.setRenderHint(QPainter::Antialiasing);
@@ -296,6 +303,7 @@ private:
     QVector<RankedSpot> m_all;
     QVector<Row> m_rows;
     qint64 m_hz{0};
+    double m_lowHz{0}, m_highHz{0}; // The filter's edges.
     int m_span{kUsualSpan};
     int m_leftOut{0};
     int m_over{-1};
@@ -361,8 +369,7 @@ void BandMapPanel::refresh()
 {
     const int span = std::clamp(AppSettings::instance().value(QLatin1String(kSpanKey), kUsualSpan).toInt(),
                                 kSpans[0], kSpans[std::size(kSpans) - 1]);
-    const RadioNow radio = m_contact->radio();
-    m_scale->put(m_spots->spots(), radio.known ? radio.hz : 0, span);
+    m_scale->put(m_spots->spots(), m_contact->radio(), span);
     m_closer->setEnabled(span > kSpans[0]);
     m_wider->setEnabled(span < kSpans[std::size(kSpans) - 1]);
     sayCount();

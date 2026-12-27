@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - The band map is given the transmit slice's filter.
+//                J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-12-27 - The QRZ panel is told whether the QSO Log is showing. J.J.
 //                Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-27 - The pan's badges keep off Roundtable's details while they are
@@ -15612,7 +15615,15 @@ void MainWindow::populateDefaultMeter()
     m_qrzApplet = new QrzApplet(m_radioModel, nullptr);
     connect(m_qrzApplet, &QrzApplet::setupWanted, this, [this] { openSetupAtPage(QStringLiteral("QRZ")); });
     panel->addApplet(m_qrzApplet);
-    m_radioModel->contactInProgress()->setRadioReader([this] { return RadioNow::from(logbookRadio()); });
+    m_radioModel->contactInProgress()->setRadioReader([this] {
+        RadioNow now = RadioNow::from(logbookRadio());
+        const SliceModel* const tx = now.known ? WavelogSync::logTxSlice(*m_radioModel, m_stationClient) : nullptr;
+        if (tx) {
+            now.lowHz = tx->passbandOriginHz() + tx->filterLow();
+            now.highHz = tx->passbandOriginHz() + tx->filterHigh();
+        }
+        return now;
+    });
     m_qsoLog = new QsoLogApplet(m_radioModel, m_radioModel->contactInProgress());
     panel->addApplet(m_qsoLog);
     m_qsoLog->installEventFilter(this); // Showing or not, the QRZ panel follows.

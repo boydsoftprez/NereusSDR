@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - followFirstReceiverAntenna().
+//                J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-12-27 - A change on the air that passes a band edge ends the key
 //                 first (holdTransmitInsideRange). J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
@@ -7994,6 +7997,9 @@ private:
     /// The keyed transmit slice was tuned to `band`: its transmit antenna
     /// goes on the relays at once. Nothing for any other slice, or unkeyed.
     void followKeyedTransmitSlice(const SliceModel* slice, Band band);
+    /// After a slice closes: the receive antenna is the one the remaining
+    /// first receiver's slice is on.
+    void followFirstReceiverAntenna();
     /// Send the receive routing again if the transmit slice's transmit
     /// antenna is not the one the last receive message carried.
     void refreshReceiveTxAntenna();

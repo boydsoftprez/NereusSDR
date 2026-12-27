@@ -91,6 +91,7 @@ the time of writing nobody had tried them on the equipment they are meant for:
   Transmit, the display after a band change, and what a remote window shows
   when the Core stops a key have not been tried on a radio. Use a dummy load
   the first time.
+- **The receive antenna after closing a slice** has not been tried on a radio.
 - **FX audio plugins.** A plugin has run on a Windows Core and on a Linux Core
   (arm64) with a real radio, on an earlier build. The finished code has not.
   The iPhone and iPad FX controls have not been used with a real Core and
@@ -144,6 +145,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - Wavelog is kept in step both ways after a first look that only counts. QRZ,
   eQSL and LoTW get new contacts and bring back confirmations. Corrections and
   deletions are not sent to QRZ, eQSL or LoTW.
+- The band map shades your slice's own filter, in any mode, and follows it when
+  you change it.
 - Maps, awards, statistics, spots by what you need, spot sending, CQ World Wide
   and ARRL Field Day, and parks and summits. POTA and SOTAwatch spots are
   finished on their own pages.
@@ -271,6 +274,9 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - **Fixed:** with Extended View on, when **B** switched to a narrower band the
   old display width could briefly bypass the Alex filter. Thanks to Sigi
   (DH1KLM).
+- **Fixed:** closing a slice could leave the radio on that slice's receive
+  antenna. The radio now goes back to the antenna shown on the first slice that
+  is left. In a remote window this needs the Core updated.
 
 ### Transmit
 
@@ -635,6 +641,11 @@ the time of writing nobody had tried them on the equipment they are meant for:
 
 ### Remote operation
 
+- **Fixed:** a remote window could show an old value after a change made in
+  that same window. **RF Power** and **Tune Power** kept the last band's
+  values when you tuned to another band. The other slice kept its old transmit
+  antenna. The transmit filter did not follow a change into or out of RADE.
+  The window now shows what the Core uses. This needs the Core updated.
 - **Fixed:** sound in a remote window could drop out for a moment when the
   network delivered it late, even with sound still waiting to play. The window
   now covers the gap before playback runs dry.
@@ -667,6 +678,10 @@ the time of writing nobody had tried them on the equipment they are meant for:
   microphone closed, which can crash it later.
 - **Fixed on Windows:** NereusSDR could crash while closing, after it had run
   long enough to start a second log file.
+- **Fixed:** a second NereusSDR started with **--profile** emptied the first
+  one's DX cluster, POTA, SpotCollector, WSJT-X and FreeDV Reporter log files.
+  Each profile now keeps its own, and its own folder for support bundles.
+  Without a profile nothing moves.
 
 ### Meters and tuners
 

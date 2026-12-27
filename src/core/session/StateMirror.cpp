@@ -6,6 +6,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27  J.J. Boyd / KG4VCF  The rest of what a write changes on
+//                                    another object is kept for the writer
+//                                    (MirrorView::releaseSideEffects).
+//                                    AI-assisted via Anthropic Claude Code.
 //   2026-12-27  J.J. Boyd / KG4VCF  The writer's own view hears what its
 //                                    write changes on another object that
 //                                    only the Core sets. AI-assisted via
@@ -503,7 +507,9 @@ void StateMirror::onWatchedPropertyChanged()
     // every other device's view. Whichever object fired, one check covers
     // both cases, as the single flag did. What only the Core sets on such an
     // object is no echo and does go to the writer (2026-12-27: TUNE ended by
-    // its own tune past the band edge stayed lit in that window).
+    // its own tune past the band edge stayed lit in that window). The rest
+    // of what it changes there is kept aside for the writer until the write
+    // is done (MirrorView::releaseSideEffects).
     const bool applying = m_applying;
     const MirrorView* writer = m_applyingWriter;
     const QObject* written = m_applyingWritten;
@@ -575,13 +581,16 @@ void StateMirror::onWatchedPropertyChanged()
     // sent from a flush, never from here. A view that has not attached
     // yet collects nothing (MirrorView::noteChange), which is what "the
     // coalescer must not change any behaviour when no session is
-    // attached" rests on. The writer's own view hears only what the Core
-    // alone sets on an object it did not write (ruling 5.7, WriterScope).
+    // attached" rests on. Of a change to an object it did not write, the
+    // writer's own view hears at once only what the Core alone sets
+    // (ruling 5.7, WriterScope), and the rest when its write is done.
     QList<MirrorUpdate> forWriter;
+    QList<MirrorUpdate> afterTheWrite;
     if (applying && writer != nullptr && written != nullptr && source != written) {
         const QByteArray className = schema->className();
-        std::copy_if(updates.cbegin(), updates.cend(), std::back_inserter(forWriter),
-                     [&className](const MirrorUpdate& update) {
+        std::partition_copy(updates.cbegin(), updates.cend(), std::back_inserter(forWriter),
+                            std::back_inserter(afterTheWrite),
+                            [&className](const MirrorUpdate& update) {
             return MirrorPolicy::directionFor(className, update.name)
                 == MirrorDirection::Outbound;
         });
@@ -594,8 +603,9 @@ void StateMirror::onWatchedPropertyChanged()
         }
         if (!applying || view.data() != writer) {
             view->noteChange(key, updates);
-        } else if (!forWriter.isEmpty()) {
+        } else {
             view->noteChange(key, forWriter);
+            view->noteSideEffect(key, afterTheWrite);
         }
     }
 
