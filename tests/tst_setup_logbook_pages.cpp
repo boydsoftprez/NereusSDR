@@ -594,11 +594,23 @@ private slots:
         QTRY_VERIFY(readable(eqsl).contains("This service is not ready in this version."));
         QVERIFY(!button(eqsl, "eqslTest")->isEnabled());
         log.answer = {{"ok", true}, {"state", "off"}, {"problem", ""}, {"waiting", 0}, {"signedIn", false}, {"canSignIn", false}};
-        EqslPage noStore(&radio);
-        show(noStore);
-        QTRY_VERIFY(readable(noStore).contains("no safe place to keep a sign-in"));
-        QVERIFY(!readable(noStore).contains("This service is not ready"));
-        QVERIFY(!button(noStore, "eqslTest")->isEnabled());
+        const auto noStore = pages();
+        for (qsizetype i = 0; i < tests.size(); ++i) {
+            QWidget& page = *noStore.at(i);
+            show(page);
+            QTRY_VERIFY2(readable(page).contains("no safe place to keep a sign-in"), qPrintable(tests.at(i)));
+            QVERIFY2(!readable(page).contains("This service is not ready"), qPrintable(tests.at(i)));
+            QVERIFY2(!button(page, tests.at(i))->isEnabled(), qPrintable(tests.at(i)));
+        }
+        QVERIFY(!button(*noStore.at(1), "qrzLogbookTest")->isEnabled());
+        // Nothing to compare before there is a key.
+        QPushButton* const compare = button(*noStore.at(1), "qrzPanel");
+        QVERIFY(!compare->isEnabled());
+        QCOMPARE(compare->toolTip(), "Enter the logbook key first.");
+        log.answer.insert("signedIn", true);
+        QrzPage withKey(&radio);
+        show(withKey);
+        QTRY_VERIFY(button(withKey, "qrzPanel")->isEnabled());
     }
 
     void setsUpWsjtx()
