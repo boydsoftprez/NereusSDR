@@ -13,6 +13,9 @@
 #include <QTcpSocket>
 #include <QUdpSocket>
 
+#include <QScrollBar>
+#include <QTreeWidget>
+
 #include "core/AppSettings.h"
 #include "core/mmio/ExternalVariableEngine.h"
 #include "core/mmio/FormatParser.h"
@@ -20,6 +23,7 @@
 #include "core/mmio/MmioEndpoint.h"
 #include "core/mmio/TcpClientEndpointWorker.h"
 #include "core/mmio/UdpEndpointWorker.h"
+#include "gui/containers/MmioEndpointsDialog.h"
 
 using namespace NereusSDR;
 
@@ -354,6 +358,53 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(arrived(), 5000);
         QCOMPARE(ep->valueForName(QStringLiteral("amp.power.fwd")).toString(),
                  QStringLiteral("120"));
+    }
+
+    // "Values received" follows the values while the window is open, and the
+    // row picked and the place scrolled to stay.
+    void theWindowsValuesFollowTheLiveOnes()
+    {
+        writeLegacyEndpoint();
+        auto& engine = ExternalVariableEngine::instance();
+        engine.init();
+        MmioEndpoint* ep = engine.endpoint(kLegacyGuid);
+        QVERIFY(ep);
+        const auto key = [](const QString& name) {
+            return kLegacyGuid.toString(QUuid::WithoutBraces) + QLatin1Char('.') + name;
+        };
+        QHash<QString, QVariant> values;
+        for (int i = 0; i < 80; ++i) { values.insert(key(QStringLiteral("name%1").arg(i)), 50.5); }
+        ep->mergeBatch(values);
+
+        MmioEndpointsDialog dialog;
+        dialog.show();
+        auto* tree = dialog.findChild<QTreeWidget*>();
+        QVERIFY(tree);
+        QTRY_COMPARE(tree->topLevelItemCount(), 80);
+        const auto row = [tree](const QString& name) {
+            return tree->findItems(name, Qt::MatchExactly).value(0);
+        };
+        QTreeWidgetItem* picked = row(QStringLiteral("name7"));
+        QVERIFY(picked);
+        QCOMPARE(picked->text(1), QStringLiteral("50.5"));
+        tree->setCurrentItem(picked);
+        tree->verticalScrollBar()->setValue(tree->verticalScrollBar()->maximum() / 2);
+        const int place = tree->verticalScrollBar()->value();
+        QVERIFY(place > 0);
+
+        values[key(QStringLiteral("name7"))] = 58.5;
+        ep->mergeBatch(values);
+        QTRY_COMPARE(row(QStringLiteral("name7"))->text(1), QStringLiteral("58.5"));
+        QCOMPARE(tree->currentItem(), picked);
+        QCOMPARE(tree->verticalScrollBar()->value(), place);
+        // A new name adds its row and moves nothing.
+        values.insert(key(QStringLiteral("late")), 1);
+        ep->mergeBatch(values);
+        QTRY_VERIFY(row(QStringLiteral("late")));
+        QCOMPARE(tree->findItems(QStringLiteral("late"), Qt::MatchExactly).size(), 1);
+        QCOMPARE(tree->findItems(QStringLiteral("name7"), Qt::MatchExactly).size(), 1);
+        QCOMPARE(tree->currentItem(), picked);
+        QCOMPARE(tree->verticalScrollBar()->value(), place);
     }
 
     void lookupByFourChar()

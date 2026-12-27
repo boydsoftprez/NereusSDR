@@ -16,6 +16,8 @@
 //                 Terminator and the UDP send target; new data
 //                 sources start on 127.0.0.1:9000 as in Thetis. J.J.
 //                 Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-26 - The received values follow the live ones. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 /*  MeterManager.cs
@@ -69,6 +71,7 @@ class QSpinBox;
 class QPushButton;
 class QLabel;
 class QTreeWidget;
+class QTimer;
 
 namespace NereusSDR {
 

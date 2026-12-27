@@ -26,6 +26,7 @@
 #include <QSpinBox>
 #include <QTimer>
 #include "gui/applets/AudioToolsDialog.h"
+#include "models/SliceModel.h"
 #include "gui/containers/MmioEndpointsDialog.h"
 #include <QSignalSpy>
 
@@ -95,6 +96,24 @@ private slots:
             dialogs.first()->close();
             QTRY_VERIFY(owner.findChildren<MmioEndpointsDialog*>().isEmpty());
         }
+    }
+
+    // The Audio Chain window names the slice by its letter.
+    void audioChainNamesTheSliceByItsLetter()
+    {
+        RadioModel model;
+        SliceModel slice(3);
+        QWidget owner;
+        QMenu menu;
+        AudioToolReceivers receivers;
+        receivers.selected = [&slice] { return &slice; };
+        registerAudioTools(&menu, &model, &owner, receivers);
+        for (QAction* action : menu.actions()) {
+            if (action->text().contains(QStringLiteral("Audio Chain"))) { action->trigger(); }
+        }
+        QStringList titles;
+        for (QLabel* label : owner.findChildren<QLabel*>()) { titles.append(label->text()); }
+        QVERIFY2(titles.contains(QStringLiteral("RX · Slice D")), qPrintable(titles.join(QLatin1Char('|'))));
     }
 
     void variableCountFollowsThetisMeterVariables()

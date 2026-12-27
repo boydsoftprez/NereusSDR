@@ -81,7 +81,7 @@ void inspector(QWidget* parent, RadioModel* model, AudioTools* tools, const Audi
     for (int channel : {id, kAudioChainTx}) {
         if (channel < kAudioChainTx) { continue; }
         const bool tx = channel == kAudioChainTx;
-        auto* group = new QLabel(tx ? Q::tr("TX · after each stage") : Q::tr("RX · Slice %1").arg(channel + 1), dlg);
+        auto* group = new QLabel(tx ? Q::tr("TX · after each stage") : Q::tr("RX · Slice %1").arg(rx->sliceLetter()), dlg);
         layout->addWidget(group);
         auto* form = new QFormLayout();
         layout->addLayout(form);

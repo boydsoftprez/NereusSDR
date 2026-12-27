@@ -14,6 +14,9 @@
 //                 Terminator and the UDP send target; new data
 //                 sources start on 127.0.0.1:9000 as in Thetis. J.J.
 //                 Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-26 - The received values follow the live ones while the window is
+//                 open, and buttons and boxes that cannot be used are gray.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 /*  MeterManager.cs
@@ -60,6 +63,7 @@ mw0lge@grange-lane.co.uk
 
 #include "../../core/mmio/ExternalVariableEngine.h"
 #include "../../core/mmio/MmioEndpoint.h"
+#include "../StyleConstants.h"
 
 #include <QVBoxLayout>
 #include <QHBoxLayout>
@@ -77,10 +81,14 @@ mw0lge@grange-lane.co.uk
 #include <QFrame>
 #include <QClipboard>
 #include <QGuiApplication>
+#include <QTimer>
 
 namespace NereusSDR {
 
 namespace {
+
+// How often the received values are read again while the window is open.
+constexpr int kValuesRefreshMs = 500;
 
 constexpr const char* kDialogStyle =
     "QDialog { background: #0f0f1a; color: #c8d8e8; }"
@@ -122,7 +130,7 @@ MmioEndpointsDialog::MmioEndpointsDialog(QWidget* parent)
     setWindowTitle(QStringLiteral("Meter Data Sources (MMIO)"));
     setMinimumSize(900, 500);
     resize(1000, 560);
-    setStyleSheet(QLatin1String(kDialogStyle));
+    setStyleSheet(QLatin1String(kDialogStyle) + Style::darkPageDisabledRules());
 
     auto* root = new QVBoxLayout(this);
     root->setContentsMargins(8, 8, 8, 8);
@@ -324,6 +332,13 @@ MmioEndpointsDialog::MmioEndpointsDialog(QWidget* parent)
     connect(m_comboTerminator, qOverload<int>(&QComboBox::currentIndexChanged),
             this, &MmioEndpointsDialog::updateFieldStates);
 
+    auto* valuesTimer = new QTimer(this);
+    valuesTimer->setInterval(kValuesRefreshMs);
+    connect(valuesTimer, &QTimer::timeout, this, [this]() {
+        if (isVisible()) { refreshVariablesTree(currentEndpoint()); }
+    });
+    valuesTimer->start();
+
     rebuildEndpointList();
 }
 
@@ -437,14 +452,18 @@ void MmioEndpointsDialog::onCopyId()
 
 void MmioEndpointsDialog::refreshVariablesTree(MmioEndpoint* ep)
 {
-    m_treeVariables->clear();
-    if (!ep) { return; }
-    const QStringList names = ep->variableNames();
+    // The rows stay, so the selection and the scroll place do too.
+    const QStringList names = ep ? ep->variableNames() : QStringList();
+    for (int i = m_treeVariables->topLevelItemCount() - 1; i >= 0; --i) {
+        if (!names.contains(m_treeVariables->topLevelItem(i)->text(0))) {
+            delete m_treeVariables->takeTopLevelItem(i);
+        }
+    }
     for (const QString& name : names) {
-        const QVariant v = ep->valueForName(name);
-        auto* item = new QTreeWidgetItem(m_treeVariables);
-        item->setText(0, name);
-        item->setText(1, v.toString());
+        const QList<QTreeWidgetItem*> rows = m_treeVariables->findItems(name, Qt::MatchExactly | Qt::MatchCaseSensitive);
+        QTreeWidgetItem* item = rows.isEmpty() ? new QTreeWidgetItem(m_treeVariables, {name}) : rows.first();
+        const QString value = ep->valueForName(name).toString();
+        if (item->text(1) != value) { item->setText(1, value); }
     }
 }
 
