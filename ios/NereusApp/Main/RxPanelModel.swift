@@ -51,8 +51,8 @@ final class RxPanelModel: ObservableObject {
         let text: String
         let lowHz: Int64
         let highHz: Int64
-        /// The slice's filter is this preset's, within 50 Hz at each edge
-        /// (the desktop RX applet's match).
+        /// The slice's filter is on this preset, and on no other
+        /// (``RxPanelModel/closestPreset(_:low:high:)``).
         let lit: Bool
 
         var id: Int { slot }
@@ -195,8 +195,33 @@ final class RxPanelModel: ObservableObject {
     static let filterEdgeOrderText = "The low edge must be at least 10 Hz below the high edge."
     /// The mirrored object that says which models the Core can run.
     static let dspAssetsKey = "dspAssets"
-    /// Two edges this close are the same preset (the desktop RX applet's rule).
+    /// A filter is on a preset only when both edges are this close (the
+    /// desktop RX applet's rule).
     static let presetToleranceHz: Int64 = 50
+
+    /// The place in `presets` of the one the filter `low` to `high` is on:
+    /// the closest of those within ``presetToleranceHz``, the narrower of two
+    /// as close, or nil when none is. CW's narrow presets are closer together
+    /// than that, so several can be within it.
+    static func closestPreset(_ presets: [StationCatalog.FilterPreset], low: Int64?, high: Int64?) -> Int? {
+        guard let low, let high else {
+            return nil
+        }
+        var closest: (place: Int, off: Int64, width: Int64)?
+        for (place, preset) in presets.enumerated() {
+            let presetLow = Int64(preset.lowHz.rounded()), presetHigh = Int64(preset.highHz.rounded())
+            let lowOff = abs(low - presetLow), highOff = abs(high - presetHigh)
+            guard lowOff <= presetToleranceHz, highOff <= presetToleranceHz else {
+                continue
+            }
+            let off = lowOff + highOff, width = presetHigh - presetLow
+            if let best = closest, (best.off, best.width) <= (off, width) {
+                continue
+            }
+            closest = (place, off, width)
+        }
+        return closest?.place
+    }
 
     // What the panel shows.
     @Published private(set) var sliceLetter: String?
@@ -622,13 +647,10 @@ final class RxPanelModel: ObservableObject {
         set(\.filterLowHz, low)
         set(\.filterHighHz, high)
         let presets = catalog?.offeredFilterPresets(forMode: mode) ?? []
-        set(\.presets, presets.map { preset in
-            let presetLow = Int64(preset.lowHz.rounded())
-            let presetHigh = Int64(preset.highHz.rounded())
-            let lit = low.map { abs($0 - presetLow) <= Self.presetToleranceHz } == true
-                && high.map { abs($0 - presetHigh) <= Self.presetToleranceHz } == true
-            return Preset(slot: preset.slot, name: preset.label, text: BandSlice.widthText(hz: preset.highHz - preset.lowHz),
-                          lowHz: presetLow, highHz: presetHigh, lit: lit)
+        let on = Self.closestPreset(presets, low: low, high: high)
+        set(\.presets, presets.enumerated().map { place, preset in
+            Preset(slot: preset.slot, name: preset.label, text: BandSlice.widthText(hz: preset.highHz - preset.lowHz),
+                   lowHz: Int64(preset.lowHz.rounded()), highHz: Int64(preset.highHz.rounded()), lit: place == on)
         })
 
         var noise: [Noise] = []
