@@ -243,12 +243,26 @@ struct DrivingPtt: View {
     @ObservedObject var transmit: TransmitModel
     /// The session is up: PTT can be used.
     let linkUp: Bool
+    /// Whether the Driving tab is the one showing (`tabShown`).
+    @Environment(\.bandOnScreen) private var onScreen
 
     static let identifier = "drivingPtt"
 
     var body: some View {
+        // The page stays alive behind the other tabs, and there this bar would
+        // lie over the band's PTT: its accessibility button stays in the tree
+        // though the tab is hidden, and takes the place of the one on screen.
+        // So the bar exists only while its tab shows; its room stays.
+        if onScreen {
+            bar
+        } else {
+            Color.clear.accessibilityHidden(true)
+        }
+    }
+
+    private var bar: some View {
         let look = PttButton.look(transmit.ptt)
-        TimelineView(.periodic(from: .now, by: 1)) { _ in
+        return TimelineView(.periodic(from: .now, by: 1)) { _ in
             let words = PttButton.words(transmit.ptt, clock: PttButton.clock(seconds: seconds))
             VStack(spacing: 2) {
                 Text(words.label)

@@ -20,6 +20,9 @@ final class DrivingUITests: XCTestCase {
         app.launchFresh()
         let tab = app.otherElements["Sections"].buttons["Driving"]
         XCTAssertTrue(tab.waitForExistence(timeout: 30))
+        // Behind the Panadapter this tab's PTT would lie over the band's.
+        XCTAssertTrue(app.buttons["ptt"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["drivingPtt"].exists, "the hidden tab's PTT lies over the band's")
         tab.tap()
 
         // AGC-T, from the fixture's -80.
@@ -56,6 +59,12 @@ final class DrivingUITests: XCTestCase {
         XCTAssertTrue(app.buttons["txPill"].exists, "the TX pill does not show")
         ptt.tap()
         XCTAssertTrue(waitUntil { !ptt.isSelected }, "a second tap did not unkey")
+
+        // Back on the Panadapter the bar goes again.
+        app.otherElements["Sections"].buttons["Panadapter"].tap()
+        XCTAssertTrue(waitUntil { !app.buttons["drivingPtt"].exists }, "PTT stayed after its tab was left")
+        tab.tap()
+        XCTAssertTrue(ptt.waitForExistence(timeout: 10), "PTT did not come back with its tab")
 
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "driving"
