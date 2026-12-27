@@ -129,6 +129,11 @@ public struct ServiceStatus: Codable, Equatable, Sendable {
         public var name: String
     }
 
+    /// Only that it is there is read.
+    public struct Check: Codable, Equatable, Sendable {
+        public init() {}
+    }
+
     public var state: String?
     public var problem: String?
     public var waiting: Int?
@@ -143,6 +148,9 @@ public struct ServiceStatus: Codable, Equatable, Sendable {
     public var station: LogValue?
     public var stations: [Station]?
     public var note: String?
+    /// How the last look at Wavelog went. Only a key that can also change and
+    /// delete contacts there has one: an older kind only adds them.
+    public var check: Check?
     /// How many parks or summits the Core has, for those services.
     public var count: Int?
 
@@ -296,11 +304,11 @@ public final class LogbookClient {
     ///   - folder: where the copies are kept, one file for each Core.
     ///   - countries: the country file the app bundles.
     ///   - timeout: how long the Core has to answer.
-    ///   - longTimeout: how long it has when it asks Wavelog first: reading
-    ///     and comparing a log of 100,000 contacts took it 102 seconds.
+    ///   - longTimeout: how long it has for an answer to a question, as on the
+    ///     desktop: it may first go through all of a large log and Wavelog's.
     public init(mirror: MirrorStore, commands: CommandClient, folder: URL, countries: CallsignCountry = .bundled,
                 clock: any LinkClock = SystemLinkClock(), timeout: Duration = .seconds(60),
-                longTimeout: Duration = .seconds(600)) {
+                longTimeout: Duration = .seconds(900)) {
         self.mirror = mirror
         self.commands = commands
         self.folder = folder
@@ -501,9 +509,9 @@ public final class LogbookClient {
     private static let noAnswer = "The Core did not answer."
     public static let noSpotsReason = "This Core does not offer sending spots."
     public static let mayHaveGone = "The spot may have been sent."
-    /// The Core asks Wavelog about an answer, and no word came of it. That is not a failure.
+    /// The Core may be at work on an answer, and no word came of it. That is not a failure.
     public static let mayBeWorking = [mayBeWorkingText, lostWhileWorkingText]
-    static let mayBeWorkingText = "The Core has not finished and may still be working on it. The question goes away when it is done."
+    static let mayBeWorkingText = "The Core has not answered so far. It may still be working on it."
     static let lostWhileWorkingText =
         "The connection to the Core was lost. The Core may still be working on it. The question goes away when it is done."
 
@@ -539,11 +547,6 @@ public final class LogbookClient {
         let answering = Answering(question: question.id.wireText, choice: answer.rawValue,
                                   fields: isMerge ? picks.mapValues(\.rawValue) : nil,
                                   state: isMerge && !state.isEmpty ? state : nil)
-        guard answer.asksWavelog else {
-            try Self.accept(try await ask(answering))
-            sync()
-            return
-        }
         try requireCore()
         let text: String
         do {
@@ -597,6 +600,21 @@ public final class LogbookClient {
             return LogPlacesPage.Place(reference: row[0].text, name: row[1].text, latitude: latitude, longitude: longitude)
         }
         return LogPlacesPage(places: places, next: answer.next ?? "")
+    }
+
+    /// Whether contacts deleted here are deleted from Wavelog too, as far as
+    /// the Core's own word on its services says: Wavelog is on.
+    public var hasWavelog: Bool {
+        status?.services?.contains { $0.id == "wavelog" && $0.state != "off" } == true
+    }
+
+    /// The same asked of the Core, which knows whether Wavelog's key can
+    /// delete; nil without an answer.
+    public func deletesInWavelog() async -> Bool? {
+        guard let now = try? await service(ServiceRequest(service: "wavelog", action: .state)) else {
+            return nil
+        }
+        return now.enabled == true && now.check != nil
     }
 
     /// Asks one of the Core's services something, or changes how it is set up.

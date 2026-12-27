@@ -803,7 +803,8 @@ public final class FakeCoreLog: @unchecked Sendable {
         switch what {
         case "state":
             return ["ok": true, "service": service, "state": "ok", "problem": "", "waiting": 0, "refused": [], "lastOk": "",
-                    "nextTry": "", "signedIn": true, "canSignIn": true, "enabled": true, "station": 3]
+                    "nextTry": "", "signedIn": true, "canSignIn": true, "enabled": true, "station": 3,
+                    "check": ["state": "done", "at": ""]]
         case "test":
             return ["ok": true, "stations": [["id": 3, "name": "Invented shack"]]]
         case "signIn", "set", "retry", "signOut":
