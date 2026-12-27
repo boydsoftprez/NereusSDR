@@ -8,6 +8,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - The flags are placed again when transmit takes or gives back
+//                 the view, and a local pan no longer shows the last receive
+//                 trace in the transmit view. J.J. Boyd (KG4VCF), AI-assisted
+//                 via Anthropic Claude Code.
 //   2026-12-25 - Waterfall ticks waiting for a held window stop at about 2 s
 //                 of rows. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code.
@@ -7972,6 +7976,7 @@ std::optional<SpectrumWidget::LocalReductionJob> SpectrumWidget::prepareLocalRed
     job.computedAfterInputPurge = computedAfterInputPurge;
     job.imdSourceEligible = receiverId >= 0 && !showsTransmitView();
     job.epoch = m_localReductionEpoch;
+    job.transmitAxis = m_txSpanLoaded;
     return job;
 }
 
@@ -7982,6 +7987,10 @@ void SpectrumWidget::finishLocalReduction(const LocalReductionJob& job,
     // A pan that became remote while this frame was reduced draws only the
     // Core's rows.
     if (m_remoteSpectrum) { return; }
+    // A receive frame still being reduced when the transmit view took the
+    // pan was built for the receive axis. Nothing else would replace it
+    // while nothing is being sent.
+    if (m_txSpanLoaded && !job.transmitAxis) { return; }
 
     m_renderedPixels = std::move(frame.renderedPixels);
     m_noiseFloorMeasurement = std::move(frame.noiseFloorMeasurement);
@@ -13794,7 +13803,7 @@ void SpectrumWidget::setMoxOverlay(bool isTx)
     m_activePeakHold.setTxActive(isTx);
     // Parity Task 31: keyed with DUP on the axis stays the receiver's, and
     // so does its trace.
-    if (m_remoteSpectrum && axisMoved) {
+    if (axisMoved && (m_remoteSpectrum || m_txSpanLoaded)) {
         // Either edge on a remote pan: the last trace built belongs to the
         // other axis (the receive trace at the rise, the transmit display at
         // the fall). Retire it, and the vertices built from it, so nothing
@@ -13803,8 +13812,10 @@ void SpectrumWidget::setMoxOverlay(bool isTx)
         // a Core that sends no transmit display, whose pan stays blank with
         // its status line), its receive context and keyframe at the fall,
         // each a round trip away. The rise's move to the carrier cleared
-        // the pixels only when the view actually moved. A local pan's
-        // frames follow at once.
+        // the pixels only when the view actually moved.
+        // A local pan does the same at the rise: with nothing being sent
+        // (CW with the key up) the transmit analyzer has no frame to replace
+        // the receive trace. At its fall the receive frames follow at once.
         m_renderedPixels.clear();
         m_undentedPixels.clear();
         m_visibleBinCount = 0;
@@ -13834,6 +13845,11 @@ void SpectrumWidget::setMoxOverlay(bool isTx)
                        << "showImd=" << m_showIMDMeasurements
                        << "duplex=" << m_displayDuplex
                        << " (after setMoxOverlay)";
+    if (axisMoved) {
+        // The flags stand where the other axis put them. The GPU path draws
+        // the marker from the new axis but does not place the flags.
+        updateVfoPositions();
+    }
     if (effectiveGuard) { announceEffectiveWaterfallLevels(); }
 }
 
@@ -13956,7 +13972,8 @@ void SpectrumWidget::setDisplayDuplex(bool on)
         } else if (!on && !m_txSpanLoaded) {
             loadTransmitSpan();
         }
-        if (m_remoteSpectrum && spanWasLoaded != m_txSpanLoaded) {
+        const bool axisMoved = spanWasLoaded != m_txSpanLoaded;
+        if (axisMoved && (m_remoteSpectrum || m_txSpanLoaded)) {
             // As at the rise and the fall: the last trace belongs to the
             // other axis.
             m_renderedPixels.clear();
@@ -13964,6 +13981,7 @@ void SpectrumWidget::setDisplayDuplex(bool on)
             m_visibleBinCount = 0;
             m_hasNewSpectrum = true;
         }
+        if (axisMoved) { updateVfoPositions(); }
     }
     markOverlayDirty();
     update();

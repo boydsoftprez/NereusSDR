@@ -1009,6 +1009,35 @@ private slots:
         QCOMPARE(feed->viewerCount(), 0);
     }
 
+    // With nothing being sent (CW with the key up) no transmit frame comes to
+    // replace the receive trace, so the key itself takes it off, and a receive
+    // frame still being reduced does not bring it back.
+    void localRiseWithNothingSentDrawsNoReceiveTrace()
+    {
+        LocalWindow window;
+        SpectrumWidget* two = window.pan(QStringLiteral("two"));
+        const QVector<float> bins(4096, 1.0e-9f);
+        two->updateSpectrumLinear(0, bins, 1.0, 0.0);
+        two->m_visibleBinCount = 100;  // the GPU path's receive trace
+        QVERIFY(!two->m_renderedPixels.isEmpty());
+        QVERIFY(two->drawsSpectrumTrace());
+
+        two->submitSpectrumLinear(0, bins, 1.0, 0.0);
+        QVERIFY(two->m_localReductionInFlight);
+        window.controller->setKeyed(true, window.txSliceId);
+        QVERIFY(two->m_renderedPixels.isEmpty());
+        QVERIFY(!two->drawsSpectrumTrace());
+        QTRY_VERIFY(!two->m_localReductionInFlight);
+        QVERIFY(two->m_renderedPixels.isEmpty());
+
+        // The transmit signal draws, and receive draws again after the key.
+        two->updateSpectrumFromTxPixels(0, QVector<float>(1024, -40.0f));
+        QVERIFY(two->drawsSpectrumTrace());
+        window.controller->setKeyed(false, -1);
+        two->updateSpectrumLinear(0, bins, 1.0, 0.0);
+        QVERIFY(two->drawsSpectrumTrace());
+    }
+
     // The rise follows MoxController with the TX-bound slice, and the feed
     // (keyed on the same edge) gets the pan's view.
     void localKeyFollowsMoxController()

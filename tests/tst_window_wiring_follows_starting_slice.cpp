@@ -220,6 +220,34 @@ private slots:
         a->setDspMode(DSPMode::USB);
         QVERIFY(!radeOffered(window));
     }
+
+    // The flag stands on the side away from the passband, and changes sides
+    // with the sideband, without waiting for something else to move it.
+    void theFlagChangesSidesWithTheSideband()
+    {
+        MainWindow window({}, nullptr, MainWindow::ConnectionStartup::Deferred);
+        window.resize(1280, 800);
+        window.show();
+        RadioModel* radio = window.radioModel();
+        radio->setBoardForTest(HPSDRHW::HermesLite);
+        radio->setLastRadioInfoForTest(benchRadio());
+        QCOMPARE(radio->addStartingSlices(kMac), 0);
+        radio->setActiveSlice(0);
+        radio->setConnectionStateForTest(ConnectionState::Connected);
+        SpectrumWidget* spectrum = window.findChild<PanadapterStack*>()->spectrum(QStringLiteral("pan-0"));
+        QVERIFY(spectrum);
+        QTRY_VERIFY(spectrum->vfoWidget(0));
+        VfoWidget* flag = spectrum->vfoWidget(0);
+        SliceModel* slice = radio->sliceById(0);
+        slice->setDspMode(DSPMode::LSB);
+        spectrum->updateVfoPositions();
+        const int lsbX = flag->x();
+        slice->setDspMode(DSPMode::USB);
+        const int usbX = flag->x();
+        spectrum->updateVfoPositions();
+        QCOMPARE(usbX, flag->x());
+        QVERIFY(usbX < lsbX);
+    }
 };
 
 QTEST_MAIN(TestWindowWiringFollowsStartingSlice)

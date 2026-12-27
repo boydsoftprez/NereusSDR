@@ -4421,6 +4421,8 @@ private:
         quint64 epoch{0};
         // m_localFramesSubmitted after this frame was counted.
         quint64 sequence{0};
+        // The transmit span was loaded when the frame arrived.
+        bool transmitAxis{false};
     };
     // Frames that arrived while another was being reduced, in order. All of
     // them go to the thread in the next job (reduceNextQueuedFrame).

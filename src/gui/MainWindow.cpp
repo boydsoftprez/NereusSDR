@@ -11,6 +11,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - The flag takes its new side at once when the sideband
+//                 changes, and the container filter buttons light the closest
+//                 preset. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-12-26 - A click made while the window was held up does not key
 //                 (TransmitButtonGuard). J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
@@ -7578,6 +7582,9 @@ VfoWidget* MainWindow::createSliceFlag(SliceModel* slice, SpectrumWidget* sw)
             // Re-push the passband: the sideband, and therefore the sign of
             // the offsets, changes with the mode.
             host->setFilterOffset(slice->filterLow(), slice->filterHigh());
+            // The flag stands on the other side of its line on the other
+            // sideband. Nothing else places it on a mode change.
+            host->refreshSliceFlags();
         }
     };
     hostHooks.filterChanged = [this, slice](int low, int high) {
