@@ -280,6 +280,11 @@ compare them with a power you know. See
   RX1.
 - A Hermes Lite 2 with the **N2ADR** filter off now keeps the output pins you
   set yourself.
+- Closing a slice could leave the radio on that slice's receive antenna. It
+  now goes back to the antenna shown on the first slice that is left.
+- A remote window could show an old value after a change made in that same
+  window, such as **RF Power** and **Tune Power** after you tuned to another
+  band. It now shows what the Core uses. This needs the Core updated.
 
 ## Containers
 
@@ -342,6 +347,7 @@ test.
   that does not answer.
 - **The transmit fixes** above, and what a remote window shows when the Core
   stops a key, have not been tried on a radio.
+- **The receive antenna after closing a slice** has not been tried on a radio.
 - **FX audio plugins.** A plugin has run on a Windows Core and on a Linux Core
   (arm64) with a real radio, on an earlier build. The finished code has not.
   The iPhone and iPad FX controls have not been used with a real Core and

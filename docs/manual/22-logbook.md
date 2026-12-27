@@ -424,6 +424,9 @@ is locked or the radio is transmitting. **Next needed** tunes to the best spot
 on your band. **Add alert** tells you when a callsign, prefix, country or need
 is spotted. Alerts are kept on each computer.
 
+The **Band map** in the logbook window shades your slice's own filter, in any
+mode, and follows it when you change it.
+
 **Color spots by DXCC history** in Spot Hub now starts on once your log has
 contacts. A choice you saved is kept.
 
