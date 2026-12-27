@@ -163,18 +163,14 @@ struct DrivingLevelRow<Leading: View, Trailing: View>: View {
         .onChange(of: notConfirmed) { draft.modelChanged(notConfirmed: notConfirmed) }
         .onChange(of: greyed) {
             if greyed {
+                pacer.retire()
                 draft.disable()
             }
         }
         // Taken away by the system: a lift has already ended its drag.
         .onChange(of: held) { _, now in
-            guard !now else {
-                return
-            }
-            way = DrivingDrag()
-            if draft.editing {
-                pacer.release()
-                draft.release(model: value)
+            if !now {
+                finger(width: 0).cancel(model: value)
             }
         }
     }

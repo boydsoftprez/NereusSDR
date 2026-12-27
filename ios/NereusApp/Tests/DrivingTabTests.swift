@@ -73,6 +73,7 @@ struct DrivingTabTests {
 
         func move(_ x: CGFloat, _ y: CGFloat = 0) { finger.move(by: CGSize(width: x, height: y), model: 80) }
         func lift(_ x: CGFloat, _ y: CGFloat = 0) { finger.lift(at: CGSize(width: x, height: y), model: 80) }
+        func cancel() { finger.cancel(model: 80) }
     }
 
     @Test("a drag ends where the finger lifts: past its last move, and with no move at all")
@@ -88,6 +89,24 @@ struct DrivingTabTests {
         await rig.clock.advance(by: 200)
         #expect(rig.sent == [70, 20, 30], "a value went after the last one")
         #expect(rig.draft.value == nil && !rig.draft.editing)
+    }
+
+    @Test("a touch the phone takes away sends nothing more, and the level is the Core's again")
+    func takenAwaySendsNothingMore() async {
+        let rig = FingerRig()
+        rig.move(-20)
+        rig.move(-60)
+        rig.cancel()
+        #expect(rig.draft.value == nil && !rig.draft.editing)
+        await rig.clock.advance(by: 200)
+        #expect(rig.sent == [70])
+        // The next drag begins from the Core's value, whichever way the last went.
+        rig.move(2, 20)
+        rig.cancel()
+        rig.lift(-40)
+        #expect(rig.sent == [70, 60])
+        rig.cancel()
+        #expect(rig.sent == [70, 60], "the end of a drag after its lift sent a value")
     }
 
     @Test("a drag up or down scrolls the page and sends nothing, however it goes on; the next one starts afresh")

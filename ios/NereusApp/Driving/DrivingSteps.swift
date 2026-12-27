@@ -111,6 +111,16 @@ struct DrivingFinger {
         way.wrappedValue = DrivingDrag()
     }
 
+    /// The touch was taken away (a scroll, a call, another app): nothing
+    /// more goes, and the level shows the Core's value. After a lift this
+    /// changes nothing.
+    func cancel(model: Double?) {
+        way.wrappedValue = DrivingDrag()
+        if slider.draft.wrappedValue.editing {
+            slider.cancel(model: model)
+        }
+    }
+
     /// The drag's value; nil when it changes nothing.
     private func value(_ translation: CGSize, model: Double?) -> Double? {
         guard let range, let model,
