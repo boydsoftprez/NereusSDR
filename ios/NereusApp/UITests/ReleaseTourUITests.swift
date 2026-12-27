@@ -141,7 +141,7 @@ final class ReleaseTourUITests: XCTestCase {
 
     @MainActor
     func testPulsedTuneAndAmp() throws {
-        let app = launch("current", keyed: true)
+        let app = launch("current", keyed: true, arguments: ["-NereusCalmDrawing"])
 
         setup(app, "Transmit", "Power")
         let option = app.switches["pulsedTune.on"]
@@ -605,13 +605,17 @@ final class ReleaseTourUITests: XCTestCase {
                 drag(from: middle, to: min(low, middle + toward(down: false, high - frame.minY)))
             } else if up, frame.minY > high + 40 {
                 drag(from: low, to: max(high, low - toward(down: true, frame.minY - high)))
-            } else {
+            } else if standStill(element) {
                 return
+            } else {
+                // It glided on: look again where it stopped.
+                continue
             }
             // The page's end: it is as near as it comes. A busy simulator can
             // also miss a drag, so an element out of sight gets two more.
             if abs(element.frame.minY - frame.minY) < 4 {
                 if element.isHittable {
+                    standStill(element)
                     return
                 }
                 stuck += 1
@@ -624,6 +628,23 @@ final class ReleaseTourUITests: XCTestCase {
         }
         XCTFail("could not bring \(name) into view")
         shoot("could-not-show-" + name.replacingOccurrences(of: " ", with: "-"))
+    }
+
+    /// Waits for the page to stop: a touch on one still gliding only stops
+    /// it, and is no tap. True when it had stopped already.
+    @MainActor
+    @discardableResult
+    private func standStill(_ element: XCUIElement) -> Bool {
+        var last = element.frame
+        for look in 0..<20 {
+            wait(0.3)
+            let now = element.frame
+            if now == last {
+                return look == 0
+            }
+            last = now
+        }
+        return false
     }
 
     @MainActor
