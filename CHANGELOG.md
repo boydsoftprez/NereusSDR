@@ -386,6 +386,10 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - **Keep this width** in the menu of a panel docked at the top or bottom holds
   the panel at the width it has now. When the window changes size, the other
   panels there take up the change. The choice is kept when you restart.
+- **Make the Roundtable inspector taller.** Drag its bottom or top edge to
+  show more stations. The corner grip still resizes everything together.
+  Double-click an edge to fit the stations again. Each workspace remembers
+  its height. Thanks to Brian Sutton (W4KZO).
 - **Turn the wheel over a digit** of the frequency on a slice flag to tune by
   that digit. The digit under the pointer lights up. Elsewhere on the flag
   the wheel still tunes by the step. Turn it on with **Wheel over a digit

@@ -11388,6 +11388,10 @@
                 "scope": "operatorLocal"
             },
             {
+                "key": "Roundtable/InspectorHeight",
+                "scope": "operatorLocal"
+            },
+            {
                 "key": "Roundtable/ChatWindowGeometry",
                 "scope": "operatorLocal"
             },
@@ -11416,6 +11420,7 @@
             "RemoteVax/",
             "RemoteRigctld/",
             "Roundtable/InspectorScale/",
+            "Roundtable/InspectorHeight/",
             "SpotCollector",
             "Wsjtx"
         ],
