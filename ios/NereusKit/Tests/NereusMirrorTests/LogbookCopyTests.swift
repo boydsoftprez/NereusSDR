@@ -878,8 +878,26 @@ func putInStep(_ copy: LogbookCopy, _ core: FakeCoreLog, _ device: FakeCoreLog.D
 
     // MARK: The file
 
-    @Test("The file and the two beside it can be read once the phone was unlocked")
-    func protection() async throws {
+    /// Whether the system says how a file is protected, shown by a plain file
+    /// marked as the app marks its own. Only a simulator may say nothing:
+    /// anywhere else the app's files are read back, whatever this one says.
+    private static var saysHowFilesAreProtected: Bool {
+        get throws {
+            #if targetEnvironment(simulator)
+            let plain = FileManager.default.temporaryDirectory.appendingPathComponent("plain-\(UUID().uuidString)")
+            try Data("plain".utf8).write(to: plain)
+            defer { try? FileManager.default.removeItem(at: plain) }
+            try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+                                                  ofItemAtPath: plain.path)
+            return try FileManager.default.attributesOfItem(atPath: plain.path)[.protectionKey] != nil
+            #else
+            return true
+            #endif
+        }
+    }
+
+    @Test("The app asks that the file and the two beside it can be read once the phone was unlocked")
+    func protectionAsked() async throws {
         let marks = Marks()
         let copy = try LogbookFile.$marked.withValue({ marks.add($0, $1) }) { try folder.open() }
         _ = try await copy.apply(Invented.add(uid))
@@ -887,16 +905,21 @@ func putInStep(_ copy: LogbookCopy, _ core: FakeCoreLog, _ device: FakeCoreLog.D
         #expect(files.count == 3)
         for file in files {
             #expect(FileManager.default.fileExists(atPath: file.path), "\(file.lastPathComponent)")
-            // What the app asks for, everywhere, and nothing else.
             #expect(marks.of(file) == [.completeUntilFirstUserAuthentication], "\(file.lastPathComponent)")
+        }
+    }
+
+    @Test("The file and the two beside it can be read once the phone was unlocked",
+          .enabled("This simulator does not say how any file is protected, also a plain one marked the same way.") {
+              try saysHowFilesAreProtected
+          })
+    func protection() async throws {
+        let copy = try folder.open()
+        _ = try await copy.apply(Invented.add(uid))
+        for file in LogbookFile.files(of: folder.url.appendingPathComponent("copy.sqlite")) {
+            #expect(FileManager.default.fileExists(atPath: file.path), "\(file.lastPathComponent)")
             let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
-            let protection = attributes[.protectionKey] as? FileProtectionType
-            #if targetEnvironment(simulator)
-            // The simulator reports none for any file, also a plain one marked the same way.
-            #expect(protection == nil || protection == .completeUntilFirstUserAuthentication, "\(file.lastPathComponent)")
-            #else
-            #expect(protection == .completeUntilFirstUserAuthentication, "\(file.lastPathComponent)")
-            #endif
+            #expect(attributes[.protectionKey] as? FileProtectionType == .completeUntilFirstUserAuthentication, "\(file.lastPathComponent)")
         }
     }
 
