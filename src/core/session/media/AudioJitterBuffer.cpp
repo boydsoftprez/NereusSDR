@@ -1,6 +1,9 @@
 // no-port-check: NereusSDR-original. Network queue policy; no DSP algorithm.
 //
 // Modification history (NereusSDR):
+//   2026-12-22: Cover consecutive arrival gaps and single-interval
+//               rewinds in native playback. J.J. Boyd (KG4VCF),
+//               AI-assisted via OpenAI Codex.
 //   2026-12-21: Keep tracking a stall while WDSP drains its backlog.
 //               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-14: Mark the packet that rewound the queue for playback.
@@ -283,10 +286,10 @@ std::optional<AudioJitterBuffer::Playout> AudioJitterBuffer::concealExpectedNow(
     // empty queue keeps its deadline and the matcher's own accounting (a
     // device outrunning the stream is still a clock-buffer fault). A true
     // outage is still ended by the no-packet rule.
-    // JJ 2026-10-16: once arrivals have stopped for longer than the deepest
-    // hold, an empty queue is concealed on demand at any hold; the loss
-    // deadline follows each late worker wake and would fall behind the
-    // device over a stall of a second or more.
+    // The consumer can signal stopped arrivals even at the base hold.
+    // The receiver's own matcher waits through the deepest hold (JJ
+    // 2026-10-16). The native matcher can run dry after an early release
+    // and signals a stall when the next arrival is overdue.
     const auto first = m_packets.begin();
     if (first != m_packets.end()
             ? first->first == m_nextIndex

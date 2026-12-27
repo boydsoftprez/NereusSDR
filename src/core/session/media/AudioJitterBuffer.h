@@ -2,6 +2,9 @@
 // no-port-check: NereusSDR-original. Bounded ordering for validated audio RTP.
 //
 // Modification history (NereusSDR):
+//   2026-12-22: Cover consecutive arrival gaps and single-interval
+//               rewinds in native playback. J.J. Boyd (KG4VCF),
+//               AI-assisted via OpenAI Codex.
 //   2026-12-14: Distinguish a lone rewind from a single in-order packet.
 //               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-10: hasReady(), so a consumer can check its room before it
@@ -177,12 +180,12 @@ public:
     /// R-R3-21 (re-review): also with the queue empty while the hold is
     /// deepened (playback then runs on demand) once something has been
     /// released, so a gap in arrivals is concealed before the matcher
-    /// underflows. At the base hold, and before the first release, an
-    /// empty queue is never concealed here, unless arrivalsStopped: the
-    /// consumer has seen no packet for longer than the deepest hold, so no
-    /// packet can arrive in time and an underflow would only turn a short
-    /// stall into a fresh context (JJ 2026-10-16; the consumer's no-packet
-    /// bound still ends a true outage).
+    /// underflows. Before the first release an empty queue always waits.
+    /// At the base hold a running consumer must explicitly report that
+    /// arrivals stopped. Native playback waits until the next packet
+    /// is overdue and a dry callback is imminent. The receiver's
+    /// own matcher keeps its deeper outage threshold (JJ 2026-10-16).
+    /// Neither changes the no-packet bound for a true outage.
     std::optional<Playout> concealExpectedNow(qint64 nowNs, bool arrivalsStopped = false);
     /// R-R3-21: eases the hold and sheds a standing excess, as takeReady()
     /// does first; for a consumer that may not reach takeReady() on a wake
