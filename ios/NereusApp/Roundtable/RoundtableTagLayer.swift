@@ -2412,7 +2412,7 @@ private struct RoundtableKeyedDot: View {
         Circle().fill(colour)
             .frame(width: 7, height: 7)
             .opacity(pulses && faded ? 0.45 : 1)
-            .onChange(of: pulses && !reduceMotion, initial: true) { _, now in
+            .onChange(of: pulses && !reduceMotion && !UITestCalm.on, initial: true) { _, now in
                 if now {
                     withAnimation(.easeInOut(duration: 0.55).repeatForever(autoreverses: true)) { faded = true }
                 } else {

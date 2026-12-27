@@ -4,8 +4,9 @@
 import Foundation
 
 /// With this launch argument a debug build draws the time strip beside the
-/// waterfall once a second and keeps the link's dot from pulsing. Nothing
-/// a test checks changes. On GitHub's Mac the iPad's longest picture test
+/// waterfall once a second and keeps the link's dot and a Roundtable talker's
+/// from pulsing: a test waits up to a minute a step for a pulse to end.
+/// Nothing a test checks changes. On GitHub's Mac the iPad's longest picture test
 /// took 305 to 356 seconds without it and 143 to 151 with it (run
 /// 52105906187, 2026-12-27).
 enum UITestCalm {

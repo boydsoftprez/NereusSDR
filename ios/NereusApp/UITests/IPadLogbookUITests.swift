@@ -213,7 +213,8 @@ final class IPadLogbookUITests: XCTestCase {
         try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .pad, "The Log panel and the card are the iPad's")
         XCUIDevice.shared.orientation = way
         let app = XCUIApplication()
-        app.launchArguments = ["-NereusShowBand", "-NereusFlagsOnBand", "-NereusRoundtableFixture", "-NereusLogFixture"]
+        app.launchArguments = ["-NereusShowBand", "-NereusFlagsOnBand", "-NereusRoundtableFixture", "-NereusLogFixture",
+                               "-NereusCalmDrawing"]
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent()
