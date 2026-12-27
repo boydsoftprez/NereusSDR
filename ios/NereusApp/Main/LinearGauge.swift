@@ -79,6 +79,7 @@ struct LinearGauge: View {
 
     var body: some View {
         Canvas { context, size in
+            DrawCount.hit("bar")
             draw(in: &context, size: size)
         }
         .frame(height: Self.height)

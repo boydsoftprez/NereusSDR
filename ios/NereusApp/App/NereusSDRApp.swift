@@ -61,6 +61,7 @@ struct NereusSDRApp: App {
         let arguments = ProcessInfo.processInfo.arguments
         Self.logLaunch(arguments: arguments, environment: ProcessInfo.processInfo.environment)
         UITestTouches.start(arguments)
+        DrawCount.start()
         let diversityFixture = UITestDiversityFixture.isEnabled(arguments)
         // The keyed band fixture keys with no microphone, so nothing asks iOS for one.
         let model = diversityFixture ? UITestDiversityFixture.makeApp(arguments: arguments)

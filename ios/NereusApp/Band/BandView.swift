@@ -372,6 +372,7 @@ struct BandView: UIViewRepresentable {
             guard let drawable = view.currentDrawable else {
                 return
             }
+            DrawCount.hit("band")
             #if DEBUG
             let prepareStart = CACurrentMediaTime()
             model.drawCost.drawableWaitSeconds += prepareStart - drawStart

@@ -20,6 +20,7 @@ struct DsrHoursMap: View {
 
     var body: some View {
         Canvas { context, size in
+            DrawCount.hit("map")
             Self.draw(context, size: size, model: model)
         }
         .opacity(model.usable ? 1 : 0.42)

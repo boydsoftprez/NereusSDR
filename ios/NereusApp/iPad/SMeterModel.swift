@@ -164,6 +164,7 @@ final class SMeterModel: ObservableObject {
     /// One frame: the peaks' clock runs on and the needle swings toward
     /// the display's needle; with nothing left moving the frames stop.
     func frame() {
+        DrawCount.hit("needle")
         let now = clock()
         let seconds = lastFrame.map { now - $0 } ?? SMeterNeedle.frameSeconds
         lastFrame = now

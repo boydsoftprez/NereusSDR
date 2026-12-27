@@ -445,6 +445,13 @@ final class ReleaseTourUITests: XCTestCase {
             .appendingPathComponent("tests/data/link/v1/sessions/catalog-anan-g2.json").path
         app.launchEnvironment["NEREUS_UITEST_TOUR"] = state
         app.launchEnvironment["NEREUS_UITEST_TOUR_SETUP"] = root.appendingPathComponent("resources/setup").path
+        // DIAGNOSTIC: every second try draws calmly.
+        let place = "/tmp/nereus-tries.txt"
+        let tries = (try? String(contentsOfFile: place, encoding: .utf8)).flatMap { Int($0) } ?? 0
+        try? String(tries + 1).write(toFile: place, atomically: true, encoding: .utf8)
+        if tries % 2 == 1 {
+            app.launchArguments.append("-NereusCalm")
+        }
         app.launchFresh()
         return app
     }

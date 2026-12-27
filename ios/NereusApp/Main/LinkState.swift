@@ -114,8 +114,9 @@ private struct LinkDot: View {
 
     var body: some View {
         Group {
-            if pulses && !reduceMotion {
+            if pulses && !reduceMotion && !DrawCount.calm {
                 TimelineView(.periodic(from: .now, by: 1 / Self.pulseFps)) { context in
+                    let _ = DrawCount.hit("dot")
                     dot(dim: Self.dim(at: context.date.timeIntervalSinceReferenceDate))
                 }
             } else {

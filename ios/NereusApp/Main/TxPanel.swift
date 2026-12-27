@@ -867,7 +867,8 @@ private struct TxSwrGauge: View {
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+        TimelineView(.periodic(from: .now, by: DrawCount.calm ? 5 : 0.25)) { _ in
+            let _ = DrawCount.hit("swrTick")
             let warning = transmit.highSwr
             let now = SystemLinkClock().nowMilliseconds
             VStack(alignment: .leading, spacing: 6) {
