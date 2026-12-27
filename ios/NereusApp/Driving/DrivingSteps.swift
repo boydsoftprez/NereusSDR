@@ -24,6 +24,15 @@ enum DrivingSteps {
         return min(max(target, range.min), range.max)
     }
 
+    /// What a press on a level sends, or nil when it changes nothing: the
+    /// value one press from the one shown, which stops at `limit`.
+    static func pressed(from value: Double, up: Bool, press: Double, in range: StationCatalog.Range,
+                        limit: Double?) -> Double? {
+        let shown = min(value, limit ?? value)
+        let target = min(next(from: shown, up: up, press: press, in: range), limit ?? range.max)
+        return target == shown ? nil : target
+    }
+
     /// A power slider's press: a twentieth of its range (5 on 0 to 100),
     /// in the range's own steps.
     static func powerPress(_ range: StationCatalog.Range) -> Double {

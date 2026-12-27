@@ -311,6 +311,27 @@ final class ReleaseTourUITests: XCTestCase {
         shoot("drag-without-moves")
     }
 
+    /// Drive and Tune pwr on the Driving tab show and keep the band's power
+    /// limits, as the TX panel's sliders do.
+    @MainActor
+    func testDrivingTabKeepsThePowerLimits() {
+        let app = launch("current", keyed: true)
+        tab(app, "Driving")
+        let drive = item(app, "drivingRfPower")
+        XCTAssertTrue(drive.waitForExistence(timeout: 10))
+        XCTAssertEqual(drive.value as? String, "40, limit 40")
+        XCTAssertEqual(item(app, "drivingTunePower").value as? String, "20, limit 55")
+        shoot("driving-limits")
+        app.buttons["drivingRfPowerUp"].tap()
+        wait(0.5)
+        XCTAssertEqual(drive.value as? String, "40, limit 40", "+ went past the limit")
+        app.buttons["drivingRfPowerDown"].tap()
+        XCTAssertTrue(waitUntil { drive.value as? String == "35, limit 40" }, "Drive is \(drive.value ?? "nothing") after −")
+        app.buttons["drivingRfPowerUp"].tap()
+        XCTAssertTrue(waitUntil { drive.value as? String == "40, limit 40" }, "Drive is \(drive.value ?? "nothing") after +")
+        shoot("driving-at-the-limit")
+    }
+
     /// The number a control's value starts with.
     private static func number(_ value: Any?) -> Double? {
         (value as? String).flatMap { Double($0.prefix { $0.isNumber || $0 == "." }) }

@@ -279,7 +279,8 @@ private struct DrivingControls: View {
                             press: DrivingSteps.powerPress(transmit.powerControl.range),
                             accessibility: "Drive power", identifier: "drivingRfPower", format: transmit.powerControl.text,
                             greyed: !transmit.settingsEditable(1) || transmit.rfPowerSourceReason != nil,
-                            notConfirmed: transmit.isUnconfirmed("power"), onChange: { transmit.setRfPower($0) }) {
+                            notConfirmed: transmit.isUnconfirmed("power"), limit: transmit.limitInForce(.rfPower),
+                            onChange: { transmit.setRfPower($0) }) {
                 DrivingLabel(text: "Drive")
             } trailing: {}
             DrivingLevelRow(value: transmit.tunePower, range: transmit.tuneControl.range,
@@ -287,7 +288,7 @@ private struct DrivingControls: View {
                             accessibility: "Tune power", identifier: "drivingTunePower", format: transmit.tuneControl.text,
                             greyed: !(transmit.settingsEditable(2) && transmit.tunePowerAvailable)
                                 || transmit.tunePowerSourceReason != nil,
-                            notConfirmed: transmit.isUnconfirmed("tunePowerForTxBand"),
+                            notConfirmed: transmit.isUnconfirmed("tunePowerForTxBand"), limit: transmit.limitInForce(.tune),
                             onChange: { transmit.setTunePower($0) }) {
                 DrivingLabel(text: "Tune pwr")
             } trailing: {}

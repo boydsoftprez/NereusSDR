@@ -33,6 +33,23 @@ struct DrivingTabTests {
         #expect(DrivingSteps.powerPress(StationCatalog.Range(min: 0, max: 10, step: 1)) == 1)
     }
 
+    @Test("a press at a power limit goes no higher, and one down begins at the limit")
+    func pressAtTheLimit() {
+        let range = StationCatalog.Range(min: 0, max: 100, step: 1)
+        func press(_ value: Double, up: Bool, limit: Double?) -> Double? {
+            DrivingSteps.pressed(from: value, up: up, press: 5, in: range, limit: limit)
+        }
+        #expect(press(35, up: true, limit: 42) == 40)
+        #expect(press(40, up: true, limit: 42) == 42)
+        #expect(press(42, up: true, limit: 42) == nil)
+        // The Core's value past the limit: the number shows 42.
+        #expect(press(80, up: true, limit: 42) == nil)
+        #expect(press(80, up: false, limit: 42) == 40)
+        #expect(press(80, up: true, limit: nil) == 85)
+        #expect(press(100, up: true, limit: nil) == nil)
+        #expect(press(0, up: false, limit: 42) == nil)
+    }
+
     @Test("the filter presets go by width, each press one preset")
     func presets() {
         let presets = [2900, 2700, 2400, 2450].enumerated().map { index, width in

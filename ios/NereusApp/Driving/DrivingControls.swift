@@ -84,10 +84,12 @@ struct DrivingChoiceRow<Trailing: View>: View {
     }
 }
 
-/// A value in its box, over a bar filled to `fraction` where it has one.
+/// A value in its box, over a bar filled to `fraction` where it has one,
+/// with a red mark at `limit`.
 struct DrivingValueFace: View {
     let text: String
     let fraction: Double?
+    var limit: Double?
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: WorkspacePalette.chipRadius)
@@ -102,6 +104,11 @@ struct DrivingValueFace: View {
                 GeometryReader { proxy in
                     Rectangle().fill(ChromeColours.buttonOnBlue)
                         .frame(width: proxy.size.width * CGFloat(min(max(fraction ?? 0, 0), 1)))
+                    if let limit {
+                        Rectangle().fill(ChromeColours.powerLimit)
+                            .frame(width: 2)
+                            .offset(x: proxy.size.width * CGFloat(min(max(limit, 0), 1)) - 1)
+                    }
                 }
                 .background(ChromeColours.inset)
                 .clipShape(shape)
@@ -124,6 +131,9 @@ struct DrivingLevelRow<Leading: View, Trailing: View>: View {
     var format: (Double) -> String
     var greyed = false
     var notConfirmed = false
+    /// The most the level sends, as on ``PanelSliderRow``: a red mark on the
+    /// bar, and the number and the buttons stop there. The bar may stand past it.
+    var limit: Double?
     let onChange: (Double) -> Void
     @ViewBuilder var leading: Leading
     @ViewBuilder var trailing: Trailing
@@ -135,6 +145,8 @@ struct DrivingLevelRow<Leading: View, Trailing: View>: View {
 
     private var usable: Bool { range != nil && value != nil && !greyed }
     private var shown: Double? { draft.value ?? value }
+    /// The number on the bar: where it stands, or the limit below it.
+    private var sent: Double? { shown.map { min($0, limit ?? $0) } }
 
     var body: some View {
         HStack(spacing: DrivingLayout.gap) {
@@ -143,14 +155,15 @@ struct DrivingLevelRow<Leading: View, Trailing: View>: View {
                 DrivingPressButton(up: false, accessibility: "\(accessibility) down", disabled: !usable) { step(up: false) }
                     .accessibilityIdentifier(identifier + "Down")
                 GeometryReader { proxy in
-                    DrivingValueFace(text: shown.map(format) ?? "--", fraction: fraction)
+                    DrivingValueFace(text: sent.map(format) ?? "--", fraction: shown.flatMap { fraction($0) },
+                                     limit: limit.flatMap { fraction($0) })
                         .contentShape(Rectangle())
                         .gesture(drag(width: proxy.size.width))
                 }
                 .frame(height: DrivingLayout.rowHeight)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(accessibility)
-                .accessibilityValue(shown.map(format) ?? "")
+                .accessibilityValue((sent.map(format) ?? "") + (limit.map { ", limit " + format($0) } ?? ""))
                 .accessibilityAdjustableAction { step(up: $0 == .increment) }
                 .accessibilityIdentifier(identifier)
                 DrivingPressButton(up: true, accessibility: "\(accessibility) up", disabled: !usable) { step(up: true) }
@@ -175,19 +188,18 @@ struct DrivingLevelRow<Leading: View, Trailing: View>: View {
         }
     }
 
-    private var fraction: Double? {
-        guard let range, let shown, range.max > range.min else {
+    private func fraction(_ number: Double) -> Double? {
+        guard let range, range.max > range.min else {
             return nil
         }
-        return (shown - range.min) / (range.max - range.min)
+        return (number - range.min) / (range.max - range.min)
     }
 
     private func step(up: Bool) {
         guard usable, let range, let value else {
             return
         }
-        let next = DrivingSteps.next(from: value, up: up, press: press, in: range)
-        if next != value {
+        if let next = DrivingSteps.pressed(from: value, up: up, press: press, in: range, limit: limit) {
             onChange(next)
         }
     }
