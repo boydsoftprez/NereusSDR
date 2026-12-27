@@ -29,10 +29,13 @@
 #include <QtTest/QtTest>
 
 #include <QAction>
+#include <QApplication>
+#include <QDialog>
 #include <QLoggingCategory>
 #include <QMenu>
 #include <QPointer>
 #include <QPushButton>
+#include <QTimer>
 
 #include "core/SliceOwnership.h"
 #include "core/session/DeviceSessionRegistry.h"
@@ -43,6 +46,8 @@
 #include "gui/PanadapterApplet.h"
 #include "gui/PanadapterStack.h"
 #include "gui/SpectrumWidget.h"
+#include "gui/containers/ContainerManager.h"
+#include "gui/containers/ContainerWidget.h"
 #include "gui/widgets/VfoWidget.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
@@ -287,6 +292,40 @@ private slots:
         QTRY_VERIFY(add->isEnabled());
         add->trigger();
         newSliceAPaintsOnItsPan(h);
+    }
+
+    // A new container starts on a slice the window has: with Slice A gone,
+    // on Slice B, the active one.
+    void aNewContainerStartsOnTheActiveSliceOfTheWindow()
+    {
+        RemoteWindowHarness h(twoSlicesTwoPans());
+        QString sliceAPan;
+        closeSliceAFromItsFlag(h, sliceAPan);
+        if (QTest::currentTestFailed()) { return; }
+        QTRY_VERIFY(h.remoteModel()->activeSlice());
+        QCOMPARE(h.remoteModel()->activeSlice()->sliceIndex(), 1);
+
+        auto* manager = h.window()->findChild<ContainerManager*>();
+        QVERIFY(manager);
+        const QList<ContainerWidget*> before = manager->allContainers();
+        QAction* add = h.menuAction(QStringLiteral("Contai&ners"), QStringLiteral("&New Container..."));
+        QVERIFY(add);
+        int source = 0;
+        // Container Settings opens on the new container; Cancel takes it away.
+        QTimer poll;
+        poll.setInterval(20);
+        connect(&poll, &QTimer::timeout, this, [&] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog) { return; }
+            for (ContainerWidget* container : manager->allContainers()) {
+                if (!before.contains(container)) { source = container->rxSource(); }
+            }
+            dialog->reject();
+        });
+        poll.start();
+        add->trigger();
+        poll.stop();
+        QCOMPARE(source, 2);
     }
 
     // The fix round's case: Slice A closed, the other pan made active, and

@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26 - A new container in a remote window starts on the window's
+//                 active slice. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-12-26 - The flag takes its new side at once when the sideband
 //                 changes, and the container filter buttons light the closest
 //                 preset. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
@@ -16964,7 +16967,11 @@ void MainWindow::buildMenuBar()
                 const DockMode mode = m_containerManager->workspaceStore()
                         && !m_containerManager->panAreaShown()
                     ? DockMode::OverlayDocked : DockMode::Floating;
-                c = m_containerManager->createContainer(1, mode);
+                // A remote window may not have slice A: start on its active one.
+                const SliceModel* const active =
+                    m_radioModel && m_radioModel->role() == RadioModel::Role::Remote
+                        ? m_radioModel->activeSlice() : nullptr;
+                c = m_containerManager->createContainer(active ? active->sliceIndex() + 1 : 1, mode);
             }
             if (!c) {
                 // A refused save otherwise shows only as a toast that floating

@@ -437,6 +437,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
   SWR protection. It never lit.
 - **Fixed:** the TX profile box in a remote window went empty while the Core's
   radio was lost. It keeps the profile it had.
+- **Fixed:** a new container in a remote window started on Slice A even when the
+  window has no Slice A. It starts on the active slice.
 - **AM Mod Monitor** in a remote window says why it has no readings while you
   transmit in a mode other than AM, SAM or DSB. It said NO CARRIER.
 - **Starting with `--station`** connects to a Core you have not saved. The
