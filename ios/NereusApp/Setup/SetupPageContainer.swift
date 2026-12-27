@@ -702,12 +702,23 @@ struct SetupSlider: UIViewRepresentable {
         slider.onEditingChanged = onEditingChanged
         slider.isEnabled = context.environment.isEnabled
         if let systemTint {
-            slider.minimumTrackTintColor = UIColor(systemTint)
+            slider.tintColor = UIColor(systemTint)
         }
         slider.accessibilityLabel = label
         slider.accessibilityIdentifier = identifier
         slider.spokenValue = valueText
         slider.show(value)
+    }
+
+    /// The height SwiftUI's own `Slider` takes, for one drawn as the system
+    /// draws it; UISlider asks for 34 on iOS 27.
+    static let systemHeight: CGFloat = 31
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: SetupUISlider, context: Context) -> CGSize? {
+        guard systemTint != nil else {
+            return nil
+        }
+        return CGSize(width: proposal.replacingUnspecifiedDimensions().width, height: Self.systemHeight)
     }
 }
 

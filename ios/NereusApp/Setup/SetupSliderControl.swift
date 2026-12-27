@@ -5,20 +5,22 @@ import SwiftUI
 import UIKit
 
 /// Where the finger took hold of a UISlider's thumb, and where it lets go.
-/// UISlider follows the moves it is told of and no more: when a busy phone
-/// hands over the touch and the lift together, the thumb stays where it was
-/// (measured on iOS 27). The lift's own place then says the value.
+/// UISlider follows only the moves it is told of, and the system's own thumb
+/// can drop those that come right before the lift: on a busy phone, which
+/// hands over the touch and the lift together, the drag was lost (measured
+/// on iOS 27). The lift's own place then says the value.
 @MainActor
 struct SliderGrip {
     private let touch: UITouch
     private let startX: CGFloat
     private let startValue: Double
     private var lastX: CGFloat
-    private var moved = false
+    /// The way the finger last moved: -1 left, 1 right, 0 not at all.
+    private var heading: CGFloat = 0
 
-    /// Less than this from the touch to the lift is a tap on a thumb that
-    /// takes hold only after some movement, as the system's own does.
-    static let tapPoints: CGFloat = 10
+    /// The system's thumb may rest this far short of the finger: it takes
+    /// hold only after some movement, so less is a tap.
+    static let shortPoints: CGFloat = 10
 
     init(_ touch: UITouch, on slider: UISlider) {
         self.touch = touch
@@ -32,29 +34,42 @@ struct SliderGrip {
         guard touch === self.touch else {
             return
         }
-        moved = true
-        lastX = touch.location(in: slider).x
+        let x = touch.location(in: slider).x
+        heading = Self.way(from: lastX, to: x) ?? heading
+        lastX = x
     }
 
     /// The value under the finger as it lifts, where UISlider missed the way
     /// there; nil when UISlider's own value stands. `followsAtOnce` is a
-    /// thumb with its own picture: it goes with the finger point for point,
-    /// so a last move that came with the lift is seen too. The system's
-    /// thumb glides after the finger, and is right once it has moved at all.
+    /// thumb with its own picture, which goes with the finger point for
+    /// point: it misses what came with the lift. The system's thumb glides
+    /// on past the finger, which stands; one that rests short of it has
+    /// missed the rest of the way.
     func missedValue(on slider: UISlider, followsAtOnce: Bool) -> Double? {
         guard touch.phase == .ended else {
             return nil
         }
         let x = touch.location(in: slider).x
-        guard followsAtOnce ? abs(x - lastX) >= 1 : !moved && abs(x - startX) >= Self.tapPoints else {
-            return nil
-        }
         let track = slider.trackRect(forBounds: slider.bounds)
         let thumb = slider.thumbRect(forBounds: slider.bounds, trackRect: track, value: slider.value)
-        let usable = max(track.width - thumb.width, 1)
-        let way = slider.effectiveUserInterfaceLayoutDirection == .rightToLeft ? startX - x : x - startX
         let low = Double(slider.minimumValue), high = Double(slider.maximumValue)
-        return min(max(startValue + Double(way / usable) * (high - low), low), high)
+        guard high > low else {
+            return nil
+        }
+        let mirrored: CGFloat = slider.effectiveUserInterfaceLayoutDirection == .rightToLeft ? -1 : 1
+        let perPoint = Double(mirrored) * (high - low) / Double(max(track.width - thumb.width, 1))
+        let under = min(max(startValue + Double(x - startX) * perPoint, low), high)
+        if followsAtOnce {
+            return abs(x - lastX) >= 1 ? under : nil
+        }
+        let way = Self.way(from: lastX, to: x) ?? heading
+        let short = CGFloat((under - Double(slider.value)) / perPoint) * way
+        return short >= Self.shortPoints ? under : nil
+    }
+
+    /// Which way `x` is from `last`; nil when the finger stayed.
+    private static func way(from last: CGFloat, to x: CGFloat) -> CGFloat? {
+        abs(x - last) < 0.5 ? nil : (x < last ? -1 : 1)
     }
 }
 
@@ -145,6 +160,9 @@ final class SetupUISlider: UISlider {
             valueMoved()
         }
         editingEnded()
+        if let resting {
+            setValue(Float(resting), animated: false)
+        }
     }
 
     override func cancelTracking(with event: UIEvent?) {

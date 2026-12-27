@@ -107,8 +107,8 @@ struct SliderLiftTests {
         #expect(slider.value == 45)
     }
 
-    @Test("once UISlider has followed the finger its own value stands; a thumb that goes with the finger takes the last move from the lift")
-    func followed() {
+    /// A slider at 45 and a grip on its thumb, which the test moves.
+    private static func grip(_ body: (UISlider, Finger, inout SliderGrip, CGFloat) -> Void) {
         let slider = UISlider()
         slider.maximumValue = 100
         slider.value = 45
@@ -116,20 +116,100 @@ struct SliderLiftTests {
         defer { window.isHidden = true }
         let finger = Self.finger(on: slider)
         var grip = SliderGrip(finger, on: slider)
-        let start = finger.x
-        finger.now = .moved
-        finger.x = start - Self.usable(slider) / 10
-        grip.move(finger, on: slider)
-        finger.now = .ended
-        #expect(grip.missedValue(on: slider, followsAtOnce: true) == nil)
-        #expect(grip.missedValue(on: slider, followsAtOnce: false) == nil)
-        finger.x = start - Self.usable(slider) / 5
-        #expect(grip.missedValue(on: slider, followsAtOnce: false) == nil)
-        #expect(abs((grip.missedValue(on: slider, followsAtOnce: true) ?? 0) - 25) < 0.01)
-        finger.x = start - 4 * Self.usable(slider)
-        #expect(grip.missedValue(on: slider, followsAtOnce: true) == 0)
-        finger.now = .cancelled
-        #expect(grip.missedValue(on: slider, followsAtOnce: true) == nil)
+        body(slider, finger, &grip, Self.usable(slider) / 100)
+    }
+
+    @Test("a thumb that goes with the finger takes what came with the lift, and only that")
+    func goesWithTheFinger() {
+        Self.grip { slider, finger, grip, one in
+            let start = finger.x
+            finger.now = .moved
+            finger.x = start - 10 * one
+            grip.move(finger, on: slider)
+            finger.now = .ended
+            #expect(grip.missedValue(on: slider, followsAtOnce: true) == nil)
+            finger.x = start - 20 * one
+            #expect(abs((grip.missedValue(on: slider, followsAtOnce: true) ?? 0) - 25) < 0.01)
+            finger.x = start - 400 * one
+            #expect(grip.missedValue(on: slider, followsAtOnce: true) == 0)
+            finger.now = .cancelled
+            #expect(grip.missedValue(on: slider, followsAtOnce: true) == nil)
+        }
+    }
+
+    @Test("the system's thumb: its glide past the finger stands, and one that rests short of the finger is put under it")
+    func systemsThumb() {
+        Self.grip { slider, finger, grip, one in
+            let start = finger.x
+            finger.now = .moved
+            finger.x = start - 20 * one
+            grip.move(finger, on: slider)
+            finger.now = .ended
+            // It was told of the move and stayed where it was.
+            #expect(abs((grip.missedValue(on: slider, followsAtOnce: false) ?? 0) - 25) < 0.01)
+            slider.value = 25.5
+            #expect(grip.missedValue(on: slider, followsAtOnce: false) == nil)
+            slider.value = 15
+            #expect(grip.missedValue(on: slider, followsAtOnce: false) == nil, "a glide past the finger was undone")
+            // The rest of the way came with the lift.
+            slider.value = 22
+            finger.x = start - 40 * one
+            #expect(abs((grip.missedValue(on: slider, followsAtOnce: false) ?? 0) - 5) < 0.01)
+            // Back the other way at the end: the glide is to the right of the finger.
+            finger.x = start - 15 * one
+            slider.value = 38
+            #expect(grip.missedValue(on: slider, followsAtOnce: false) == nil)
+        }
+    }
+
+    @Test("a finger that hardly moved is a tap on the system's thumb")
+    func smallMove() {
+        Self.grip { slider, finger, grip, _ in
+            finger.x -= SliderGrip.shortPoints - 1
+            finger.now = .ended
+            #expect(grip.missedValue(on: slider, followsAtOnce: false) == nil)
+        }
+    }
+
+    @Test("the system's look is SwiftUI's own slider, size and picture", arguments: [9.0, 100.0], [true, false])
+    func systemLook(steps: Double, enabled: Bool) async throws {
+        let at = (steps * 0.45).rounded()
+        let stock = try await Self.shot(Slider(value: .constant(at), in: 0...steps, step: 1).tint(ChromeColours.accent)
+            .disabled(!enabled))
+        let ours = try await Self.shot(SetupSlider(value: .constant(at), range: 0...steps, step: 1,
+                                                   systemTint: ChromeColours.accent).disabled(!enabled))
+        #expect(stock.size == ours.size)
+        try #require(stock.bytes.count == ours.bytes.count)
+        let off = zip(stock.bytes, ours.bytes).count { abs(Int($0) - Int($1)) > 8 }
+        #expect(off < 200, "\(off) of \(stock.bytes.count) bytes differ")
+    }
+
+    private static func shot(_ view: some View) async throws -> (size: CGSize, bytes: [UInt8]) {
+        let size = UIHostingController(rootView: view).sizeThatFits(in: CGSize(width: 240, height: 500))
+        let host = UIHostingController(rootView: view.frame(width: 240).padding(20)
+            .frame(width: 280, height: 120).background(Color.black).ignoresSafeArea().preferredColorScheme(.dark))
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 280, height: 120)
+        window.windowLevel = .alert + 1
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        window.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(500))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 2
+        format.preferredRange = .standard
+        let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        let drawn = try #require(image.cgImage)
+        var bytes = [UInt8](repeating: 0, count: drawn.width * drawn.height * 4)
+        let context = try #require(CGContext(data: &bytes, width: drawn.width, height: drawn.height, bitsPerComponent: 8,
+                                             bytesPerRow: drawn.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(drawn, in: CGRect(x: 0, y: 0, width: drawn.width, height: drawn.height))
+        return (size, bytes)
     }
 
     @Test("Diversity's slider: touch and lift together end at the lift, and a later value of UISlider's own is not the operator's",
