@@ -101,7 +101,7 @@ After a TX handoff, selecting a receive slice does not necessarily select TX.
 
 For an unexpected offset, inspect both enable states and stored RIT/XIT values.
 Use **0** to clear an offset you no longer need. For a VFO outside the visible
-band, inspect CTUN and the pan's centre/span; a panned view can move without
+band, inspect CTUN and the pan's center/span; a panned view can move without
 retuning. Check whether the waterfall is in history and use LIVE before
 interpreting a stopped trace. Use explicit units for numeric frequency entry.
 

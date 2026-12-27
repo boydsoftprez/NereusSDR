@@ -212,7 +212,7 @@ The Phone/CW panel itself keeps every row.
 
 **Nereus Band Buttons**, under **Controls** in the add-item menu beside **Band
 Buttons**, draws the band buttons with the raised look of the PureSignal
-button. It has the same settings as **Band Buttons**, plus a **Nereus colours**
+button. It has the same settings as **Band Buttons**, plus a **Nereus colors**
 group: **Button text**, **Background top**, **Background bottom**, **Selected
 top** and **Selected bottom**.
 
@@ -452,9 +452,9 @@ The **ANAN multi meter** shows the selected group’s pointers on a common pivot
 
 With the standard **Cross needle** bindings, red reads forward watts and blue reads reflected watts. Both follow the active output. With an RF2K-S connected and in Operate, both readings come from the amplifier. With the amplifier in Standby or disconnected, both come from the radio. Power Genius takes priority in Operate and shows forward watts only because it supplies no measured reverse watts here. The separate **Reverse Power** binding continues to show radio power.
 
-The default RF2K-S scales are 2000 W forward and 400 W reflected. The radio uses its own scales. A custom power limit still takes precedence. The coloured SWR guides require an in-range pair from the same radio during transmission. Wait for the pointers to settle before estimating SWR from their intersection. The two pointers are smoothed independently. The radio’s reported SWR may use different averaging.
+The default RF2K-S scales are 2000 W forward and 400 W reflected. The radio uses its own scales. A custom power limit still takes precedence. The colored SWR guides require an in-range pair from the same radio during transmission. Wait for the pointers to settle before estimating SWR from their intersection. The two pointers are smoothed independently. The radio’s reported SWR may use different averaging.
 
-The **SWR --** label means the intersection cannot be used. On the black alloy face, faint unnumbered lines remain as a reference pattern. Only the coloured, numbered guides indicate a usable pair. The guides are available with a direct Protocol 2 radio connection. Protocol 1 and remote Core updates can repeat an older value for either pointer. Both readings still appear, with the numbered guides off. Amplifier readings also leave the numbered guides off, as do custom sensors, missing or over-range readings, and the wait for a fresh pair after a source or transmit change. A pointer stops at the end of its scale even when the digital value exceeds it.
+The **SWR --** label means the intersection cannot be used. On the black alloy face, faint unnumbered lines remain as a reference pattern. Only the colored, numbered guides indicate a usable pair. The guides are available with a direct Protocol 2 radio connection. Protocol 1 and remote Core updates can repeat an older value for either pointer. Both readings still appear, with the numbered guides off. Amplifier readings also leave the numbered guides off, as do custom sensors, missing or over-range readings, and the wait for a fresh pair after a source or transmit change. A pointer stops at the end of its scale even when the digital value exceeds it.
 
 ### Add and tune a Filter Display
 

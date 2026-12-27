@@ -90,6 +90,7 @@ the time of writing nobody had tried them on the equipment they are meant for:
   touch a part that had never started or had already stopped. A damaged filter
   cache is now thrown away instead of half loaded. Thanks to Joe Torrey
   (WD5Y).
+- **Fixed:** **About** named WDSP v1.29. It now shows the version in use.
 
 ### Receive
 
@@ -238,6 +239,9 @@ the time of writing nobody had tried them on the equipment they are meant for:
   waiting for that device's microphone, could key the radio after **Stop All
   TX**, the time-out or a lost radio. The stop now wins. The device shows **The
   Core already stopped this transmission. Key again to transmit.**
+- **Fixed:** with a screen reader, the **TX** mark on a slice flag, the transmit
+  slice letters and CWX **Send** could light and do nothing. The mark and the
+  letters now move the transmitter. **Send** still needs a press.
 - **Fixed on Windows:** when the computer was very short of processor time,
   letting go of transmit could take seconds to reach the radio, and **Stop All
   TX** too, while the receive picture kept running. The radio and an amplifier
@@ -400,19 +404,13 @@ the time of writing nobody had tried them on the equipment they are meant for:
   bar's **…** mark, as they were meant to. Point at it to see which.
 - **Fixed:** text that was cut off or ran under something else: the peak
   percentages in the **AM Mod Monitor**, the name of a panel in a top or
-  bottom strip, and the link speeds at the top of the window, which lost their
-  end beside the profile badge. The speeds now show whole, and a narrow window
-  leaves out a whole reading instead. The volume sliders may stack in a
-  somewhat wider window to make the room.
+  bottom strip, and the link speeds at the top of the window. A narrow window
+  now leaves out a whole reading, and the volume sliders may stack sooner.
 - **Fixed:** a panel docked in the workspace could resize its neighbors and
   scramble their meters. Thanks to Joe Torrey (WD5Y).
 - **Fixed:** on Windows, moving the window to a monitor with another display
   scale, for example from 100 % to 150 %, could close NereusSDR. The window now
   also gets its picture back by itself when Windows resets the graphics card.
-- **Fixed:** with a screen reader, the **TX** mark on a slice flag, the transmit
-  slice letters and **Send** in CWX could light without doing anything. The TX
-  mark and the letters now move the transmitter as a click does. **Send** stays
-  dark and still needs a press.
 - **Fixed:** picking a slice in another mode left the **RX** panel's filter
   buttons on the old mode's widths, so a CW slice could be given an SSB
   filter. The buttons now follow the slice.
@@ -429,8 +427,7 @@ the time of writing nobody had tried them on the equipment they are meant for:
   resize grip could open in the middle of the window.
 - **Fixed:** a signal just above S9 could read **S9+0**. It now reads **S9**.
   Thanks to Joe Torrey (WD5Y).
-- **Canvas Background Color** in the **Containers** menu and other labels use
-  American spelling.
+- Labels and tips use American spelling, as in **Canvas Background Color**.
 - The waterfall takes less processor time to color each line. It looks the
   same. Thanks to Joe Torrey (WD5Y).
 
@@ -442,9 +439,9 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - **Fixed:** the **SWR Prot** light in a remote window now follows the Core's
   SWR protection. It never lit.
 - **Fixed:** the TX profile box in a remote window went empty while the Core's
-  radio was lost. It keeps the profile it had.
-- **Fixed:** a new container in a remote window started on Slice A even when the
-  window has no Slice A. It starts on the active slice.
+  radio was lost. It now keeps the profile it had. This needs an updated Core.
+- **Fixed:** a new container in a remote window started on Slice A even if the
+  window had no Slice A. It now starts on the active slice.
 - **AM Mod Monitor** in a remote window says why it has no readings while you
   transmit in a mode other than AM, SAM or DSB. It said NO CARRIER.
 - **Starting with `--station`** connects to a Core you have not saved. The
@@ -485,12 +482,10 @@ the time of writing nobody had tried them on the equipment they are meant for:
   display.
 - The HF-Auto panel shows the tuner's frequency and antenna in bypass too.
 - **Fixed:** **Values received** in **Tools > Meter Data Sources (MMIO)** did
-  not change while the window was open. It now follows what arrives.
-- **Remove** in **Tools > Meter Data Sources (MMIO)** is gray when no source is
-  picked.
-- **Fixed:** the watt numbers on the **S-Meter** lay over each other on a radio of
-  200 W. It leaves out the ones that do not fit. The marks and the needle are
-  the same.
+  not change while the window was open. It now follows what arrives, and
+  **Remove** there is gray when no source is picked.
+- **Fixed:** on a 200 W radio, the watt numbers on the **S-Meter** lay over each
+  other. Numbers that do not fit are now left out.
 - **Fixed:** with **AM Mod Monitor** open, the window stayed slow after a
   transmission. The panel now goes back to how it looked before, and no longer
   shows **CARRIER LOW** or a red peak light for a transmission that has ended.

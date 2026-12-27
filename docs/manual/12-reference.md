@@ -171,15 +171,15 @@ These actions are present in the desktop menus of the source build covered by th
 | --- | --- | --- |
 | Desktop numeric frequency. | Double-click the frequency, enter explicit units, Enter. | Final VFO frequency. |
 | Desktop quick tune. | Click empty spectrum/waterfall; wheel over frequency/band. | Active slice and selected step. |
-| Desktop pan. | Drag empty band horizontally. | View centre/span, not an assumed VFO change. |
+| Desktop pan. | Drag empty band horizontally. | View center/span, not an assumed VFO change. |
 | Desktop filter/tune. | Drag an edge to resize; drag inside the passband to tune. | Both filter edges or VFO frequency as appropriate. |
 | Desktop band zoom. | Ctrl/Command+wheel. | Frequency span. |
 | Desktop reference level. | Shift+wheel over band. | Level window. |
 | Desktop dBm ruler. | Wheel changes range; left-drag moves it; right-drag stretches it. | Minimum/maximum level and visibility of signals. |
 | Desktop RX-to-TX filter match. | Shift-click a preset. | RX passband and TX BW separately; the TX request can be refused. |
-| Desktop manual notch. | Add from spectrum context menu; drag centre/edge; wheel adjusts width, Shift for fine width. | Marker, TNF master and audible result. |
+| Desktop manual notch. | Add from spectrum context menu; drag center/edge; wheel adjusts width, Shift for fine width. | Marker, TNF master and audible result. |
 | Phone selection/tuning. | Tap flag to select; use enabled tap/drag/number-pad/dial gestures. | Ownership and final frequency. |
-| Phone zoom/pan. | Pinch where enabled; drag empty band; use minus/plus. | Span/centre and live/history state. |
+| Phone zoom/pan. | Pinch where enabled; drag empty band; use minus/plus. | Span/center and live/history state. |
 | Phone gestures. | Choose them in Setup > General > Navigation. | Verify the chosen action in receive. |
 | Phone PTT. | Tap on-screen PTT to key, tap again to unkey. | TX badge, owner, keying indication and final receive state. |
 

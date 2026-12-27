@@ -406,7 +406,7 @@ status before changing unrelated network or device settings.
    Check the frequency shown in the popup before applying it.
 2. Confirm a notch marker appears. Enable **TNF** through the DSP menu or
    the status-bar TNF control if the master notch processing is off.
-3. Drag the notch centre to align it, or drag an edge to change width.
+3. Drag the notch center to align it, or drag an edge to change width.
    The wheel over a selected notch adjusts its width; Shift gives finer
    adjustment. Listen to the result rather than relying only on the marker.
 4. Right-click the marker to choose **Width**, **Bypass Notch** / **Activate
