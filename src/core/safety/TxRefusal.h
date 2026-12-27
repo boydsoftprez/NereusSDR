@@ -101,6 +101,8 @@ inline constexpr char kFixOperateAmp[] = "operateAmp";
 
 /// The device's sign-in has not finished (its snapshot is not complete).
 TxRefusal notReady();
+// Receive plugins: one is starting, which holds the Core.
+TxRefusal pluginStarting();
 /// The app does not declare remote transmit (code notReady).
 TxRefusal appCannotTransmit();
 /// The device signed in without a paired device key (code notReady).

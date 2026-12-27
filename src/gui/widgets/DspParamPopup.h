@@ -14,6 +14,9 @@
 //                review via Anthropic Claude Code.
 //   2026-10-12 - Bound quick controls to the invoking screen, with scrolling
 //                for oversized content. J.J. Boyd (KG4VCF), OpenAI Codex.
+//   2026-12-21 - Receive plugins phase 2: addSlider and addCheckbox return their widgets.
+//                 Brian Sutton (W4KZO), AI-assisted via Anthropic
+//                 Claude Code.
 // =================================================================
 
 #pragma once
@@ -46,11 +49,16 @@ public:
     // Add controls programmatically before showing
     void addRadioGroup(const QString& label, const QStringList& options,
                        int defaultIdx, std::function<void(int)> onChange);
-    void addSlider(const QString& label, int min, int max, int defaultVal,
+    // The slider and its value label, for a caller that updates them later.
+    struct SliderRow {
+        QSlider* slider{nullptr};
+        QLabel* value{nullptr};
+    };
+    SliderRow addSlider(const QString& label, int min, int max, int defaultVal,
                    std::function<QString(int)> format, std::function<void(int)> onChange,
                    const QString& tooltip = QString(),
                    int factoryDefault = INT_MIN);  // INT_MIN → use defaultVal
-    void addCheckbox(const QString& label, bool defaultVal,
+    QCheckBox* addCheckbox(const QString& label, bool defaultVal,
                      std::function<void(bool)> onChange);
     void addWidget(QWidget* widget);
 

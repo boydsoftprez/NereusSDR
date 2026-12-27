@@ -306,6 +306,11 @@
 /// `paGainCalibrationVersion` and `radio`'s `paGainCalibration`. The app does
 /// not run one, and PA Gain says where to.
 ///
+/// `rxPlugins` 1: the app shows and controls the Core's receive plugins (FX).
+/// The Core then sends `rxPluginsVersion` and the `rxPlugins` object, and
+/// takes the `rxPlugins.*` verbs from this app; a Core that sends none
+/// leaves FX greyed with the update note.
+///
 /// The PA readings need no declaration: the Core sends its telemetry to
 /// every peer at `stationTelemetryVersion` 4 or later.
 public enum LinkFeatures {
@@ -327,5 +332,5 @@ public enum LinkFeatures {
                                             "roundtable": 2, "remoteCw": 2, "cwSettings": 1, "nnrLoadWarning": 1,
                                             "bandStack": 1, "recordings": 1,
                                             "anfTuning": 1, "apfShape": 1, "wattMeterCorrection": 1,
-                                            "powerLimits": 1, "pulsedTune": 1, "outputPins": 1, "paGainCalibration": 1]
+                                            "powerLimits": 1, "pulsedTune": 1, "outputPins": 1, "paGainCalibration": 1, "rxPlugins": 1]
 }

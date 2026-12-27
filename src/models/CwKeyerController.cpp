@@ -4,6 +4,8 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-22: the keyer is refused while a receive plugin starts. Brian
+//               Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
 //   2026-10-26: CW transmit, the CW keyer controller (R-CW-05, R-CW-06,
 //               R-CW-07, R-CW-10, R-CW-13, R-CW-16, R-CW-20, R-CW-22,
 //               R-CW-38, D16). J.J. Boyd (KG4VCF), AI-assisted via
@@ -33,7 +35,9 @@
 #include "core/TxInterlockPolicy.h"
 #include "core/TxSliceArbiter.h"
 #include "core/WdspTypes.h"
+#include "core/safety/TxRefusal.h"
 #include "models/RadioModel.h"
+#include "models/RxPluginController.h"
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
 
@@ -215,6 +219,11 @@ safety::CwKeyerGateInputs CwKeyerController::gateInputs() const
         // The carrier alone (R-CW-05, Thetis console.cs:6778-6813
         // [v2.10.3.15]); BandPlanGuard ignores the filter for CW anyway.
         in.bandPlan = m_radio.bandPlanCheckForTxSlice(/*ignoreFilter=*/true);
+        // Receive plugins: nor while one is starting (the MOX check's words).
+        if (in.bandPlan.ok && m_radio.rxPlugins() != nullptr
+            && m_radio.rxPlugins()->holdsTransmit()) {
+            in.bandPlan = {false, TxRefusals::pluginStarting().text, /*notQueued=*/true};
+        }
     }
     in.receiveOnly = m_radio.receiveOnlyTxOperationsBlocked() || m_radio.isRxOnly();
     in.txInhibited = m_radio.isTxInhibited();

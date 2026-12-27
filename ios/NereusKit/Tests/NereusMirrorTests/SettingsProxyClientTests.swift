@@ -513,6 +513,7 @@ import Testing
         #expect(SettingsScope.of("Roundtable/InspectorHeight") == .operatorLocal)
         #expect(SettingsScope.of("Roundtable/InspectorHeight/workspace-1") == .operatorLocal)
         #expect(SettingsScope.of("Roundtable/InspectorScaleOther") == .station)
+        #expect(SettingsScope.of("RxPluginState/Slice0") == .operatorLocal)
         #expect(SettingsScope.of("StationTci_Port") == .station)
         #expect(SettingsScope.of("FreeDvReporter/Hidden") == .station)
         #expect(SettingsScope.of("ModMon/FbStream") == .station)

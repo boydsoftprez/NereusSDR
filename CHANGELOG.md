@@ -97,6 +97,22 @@ the time of writing nobody had tried them on the equipment they are meant for:
 
 ### Receive
 
+- **Audio plugins on receive.** A new FX button beside the noise reduction
+  buttons on each slice's VFO flag runs an audio effect plugin on that
+  slice's receive audio, after noise reduction, so the speaker, VAX, TCI and
+  recordings all hear it. Right-click FX to choose a plugin, adjust its
+  controls, or open its own window. Plugins come from the standard plugin
+  folders or a folder you choose in Setup, NR/ANF, Plugins. FX is off and
+  empty until you choose one, and nothing is scanned at startup unless a
+  plugin you chose is missing from the list. A plugin that is too slow or
+  misbehaves is bypassed and FX says why, and FX is bypassed during RADE. One that
+  crashes NereusSDR while it starts is skipped the next time, until you
+  choose it again. Transmit waits while a plugin starts. A remote
+  window's FX runs the Core's plugins: choose one, turn it on and off and
+  move its controls from there. The plugin is installed on the computer
+  running the Core, and its own window opens only there. The iPhone and iPad
+  app has the same FX button, controls and plugin list. Both ends need this
+  version. Thanks to Brian Sutton (W4KZO).
 - **ANF** has its own Taps, Delay, Gain, Leak and Position on
   Setup → DSP → NR/ANF. Each receiver keeps its own, and they start where
   ANF has always run, so nothing sounds different until you move one. A
