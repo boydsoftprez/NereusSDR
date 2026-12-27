@@ -70,6 +70,7 @@ struct FxLine: View {
             }
         })) {
             FxSheet(fx: fx)
+                .workspacePresentationRoot()
         }
     }
 }
