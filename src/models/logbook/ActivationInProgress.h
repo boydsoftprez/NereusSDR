@@ -84,6 +84,7 @@ private:
     bool m_counted{false};
     bool m_reading{false};
     bool m_readAgain{false};
+    quint32 m_saves{0}; // Activations started or finished here.
 };
 
 } // namespace NereusSDR

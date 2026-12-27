@@ -91,9 +91,15 @@ void ActivationInProgress::read()
             part.state.progress.problem = part.problem;
         }
         return ++work->at < 2;
-    }, [this, log = m_log, day = today(), work] {
+    }, [this, log = m_log, saves = m_saves, day = today(), work] {
         if (log != m_log) { return; }
         m_reading = false;
+        if (saves != m_saves) {
+            // Begun before an activation started or finished here, and does
+            // not know of it: a contact logged now would get the wrong place.
+            read();
+            return;
+        }
         m_pota = work->parts[0].state;
         m_sota = work->parts[1].state;
         m_counted = true;
@@ -140,6 +146,7 @@ void ActivationInProgress::save(const Activation& activation, Done done)
             State& mine = activation.program == Program::Pota ? m_pota : m_sota;
             if (mine.activation.id != activation.id) { mine.progress = {}; }
             mine.activation = activation;
+            ++m_saves;
             read();
             emit changed();
         }

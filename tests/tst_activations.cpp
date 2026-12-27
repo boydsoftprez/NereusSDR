@@ -16,6 +16,8 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QSignalSpy>
+#include <QScopeGuard>
+#include <QSemaphore>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -268,6 +270,33 @@ private slots:
         desk.work("N5QTO");
         QTRY_COMPARE(desk.log.applied.size(), 2);
         QVERIFY(!desk.log.applied.last().changes.first().fields.contains("MY_POTA_REF"));
+    }
+
+    // A reading of the log that began before START knows of no activation. It
+    // must not end the one that was started, not even for a moment.
+    void anOlderReadingDoesNotEndIt()
+    {
+        QTemporaryDir dir;
+        FakeLogbookAccess log;
+        log.openLog(dir.filePath("log.sqlite"));
+        QSemaphore slow;
+        const auto letGo = qScopeGuard([&slow] { slow.release(); });
+        log.worker->ask<bool>(&log, [&slow](LogbookStore&) { return slow.tryAcquire(1, 60000); }, [](bool) {});
+        ContactInProgress contact;
+        contact.setLogbook(&log); // Its reading waits, and START comes after it.
+        ActivationInProgress* const activation = contact.activation();
+        bool started = false, ended = false;
+        activation->start(Program::Pota, "US-0001", {}, [&started](const QString& why) { started = why.isEmpty(); });
+        int changes = 0;
+        connect(activation, &ActivationInProgress::changed, this, [&] {
+            ++changes;
+            ended = ended || !activation->isRunning(Program::Pota);
+        });
+        slow.release();
+        QTRY_VERIFY(started);
+        QTRY_VERIFY(changes >= 2); // Started, and read again.
+        QVERIFY(!ended);
+        QCOMPARE(activation->fields().value("MY_POTA_REF"), "US-0001");
     }
 
     void saysWhenTheDayEnds()
