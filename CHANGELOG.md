@@ -8,6 +8,19 @@ Update the desktop and Core together. See the
 before your first transmission. The phone app updates separately through
 [TestFlight](https://testflight.apple.com/join/61K3p3xn).
 
+### What's new
+
+- **Station logbook:** one log for the station, in its own window on a computer and on iPhone and iPad.
+- **Audio plugins (FX):** run an audio effect plugin on a slice's receive audio, with controls on a computer, iPhone and iPad.
+- **Transmit:** power limits for each band, pulsed tune, and PA gain calibration run from a computer.
+- **Noise reduction:** NNR has voice and CW models, and ANF has its own settings on every receiver.
+- **CW:** choose the peak filter's type, width and gain, and set break-in and keyer speed from keys, MIDI or a deck.
+- **Lost link:** a Protocol 2 radio is now found again and reconnected by itself, as Protocol 1 radios already were.
+- **Amplifiers and tuners:** an **AMP** button, plus HF-Auto buttons and WaveNode meters over USB on a computer (HF-Auto and WaveNode not tried on real hardware).
+- **Fewer dropouts** at the radio's speaker and in a window on another computer.
+
+### Before you transmit
+
 **Transmit faults in 2026.12.2.** The last release has these faults. All are
 fixed here:
 
@@ -740,7 +753,7 @@ an updated Core. With an older one they stay in place, grayed out, and say why.
 - **Fixed:** an iPad could freeze when the Roundtable box reached the foot of
   the applet column. Earlier versions of the app were not tested for this.
 - **Fixed:** in CW, two or more filter buttons could light at once. Only the
-  closest one lights now, as on the desktop.
+  closest one lights now, as on the desktop.<!-- PHONE BRANCH: keep this entry only if it is in the release. -->
 - **ANF settings.** The **Modes** tab has an **ANF** button beside the noise
   reduction settings: Taps, Delay, Gain, Leak and Position for the active
   slice. The same settings are in **Setup > DSP > NR/ANF**.
