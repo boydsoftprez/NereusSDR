@@ -687,6 +687,7 @@ struct BandButtonColumn: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(pan.title)
         .accessibilityIdentifier("bandColumn")
+        .hiddenUnderPanel(underPanel)
     }
 
     private var rxReason: String? { sheet.addSliceOnPanReason(radio: main.radioName) }

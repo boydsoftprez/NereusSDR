@@ -1,0 +1,169 @@
+// NereusSDR for iOS: DIAGNOSTIC ONLY, never to be joined: one of each kind of slider, and what each does when no move reaches it
+// SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
+
+#if DEBUG
+import NereusModels
+import ObjectiveC
+import SwiftUI
+import UIKit
+
+@MainActor final class SliderLabLog {
+    static let shared = SliderLabLog()
+    private(set) var lines: [String] = []
+    private var start = CACurrentMediaTime()
+
+    func add(_ line: String) {
+        lines.append("\(Int((CACurrentMediaTime() - start) * 1_000)) \(line)")
+    }
+
+    func clear() {
+        lines = []
+        start = CACurrentMediaTime()
+    }
+}
+
+extension UIWindow {
+    static var labDropsMoves = false
+    static let labInstall: Void = {
+        guard let old = class_getInstanceMethod(UIWindow.self, #selector(UIWindow.sendEvent(_:))),
+              let new = class_getInstanceMethod(UIWindow.self, #selector(UIWindow.labSendEvent(_:))) else {
+            return
+        }
+        method_exchangeImplementations(old, new)
+    }()
+
+    /// Passes everything on but, when asked, the moves: a busy app gets the
+    /// touch and the lift together.
+    @objc func labSendEvent(_ event: UIEvent) {
+        if event.type == .touches, let touches = event.allTouches, let touch = touches.first {
+            let moves = touches.allSatisfy { $0.phase == .moved || $0.phase == .stationary }
+            let drops = moves && UIWindow.labDropsMoves
+            if !drops {
+                SliderLabLog.shared.add("touch phase \(touch.phase.rawValue) x \(touch.location(in: nil).x)")
+            }
+            if drops {
+                return
+            }
+        }
+        labSendEvent(event)
+    }
+}
+
+private final class RawSlider: UISlider {
+    var name = "raw"
+    private func say(_ what: String, _ touch: UITouch?) {
+        SliderLabLog.shared.add("\(name) \(what) x \(touch.map { "\($0.location(in: self).x)" } ?? "nil") value \(value) tracking \(isTracking)")
+    }
+
+    override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+        say("begin.before", touch)
+        let began = super.beginTracking(touch, with: event)
+        say("begin.after \(began)", touch)
+        return began
+    }
+
+    override func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+        let went = super.continueTracking(touch, with: event)
+        say("continue", touch)
+        return went
+    }
+
+    override func endTracking(_ touch: UITouch?, with event: UIEvent?) {
+        say("end.before", touch)
+        super.endTracking(touch, with: event)
+        say("end.after", touch)
+    }
+
+    override func cancelTracking(with event: UIEvent?) {
+        say("cancel", nil)
+        super.cancelTracking(with: event)
+    }
+
+    @objc func changed() {
+        SliderLabLog.shared.add("\(name) changed \(value) tracking \(isTracking)")
+    }
+}
+
+private struct RawRow: UIViewRepresentable {
+    let reset: Int
+
+    func makeUIView(context: Context) -> RawSlider {
+        let slider = RawSlider(frame: .zero)
+        slider.minimumValue = 0
+        slider.maximumValue = 100
+        slider.accessibilityIdentifier = "lab.raw"
+        slider.addTarget(slider, action: #selector(RawSlider.changed), for: .valueChanged)
+        return slider
+    }
+
+    func updateUIView(_ slider: RawSlider, context: Context) {
+        slider.setValue(45, animated: false)
+    }
+}
+
+struct SliderLab: View {
+    @State private var reset = 0
+    @State private var drops = false
+    @State private var shown = ""
+    @State private var stock = 45.0
+    @State private var setup = 45.0
+    @State private var row = 45.0
+    @State private var panel = 45.0
+    @State private var volume = 0.45
+
+    private func log(_ line: String) { SliderLabLog.shared.add(line) }
+
+    var body: some View {
+        VStack(spacing: 14) {
+            HStack {
+                Button("drops \(drops ? "on" : "off")") {
+                    drops.toggle()
+                    UIWindow.labDropsMoves = drops
+                }
+                .accessibilityIdentifier("lab.drops")
+                Button("reset") {
+                    reset += 1
+                    stock = 45; setup = 45; row = 45; panel = 45; volume = 0.45
+                    shown = ""
+                    SliderLabLog.shared.clear()
+                }
+                .accessibilityIdentifier("lab.reset")
+                Button("show") {
+                    shown = SliderLabLog.shared.lines.joined(separator: "\n")
+                        + "\nnow stock \(stock) setup \(setup) row \(row) panel \(panel) volume \(volume)"
+                }
+                .accessibilityIdentifier("lab.show")
+            }
+            .buttonStyle(.bordered)
+            RawRow(reset: reset).frame(height: 44)
+            Slider(value: Binding(get: { stock }, set: { log("stock set \($0)"); stock = $0 }), in: 0...100, step: 1) {
+                log("stock editing \($0)")
+            }
+            .accessibilityIdentifier("lab.stock")
+            SetupSlider(value: Binding(get: { setup }, set: { log("setup set \($0)"); setup = $0 }), range: 0...100,
+                        step: 1, identifier: "lab.setup") { log("setup editing \($0)") }
+                .frame(height: 44)
+            ToolPageParts.SliderRow(title: "Row", value: row, range: 0...100, shown: { "\(Int($0))" },
+                                    identifier: "lab.row", editingChanged: { log("row editing \($0)") }) {
+                log("row sent \($0)")
+                row = $0
+            }
+            PanelSliderRow(label: nil, value: panel, range: .init(min: 0, max: 100, step: 1), accessibility: "lab panel") {
+                log("panel sent \($0)")
+                panel = $0
+            }
+            .onEditing { log("panel editing \($0)") }
+            .accessibilityIdentifier("lab.panel")
+            YourVolumeRow(letter: "B", colour: .orange, level: .init(level: volume, muted: false), large: true,
+                          setLevel: { level, _ in log("volume sent \(level)"); volume = level }, place: "lab")
+            Text(shown)
+                .font(.system(size: 6))
+                .accessibilityIdentifier("lab.log")
+            Spacer()
+        }
+        .padding(.horizontal, 60)
+        .padding(.top, 70)
+        .onAppear { _ = UIWindow.labInstall }
+    }
+}
+#endif

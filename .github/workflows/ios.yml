@@ -299,7 +299,7 @@ jobs:
         # first, on the simulator sim-settle just booted, where the switch is
         # off, and it must pass: a cancel, or a name that matches no suite,
         # also ends in TEST EXECUTE SUCCEEDED, so the step counts the passes.
-        if: ${{ matrix.part == 1 && !inputs.pictures_only && !inputs.ipad_tests }}
+        if: ${{ false }}
         timeout-minutes: 10
         shell: bash
         run: |

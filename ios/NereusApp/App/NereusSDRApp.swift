@@ -203,7 +203,9 @@ struct NereusSDRApp: App {
     var body: some Scene {
         WindowGroup {
             #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("-NereusAboutOpenFailure") {
+            if ProcessInfo.processInfo.arguments.contains("-NereusSliderLab") {
+                SliderLab().preferredColorScheme(.dark)
+            } else if ProcessInfo.processInfo.arguments.contains("-NereusAboutOpenFailure") {
                 RootView()
                     .environmentObject(model)
                     .environmentObject(flow)

@@ -289,6 +289,46 @@ final class ReleaseTourUITests: XCTestCase {
         }
     }
 
+    /// DIAGNOSTIC ONLY: what each kind of slider does, with its moves and without.
+    @MainActor
+    func testSliderLab() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-NereusSliderLab"]
+        app.launch()
+        XCTAssertTrue(app.buttons["lab.reset"].waitForExistence(timeout: 30))
+        wait(2)
+        func run(_ id: String, _ from: Double, _ to: Double, _ note: String, hold: Bool = false) {
+            app.buttons["lab.reset"].tap()
+            wait(0.5)
+            let slider = item(app, id)
+            let start = slider.coordinate(withNormalizedOffset: CGVector(dx: from, dy: 0.5))
+            let end = slider.coordinate(withNormalizedOffset: CGVector(dx: to, dy: 0.5))
+            if hold {
+                start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 1)
+            } else {
+                start.press(forDuration: 0.1, thenDragTo: end)
+            }
+            wait(1.5)
+            app.buttons["lab.show"].tap()
+            wait(0.5)
+            print("SLIDERLAB == \(id) \(from) to \(to) \(note) frame \(slider.frame)")
+            for line in item(app, "lab.log").label.split(separator: "\n") {
+                print("SLIDERLAB " + line)
+            }
+        }
+        let sliders = ["lab.raw", "lab.stock", "lab.setup", "lab.row", "lab.panel", "labVolumeB"]
+        for id in sliders {
+            run(id, 0.45, 0.25, "with moves")
+            run(id, 0.45, 0.25, "with moves, held", hold: true)
+        }
+        shoot("slider-lab")
+        app.buttons["lab.drops"].tap()
+        for id in sliders {
+            run(id, 0.45, 0.25, "NO MOVES")
+            run(id, 0.45, 0.65, "NO MOVES")
+        }
+    }
+
     @MainActor
     func testAmpOnARadioWithoutOutputPins() throws {
         let app = launch("noPins")
