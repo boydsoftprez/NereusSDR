@@ -12,8 +12,8 @@ or [HF-Auto](#try-the-hf-auto-meter-on-the-desktop).
 ## Log contacts and keep a logbook
 
 The [station logbook](22-logbook.md) logs your contacts, keeps backups and keeps
-them in step with Wavelog, QRZ, eQSL and LoTW. It is not in a released
-version yet. On the desktop, open it with **Tools > Logbook...** or the
+them in step with Wavelog, QRZ, eQSL and LoTW. It is new in
+2026.12.3. On the desktop, open it with **Tools > Logbook...** or the
 **Logbook** button on the **QSO Log** applet
 (**Containers > Applets > QSO Log**).
 
