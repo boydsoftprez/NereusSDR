@@ -877,6 +877,27 @@ private slots:
         QVERIFY(!rig.conn.states.last().breakIn);
     }
 
+    // A paddle held while a receive plugin started: the radio's keyer stays
+    // off until the paddle is let go.
+    void aPaddleHeldPastAPluginStartKeysAfterItsRelease()
+    {
+        Rig rig;
+        CwKeyerController* k = rig.keyer();
+        rig.model.transmitModel().setCwBreakInMode(static_cast<int>(CwBreakInMode::Semi));
+        pump();
+        QVERIFY(rig.conn.states.last().enable);
+        rig.key(false, true, false);
+        k->onPluginHoldChanged(false);
+        pump();
+        QVERIFY(!rig.conn.states.last().enable);
+        rig.key(false, false, false);
+        QVERIFY(rig.conn.states.last().enable);
+        // Up when it started: nothing to wait for.
+        k->onPluginHoldChanged(false);
+        pump();
+        QVERIFY(rig.conn.states.last().enable);
+    }
+
     void cutCatchUpLatchesAndHoldsTheCutWhileTheKeyIsDown()
     {
         Rig rig;

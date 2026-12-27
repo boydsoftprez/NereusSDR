@@ -249,7 +249,7 @@ struct DsrStripLayer: View {
         // drags. Live it redraws once a waterfall point, so its times move
         // with the waterfall's lines without drawing 60 times a second, to
         // keep the phone cool (stripRedrawSeconds).
-        TimelineView(.animation(minimumInterval: model.stripRedrawSeconds)) { _ in
+        TimelineView(.animation(minimumInterval: UITestCalm.on ? 1 : model.stripRedrawSeconds)) { _ in
             let top = model.top
             Canvas { context, size in
                 Self.drawStrip(context, size: size, model: model, top: top)

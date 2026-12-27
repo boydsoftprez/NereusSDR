@@ -103,8 +103,9 @@ search, and a table you can sort by any column. On the phone or iPad, use
 
 Desktop: **File > Settings... > Cores > Recordings**. Phone and iPad:
 **Setup > Recording settings**. Here you choose whether your own voice is
-kept, whether the two sides are put together or apart, MP3 or WAV (the page
-shows the size per hour), and which disk keeps them. An SD card is fine for
+kept, how loud each side is in the recording, whether the two sides are put
+together or apart, MP3 or WAV (the page shows the size per hour), and which
+disk keeps them. The levels do not change your speakers. An SD card is fine for
 recordings. A Core without an MP3 encoder offers WAV only and says so.
 
 <figure class="screen"><a href="/assets/img/guides/2026-12-settings-recordings.png" aria-label="Open the full Recordings settings screenshot"><img src="/assets/img/guides/2026-12-settings-recordings.png" alt="The Recordings page under File, Settings, Cores, with the groups What the Record button keeps, Starting and stopping, Files, Where they are kept, and Playing back. This Core saves WAV and says it has no MP3 encoder" loading="lazy"></a><figcaption><b>Recording settings</b><span>File > Settings... > Cores > Recordings. The settings belong to the Core.</span></figcaption></figure>

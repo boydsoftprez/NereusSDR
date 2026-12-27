@@ -308,6 +308,10 @@
 /// `paGainCalibrationVersion` and `radio`'s `paGainCalibration`. The app does
 /// not run one, and PA Gain says where to.
 ///
+/// `rxPlugins` 1: the app shows and controls the Core's receive plugins (FX).
+/// The Core then sends `rxPluginsVersion` and the `rxPlugins` object, and
+/// takes the `rxPlugins.*` verbs from this app; a Core that sends none
+/// leaves FX greyed with the update note.
 /// `logbook` 2: the app keeps a copy of the Core's station log and sends its
 /// own changes. The Core then sends `logbookVersion` 2 and the `logbook`
 /// object, and answers `logbook.exchange.v2`; with a Core that sends none
@@ -335,5 +339,5 @@ public enum LinkFeatures {
                                             "roundtable": 2, "remoteCw": 2, "cwSettings": 1, "nnrLoadWarning": 1,
                                             "bandStack": 1, "recordings": 1,
                                             "anfTuning": 1, "apfShape": 1, "wattMeterCorrection": 1,
-                                            "powerLimits": 1, "pulsedTune": 1, "outputPins": 1, "paGainCalibration": 1, "logbook": 2]
+                                            "powerLimits": 1, "pulsedTune": 1, "outputPins": 1, "paGainCalibration": 1, "rxPlugins": 1, "logbook": 2]
 }

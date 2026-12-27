@@ -68,7 +68,7 @@ import Testing
 
     @Test func newestCapabilitiesSitWhereTheSurfacePinsThem() throws {
         let capabilities = try #require(try Self.surface()["capabilities"] as? [[String: Any]])
-        #expect(capabilities.count == 138)
+        #expect(capabilities.count == 139)
         #expect(capabilities[69]["value"] == nil, "The loopback capture cannot advertise a live TX watch value")
         // The merged b44d638 surface inserts diversityControlVersion after
         // diversityPatternVersion. Capture b20ad1186 also includes the existing
@@ -155,8 +155,11 @@ import Testing
             (133, "hfAutoControlVersion", "i64"),
             (134, "pulsedTuneVersion", "i64"),
             (135, "outputPinsVersion", "i64"),
-            (136, "logbookVersion", "i64"),
-            (137, "coreBuildInfo", "utf8"),
+            // Receive plugins (feature `rxPlugins` 1) go after those, before the logbook and the
+            // build info, which moves to 138.
+            (136, "rxPluginsVersion", "i64"),
+            (137, "logbookVersion", "i64"),
+            (138, "coreBuildInfo", "utf8"),
         ]
         // Core trunk b26112687: sliceAccessVersion reads 3 (the Core's own
         // slice can be taken); nothing moved.
@@ -169,18 +172,18 @@ import Testing
         #expect((capabilities[117]["value"] as? NSNumber)?.intValue == 2)
         #expect((capabilities[118]["value"] as? NSNumber)?.intValue == 1)
         #expect((capabilities[119]["value"] as? NSNumber)?.intValue == 1)
-        #expect((capabilities[120]["value"] as? NSNumber)?.intValue == 4)
+        #expect((capabilities[120]["value"] as? NSNumber)?.intValue == 5)
         #expect((capabilities[121]["value"] as? NSNumber)?.intValue == 1)
         #expect((capabilities[122]["value"] as? NSNumber)?.intValue == 1)
         #expect((capabilities[123]["value"] as? NSNumber)?.intValue == 1)
         #expect((capabilities[124]["value"] as? NSNumber)?.intValue == 1)
         #expect((capabilities[125]["value"] as? NSNumber)?.intValue == 1)
         #expect(capabilities[126]["value"] as? Bool == true)
-        for index in 127...135 {
+        for index in 127...136 {
             #expect((capabilities[index]["value"] as? NSNumber)?.intValue == 1)
         }
-        #expect((capabilities[136]["value"] as? NSNumber)?.intValue == 2)
-        #expect(Set(capabilities.compactMap { $0["name"] as? String }).count == 138)
+        #expect((capabilities[137]["value"] as? NSNumber)?.intValue == 2)
+        #expect(Set(capabilities.compactMap { $0["name"] as? String }).count == 139)
         for entry in expected {
             try #require(capabilities.count > entry.index)
             #expect(capabilities[entry.index]["name"] as? String == entry.name, "\(entry.name)")

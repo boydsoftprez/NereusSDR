@@ -223,6 +223,9 @@ final class RxPanelModel: ObservableObject {
     /// Why a control whose property this Core does not mirror is greyed.
     @Published private(set) var olderCore: Set<String> = []
 
+    /// The slice's receive plugin, beside the noise buttons.
+    let fx: FxModel
+
     private let store: MirrorStore
     /// The band's slices: the panel follows the active one. On the iPad
     /// with more than one pan it follows the pan last touched (``follow(_:)``).
@@ -253,6 +256,7 @@ final class RxPanelModel: ObservableObject {
         self.catalogFeed = catalogFeed
         self.commands = commands
         self.captureSender = captureSender
+        fx = FxModel(store: store, slices: slices, commands: commands)
         activeWatch = slices.$activeSliceId.sink { [weak self] next in
             if let self, let target = self.nnrWarningTarget, next != target.sliceId {
                 self.nnrWarningAuthority?.revoke()
@@ -285,6 +289,7 @@ final class RxPanelModel: ObservableObject {
             return
         }
         self.slices = slices
+        fx.follow(slices)
         activeWatch = slices.$activeSliceId.sink { [weak self] next in
             if let self, let target = self.nnrWarningTarget, next != target.sliceId {
                 self.nnrWarningAuthority?.revoke()

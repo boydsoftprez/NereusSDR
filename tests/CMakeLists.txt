@@ -832,6 +832,9 @@ nereus_add_test(tst_workspace_reset_layout fakes/RemoteWindowHarness.cpp)
 nereus_add_test(tst_widget_style_scoping)
 # The meter poller publishes nothing while MainWindow's RadioModel is destroyed (real MainWindow offscreen).
 nereus_add_test(tst_mainwindow_meter_teardown fakes/RemoteWindowHarness.cpp)
+# The transmit audio meters read after every reconnect (real MainWindow, loopback P1 fake, offscreen).
+nereus_add_test(tst_tx_meters_reconnect fakes/RemoteWindowHarness.cpp fakes/P1FakeRadio.cpp)
+target_compile_definitions(tst_tx_meters_reconnect PRIVATE NEREUS_BUILD_TESTS)
 nereus_add_test(tst_longpath_instruments)
 nereus_add_test(tst_longpath_trace)
 add_executable(nereus_longpath_replay EXCLUDE_FROM_ALL tools/nereus_longpath_replay.cpp)
@@ -1754,6 +1757,8 @@ target_compile_definitions(tst_p1_loopback_connection PRIVATE NEREUS_BUILD_TESTS
 # P1 reconnection state machine test — uses P1FakeRadio auto-streaming (Task 10)
 nereus_add_test(tst_reconnect_on_silence fakes/P1FakeRadio.cpp)
 target_compile_definitions(tst_reconnect_on_silence PRIVATE NEREUS_BUILD_TESTS)
+# The start is sent again until the radio answers (issue 936).
+nereus_add_test(tst_p1_start_repeat fakes/P1FakeRadio.cpp)
 
 # P1 transmit safety on a link loss: the reconnect comes back unkeyed, with
 # zero drive, the relay released and PureSignal off, and a key after the
@@ -3454,6 +3459,64 @@ nereus_add_test(tst_rx_channel_stop_feed REALTIME)
 # a connect's five channels load nothing.
 nereus_add_test(tst_rx_channel_dfnr_lazy)
 
+# Receive plugins plan Task 3 (A8): Vst3Plugin loads Steinberg's adelay
+# sample, built as a real plugin module by tests/plugins, runs it at 48 kHz
+# stereo in 64-sample blocks, and checks the delay sample by sample.
+if(NEREUS_ENABLE_PLUGINS)
+    add_subdirectory(plugins)
+    nereus_add_test(tst_vst3_plugin)
+    add_dependencies(tst_vst3_plugin adelay)
+    target_compile_definitions(tst_vst3_plugin PRIVATE
+        NEREUS_TEST_VST3_DIR="${NEREUS_TEST_VST3_DIR}")
+    # Task 4 (A3, A4, A5): the slot's NaN guard, overrun bypass, and
+    # lock-free publish and retire, with FakeAudioPlugin.
+    nereus_add_test(tst_rx_plugin_slot)
+    # Task 5 (A1, A2): the slot in RxChannel::processIq, after DFNR and MNR
+    # and before the TCI tap, on two real WDSP channels.
+    nereus_add_test(tst_rx_channel_plugin_insert EXTRA_LABELS core)
+    # Task 6 (A7): the scan helper and catalog: adelay is found, a module
+    # that crashes while read is reported and the scan goes on, and an
+    # unchanged module comes from the cache.
+    nereus_add_test(tst_plugin_scan)
+    add_dependencies(tst_plugin_scan adelay crash_on_load nereus-plugin-scan)
+    target_compile_definitions(tst_plugin_scan PRIVATE
+        NEREUS_TEST_VST3_DIR="${NEREUS_TEST_VST3_DIR}"
+        NEREUS_PLUGIN_SCAN_HELPER="$<TARGET_FILE:nereus-plugin-scan>")
+    # The window's loading overlay while a plugin loads.
+    nereus_add_test(tst_plugin_loading_overlay EXTRA_LABELS gui)
+    # Tasks 8 and 9: the FX button, its quick controls, the chooser and
+    # Setup's Plugins tab; no "VST" in what the operator sees (A10).
+    nereus_add_test(tst_vfo_fx_button EXTRA_LABELS gui)
+    add_dependencies(tst_vfo_fx_button adelay nereus-plugin-scan)
+    target_compile_definitions(tst_vfo_fx_button PRIVATE
+        NEREUS_TEST_VST3_DIR="${NEREUS_TEST_VST3_DIR}"
+        NEREUS_PLUGIN_SCAN_HELPER="$<TARGET_FILE:nereus-plugin-scan>")
+    # Task 7 (A6): slice settings and RxPluginController.
+    nereus_add_test(tst_rx_plugin_controller)
+    add_dependencies(tst_rx_plugin_controller adelay nereus-plugin-scan)
+    target_compile_definitions(tst_rx_plugin_controller PRIVATE
+        NEREUS_TEST_VST3_DIR="${NEREUS_TEST_VST3_DIR}"
+        NEREUS_PLUGIN_SCAN_HELPER="$<TARGET_FILE:nereus-plugin-scan>")
+    # Phase 2: a remote window's FX over the session (rxPluginsVersion 1):
+    # the Core's list, choosing, on and off, controls both ways, refusals,
+    # slice ownership, and waiting for a Core that is loading.
+    nereus_add_test(tst_rx_plugins_station
+        fakes/P1FakeRadio.cpp fakes/ConnectableRadioModel.cpp fakes/LoopbackTransport.cpp
+        EXTRA_LABELS session gui)
+    add_dependencies(tst_rx_plugins_station adelay nereus-plugin-scan)
+    target_compile_definitions(tst_rx_plugins_station PRIVATE
+        NEREUS_TEST_VST3_DIR="${NEREUS_TEST_VST3_DIR}"
+        NEREUS_PLUGIN_SCAN_HELPER="$<TARGET_FILE:nereus-plugin-scan>")
+    # Slice A's saved plugin is loaded when the app connects (its channel is
+    # activated by connectToRadio, not activateSliceChannel).
+    nereus_add_test(tst_rx_plugin_restore_at_connect
+        fakes/P1FakeRadio.cpp fakes/ConnectableRadioModel.cpp)
+    add_dependencies(tst_rx_plugin_restore_at_connect adelay nereus-plugin-scan)
+    target_compile_definitions(tst_rx_plugin_restore_at_connect PRIVATE
+        NEREUS_TEST_VST3_DIR="${NEREUS_TEST_VST3_DIR}"
+        NEREUS_PLUGIN_SCAN_HELPER="$<TARGET_FILE:nereus-plugin-scan>")
+endif()
+
 # R-R3-49, Sub-epic C-1: DFNR is offered only while it can run. No model (or
 # no DFNR in the build) hides the VFO flag's DFNR button and refuses DFNR; a
 # model failing at a channel's first selection turns it off with the reason;
@@ -4195,6 +4258,9 @@ target_compile_definitions(tst_tx_mic_latency PRIVATE NEREUS_BUILD_TESTS)
 # WDSP channels: the Setup > DSP filter type reaches TXASetMP / RXASetMP as
 # Thetis sends it (Low Latency is minimum phase).
 nereus_add_test(tst_tx_latency_dsp)
+# The transmit monitor's audio (MON, contact recordings) on a real WDSP TX
+# channel: no PureSignal correction in it, the audio itself in AM and FM.
+nereus_add_test(tst_tx_monitor_tap)
 # Receive leveler (2026-11-14): the leveler and its station check on
 # synthetic voice nets (tests/RxLevelerSynth.h); the measurement the Auto
 # values came from prints with NEREUS_RXL_MATRIX=1.
@@ -8778,6 +8844,10 @@ nereus_add_test(tst_settings_schema_v9_migration)
 # two-tone keys TX profiles carried and resets a live two-tone level saved
 # at the retired -6 dB default to Thetis's 0 dB, once.
 nereus_add_test(tst_settings_schema_v10_migration)
+
+# SettingsSchemaVersion v10 -> v11 moves a saved RADE2 filter that is still at
+# V1's 1700 Hz passband to V2's 1000 Hz, once.
+nereus_add_test(tst_settings_schema_v11_migration)
 
 # Phase 3F Sub-Epic B Task 1: SliceConfig + DdcAssignment shared structs.
 # 2 tests: slice_config_struct_has_required_fields,

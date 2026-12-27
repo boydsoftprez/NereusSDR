@@ -8,6 +8,8 @@
 // Modification history (NereusSDR):
 //   2026-12-25: PA gain calibration: keepalives for a run of this window.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-22: no press is sent while the Core starts a plugin. Brian
+//               Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
 //   2026-11-05: Hot keys (R-HK-13), remote dot and dash: setCwPaddle.
 //               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-10-27: Add approved remote CW hold/activity integration for
@@ -336,12 +338,34 @@ void RemoteTransmitClient::retireSession()
     emit cwActivityEnded();
 }
 
+QString RemoteTransmitClient::notSentReason() const
+{
+    if (m_releaseFailureSticky) {
+        return QString::fromLatin1(kReleaseFailedReason);
+    }
+    const QString hold = m_startHold ? m_startHold() : QString();
+    return hold.isEmpty() ? QString::fromLatin1(kNoLinkReason) : hold;
+}
+
 quint32 RemoteTransmitClient::send(const QByteArray& verb, const QList<MirrorUpdate>& arguments,
                                    Kind kind, bool releaseIntent, bool allowUnavailableRelease,
                                    CwOwner cwOwnerBefore)
 {
     if (m_releaseFailureSticky && !releaseIntent) {
         return 0;
+    }
+    // Named one by one: cw.stop goes as Kind::Cw, and a stop always goes.
+    const bool starts = kind == Kind::ScreenKey || kind == Kind::ProgramKey
+        || ((kind == Kind::Tune || kind == Kind::TwoTone) && !releaseIntent)
+        || (kind == Kind::Cw && verb != "cw.stop");
+    if (starts && m_startHold) {
+        const QString hold = m_startHold();
+        if (!hold.isEmpty()) {
+            if (kind == Kind::Cw) {
+                emit cwRefused(hold, QStringLiteral("notReady"), QString());
+            }
+            return 0;
+        }
     }
     const quint64 sessionGeneration = m_sessionGeneration;
     if (releaseIntent) {
@@ -519,8 +543,7 @@ void RemoteTransmitClient::setScreenKey(bool down)
                                 Kind::ScreenKey);
         if (!self) { return; }
         if (id == 0) {
-            emit refused(QString::fromLatin1(m_releaseFailureSticky ? kReleaseFailedReason
-                                                                    : kNoLinkReason),
+            emit refused(notSentReason(),
                          QString(), QString());
             return;
         }
@@ -619,8 +642,7 @@ void RemoteTransmitClient::setTune(bool on)
     if (!self) { return; }
     m_tuneAsked = on && id != 0;
     if (id == 0 && on) {
-        emit refused(QString::fromLatin1(m_releaseFailureSticky ? kReleaseFailedReason
-                                                                : kNoLinkReason),
+        emit refused(notSentReason(),
                      QString(), QString());
     }
     refreshKeepalive();
@@ -637,8 +659,7 @@ void RemoteTransmitClient::setTunerTune(bool on)
     if (!self) { return; }
     m_tuneAsked = on && id != 0;
     if (id == 0 && on) {
-        emit refused(QString::fromLatin1(m_releaseFailureSticky ? kReleaseFailedReason
-                                                                : kNoLinkReason),
+        emit refused(notSentReason(),
                      QString(), QString());
     }
     refreshKeepalive();
@@ -683,8 +704,7 @@ quint32 RemoteTransmitClient::requestTwoTone(const QByteArray& verb, const char*
     m_twoToneAsked = on && id != 0;
     m_twoToneCommandId = m_twoToneAsked ? id : 0;
     if (id == 0 && on) {
-        emit refused(QString::fromLatin1(m_releaseFailureSticky ? kReleaseFailedReason
-                                                                : kNoLinkReason),
+        emit refused(notSentReason(),
                      QString(), QString());
     }
     if (!self || generation != m_sessionGeneration || request != m_twoToneRequestSerial) {
@@ -729,8 +749,7 @@ void RemoteTransmitClient::keyForProgram(bool programAudio,
     if (!self) { return; }
     if (id == 0) {
         Answer refusedAnswer;
-        refusedAnswer.reason = QString::fromLatin1(m_releaseFailureSticky
-                                                       ? kReleaseFailedReason : kNoLinkReason);
+        refusedAnswer.reason = notSentReason();
         if (answer) { answer(refusedAnswer); }
         return;
     }

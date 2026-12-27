@@ -394,6 +394,12 @@ jobs:
             echo "ERROR: nereus-audio-capture missing from AppDir/usr/bin after cmake --install" >&2
             exit 1
           fi
+          # The receive plugin (FX) search runs in its own program; without
+          # it no plugin is ever found.
+          if [ ! -x AppDir/usr/bin/nereus-plugin-scan ]; then
+            echo "ERROR: nereus-plugin-scan missing from AppDir/usr/bin after cmake --install" >&2
+            exit 1
+          fi
           export LD_LIBRARY_PATH="$PWD/AppDir/usr/lib:$LD_LIBRARY_PATH"
 
           # The logbook uses Qt's SQLite driver only. The Qt SDK also has
@@ -534,6 +540,7 @@ jobs:
           ARCH="${{ matrix.arch }}"
           DESTDIR="$PWD/debroot" cmake --install build-deb --component nereusd
           test -x debroot/usr/bin/nereusd
+          test -x debroot/usr/bin/nereus-plugin-scan
           UNIT=$(find debroot -path '*/systemd/system/nereusd.service' -type f -print -quit)
           test -n "$UNIT"
           test -f debroot/usr/share/nereusd/nereusd.conf.sample
@@ -1131,12 +1138,21 @@ jobs:
             echo "::error::nereus-audio-capture missing from Contents/Helpers; PC microphone capture would not work" >&2
             exit 1
           fi
+          PLUGIN_SCAN="build/NereusSDR.app/Contents/Helpers/nereus-plugin-scan"
+          if [ ! -x "$PLUGIN_SCAN" ]; then
+            echo "::error::nereus-plugin-scan missing from Contents/Helpers; no receive plugin would be found" >&2
+            exit 1
+          fi
           # The logbook uses Qt's SQLite driver only. macdeployqt would also
           # bundle the SDK's drivers for other databases, which need client
           # libraries the app does not ship.
           find "$QT_ROOT_DIR/plugins/sqldrivers" -type f ! -name 'libqsqlite.dylib' -delete
           "$MACDEPLOYQT" build/NereusSDR.app -verbose=1 -always-overwrite \
-            "-executable=$HELPER" "-executable=$STATION"
+            "-executable=$HELPER" "-executable=$STATION" "-executable=$PLUGIN_SCAN"
+          if otool -L "$PLUGIN_SCAN" | grep -qE '/(opt/homebrew|usr/local)/.*Qt|/Qt/6\.'; then
+            echo "::error::nereus-plugin-scan still references Qt outside the bundle" >&2
+            exit 1
+          fi
           DRIVERS="$(ls build/NereusSDR.app/Contents/PlugIns/sqldrivers 2>/dev/null || true)"
           if [ "$DRIVERS" != "libqsqlite.dylib" ]; then
             echo "::error::the app must carry Qt's SQLite driver and no other; found: ${DRIVERS:-none}" >&2
@@ -1265,12 +1281,20 @@ jobs:
           # (audio-input) as the app.
           HELPER="build/NereusSDR.app/Contents/Helpers/nereus-audio-capture"
           STATION="build/NereusSDR.app/Contents/Helpers/NereusStation.app"
+          # Both load other makers' receive plugins (the search and the
+          # Core), which the hardened runtime allows only with the
+          # disable-library-validation entitlement.
+          PLUGIN_SCAN="build/NereusSDR.app/Contents/Helpers/nereus-plugin-scan"
           if [ "$HAS_APPLE_DEVELOPER_ID" = "true" ]; then
             codesign --force --options runtime --timestamp \
               --entitlements packaging/macos/app-entitlements.plist \
               --sign "$APPLE_DEVELOPER_ID" \
               "$HELPER"
             codesign --force --options runtime --timestamp \
+              --entitlements packaging/macos/app-entitlements.plist \
+              --sign "$APPLE_DEVELOPER_ID" "$PLUGIN_SCAN"
+            codesign --force --options runtime --timestamp \
+              --entitlements packaging/macos/app-entitlements.plist \
               --sign "$APPLE_DEVELOPER_ID" "$STATION"
           else
             # Ad hoc, no identity (R-R3-50): the same order the local CMake
@@ -1290,9 +1314,13 @@ jobs:
               | xargs -0 -n 1 codesign --force --sign -
             codesign --force --entitlements packaging/macos/app-entitlements.plist \
               --sign - "$HELPER"
-            codesign --force --sign - "$STATION"
+            codesign --force --entitlements packaging/macos/app-entitlements.plist \
+              --sign - "$PLUGIN_SCAN"
+            codesign --force --entitlements packaging/macos/app-entitlements.plist \
+              --sign - "$STATION"
           fi
           codesign --verify --verbose=2 "$HELPER"
+          codesign --verify --verbose=2 "$PLUGIN_SCAN"
           codesign --verify --strict --verbose=2 "$STATION"
           if [ "$HAS_APPLE_DEVELOPER_ID" = "true" ]; then
             codesign --force --deep --options runtime --timestamp \
@@ -1842,6 +1870,15 @@ jobs:
             Write-Error "nereus-audio-capture.exe missing from build\ (Windows artifact would ship broken: the PC microphone cannot be opened)"
             exit 1
           }
+          # nereus-plugin-scan.exe: reads receive (FX) plugins in its own
+          # program, looked for beside NereusSDR.exe and nereusd.exe.
+          $pluginScanExe = "build\nereus-plugin-scan.exe"
+          if (Test-Path $pluginScanExe) {
+            Copy-Item $pluginScanExe deploy\
+          } else {
+            Write-Error "nereus-plugin-scan.exe missing from build\ (Windows artifact would ship broken: no receive plugin would be found)"
+            exit 1
+          }
           $stationExe = "build\nereusd.exe"
           if (-not (Test-Path $stationExe)) {
             Write-Error "nereusd.exe missing from build"
@@ -1863,7 +1900,8 @@ jobs:
             Where-Object { $_.Name -ne 'qsqlite.dll' } | Remove-Item
           windeployqt --release --no-translations --no-system-d3d-compiler `
             deploy\NereusSDR.exe deploy\NereusSDRLib.dll deploy\NereusCore.dll `
-            deploy\nereus-audio-capture.exe deploy\nereusd.exe
+            deploy\nereus-audio-capture.exe deploy\nereus-plugin-scan.exe `
+            deploy\nereusd.exe
           if ($LASTEXITCODE -ne 0) { Write-Error "windeployqt failed"; exit 1 }
           $drivers = @(Get-ChildItem deploy\sqldrivers -File -ErrorAction SilentlyContinue |
             ForEach-Object { $_.Name })

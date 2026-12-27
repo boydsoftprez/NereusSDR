@@ -42,7 +42,9 @@ final class RecordingSettingsModel {
     /// The Core's defaults (section 6.5), shown before it sends its own.
     nonisolated static let defaults = RecordingsDocument.Settings(
         keepMyVoice: true, sidesApart: false, autoStart: false, autoStop: true, quietMinutes: 2, format: .mp3,
-        disk: "", disks: [])
+        disk: "", disks: [], receiveLevelDb: -3, myVoiceLevelDb: -3)
+    /// The Core's recording levels, in dB (RecordingSettings::kLevelDbMin and Max).
+    nonisolated static let levelRange = -20...10
     /// The desktop's quiet time, in minutes (RecordingSettings::kQuietMinutesMin and Max).
     nonisolated static let quietRange = 1...60
     /// The file the Record button writes: 24 kHz, 16-bit WAV, or MP3 at 64
@@ -116,6 +118,11 @@ final class RecordingSettingsModel {
         reason ?? client.unavailableReason(needs: RecordingsClient.onAirVersion)
     }
 
+    /// Why the recording levels cannot change now, or nil.
+    var levelsReason: String? {
+        reason ?? client.unavailableReason(needs: RecordingsClient.levelsVersion)
+    }
+
     /// The settings shown: the Core's, with any change on its way.
     var settings: RecordingsDocument.Settings {
         Self.merged(client.settings ?? Self.defaults, pending)
@@ -131,6 +138,21 @@ final class RecordingSettingsModel {
     func setDisk(_ root: String) async { await send(RecordingsSettingsChange(disk: root)) }
     func setOnAir(_ which: OnAirSwitch, _ on: Bool) async { await send(which.change(on)) }
 
+    func setReceiveLevel(_ db: Int) async {
+        await send(RecordingsSettingsChange(receiveLevelDb: Self.heldLevel(db)))
+    }
+
+    func setMyVoiceLevel(_ db: Int) async {
+        await send(RecordingsSettingsChange(myVoiceLevelDb: Self.heldLevel(db)))
+    }
+
+    nonisolated private static func heldLevel(_ db: Int) -> Int {
+        min(levelRange.upperBound, max(levelRange.lowerBound, db))
+    }
+
+    /// "-3 dB", "0 dB", "+6 dB", as the desktop writes them.
+    nonisolated static func levelText(_ db: Int) -> String { (db > 0 ? "+" : "") + "\(db) dB" }
+
     func setQuietMinutes(_ minutes: Int) async {
         let held = min(Self.quietRange.upperBound, max(Self.quietRange.lowerBound, minutes))
         guard held != settings.quietMinutes else {
@@ -141,7 +163,8 @@ final class RecordingSettingsModel {
 
     /// Sends one change; it shows at once, and the Core's document follows.
     func send(_ change: RecordingsSettingsChange) async {
-        guard reason == nil, !change.setsOnAirSwitches || onAirReason == nil, !change.isEmpty else {
+        guard reason == nil, !change.setsOnAirSwitches || onAirReason == nil,
+              !change.setsLevels || levelsReason == nil, !change.isEmpty else {
             return
         }
         refusal = nil
@@ -268,7 +291,9 @@ final class RecordingSettingsModel {
             onAirUseCompressor: change.onAirUseCompressor ?? base.onAirUseCompressor,
             onAirUseLeveler: change.onAirUseLeveler ?? base.onAirUseLeveler,
             onAirUseCfc: change.onAirUseCfc ?? base.onAirUseCfc,
-            onAirUsePhaseRotator: change.onAirUsePhaseRotator ?? base.onAirUsePhaseRotator, mp3: base.mp3)
+            onAirUsePhaseRotator: change.onAirUsePhaseRotator ?? base.onAirUsePhaseRotator, mp3: base.mp3,
+            receiveLevelDb: change.receiveLevelDb ?? base.receiveLevelDb,
+            myVoiceLevelDb: change.myVoiceLevelDb ?? base.myVoiceLevelDb)
     }
 
     nonisolated static func merged(_ base: RecordingsSettingsChange,
@@ -281,7 +306,9 @@ final class RecordingSettingsModel {
             onAirUseCompressor: change.onAirUseCompressor ?? base.onAirUseCompressor,
             onAirUseLeveler: change.onAirUseLeveler ?? base.onAirUseLeveler,
             onAirUseCfc: change.onAirUseCfc ?? base.onAirUseCfc,
-            onAirUsePhaseRotator: change.onAirUsePhaseRotator ?? base.onAirUsePhaseRotator)
+            onAirUsePhaseRotator: change.onAirUsePhaseRotator ?? base.onAirUsePhaseRotator,
+            receiveLevelDb: change.receiveLevelDb ?? base.receiveLevelDb,
+            myVoiceLevelDb: change.myVoiceLevelDb ?? base.myVoiceLevelDb)
     }
 
     /// `base` without the fields `change` set to the same values.
@@ -296,7 +323,50 @@ final class RecordingSettingsModel {
             onAirUseCompressor: keep(base.onAirUseCompressor, change.onAirUseCompressor),
             onAirUseLeveler: keep(base.onAirUseLeveler, change.onAirUseLeveler),
             onAirUseCfc: keep(base.onAirUseCfc, change.onAirUseCfc),
-            onAirUsePhaseRotator: keep(base.onAirUsePhaseRotator, change.onAirUsePhaseRotator))
+            onAirUsePhaseRotator: keep(base.onAirUsePhaseRotator, change.onAirUsePhaseRotator),
+            receiveLevelDb: keep(base.receiveLevelDb, change.receiveLevelDb),
+            myVoiceLevelDb: keep(base.myVoiceLevelDb, change.myVoiceLevelDb))
+    }
+}
+
+/// One side's recording level: its words and number, then the slider. The
+/// number follows the drag, and the Core hears once, when it ends.
+private struct RecordingLevelRow: View {
+    let title: String
+    let db: Int
+    let detail: String?
+    let enabled: Bool
+    let id: String
+    let set: (Int) async -> Void
+    @State private var draft: Double?
+
+    var body: some View {
+        let shown = draft ?? Double(db)
+        let text = RecordingSettingsModel.levelText(Int(shown.rounded()))
+        let range = RecordingSettingsModel.levelRange
+        VStack(alignment: .leading, spacing: 4) {
+            LabeledContent(title) {
+                Text(text)
+                    .monospacedDigit()
+                    .foregroundStyle(WorkspacePalette.textSecondary)
+            }
+            SetupSlider(value: Binding(get: { shown }, set: { draft = $0 }),
+                        range: Double(range.lowerBound)...Double(range.upperBound), step: 1, label: title,
+                        identifier: id, valueText: text) { editing in
+                if !editing, let draft {
+                    self.draft = nil
+                    Task { await set(Int(draft.rounded())) }
+                }
+            }
+            if let detail {
+                Text(detail)
+                    .font(.footnote)
+                    .foregroundStyle(WorkspacePalette.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .disabled(!enabled)
+        .setupGreyed(!enabled)
     }
 }
 
@@ -370,9 +440,17 @@ struct RecordingSettingsPage: View {
                               : "Only what you hear is kept while your own voice is off.") {
             SetupSwitchRow(title: "What you hear on the slice", detail: "Always kept.", isOn: .constant(true),
                            enabled: false, id: "recordingSettings.hear")
+            RecordingLevelRow(title: "Level of what you hear", db: shown.receiveLevelDb,
+                              detail: model.levelsReason, enabled: model.levelsReason == nil,
+                              id: "recordingSettings.receiveLevel") { await model.setReceiveLevel($0) }
             SetupSwitchRow(title: "Your own voice when you transmit", detail: model.myVoiceDetail,
                            isOn: flag(shown.keepMyVoice) { await model.setKeepMyVoice($0) },
                            id: "recordingSettings.myVoice")
+            RecordingLevelRow(title: "Level of your voice", db: shown.myVoiceLevelDb,
+                              detail: model.levelsReason
+                                  ?? "The two levels change the recording only, not the sound you hear.",
+                              enabled: model.levelsReason == nil && shown.keepMyVoice,
+                              id: "recordingSettings.myVoiceLevel") { await model.setMyVoiceLevel($0) }
             SetupChoiceRow(title: "Together, one after the other", detail: "As you heard them.",
                            chosen: !shown.sidesApart, enabled: shown.keepMyVoice, id: "recordingSettings.together") {
                 Task { await model.setSidesApart(false) }

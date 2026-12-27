@@ -24,6 +24,9 @@
 //   2026-12-25: The automatic notch: anfTuningVersion, after manualRadioModel
 //               and before coreBuildInfo, for a peer that declared anfTuning.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-21: Receive plugins phase 2: rxPluginsVersion, last,
+//               right before coreBuildInfo. Brian Sutton
+//               (W4KZO), AI-assisted via Anthropic Claude Code.
 //   2026-12-07: Zero beat: zeroBeatVersion, after txSsbModMonitorVersion and before
 //               coreBuildInfo, for a peer that declared zeroBeat.
 //               Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
@@ -748,6 +751,10 @@ QList<MirrorUpdate> StationCapabilities::toUpdates() const
     if (outputPinsVersion > 0) {
         updates.append(intEntry("outputPinsVersion", outputPinsVersion));
     }
+    // Receive plugins phase 2: only for a peer that declared rxPlugins.
+    if (rxPluginsVersion > 0) {
+        updates.append(intEntry("rxPluginsVersion", rxPluginsVersion));
+    }
     if (logbookVersion > 0) {
         updates.append(intEntry("logbookVersion", logbookVersion));
     }
@@ -794,6 +801,7 @@ StationCapabilities StationCapabilities::fromUpdates(const QList<MirrorUpdate>& 
     int logbookEntries = 0;
     int recordingsEntries = 0;
     int zeroBeatEntries = 0;
+    int rxPluginsEntries = 0;
     int stationCatEntries = 0;
     int radioSpeakerEntries = 0;
     int coreSpeakerEntries = 0;
@@ -881,6 +889,15 @@ StationCapabilities StationCapabilities::fromUpdates(const QList<MirrorUpdate>& 
                 && u.value.typeId() == QMetaType::LongLong) {
                 const qlonglong version = u.value.toLongLong();
                 caps.zeroBeatVersion = version > 0 && version <= 65535
+                    ? static_cast<int>(version) : 0;
+            }
+        } else if (u.name == "rxPluginsVersion") {
+            // Receive plugins phase 2: one entry, an Int64 of 1 or more.
+            if (++rxPluginsEntries == 1 && u.ordinal == 0
+                && u.kind == MirrorWireKind::Int64
+                && u.value.typeId() == QMetaType::LongLong) {
+                const qlonglong version = u.value.toLongLong();
+                caps.rxPluginsVersion = version > 0 && version <= 65535
                     ? static_cast<int>(version) : 0;
             }
         } else if (u.name == "hfAutoVersion") {

@@ -149,6 +149,12 @@ void P1FakeRadio::setStartAnswerDelayMs(int ms)
     m_startAnswerDelayMs = ms;
 }
 
+void P1FakeRadio::setStartsToIgnore(int count)
+{
+    QMutexLocker lock(&m_mutex);
+    m_startsToIgnore = count;
+}
+
 void P1FakeRadio::setAutoStreamEnabled(bool enabled)
 {
     {
@@ -396,6 +402,10 @@ void P1FakeRadio::handleMetisCommand(const QByteArray& pkt,
     if (m_keepLogs) { m_metisCommands.append(pkt); }
     const quint8 cmd = static_cast<quint8>(pkt[3]);
     if (cmd == 0x01 || cmd == 0x02 || cmd == 0x03) {
+        if (m_startsToIgnore > 0) {
+            --m_startsToIgnore;
+            return;
+        }
         // Start streaming — remember client address
         m_running       = true;
         m_clientAddress = from;

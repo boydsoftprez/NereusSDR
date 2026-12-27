@@ -66,6 +66,12 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - **The fix for a slow unkey on Windows** has not been tried on a radio.
 - **The drive fix** for the Core has not been tried in the app with a drive
   that does not answer.
+- **Fewer speaker dropouts** has been tried against simulated and recorded
+  network traffic. Nobody has listened to it on a station yet.
+- **The recording levels and MON from before PureSignal** have not been tried
+  on a radio or by ear, and neither has **the narrower RADE V2 filter**.
+- **Steadier PA volts and amps** and **the transmit meters after a reconnect**
+  have been tried only without a real radio.
 - **Moving the window between monitors** was tried with a program doing the
   move. Nobody has dragged it there by hand.
 - **The new controls and the slider fix on the iPhone and iPad** have not been
@@ -103,6 +109,30 @@ the time of writing nobody had tried them on the equipment they are meant for:
   invented contacts. LoTW, QRZ, eQSL, POTA, SOTAwatch, a DX cluster, WSJT-X and
   a real radio have not been tried yet.
 
+### RADE V2
+
+- RADE2-U and RADE2-L now use a 1000 Hz filter (1000 to 2000 Hz) on receive
+  and transmit instead of RADE V1's 1700 Hz. Strong signals close to a V2
+  station no longer reach the decoder. A saved filter still at the old width
+  changes once after the update, and any other width you set stays. RADE V1
+  is unchanged.
+- Moving transmit to another slice sets the transmit filter for that slice's
+  RADE version, and puts your own filter back when it is not in RADE.
+- The mode tab in the VFO flag shows all of RADE2-U and RADE2-L.
+- **Fixed:** going from RADE to another mode with the flag's mode tab open cut
+  off most of the new mode's filter buttons.
+
+### Recordings and transmit monitor
+
+- Your voice in contact recordings and in MON no longer carries the
+  PureSignal correction, which made it sound distorted. In AM and FM you
+  now hear and record your audio itself.
+- Setup → Recordings has a recording level for what you hear and one for
+  your own voice, on the desktop, iPhone and iPad. Both start at -3 dB and
+  change the recording only. Remote use needs an updated Core.
+- Loud peaks in a recording are turned down smoothly instead of being cut
+  off, including received audio with AGC Slope at 0.
+
 ### WDSP 2.2.0
 
 - Choose Voice Standard, Voice Premium, CW Standard or CW Premium in NNR.
@@ -127,6 +157,22 @@ the time of writing nobody had tried them on the equipment they are meant for:
 
 ### Receive
 
+- **Audio plugins on receive.** A new FX button beside the noise reduction
+  buttons on each slice's VFO flag runs an audio effect plugin on that
+  slice's receive audio, after noise reduction, so the speaker, VAX, TCI and
+  recordings all hear it. Right-click FX to choose a plugin, adjust its
+  controls, or open its own window. Plugins come from the standard plugin
+  folders or a folder you choose in Setup, NR/ANF, Plugins. FX is off and
+  empty until you choose one, and nothing is scanned at startup unless a
+  plugin you chose is missing from the list. A plugin that is too slow or
+  misbehaves is bypassed and FX says why, and FX is bypassed during RADE. One that
+  crashes NereusSDR while it starts is skipped the next time, until you
+  choose it again. Transmit waits while a plugin starts. A remote
+  window's FX runs the Core's plugins: choose one, turn it on and off and
+  move its controls from there. The plugin is installed on the computer
+  running the Core, and its own window opens only there. The iPhone and iPad
+  app has the same FX button, controls and plugin list. Both ends need this
+  version. Thanks to Brian Sutton (W4KZO).
 - **ANF** has its own Taps, Delay, Gain, Leak and Position on
   Setup → DSP → NR/ANF. Each receiver keeps its own, and they start where
   ANF has always run, so nothing sounds different until you move one. A
@@ -159,6 +205,9 @@ the time of writing nobody had tried them on the equipment they are meant for:
   closest one lights now.
 - **Fixed:** **Audio Chain** gave a slice a number, such as **Slice 4** for
   slice D. It now uses the slice's letter.
+- **Fixed:** the radio's own speaker or headphone jack could drop short pieces
+  of sound when the computer was briefly late sending to the radio. This is
+  fixed for Protocol 1 and Protocol 2 radios.
 - **Fixed:** with Extended View on, when **B** switched to a narrower band the
   old display width could briefly bypass the Alex filter. Thanks to Sigi
   (DH1KLM).
@@ -377,6 +426,12 @@ the time of writing nobody had tried them on the equipment they are meant for:
   down no longer makes the radio key when the link comes back.
 - **Fixed:** after a connection try that timed out, the radio could be left
   running and then show as in use. NereusSDR now stops it.
+- **Fixed:** a Hermes Lite 2 or another Protocol 1 radio that missed the first
+  start message did not connect, and you had to press **Connect** again.
+  NereusSDR now sends the message up to five times. It has not been tried on a
+  real radio.
+- **Fixed:** when you pressed **Connect** and the radio did not answer, nothing
+  said so. The window now tells you, and what to check.
 - The radio lists, and **Connections** in a remote window, show the **model
   you chose**, or the one the radio reports, instead of the name of its board.
   A radio you added by address and the same radio found on the network are one
@@ -416,6 +471,10 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - **Keep this width** in the menu of a panel docked at the top or bottom holds
   the panel at the width it has now. When the window changes size, the other
   panels there take up the change. The choice is kept when you restart.
+- **Make the Roundtable inspector taller.** Drag its bottom or top edge to
+  show more stations. The corner grip still resizes everything together.
+  Double-click an edge to fit the stations again. Each workspace remembers
+  its height. Thanks to Brian Sutton (W4KZO).
 - **Turn the wheel over a digit** of the frequency on a slice flag to tune by
   that digit. The digit under the pointer lights up. Elsewhere on the flag
   the wheel still tunes by the step. Turn it on with **Wheel over a digit
@@ -447,6 +506,9 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - **Fixed:** on Windows, moving the window to a monitor with another display
   scale, for example from 100 % to 150 %, could close NereusSDR. The window now
   also gets its picture back by itself when Windows resets the graphics card.
+- **Fixed:** NereusSDR could crash when its window closed with **Setup** open,
+  for example when you switched from your radio to a Core. Thanks to Simo
+  (IU3QEZ).
 - **Fixed:** picking a slice in another mode left the **RX** panel's filter
   buttons on the old mode's widths, so a CW slice could be given an SSB
   filter. The buttons now follow the slice.
@@ -469,6 +531,9 @@ the time of writing nobody had tried them on the equipment they are meant for:
 
 ### Remote operation
 
+- **Fixed:** sound in a remote window could drop out for a moment when the
+  network delivered it late, even with sound still waiting to play. The window
+  now covers the gap before playback runs dry.
 - The **TX** mark at the bottom right of a remote window lights while the Core
   transmits, and reads **Held** while the Core holds the power off. It stayed
   gray. It also lights when another device on that Core transmits.
@@ -517,6 +582,12 @@ the time of writing nobody had tried them on the equipment they are meant for:
   **The buttons have not been tried on a real tuner.** Check the tuner's own
   display.
 - The HF-Auto panel shows the tuner's frequency and antenna in bypass too.
+- **PA volts and amps on the status bar hold steadier.** The numbers no longer
+  jump with every reading. Only the display is smoothed: protection,
+  calibration and logs use the readings as they come. Thanks to Joe Torrey
+  (WD5Y).
+- **Fixed:** the LEVELER, ALC, MIC and compression meters stayed blank for the
+  rest of the session after the radio dropped and came back.
 - **Fixed:** **Values received** in **Tools > Meter Data Sources (MMIO)** did
   not change while the window was open. It now follows what arrives, and
   **Remove** there is gray when no source is picked.

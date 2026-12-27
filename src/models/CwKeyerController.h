@@ -90,6 +90,11 @@ public:
     // (RadioModel::setStationRadioChangeUnderway).
     void reevaluate();
 
+    // Receive plugins: transmit is held while a plugin starts, or no longer.
+    // A paddle or key still down when the hold ends keeps the keyer off until
+    // the radio reports it up, as latchStop does.
+    void onPluginHoldChanged(bool holds);
+
     // The radio's key status (RadioConnection::radioKeyStatus), on the
     // main thread. A stop latch clears once the key is released.
     void onRadioKeyStatus(bool dot, bool dash, bool keyOut);
@@ -142,6 +147,7 @@ private:
     bool m_dash{false};
     bool m_keyOut{false};
     bool m_stopLatched{false};
+    bool m_heldPastPluginStart{false};
     // D16: an armed interlock granted for the key now on (MOX in Off). A
     // grant is taken only while MOX is on (I2): the listener's grant comes
     // from an uncancelled 30 ms timer and may land after a short key ended.

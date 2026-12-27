@@ -294,6 +294,28 @@ private slots:
         QCOMPARE(ctrl.pttMode(), PttMode::Cw);
     }
 
+    // A receive plugin was starting: the held PTT keys nothing when it has
+    // started, by itself or as another source's fallback. A new press keys.
+    void pluginStarting_heldRadioPtt_needsANewPress()
+    {
+        MoxController ctrl;
+        ctrl.setTimerIntervals(0, 0, 0, 0, 0, 0);
+        putInCw(ctrl, CwBreakInMode::Semi);
+        ctrl.setCwKeyerGate([]() { return TxRefusals::pluginStarting(); });
+        QSignalSpy rejected(&ctrl, &MoxController::moxRejected);
+        pttFrames(ctrl, true, 5);
+        QCOMPARE(rejected.count(), 1);
+        ctrl.setCwKeyerGate({});
+        pttFrames(ctrl, true, 5);
+        QVERIFY(!ctrl.isMox());
+        pttFrames(ctrl, false);
+        pttFrames(ctrl, true, 1);
+        QVERIFY(ctrl.isMox());
+        QCOMPARE(ctrl.pttMode(), PttMode::Cw);
+        pttFrames(ctrl, false);
+        QVERIFY(!ctrl.isMox());
+    }
+
     void gateRefused_dotOrDash_isReportedOncePerHold()
     {
         MoxController ctrl;

@@ -297,6 +297,8 @@ private slots:
         QCOMPARE(s.autoStartOnTransmit, false);
         QCOMPARE(s.autoStopWhenQuiet, true);
         QCOMPARE(s.quietMinutes, 2);
+        QCOMPARE(s.receiveLevelDb, -3);
+        QCOMPARE(s.myVoiceLevelDb, -3);
         QCOMPARE(s.format, AudioFileFormat::Mp3);
         QVERIFY(s.disk.isEmpty());
         QCOMPARE(s.onAirUseTxEq, false);
@@ -319,6 +321,8 @@ private slots:
         s.autoStartOnTransmit = true;
         s.autoStopWhenQuiet = false;
         s.quietMinutes = 7;
+        s.receiveLevelDb = -9;
+        s.myVoiceLevelDb = 40;
         s.format = AudioFileFormat::Wav;
         s.disk = QStringLiteral("/media/usb");
         s.onAirUseTxEq = true;
@@ -353,6 +357,8 @@ private slots:
         QCOMPARE(back.sidesApart, true);
         QCOMPARE(back.format, AudioFileFormat::Wav);
         QCOMPARE(back.quietMinutes, 7);
+        QCOMPARE(back.receiveLevelDb, -9);
+        QCOMPARE(back.myVoiceLevelDb, 10);   // the most it goes
         QCOMPARE(back.recordingsFolder(), QStringLiteral("/media/usb/NereusSDR/Recordings"));
         QCOMPARE(back.dsrFolder(), QStringLiteral("/media/ssd/NereusSDR/Spectrum Recorder"));
 

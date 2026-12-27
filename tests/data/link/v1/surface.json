@@ -602,7 +602,7 @@
         {
             "kind": "i64",
             "name": "recordingsVersion",
-            "value": 4
+            "value": 5
         },
         {
             "kind": "i64",
@@ -677,6 +677,11 @@
         {
             "kind": "i64",
             "name": "outputPinsVersion",
+            "value": 1
+        },
+        {
+            "kind": "i64",
+            "name": "rxPluginsVersion",
             "value": 1
         },
         {
@@ -1889,6 +1894,16 @@
                 {
                     "kind": "i64",
                     "name": "dsrSizeLimitGb",
+                    "optional": true
+                },
+                {
+                    "kind": "i64",
+                    "name": "receiveLevelDb",
+                    "optional": true
+                },
+                {
+                    "kind": "i64",
+                    "name": "myVoiceLevelDb",
                     "optional": true
                 }
             ],
@@ -3672,6 +3687,91 @@
             "capabilityVersion": 1,
             "minMinor": 11,
             "verb": "zeroBeat"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "sliceId",
+                    "optional": false
+                },
+                {
+                    "kind": "utf8",
+                    "name": "identifier",
+                    "optional": false
+                }
+            ],
+            "capability": "rxPluginsVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "rxPlugins.choose"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "sliceId",
+                    "optional": false
+                }
+            ],
+            "capability": "rxPluginsVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "rxPlugins.clear"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "sliceId",
+                    "optional": false
+                },
+                {
+                    "kind": "bool",
+                    "name": "on",
+                    "optional": false
+                }
+            ],
+            "capability": "rxPluginsVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "rxPlugins.setOn"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "i64",
+                    "name": "sliceId",
+                    "optional": false
+                },
+                {
+                    "kind": "i64",
+                    "name": "parameterId",
+                    "optional": false
+                },
+                {
+                    "kind": "f64",
+                    "name": "value",
+                    "optional": false
+                }
+            ],
+            "capability": "rxPluginsVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "rxPlugins.setParameter"
+        },
+        {
+            "arguments": [
+                {
+                    "kind": "bool",
+                    "name": "force",
+                    "optional": false
+                }
+            ],
+            "capability": "rxPluginsVersion",
+            "capabilityVersion": 1,
+            "minMinor": 11,
+            "verb": "rxPlugins.scan"
         },
         {
             "arguments": [
@@ -7924,6 +8024,28 @@
                 }
             ]
         },
+        "RxPluginsFacade": {
+            "properties": [
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "catalog",
+                    "ordinal": 0
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "utf8",
+                    "name": "slices",
+                    "ordinal": 1
+                },
+                {
+                    "direction": "outbound",
+                    "kind": "i64",
+                    "name": "revision",
+                    "ordinal": 2
+                }
+            ]
+        },
         "SetupDescription": {
             "properties": [
                 {
@@ -11353,6 +11475,10 @@
             "key": "recordings"
         },
         {
+            "class": "RxPluginsFacade",
+            "key": "rxPlugins"
+        },
+        {
             "class": "SetupDescription",
             "key": "setup"
         },
@@ -11452,6 +11578,10 @@
                 "scope": "operatorLocal"
             },
             {
+                "key": "Roundtable/InspectorHeight",
+                "scope": "operatorLocal"
+            },
+            {
                 "key": "Roundtable/ChatWindowGeometry",
                 "scope": "operatorLocal"
             },
@@ -11475,11 +11605,13 @@
         ],
         "operatorLocalPrefixes": [
             "Tci",
+            "RxPluginState/",
             "radios/",
             "ConnectionTargets/",
             "RemoteVax/",
             "RemoteRigctld/",
             "Roundtable/InspectorScale/",
+            "Roundtable/InspectorHeight/",
             "SpotCollector",
             "Wsjtx"
         ],

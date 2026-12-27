@@ -1,6 +1,8 @@
 // no-port-check: NereusSDR-original. Remote telemetry lifecycle/presentation.
 //
 // Modification history (NereusSDR):
+//   2026-12-22: Distinguish late audio arrivals and late worker wakes.
+//               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-10-22: the diagnostics line's display counters include
 //               displayRowsBlanked. J.J. Boyd (KG4VCF), AI-assisted via
 //               Anthropic Claude Code.
@@ -491,6 +493,10 @@ private slots:
         playback.running = true;
         playback.generation = 3;
         playback.acceptedPackets = 1500;
+        playback.maxWorkerWakeGapMs = 30.75;
+        playback.workerStalls = 2;
+        playback.maxArrivalGapMs = 92.5;
+        playback.arrivalStalls = 7;
         playback.startDiscardedPackets = 62;
         playback.decodedPackets = 1490;
         playback.concealedPackets = 4;
@@ -502,6 +508,8 @@ private slots:
         QCOMPARE(g_diagnosticsLines.size(), 1);
         QString line = g_diagnosticsLines.constLast();
         QVERIFY(line.startsWith(QStringLiteral("Remote diagnostics: context=3 running=yes admitted=1500 startDiscardedPackets=62 decoded=1490 concealed=4 ")));
+        QVERIFY2(line.contains(QStringLiteral(" maxWorkerWakeGapMs=30.8 workerStalls=2 "
+                                             "maxArrivalGapMs=92.5 arrivalStalls=7 ")), qPrintable(line));
         QVERIFY(line.contains(QStringLiteral(" driftRatio=not measured driftPpm=not measured ")));
         QVERIFY(line.contains(QStringLiteral(" coreSystemCpuPercent=not measured coreProcessCpuPercentOfAllCpus=not measured"
             " coreMemoryAvailableKiB=not measured coreMemoryTotalKiB=not measured"

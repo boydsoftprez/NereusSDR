@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - connectToRadioForOperator and operatorConnectFailed: a
+//                Connect the operator pressed says when no radio answers.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-26 - A PA gain calibration holds the amp pins off until the
 //                 radio is unkeyed (syncAmpHold). J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
@@ -52,6 +55,9 @@
 //   2026-12-22 - Holds the station logbook's service for its radio, and the
 //                access that every window uses the log through.
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-24 - txChannelChanged: each TX channel a connect builds, and its
+//                removal on disconnect. J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-12-17 - Bound RADE mic capture and drain to one PTT interval.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-12 - Expose the active response tap count to the mini graph.
@@ -973,6 +979,13 @@
 //   2026-11-30 - wireFrameAndMeterForwards (frameReceived posted only while
 //                 listened to) and setExternalDiversityFeed. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-19 - rxPlugins(): the receive plugin (FX) controller, wired
+//                 in wireSliceSignals and activateSliceChannel (receive
+//                 plugins plan Task 7). Brian Sutton (W4KZO), AI-assisted
+//                 via Anthropic Claude Code.
+//   2026-12-21 - Receive plugins phase 2: rxPluginsFacade, the `rxPlugins` object.
+//                 Brian Sutton (W4KZO), AI-assisted via Anthropic
+//                 Claude Code.
 // =================================================================
 
 //=================================================================
@@ -1242,6 +1255,8 @@ class PureSignal;
 class PureSignalSettings;
 struct Ps3RoutingSnapshot;
 class DspAssetService;
+class RxPluginController;
+class RxPluginsFacade;
 class PureSignalSessionFacade;
 class StepAttenuatorFacade;
 class AlexAntennaFacade;
@@ -4362,6 +4377,11 @@ public:
     PureSignal* pureSignal() const { return m_pureSignal.get(); }
     PureSignalSettings* pureSignalSettings() const { return m_pureSignalSettings; }
     DspAssetService* dspAssets() const { return m_dspAssets; }
+    // Receive plugins (FX), plan Task 7: each slice's plugin slot.
+    RxPluginController* rxPlugins() const { return m_rxPlugins; }
+    // The `rxPlugins` object of the station link, in every placement
+    // (receive plugins phase 2).
+    RxPluginsFacade* rxPluginsFacade() const { return m_rxPluginsFacade; }
     PureSignalSessionFacade* pureSignalFacade() const { return m_pureSignalFacade; }
     Ps3RoutingSnapshot pureSignalRoutingSnapshot() const;
     bool applyNnrModelSelection(quint32 revision, QString* reason = nullptr);
@@ -6400,6 +6420,9 @@ public:
 
     // Connection
     void connectToRadio(const RadioInfo& info);
+    // A Connect the operator pressed: as connectToRadio, and a failure is
+    // reported once, as operatorConnectFailed.
+    void connectToRadioForOperator(const RadioInfo& info);
     // Same selected radio, retaining live receiver state and active selection.
     void connectToRadioPreservingSlices(const RadioInfo& info);
     // The operator's disconnect (and an application shutdown). It also lifts
@@ -7551,6 +7574,11 @@ signals:
     // elapsed wall-clock milliseconds for the rebuild. Used by
     // DspOptionsPage's "Time to last change" readout.
     void dspChangeMeasured(qint64 elapsedMs);
+    // txChannel() changed: the new channel once a connect has built and
+    // wired it, or nullptr on disconnect, before WDSP destroys the old one.
+    // Every reconnect builds a new channel, so a holder of the pointer
+    // follows this instead of reading txChannel() once.
+    void txChannelChanged(TxChannel* channel);
     // Remote-window parity Task 16: stationDspInfoVersion() changed (the
     // filter curve's availability follows it).
     void stationDspInfoVersionChanged();
@@ -7593,6 +7621,10 @@ signals:
     // `reason` — typed failure code (Timeout is the most common: radio unreachable).
     // MainWindow reacts by opening the ConnectionPanel and posting a status-bar message.
     void autoConnectFailed(const QString& mac, NereusSDR::ConnectFailure reason);
+
+    // A connect made with connectToRadioForOperator failed. Automatic tries
+    // never emit it.
+    void operatorConnectFailed(NereusSDR::ConnectFailure reason);
 
     // autoConnectAmbiguous — emitted when tryAutoReconnect finds more than one
     // saved radio with autoConnect = true. The most-recently-connected MAC wins;
@@ -7935,7 +7967,7 @@ private:
     // transmit label only.
     void refreshSliceLabelsOnStationBand(SliceModel* slice, Band band);
 
-    void connectToRadioImpl(const RadioInfo& info, bool preserveSlices);
+    void connectToRadioImpl(const RadioInfo& info, bool preserveSlices, bool byOperator = false);
     void wireConnectionSignals(int wdspInSize);
     // The ReceiverManager -> RadioConnection hardware pushes (live slots,
     // receiver count, per-slot frequency). Part of wireConnectionSignals;
@@ -7982,12 +8014,13 @@ private:
     QList<QByteArray> devicesListeningThroughRelay(const SliceModel* tuner) const;
     void wireBandTrackingForTest(SliceModel* slice);
 
-    /// The transmitter's RADE passband snap: entering RADE_U/RADE_L keeps the
+    /// The transmitter's RADE passband snap: entering RADE keeps the
     /// operator's filter (TransmitModel::filterBeforeRade) and sets the
-    /// transmit filter to 650..2350 Hz; leaving RADE puts the kept filter
-    /// back, or 100..3900 Hz with none kept, only when the filter is still
-    /// exactly the RADE passband. Callers own the "is this the TX-bound
-    /// slice" check.
+    /// transmit filter to radeAudioPassband() (650..2350 Hz on V1,
+    /// 1000..2000 Hz on V2), again on a change of version; leaving RADE puts
+    /// the kept filter back when the filter is still exactly a RADE passband.
+    /// With none kept, only V1's 650..2350 Hz is taken for RADE's and becomes
+    /// 100..3900 Hz. Callers own the "is this the TX-bound slice" check.
     void snapTransmitFilterForMode(DSPMode mode);
 
     /// Connect NotchModel's mutation signals to the per-channel WDSP
@@ -9893,6 +9926,8 @@ private:
     // user-initiated Connect does not trip the failure handler.
     bool    m_autoConnectInProgress{false};
     QString m_autoConnectChosenMac;
+    // The connect under way is the operator's (connectToRadioForOperator).
+    bool    m_operatorConnect{false};
 
     // AGC bidirectional sync guard — prevents infinite feedback loop between
     // agcThresholdChanged and rfGainChanged handlers.
@@ -10273,6 +10308,10 @@ private:
     // lambda alongside TwoToneController; reset() in teardown.
     PureSignalSettings* m_pureSignalSettings{nullptr};
     DspAssetService* m_dspAssets{nullptr};
+    RxPluginController* m_rxPlugins{nullptr};   // Qt parent: this
+    RxPluginsFacade* m_rxPluginsFacade{nullptr};   // Qt parent: this
+    // Remote window: the rxPlugins.* commands sent and not yet answered.
+    QSet<quint32> m_rxPluginCommands;
     PureSignalSessionFacade* m_pureSignalFacade{nullptr};
     StepAttenuatorFacade* m_stepAttFacade{nullptr};
     AlexAntennaFacade* m_alexAntennaFacade{nullptr};

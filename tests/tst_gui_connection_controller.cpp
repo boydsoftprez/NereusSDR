@@ -68,6 +68,7 @@
 #include "core/RadioIdentityCheck.h"
 #include "core/StartupRadioWait.h"
 #include "gui/styles/AppTheme.h"
+#include "gui/widgets/StatusToast.h"
 #include "models/RadioModel.h"
 #include "fakes/MainWindowTestSettings.h"
 #include "fakes/UpgradedCoreToken.h"
@@ -194,6 +195,7 @@ private slots:
     void typedInRadioIsConnectedAsWhatItReports();
     void typedInRadioThatIsOffIsNotGuessed_data();
     void typedInRadioThatIsOffIsNotGuessed();
+    void aConnectWithNoAnswerSaysSoOnce();
     void startupWaitsForARadioThatIsStillBooting();
     void cancelRetryEndsTheLookForALostRadio();
     void aLostLinkOpensConnectionsAndClosesIt_data();
@@ -639,6 +641,53 @@ void TestGuiConnectionController::typedInRadioThatIsOffIsNotGuessed()
     QVERIFY(saved.has_value());
     QCOMPARE(saved->info.boardType, HPSDRHW::Unknown);
     QCOMPARE(saved->autoConnect, automatic);
+    controller.shutdown();
+}
+
+// Connect in Connections to a radio that never sends data: the window says so
+// once, and an automatic try after it says nothing.
+void TestGuiConnectionController::aConnectWithNoAnswerSaysSoOnce()
+{
+    Test::P1FakeRadio fake;
+    fake.setStartsToIgnore(1000);
+    fake.start();
+    RadioInfo radio = typedInRadio(fake, false);
+    radio.macAddress = QStringLiteral("AA:BB:CC:93:60:02");
+    radio.boardType = HPSDRHW::HermesLite;
+    radio.protocol = ProtocolVersion::Protocol1;
+    radio.firmwareVersion = 72;
+    AppSettings& settings = AppSettings::instance();
+    settings.saveRadio(radio, false, false);
+    QVERIFY(settings.save());
+
+    GuiConnectionController controller;
+    keepRadioTrafficOnLoopback(controller);
+    controller.start({});
+    QTRY_VERIFY(controller.selector()->isVisible());
+    controller.selector()->connectRequested(QStringLiteral("radio:") + radio.macAddress);
+    // Connect runs from the event loop and may replace the window.
+    QTRY_VERIFY(controller.sessions()->window()->radioModel()->connection());
+    MainWindow* window = controller.sessions()->window();
+    RadioModel* model = window->radioModel();
+    const auto said = [window] {
+        int count = 0;
+        for (const StatusToast* toast : window->findChildren<StatusToast*>()) {
+            count += toast->message() == QStringLiteral(
+                "The radio did not answer. Check that it is on and that no other program is using it.") ? 1 : 0;
+        }
+        return count;
+    };
+    QSignalSpy failures(model, &RadioModel::operatorConnectFailed);
+    QTRY_COMPARE_WITH_TIMEOUT(said(), 1, 10000);
+    QCOMPARE(failures.count(), 1);
+    QTRY_COMPARE(fake.metisStopCount(), 1);
+
+    model->connectToRadio(radio);
+    QTRY_COMPARE_WITH_TIMEOUT(fake.metisStopCount(), 2, 10000);
+    QTRY_COMPARE(model->connectionState(), ConnectionState::Disconnected);
+    QTest::qWait(100);
+    QCOMPARE(failures.count(), 1);
+    QCOMPARE(said(), 1);
     controller.shutdown();
 }
 
@@ -1785,6 +1834,7 @@ int main(int argc, char** argv)
          {QStringLiteral("typedradio"),
           {QStringLiteral("typedInRadioIsConnectedAsWhatItReports"),
            QStringLiteral("typedInRadioThatIsOffIsNotGuessed"),
+           QStringLiteral("aConnectWithNoAnswerSaysSoOnce"),
            QStringLiteral("startupWaitsForARadioThatIsStillBooting"),
            QStringLiteral("cancelRetryEndsTheLookForALostRadio"),
            QStringLiteral("aLostLinkOpensConnectionsAndClosesIt"),

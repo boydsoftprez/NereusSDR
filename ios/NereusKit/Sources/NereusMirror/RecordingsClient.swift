@@ -97,6 +97,8 @@ public final class RecordingsClient {
     /// The Digital Spectrum Recorder: rewind, the past picture, saving a
     /// stretch, its settings and erasing what it keeps.
     nonisolated public static let dsrVersion: Int64 = 4
+    /// The recording levels (`receiveLevelDb`, `myVoiceLevelDb`).
+    nonisolated public static let levelsVersion: Int64 = 5
     /// V9: every control a Core too old for it leaves greyed shows this.
     nonisolated public static let updateReason = "This Core needs an update for recordings."
     /// A file moves this many bytes at a time each way, as the Core's
@@ -377,10 +379,11 @@ public final class RecordingsClient {
     }
 
     /// Changes the recording settings, which live on the Core. The on-air
-    /// switches need version 2 and the recorder's settings version 4. A
-    /// change that sets nothing sends nothing.
+    /// switches need version 2, the recorder's settings version 4 and the
+    /// recording levels version 5. A change that sets nothing sends nothing.
     public func setSettings(_ change: RecordingsSettingsChange) async throws {
-        let needs = change.setsDsr ? Self.dsrVersion
+        let needs = change.setsLevels ? Self.levelsVersion
+            : change.setsDsr ? Self.dsrVersion
             : change.setsOnAirSwitches ? Self.onAirVersion : Self.recordingsVersion
         try admit(needs: needs)
         guard !change.isEmpty else {

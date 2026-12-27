@@ -11,6 +11,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - A Connect that gets no answer says so. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
+//   2026-12-25 - Closing clears RadioModel's FFT engine pointer with the pool.
+//                Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
 //   2026-12-26 - American spelling in the words shown. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
 //   2026-12-26 - A new container in a remote window starts on the window's
@@ -31,10 +35,16 @@
 //                (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-23 - The VFO flag's APF type, bandwidth and gain reach the slice.
 //                Simo (IU3QEZ), AI-assisted via Anthropic Claude Code.
+//   2026-12-24 - The transmit audio meters follow the TX channel through
+//                every reconnect (RadioModel::txChannelChanged); they were
+//                bound once and stayed blank after the radio dropped. J.J.
+//                Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-23 - A filter display's receive window is centred on the slice's
 //                filter offset 0 (R-CW-24), so a CW signal is drawn inside
 //                its passband. Simo (IU3QEZ), AI-assisted via Anthropic
 //                Claude Code.
+//   2026-12-21 - J.J. Boyd (KG4VCF), assisted by OpenAI Codex. Adapted
+//                Joe Torrey's (WD5Y) PA tile smoothing from #915 (dc94e4a3a).
 //   2026-12-17 - Blank Canvas: the applet controller pops an applet out of
 //                 the hidden Main Panel onto the canvas, Place Free
 //                 (setCanvasPopOut). Brian Sutton (W4KZO), AI-assisted via
@@ -1451,6 +1461,15 @@
 //   2026-12-25 - A remote window's TX badge lights while its Core transmits,
 //                and its banner names the Core for a token sign-in too.
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-19 - Routes the FX panel's More Settings to Setup's NR/ANF
+//                 Plugins tab (receive plugins plan Task 9). Brian Sutton
+//                 (W4KZO), AI-assisted via Anthropic Claude Code.
+//   2026-12-21 - Covers the window with "Loading FX plugin…" while a
+//                 receive plugin loads (PluginLoadingOverlay). Brian Sutton
+//                 (W4KZO), AI-assisted via Anthropic Claude Code.
+//   2026-12-21 - Receive plugins phase 2: a plugin change the Core refused is toasted.
+//                 Brian Sutton (W4KZO), AI-assisted via Anthropic
+//                 Claude Code.
 // =================================================================
 
 /*  MeterManager.cs
@@ -1715,6 +1734,8 @@ warren@wpratt.com
 #include "core/FFTRouter.h"
 #include "StyleConstants.h"
 #include "models/RadioModel.h"
+#include "models/RxPluginController.h"
+#include "gui/plugins/PluginLoadingOverlay.h"
 #include "models/MainPowerMeter.h"
 #include "models/StationTciModel.h"
 #include "core/session/IStationLink.h"
@@ -2020,6 +2041,7 @@ warren@wpratt.com
 #include "widgets/AdcOverloadBadge.h"
 #include "widgets/OverflowChip.h"
 #include "widgets/SystemTile.h"
+#include "widgets/PaRowDisplay.h"
 #include "gui/chrome/ChromeBarController.h"
 #include "gui/chrome/ChromeBarItems.h"
 #include "core/AudioDeviceConfig.h"
@@ -2737,6 +2759,8 @@ MainWindow::MainWindow(const RemoteStationOptions& station, QWidget* parent,
         }
         showToast(message, ToastSeverity::Warning, 8000);
     });
+    connect(m_radioModel, &RadioModel::operatorConnectFailed, this,
+            &MainWindow::showRadioConnectFailure);
     // The operator chose Disconnect, which ends the connection itself.
     connect(m_radioModel, &RadioModel::radioDisconnectRequested, this,
             &MainWindow::leaveStartupRadioWait);
@@ -3044,6 +3068,9 @@ MainWindow::~MainWindow()
         m_meterPoller->setMainPowerMeter(nullptr);
         m_meterPoller->setPaReadingsModel(nullptr);
         m_meterPoller->setRadioStatus(nullptr);
+        // Nor may the model's own disconnect reach the poller from there.
+        if (m_radioModel) { disconnect(m_radioModel, &RadioModel::txChannelChanged, m_meterPoller, nullptr); }
+        m_meterPoller->setTxChannel(nullptr);
     }
     if (m_radioModel && m_radioModel->meterPoller()==m_meterPoller) { m_radioModel->setMeterPoller(nullptr); }
     // Pan container plan: the containers go first, and each Panadapter item
@@ -7824,6 +7851,22 @@ VfoWidget* MainWindow::createSliceFlag(SliceModel* slice, SpectrumWidget* sw)
         }
         dialog->show();
     });
+    // Receive plugins plan Task 9: the FX panel's More Settings opens
+    // Setup's NR/ANF page on its Plugins tab.
+    connect(newFlag, &VfoWidget::openPluginSetupRequested, this, [this](int sliceId) {
+        if (!m_radioModel->sliceById(sliceId)) {
+            return;
+        }
+        auto* dialog = createSetupDialog();
+        if (dialog == nullptr) {
+            return;  // the gate refused and has already said why
+        }
+        dialog->selectPage(QStringLiteral("NR/ANF"));
+        if (auto* nrPage = dialog->findChild<NrAnfSetupPage*>()) {
+            nrPage->selectPluginsTab();
+        }
+        dialog->show();
+    });
     connect(newFlag, &VfoWidget::openNnrModelsRequested, this, [this](int sliceId) {
         if (!m_radioModel->sliceById(sliceId)) {
             return;
@@ -12172,6 +12215,19 @@ void MainWindow::buildUI()
     }
     startupStep(StartupStep::AddingControls);
 
+    // Receive plugins: a plugin's load holds this thread for seconds
+    // (Clear: 10-25 s on Windows). Cover the window with what is happening,
+    // drawn before the load starts and taken off when it ends.
+    if (RxPluginController* plugins = m_radioModel->rxPlugins()) {
+        auto* loadingOverlay = new PluginLoadingOverlay(this);
+        connect(plugins, &RxPluginController::pluginLoadStarted, loadingOverlay,
+                [loadingOverlay](SliceModel*, const QString&) {
+                    loadingOverlay->showLoading();
+                });
+        connect(plugins, &RxPluginController::pluginLoadFinished, loadingOverlay,
+                [loadingOverlay](SliceModel*) { loadingOverlay->hideLoading(); });
+    }
+
     // Phase 3F Sub-Epic E Task 3: the badge clicks are armed for every pan
     // from the countChanged hook above, alongside the status-overlay
     // triggers. See wirePanBadgeHandlers.
@@ -14076,6 +14132,13 @@ void MainWindow::buildUI()
     // Power limits: the same, for one set from a slider's menu or Setup.
     connect(m_radioModel, &RadioModel::powerLimitRefused, this,
             [this](const QString& reason) { showContainerButtonReason(reason); });
+    // Receive plugins phase 2: a plugin change the Core did not take.
+    if (RxPluginController* plugins = m_radioModel->rxPlugins()) {
+        connect(plugins, &RxPluginController::requestRefused, this,
+                [this](const QString& reason) {
+            showToast(OperatorReasonText::forDisplay(reason), ToastSeverity::Warning, 4000);
+        });
+    }
 
     // Phase 3F Sub-Epic I closeout, defect F4.
     //
@@ -14300,17 +14363,15 @@ void MainWindow::buildUI()
             } else {
                 qCWarning(lcMeter) << "MeterPoller: RxChannel 0 still null after WDSP init";
             }
-
-            // H.2 (Phase 3M-1a): wire TxChannel to MeterPoller for TX meters.
-            // TxChannel is valid after WDSP initialization via createTxChannel().
-            // Guard: txChannel() is null before initialization; null guard in
-            // pollTxMeters() handles the case where it isn't set yet.
-            if (TxChannel* txCh = m_radioModel->txChannel()) {
-                m_meterPoller->setTxChannel(txCh);
-                qCDebug(lcMeter) << "MeterPoller: TxChannel wired for TX meters";
-            }
         });
     });
+
+    // H.2 (Phase 3M-1a): wire TxChannel to MeterPoller for TX meters. Every
+    // connect builds a new TxChannel, and it can finish after the deferred
+    // pass above, so the poller follows the model's announcement of each one.
+    connect(m_radioModel, &RadioModel::txChannelChanged,
+            m_meterPoller, &MeterPoller::setTxChannel);
+    if (TxChannel* txCh = m_radioModel->txChannel()) { m_meterPoller->setTxChannel(txCh); }
 
     // Phase 3F Sub-Epic J Task 4: the container S-meter is attached to no
     // flag, so it must show the active slice, not always slice A. The
@@ -16135,13 +16196,14 @@ void MainWindow::buildMenuBar()
                     if (mo != HPSDRModel::FIRST) {
                         ri.modelOverride = mo;
                     }
-                    m_radioModel->connectToRadio(ri);
+                    m_radioModel->connectToRadioForOperator(ri);
                 });
             *failPtr = connect(disc, &RadioDiscovery::probeFailed,
-                this, [cleanup, lastMac](const QHostAddress&, quint16) {
+                this, [this, cleanup, lastMac](const QHostAddress&, quint16) {
                     qCInfo(lcConnection) << "Connect: probe failed for"
                                          << lastMac;
                     cleanup();
+                    showRadioConnectFailure(ConnectFailure::Timeout);
                 });
             disc->probeAddress(saved->info.address, saved->info.port);
         });
@@ -16882,7 +16944,7 @@ void MainWindow::buildMenuBar()
     // RADE-U / RADE-L are NereusSDR-native entries (DSPMode::RADE_U = 12,
     // DSPMode::RADE_L = 13; not WDSP modes; routes the slice through
     // RadeChannel).  Like USB/LSB, RADE has upper/lower sideband
-    // variants with mirrored 1700 Hz passbands.
+    // variants with mirrored passbands (radeSlicePassband).
     const struct { const char* label; DSPMode mode; } modes[] = {
         { "LSB",    DSPMode::LSB    },
         { "USB",    DSPMode::USB    },
@@ -18291,11 +18353,10 @@ void MainWindow::buildStatusBar()
     // a listener bound late. paReadings() reads the connection's cached
     // values, and RadioModel re-announces them on every connection state
     // change, so the first reading is never missed.
-    auto refreshPaRow = [this, refreshChromeBarForSystemTile]() {
+    auto paintPaRow = [this, refreshChromeBarForSystemTile](const PaRowDisplay::Sample& row) {
         // R-R3-32: a remote window's readings are the Core's, and say so.
         m_systemTile->setPaSourceNote(m_radioModel->paReadingsFromCore()
                                           ? tr("From the Core") : QString());
-        const RadioModel::PaRowVolts row = m_radioModel->paRowVolts();
         // Task 3.6: ANAN-8000DLE user preference gate. For ANAN-8000D
         // radios, consult the "Show volts/amps in title bar" AppSettings key
         // (default true). Other MKII-class boards (7000DLE, AnvelinaPro3)
@@ -18314,22 +18375,38 @@ void MainWindow::buildStatusBar()
         // PA temperature (HL2 publishes it via the handlePaTelemetry HL2
         // branch). The label formatting respects
         // PaTempUnitNotifier::currentUnit().
-        const RadioModel::PaReadings readings = m_radioModel->paReadings();
         // Show the available native or calibrated DIY current alongside voltage.
-        const std::optional<double> amps = m_radioModel->paRowAmps();
-        if (amps && showVolts && !row.supply) {
-            m_systemTile->setPaCurrent(*amps);
+        if (row.amps && showVolts && !row.supply) {
+            m_systemTile->setPaCurrent(*row.amps);
         } else {
             m_systemTile->clearPaCurrent();
         }
-        if (readings.paTemperatureCelsius) {
-            m_systemTile->setPaTempCelsius(*readings.paTemperatureCelsius);
+        if (row.celsius) {
+            m_systemTile->setPaTempCelsius(*row.celsius);
         } else {
             m_systemTile->clearPaTemp();
         }
         refreshChromeBarForSystemTile();
     };
-    connect(m_radioModel, &RadioModel::paReadingsChanged, this, refreshPaRow);
+    auto* display = new PaRowDisplay(m_systemTile, paintPaRow);
+    const auto paSample = [this]() {
+        const RadioModel::PaRowVolts row = m_radioModel->paRowVolts();
+        return PaRowDisplay::Sample{row.volts, m_radioModel->paRowAmps(),
+                                    m_radioModel->paReadings().paTemperatureCelsius, row.supply};
+    };
+    const auto refreshPaRow = [display, paSample]() { display->submit(paSample()); };
+    const auto restartPaRow = [display, paSample, paintPaRow]() {
+        // DIY calibration can change the cached reading immediately.
+        // Native current uses the new calibration on the next frame.
+        // Show what is available now without seeding the next average.
+        display->reset();
+        paintPaRow(paSample());
+    };
+    connect(m_radioModel, &RadioModel::paReadingsChanged, display, refreshPaRow);
+    connect(m_radioModel, &RadioModel::connectionStateChanged, display, restartPaRow);
+    connect(m_radioModel, &RadioModel::currentRadioChanged, display, restartPaRow);
+    connect(&m_radioModel->calibrationController(), &CalibrationController::changed,
+            display, restartPaRow);
     refreshPaRow();
 
     // Live re-format on °C / °F toggle without waiting for the next
@@ -25540,6 +25617,15 @@ void MainWindow::leaveStartupRadioWait()
     endStartupRadioWait();
 }
 
+void MainWindow::showRadioConnectFailure(ConnectFailure reason)
+{
+    showToast(reason == ConnectFailure::Timeout
+                  ? tr("The radio did not answer. Check that it is on and that no other program is "
+                       "using it.")
+                  : tr("The radio returned an error."),
+              ToastSeverity::Warning, 8000);
+}
+
 void MainWindow::setStartupRadioWaitText(const QString& text)
 {
     if (m_startupWaitText == text) { return; }
@@ -26016,6 +26102,9 @@ void MainWindow::closeEvent(QCloseEvent* event)
     // teardown run below.  primaryFftEngine() safely returns nullptr once
     // this pointer is cleared, and every remaining call site already
     // null-guards it.
+    // RadioModel's own engine pointer names one of the pool's engines, and
+    // Setup > Display reads it until the dialog goes, so it is cleared too.
+    m_radioModel->setFftEngine(nullptr);
     m_radioModel->setFftEnginePool(nullptr);
     delete m_fftEnginePool;
     m_fftEnginePool = nullptr;
