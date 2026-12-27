@@ -15,6 +15,8 @@
 //   Log contact over the keyboard. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-12-23: Station logbook plan Task 34, Spot beside Log contact.
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-27: The Roundtable box that pins no longer lets itself go again without end.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import SwiftUI
 
@@ -143,10 +145,6 @@ struct AppletColumn: View {
                 }
             }
             .coordinateSpace(name: Self.space)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                viewportHeight = height
-                placeApplet()
-            }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if covered > 0, let log {
                     LogPanelFoot(config: log, log: { logPresses += 1 }, spot: { spotPresses += 1 })
@@ -163,6 +161,13 @@ struct AppletColumn: View {
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { footHeight = $0 }
                         .onDisappear { footHeight = 0 }
                 }
+            }
+            // Outside the foot, so that it is the whole column's height. Inside, a box that
+            // pinned took its own room off this, was let go for that and pinned again, in
+            // one layout that never ended.
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                viewportHeight = height
+                placeApplet()
             }
             .overlay {
                 // The column scrolls both panels, so it shows their number pad.
@@ -216,7 +221,7 @@ struct AppletColumn: View {
                                  moveDown: position < AppletOrder.lastPosition ? { move(to: position + 1) } : nil,
                                  embedding: RoundtableRoomEmbedding(reader: reader, scroll: roomScroll, space: Self.space,
                                                                     visibleHeight: viewportHeight
-                                                                        - (pinned ? footHeight : 0)),
+                                                                        - (covered > 0 ? covered : pinned ? footHeight : 0)),
                                  firstRunNoteSeen: roundtable.firstRunNoteSeen, askFirstRun: roundtable.askFirstRun,
                                  linkUp: roundtable.linkUp, panLevel: roundtable.panLevel)
                     .id(RoundtableApplet.id)
