@@ -62,7 +62,7 @@
 
 ## What already exists
 
-Names below are on the 2026.12.3 phone branch (`claude/rel-20261203-phone-6ba5c9` at `579e3c96b`), which reaches `main` with that release.
+Names below are on the 2026.12.3 phone branch (`claude/rel-20261203-phone-6ba5c9` at `579e3c96b`), which the work starts from and which reaches `main` with that release.
 
 | Piece | Where | What the tasks use |
 | --- | --- | --- |
@@ -145,7 +145,7 @@ Four facts about transmit that Task 5 depends on:
 
 **Execution note (advisory):** opus. Prerequisite for every other task. Steps 1 and 2 are the controller's.
 
-- [ ] **Step 1 (controller):** Start only when the 2026.12.3 phone work is on `main`: `git merge-base --is-ancestor 579e3c96b origin/main` exits 0. If it was merged another way, check that `ios/NereusApp/Main/SliderSendPacer.swift` on `origin/main` contains `SliderFinger`. If neither holds, stop and tell JJ. Create `claude/driving-mode` from `origin/main` and bring over the spec, mockup and plan commits from `claude/admiring-lederberg-60a6f6`.
+- [ ] **Step 1 (controller):** JJ's word on 2026-12-27: start now from the release's iPhone branch instead of waiting for `main`. Create `claude/driving-mode` from `claude/rel-20261203-phone-6ba5c9` and bring over the spec, mockup and plan commits from `claude/admiring-lederberg-60a6f6`. When 2026.12.3 is on `main`, merge `main` into `claude/driving-mode` between two tasks and run again the driving suites of the tasks already done; this happens before the whole-branch review.
 - [ ] **Step 2 (controller):** Set up the Mac. Make `~/NereusSDR-crew/2026-12-27-driving-mode/tree` as a new repository, filled by a push from this PC over SSH, and create the simulators `Driving iPhone 17` and `Driving iPad` with `xcrun simctl create`. Write `mac.sh` in the crew workspace: push the branch, check space, load, screen lock and the shared lock, take the shared lock with our own token, run the command it was given, release the lock on every exit, and bring logs and pictures back. Prove it with `mac.sh xcodebuild -version`, which prints Xcode 27.
 - [ ] **Step 3:** Merge PR 943 with a merge commit. Resolve conflicts keeping the release's code and Brian's additions; `RootView.swift`, `TabBar.swift` and `TransmitModel.swift` are the likely ones.
 - [ ] **Step 4:** Cherry-pick the four commits in the order listed. They carry the sign-off they have.
