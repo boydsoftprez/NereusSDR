@@ -77,6 +77,9 @@
 //                 of the bi-quad fixed at 600 Hz, which before WDSP 2.2.0
 //                 went unstable below about 507 Hz. Simo (IU3QEZ), AI-assisted via Anthropic
 //                 Claude Code.
+//   2026-12-24 - Announce each TX channel built and dropped
+//                (txChannelChanged). J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-12-17 - RADE desktop and Reporter updates. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-17 - Carry each station's reported sideband with its dial.
 //                J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
@@ -25099,6 +25102,7 @@ void RadioModel::connectToRadioImpl(const RadioInfo& info, bool preserveSlices)
             // (audio.cs:262-271 + NetworkIO.cs:201-211 + cmaster.cs:
             // 1115-1119 [v2.10.3.13]).
             seedInitialAudioVolume();
+            emit txChannelChanged(m_txChannel);
         };  // end of txSetup lambda
         txSetup();
 
@@ -33466,8 +33470,10 @@ void RadioModel::teardownConnection()
     // Retire model-thread profile callbacks and their deferred EQ tick first.
     bindCfcProfileChannel(nullptr);
     bindTxEqProfileChannel(nullptr);
+    const bool hadTxChannel = m_txChannel != nullptr;
     m_txChannel = nullptr;
     syncTransmitCutTargets();
+    if (hadTxChannel) { emit txChannelChanged(nullptr); }
     // Task 33: nothing reports a TX drain any more.
     if (m_moxController) {
         m_moxController->setAwaitsTxDrain(false);
