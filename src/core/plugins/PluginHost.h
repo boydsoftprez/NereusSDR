@@ -14,6 +14,9 @@
 // Main thread only.
 //
 // Modification history (NereusSDR):
+//   2026-12-27 - missingFolder.
+//                 J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-27 - kListTimeoutMs. J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
 //   2026-12-23 - The helper is found from the Core inside the Mac app, and a
@@ -74,6 +77,7 @@ public:
 
     // The extra plugin folder (Setup, design V17); saved in AppSettings.
     QString extraFolder() const;
+    QString missingFolder() const override;
     void setExtraFolder(const QString& folder);
 
     bool isScanning() const override { return m_scanning; }

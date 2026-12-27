@@ -252,6 +252,36 @@ private slots:
         dialog.searchForTest()->setText(QStringLiteral("adel"));
         QCOMPARE(list->count(), 1);
     }
+
+    void aPluginFolderThatIsNotThereIsNamed()
+    {
+        const auto restore = qScopeGuard([] { PluginCatalog::instance().setExtraFolder(QString()); });
+        const QString gone = QDir::tempPath() + QStringLiteral("/no-such-plugin-folder");
+        const QString says = QStringLiteral("The plugin folder %1 does not exist.")
+                                 .arg(QDir::toNativeSeparators(gone));
+        PluginCatalog catalog;
+        catalog.setHelperPathForTest(QStringLiteral(NEREUS_PLUGIN_SCAN_HELPER));
+        catalog.setIncludeStandardFolders(false);
+        catalog.setExtraFolder(gone);
+        catalog.setScannedForChooser(true);
+        PluginChooserDialog dialog(QStringLiteral("Slice A"), &catalog);
+        const auto readable = [](QWidget& in) {
+            QString out;
+            for (QLabel* label : in.findChildren<QLabel*>()) { out += label->text() + QLatin1Char('\n'); }
+            return out;
+        };
+        QVERIFY2(readable(dialog).contains(says), qPrintable(readable(dialog)));
+
+        RadioModel model;
+        model.addSlice();
+        NrAnfSetupPage page(&model);
+        auto* found = page.findChild<QLabel*>(QStringLiteral("pluginFoundList"));
+        QVERIFY(found);
+        QVERIFY2(found->text().contains(says), qPrintable(readable(page)));
+        PluginCatalog::instance().setExtraFolder(QDir::tempPath());
+        NrAnfSetupPage there(&model);
+        QVERIFY(!readable(there).contains(QStringLiteral("does not exist")));
+    }
 #endif
 
     void setupHasAPluginsTab()
