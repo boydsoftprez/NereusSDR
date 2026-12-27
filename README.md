@@ -656,7 +656,7 @@ sudo apt install qt6-base-dev qt6-base-private-dev \
   cmake ninja-build pkg-config \
   libfftw3-dev libgl1-mesa-dev \
   libasound2-dev libjack-jackd2-dev \
-  libpipewire-0.3-dev libpulse-dev libssl-dev
+  libpipewire-0.3-dev libpulse-dev libssl-dev libqt6sql6-sqlite
 
 # Arch / CachyOS / Manjaro
 sudo pacman -S qt6-base qt6-multimedia qt6-svg qt6-websockets qt6-serialport \
@@ -672,6 +672,9 @@ The status bar shows reported PA voltage and current on supported ANAN models. O
 
 **Developer builds and release packages**
 
+- The logbook needs Qt's SQLite driver. On Debian and Ubuntu that is the
+  separate package `libqt6sql6-sqlite`, also on a computer that only runs the
+  program.
 - Qt Serial Port provides serial CAT, PTT, CW and live HF-Auto serial input.
   A developer build can omit it. The HF-Auto demo and file replay still work.
 - On macOS and Linux, USB BCD output uses libftdi 1.5 or later and libusb 1.0.
