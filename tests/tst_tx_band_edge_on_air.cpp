@@ -9,8 +9,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
-//   2026-12-27: the same during an end-of-over tail. J.J. Boyd (KG4VCF),
-//               AI-assisted via Anthropic Claude Code.
+//   2026-12-27: the same during an end-of-over tail, and the radio's keyer
+//               off ahead of a frequency it may not send on. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-27: original implementation for NereusSDR by J.J. Boyd (KG4VCF),
 //               AI-assisted via Anthropic Claude Code.
 // =================================================================
@@ -306,6 +307,46 @@ private slots:
             QVERIFY(s.at(QStringLiteral("drive")) > off);
             QVERIFY(s.driveIs(s.drive10m()));
         }
+    }
+
+    // Break-in CW: the radio keys itself, without asking.
+    void theKeyerGoesOffAheadOfAFrequencyOutsideTheBand_data()
+    {
+        QTest::addColumn<bool>("xit");
+        QTest::newRow("tuning") << false;
+        QTest::newRow("xit") << true;
+    }
+    void theKeyerGoesOffAheadOfAFrequencyOutsideTheBand()
+    {
+        QFETCH(bool, xit);
+        Station s;
+        QVERIFY(s.slice);
+        s.slice->setDspMode(DSPMode::CWU);
+        s.slice->setFrequency(14349900.0);
+        s.slice->setXitHz(500);
+        pump();
+        QVERIFY(s.keyerOn());
+        const auto move = [&s, xit](bool out) {
+            s.connection.log.clear();
+            if (xit) {
+                s.slice->setXitEnabled(out);
+            } else {
+                s.slice->setFrequency(out ? 14350400.0 : 14349900.0);
+            }
+            pump();
+        };
+        move(true);
+        qInfo().noquote() << "out:" << s.sent();
+        QVERIFY(!s.keyerOn());
+        const int off = s.at(QStringLiteral("keyer 0"));
+        QVERIFY(off >= 0);
+        QVERIFY2(off < s.at(QStringLiteral("freq 14350400")), qPrintable(s.sent()));
+        move(false);
+        qInfo().noquote() << "back:" << s.sent();
+        QVERIFY(s.keyerOn());
+        const int back = s.at(QStringLiteral("freq 14349900"));
+        QVERIFY(back >= 0);
+        QVERIFY2(back < s.at(QStringLiteral("keyer 1")), qPrintable(s.sent()));
     }
 };
 

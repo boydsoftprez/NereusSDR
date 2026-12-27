@@ -22,7 +22,8 @@
 // Modification history (NereusSDR):
 //   2026-12-27 - A tune, XIT or filter past a band edge, or a band change,
 //                 during a RADE end-of-over tail ends the tail and waits for
-//                 receive.
+//                 receive; the radio's keyer goes off ahead of a frequency
+//                 it may not send on (pushTxFrequencyFromTxSlice).
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-27 - A tune that was refused and put back moves no antenna.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -19623,10 +19624,6 @@ int RadioModel::addSliceImpl(int requestedId, const QString& initialPanId,
         if (slice == txBoundSlice()) {
             // Before anything of the new frequency goes to the transmitter.
             holdTransmitInsideRange();
-            // The radio's keyer goes off ahead of the new frequency.
-            if (transmitDriveWaits() && m_cwKeyerController) {
-                m_cwKeyerController->reevaluate();
-            }
             pushTxFrequencyFromTxSlice();
             // R-R3-49 (parity Task 2): the transmit band's tune power.
             // Slice control plan Task 11 fix: the band holds while the
@@ -28641,6 +28638,12 @@ double RadioModel::composedShiftHz(const SliceModel* slice,
 
 void RadioModel::pushTxFrequencyFromTxSlice()
 {
+    // The radio's own keyer keys without asking, so one that may not send on
+    // the new frequency goes off ahead of it. One that is off stays off
+    // here; it goes on after the frequency (CwKeyerController::wireSlice).
+    if (m_cwKeyerController && m_cwKeyerController->keyerAllowed()) {
+        m_cwKeyerController->reevaluate();
+    }
     if (transmitHeldForUnkey()) {
         return;   // sent at the unkey
     }
