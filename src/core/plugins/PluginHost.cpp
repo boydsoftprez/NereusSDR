@@ -170,6 +170,13 @@ void PluginCatalog::saveCache()
         QString::fromUtf8(QJsonDocument(modules).toJson(QJsonDocument::Compact)));
 }
 
+void PluginCatalog::forgetForTest()
+{
+    m_cache.clear();
+    m_cacheLoaded = false;
+    m_failures.clear();
+}
+
 QVector<PluginDescriptor> PluginCatalog::plugins() const
 {
     const_cast<PluginCatalog*>(this)->loadCache();
