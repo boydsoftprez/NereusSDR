@@ -14,6 +14,9 @@
 //   No string the operator sees says "VST" (A10 for these surfaces).
 //
 // Modification history (NereusSDR):
+//   2026-12-27 - The chooser's long names, and its words for a plugin that
+//                 could not be read. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-12-27 - FX does not cover the "NR off" note in RADE. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-19 - Created for the receive plugins plan (Tasks 8, 9). Brian
@@ -26,6 +29,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QScrollBar>
 #include <QPushButton>
 #include <QSignalSpy>
 #include <QTabWidget>
@@ -58,6 +62,30 @@ int popupsOf(const QWidget& widget)
 }
 
 } // namespace
+
+// What a chooser is told.
+class ToldList final : public PluginListSource {
+public:
+    ToldList(const QStringList& names, int failed)
+    {
+        setScannedForChooser(true);
+        for (const QString& name : names) {
+            PluginDescriptor d;
+            d.identifier = name;
+            d.name = name;
+            m_plugins.append(d);
+        }
+        m_failures.resize(failed);
+    }
+    bool isScanning() const override { return false; }
+    void startScan(bool) override {}
+    QVector<PluginDescriptor> plugins() const override { return m_plugins; }
+    QVector<Failure> failures() const override { return m_failures; }
+
+private:
+    QVector<PluginDescriptor> m_plugins;
+    QVector<Failure> m_failures;
+};
 
 class TestVfoFxButton : public QObject {
     Q_OBJECT
@@ -209,6 +237,37 @@ private slots:
         QVERIFY(popup->findChild<QPushButton*>(QStringLiteral("fxRemove")) == nullptr);
     }
 #endif
+
+    void chooserCountsWhatItCouldNotRead()
+    {
+        const auto says = [](int failed) {
+            ToldList list({QStringLiteral("One")}, failed);
+            PluginChooserDialog dialog(QStringLiteral("Slice A"), &list);
+            QString out;
+            for (QLabel* label : dialog.findChildren<QLabel*>()) { out += label->text() + QLatin1Char('\n'); }
+            return out;
+        };
+        QVERIFY2(says(1).contains(QStringLiteral("1 plugin could not be read")), qPrintable(says(1)));
+        QVERIFY2(says(2).contains(QStringLiteral("2 plugins could not be read")), qPrintable(says(2)));
+        QVERIFY(!says(0).contains(QStringLiteral("could not be read")));
+    }
+
+    void aLongPluginNameEndsInDots()
+    {
+        const QString name = QStringLiteral("Grandmaster Adaptive Broadband <Noise> Suppressor Professional Edition, for Studios and Other Quiet Rooms of Every Size");
+        ToldList list({QStringLiteral("Short"), name}, 0);
+        PluginChooserDialog dialog(QStringLiteral("Slice A"), &list);
+        dialog.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+        QListWidget* const shown = dialog.listForTest();
+        QListWidgetItem* const item = shown->item(1);
+        QVERIFY(shown->fontMetrics().horizontalAdvance(name) > shown->viewport()->width());
+        QVERIFY(shown->visualItemRect(item).right() <= shown->viewport()->rect().right());
+        QCOMPARE(shown->textElideMode(), Qt::ElideRight);
+        QVERIFY(!shown->horizontalScrollBar()->isVisible());
+        QCOMPARE(shown->horizontalScrollBar()->maximum(), 0);
+        QVERIFY(item->toolTip().contains(name.toHtmlEscaped()));
+    }
 
     void remoteWindowDisablesFxWithTheReason()
     {

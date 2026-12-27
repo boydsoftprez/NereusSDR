@@ -13495,6 +13495,8 @@ void appendLogbookSetupScenes(QVector<Scene>& scenes)
     };
     const QJsonObject off{{"state", "off"}, {"signedIn", false}, {"enabled", false}, {"address", ""}, {"check", QJsonValue()}, {"confirmationsAt", ""},
                           {"inboxAt", ""}, {"confirmed", 0}, {"nightly", false}, {"locations", QJsonArray()}, {"callsign", ""}};
+    QJsonObject notRunning = off;
+    notRunning.insert("canSignIn", QJsonValue());
     const QMap<QString, QJsonObject> nothing{{"wavelog", off}, {"qrz", off}, {"qrzLogbook", off}, {"eqsl", off}, {"lotw", off}};
     QJsonObject lacks = problem("wavelog", ServiceProblem::KeyLacksPermission, 3, QStringLiteral("Delete QSOs"));
     lacks.insert("test", QJsonObject{{"ok", false}, {"reason", lacks.value("problem")},
@@ -13547,6 +13549,7 @@ void appendLogbookSetupScenes(QVector<Scene>& scenes)
         {"wavelog-too-old", "Wavelog", {{"wavelog", problem("wavelog", ServiceProblem::TooOld, 1204)}}, {}},
         {"wavelog-own-radio", "Wavelog", {}, {}, false, true},
         {"wavelog-older-core", "Wavelog", {}, {}, true},
+        {"wavelog-not-running", "Wavelog", {{"wavelog", notRunning}}, {}},
         {"qrz", "QRZ", {}, {}},
         {"qrz-new", "QRZ", nothing, {}},
         {"qrz-problems", "QRZ", {{"qrz", problem("qrz", ServiceProblem::PasswordRefused, 0)}, {"qrzLogbook", problem("qrzLogbook", ServiceProblem::SubscriptionEnded, 3)}}, {}},
@@ -17001,7 +17004,9 @@ void appendFxScenes(QVector<Scene>& scenes)
             SliceModel* const slice = flag->sliceForTest();
             const DSPMode before = slice->dspMode();
             slice->setDspMode(DSPMode::RADE_U);
-            poseFx(flag, FxStatus::On);
+            // As RxPluginController says it.
+            poseFx(flag, FxStatus::Bypassed,
+                   QStringLiteral("Bypassed during RADE to protect the modem signal. Your settings are saved."));
             dropOldButtons();
             captureWindow(c, name);
             slice->setDspMode(before);

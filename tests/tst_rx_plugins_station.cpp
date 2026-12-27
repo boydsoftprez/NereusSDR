@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - The FX window's Reset, here and in a remote window.
+//                 J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-12-21 - Written for NereusSDR by Brian Sutton (W4KZO),
 //                 AI-assisted via Anthropic Claude Code.
 // =================================================================
@@ -37,6 +40,7 @@
 #include "fakes/ConnectableRadioModel.h"
 #include "gui/plugins/PluginChooserDialog.h"
 #include "gui/setup/DspSetupPages.h"
+#include "gui/plugins/FxPanel.h"
 #include "gui/widgets/DspParamPopup.h"
 #include "gui/widgets/VfoWidget.h"
 #include "models/RxPluginController.h"
@@ -80,6 +84,49 @@ QString slicesDocument(const QString& status)
                           "\"on\":true,\"status\":\"%1\",\"delayMs\":0,\"controlCount\":0,"
                           "\"controls\":[]}]}").arg(status);
 }
+
+// A switch that is on by default, then sliders: more than a window shows.
+class ManyControls final : public AudioPlugin {
+public:
+    static constexpr int kCount = kMaxPluginControls + 3;
+    PluginDescriptor descriptor() const override
+    {
+        PluginDescriptor d;
+        d.identifier = QStringLiteral("test:many");
+        d.name = QStringLiteral("Many");
+        return d;
+    }
+    bool prepare(double, int) override { return true; }
+    void processMono(float*, int) noexcept override {}
+    void reset() noexcept override {}
+    QVector<PluginParameter> parameters() const override
+    {
+        QVector<PluginParameter> out;
+        for (int i = 0; i < kCount; ++i) {
+            PluginParameter p;
+            p.id = quint32(i + 1);
+            p.name = QStringLiteral("Control %1").arg(i + 1);
+            p.isSwitch = i == 0;
+            p.stepCount = i == 0 ? 1 : 0;
+            p.defaultValue = byDefault(i);
+            out.append(p);
+        }
+        return out;
+    }
+    float parameterValue(quint32 id) const override { return m_values.at(int(id) - 1); }
+    void setParameterValue(quint32 id, float value) override { m_values[int(id) - 1] = value; }
+    void moveAll() { m_values.fill(0.1F); }
+    int away() const
+    {
+        int out = 0;
+        for (int i = 0; i < kCount; ++i) { out += qAbs(m_values.at(i) - byDefault(i)) > 1e-4F ? 1 : 0; }
+        return out;
+    }
+
+private:
+    static float byDefault(int i) { return i == 0 ? 1.0F : 0.75F; }
+    QVector<float> m_values = QVector<float>(kCount, 0.1F);
+};
 
 // A remote window signed in to a Core over the loopback.
 struct Window {
@@ -351,6 +398,73 @@ private slots:
         window.client->disconnectFromStation(QStringLiteral("test"), false);
         QTRY_VERIFY(!fx->isEnabled());
         QVERIFY(!fx->toolTip().isEmpty());
+    }
+
+    // Reset puts a switch at the plugin's default too, not at what it was when
+    // the window opened; on the Core also the controls the window does not show.
+    void resetGoesToThePluginsOwnDefaults()
+    {
+        auto harness = ConnectableRadioModel::create();
+        QVERIFY(harness);
+        RadioModel& core = harness->model();
+        QTRY_VERIFY_WITH_TIMEOUT(core.isConnected(), 10000);
+        QTemporaryDir settingsDir;
+        QTemporaryDir securityDir;
+        AppSettings settings(settingsDir.filePath(QStringLiteral("NereusSDR.settings")));
+        StationServer server(&core, settings,
+                             NereusSDR::Test::withSharedTlsIdentity(
+                                 NereusSDR::Test::seedCoreIdentity(securityDir.path())));
+        server.setHeartbeatIntervalMs(0);
+        Window window;
+        QVERIFY(window.connectTo(server, this));
+        QTRY_VERIFY(window.model.activeSlice() != nullptr);
+        SliceModel* slice = window.model.activeSlice();
+        SliceModel* coreSlice = core.sliceById(slice->sliceIndex());
+        QVERIFY(coreSlice != nullptr);
+        QTRY_VERIFY(core.wdspEngine()->rxChannel(coreSlice->sliceIndex()) != nullptr);
+
+        const auto resetIn = [](DspParamPopup& popup) { return popup.findChild<QPushButton*>(QStringLiteral("popupReset")); };
+        {
+            DspParamPopup none;
+            FxPanel::populate(&none, &core, coreSlice, {}, {});
+            QVERIFY(resetIn(none));
+            QVERIFY(!resetIn(none)->isEnabled());
+            QCOMPARE(resetIn(none)->toolTip(), QStringLiteral("No plugin is chosen."));
+        }
+
+        PluginDescriptor adelay;
+        adelay.identifier = m_adelayId;
+        core.rxPlugins()->choose(coreSlice, adelay);
+        {
+            DspParamPopup loading;
+            FxPanel::populate(&loading, &core, coreSlice, {}, {});
+            QVERIFY(!resetIn(loading)->isEnabled());
+            QCOMPARE(resetIn(loading)->toolTip(), QStringLiteral("The plugin is not loaded."));
+        }
+        QTRY_VERIFY(core.rxPlugins()->plugin(coreSlice) != nullptr);
+        auto owned = std::make_unique<ManyControls>();
+        ManyControls* const plugin = owned.get();
+        core.wdspEngine()->rxChannel(coreSlice->sliceIndex())->pluginSlot().publish(std::move(owned));
+        QCOMPARE(core.rxPlugins()->plugin(coreSlice), plugin);
+
+        // Here: open with everything away from its default.
+        plugin->moveAll();
+        DspParamPopup here;
+        FxPanel::populate(&here, &core, coreSlice, {}, {});
+        QVERIFY(resetIn(here)->isEnabled());
+        resetIn(here)->click();
+        QCOMPARE(plugin->away(), 0);
+
+        // In a remote window: every control it shows.
+        plugin->moveAll();
+        const auto shown = [&] { return window.model.rxPlugins()->controls(slice); };
+        QTRY_VERIFY_WITH_TIMEOUT(shown().size() == kMaxPluginControls && shown().first().value < 0.5F, 10000);
+        DspParamPopup there;
+        FxPanel::populate(&there, &window.model, slice, {}, {});
+        QVERIFY(resetIn(there)->isEnabled());
+        resetIn(there)->click();
+        QTRY_COMPARE(plugin->away(), ManyControls::kCount - kMaxPluginControls);
+        QCOMPARE(plugin->parameterValue(1), 1.0F);
     }
 
     // The mode a window sets switches FX off and on during RADE; the window
