@@ -317,6 +317,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
   (on a Hermes Lite 2, the highest one in use), so a remote window that tunes
   another receiver does not switch them. On transmit they follow the band you
   transmit on.
+- **Fixed:** the output pins and receive filters no longer blink on receive
+  when a band change or a new slice starts another receiver.
 - If your radio is still starting up when NereusSDR opens, auto-connect
   keeps trying for 60 seconds and says it is waiting. It used to give up
   after one try. **Stop waiting**, **Disconnect** or connecting to something

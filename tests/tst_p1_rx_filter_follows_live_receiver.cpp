@@ -49,6 +49,8 @@
 
 #include <QtTest/QtTest>
 
+#include <QThread>
+
 #include "core/AppSettings.h"
 #include "core/OcMatrix.h"
 #include "core/P1RadioConnection.h"
@@ -143,6 +145,81 @@ struct Session {
     RadioModel       model;
     ConnectedP1      conn;
     DetachConnection detach;
+};
+
+// The same session with the connection on a thread of its own, as the app
+// runs it. The frame sender composes between two queued calls (event() holds
+// the frame lock through one), so the state after each queued call is all a
+// frame can carry.
+class WatchedP1 final : public P1RadioConnection {
+public:
+    WatchedP1() { setState(ConnectionState::Connected); }
+    struct Outputs {
+        quint8 oc;
+        quint8 hpf;
+        quint8 lpf;
+        bool operator==(const Outputs&) const = default;
+    };
+    bool event(QEvent* e) override
+    {
+        const bool handled = P1RadioConnection::event(e);
+        if (e->type() == QEvent::MetaCall) { note(); }
+        return handled;
+    }
+    void note()
+    {
+        const Outputs now{ocByte(*this), hpfBits(*this), lpfBits(*this)};
+        if (seen.isEmpty() || !(seen.last() == now)) { seen.append(now); }
+    }
+    QVector<Outputs> seen;   // the connection thread's
+};
+
+struct ThreadedSession {
+    explicit ThreadedSession(HPSDRHW board)
+    {
+        AppSettings::instance().clear();
+        oc.setPin(Band::Band20m, 0, /*tx=*/false, true);
+        oc.setPin(Band::Band40m, 1, /*tx=*/false, true);
+        oc.setPin(Band::Band10m, 2, /*tx=*/false, true);
+        model.setBoardForTest(board);
+        conn.setBoardForTest(board);
+        conn.setOcMatrix(&oc);
+        conn.moveToThread(&thread);
+        thread.start();
+        model.injectConnectionForTest(&conn);
+        model.wireReceiverManagerHardwarePushesForTest();
+        const int streams = (board == HPSDRHW::HermesLite) ? 2 : 4;
+        model.configureStreamPool(streams, streams, 192000);
+    }
+    ~ThreadedSession()
+    {
+        model.injectConnectionForTest(nullptr);
+        thread.quit();
+        thread.wait();
+        AppSettings::instance().clear();
+    }
+    int add(double hz)
+    {
+        const int id = model.addSlice();
+        model.sliceById(id)->setFrequency(hz);
+        return id;
+    }
+    // What the outputs were since the last take, in order.
+    QVector<WatchedP1::Outputs> take()
+    {
+        QVector<WatchedP1::Outputs> out;
+        QMetaObject::invokeMethod(&conn, [this, &out]() {
+            out = conn.seen;
+            conn.seen.clear();
+            conn.note();
+        }, Qt::BlockingQueuedConnection);
+        return out;
+    }
+
+    OcMatrix   oc;
+    RadioModel model;
+    WatchedP1  conn;
+    QThread    thread;
 };
 
 } // namespace
@@ -255,6 +332,59 @@ private slots:
         s.model.removeSlice(c);
         QCOMPARE(s.conn.rx1SlotForTest(), slotB);
         QCOMPARE(ocByte(s.conn), s.oc.maskFor(Band::Band20m, /*tx=*/false));
+    }
+
+    // ── No frame of a half-made receiver change ──────────────────────────
+    //
+    // Slice A closed on 10 m, B alone on 40 m, a new slice on slot 0: the
+    // slot was live before its frequency and VFO came, so the pins went to
+    // A's old band first.
+    void aSliceBackBelowB_goesStraightToItsBand_data()
+    {
+        QTest::addColumn<int>("board");
+        QTest::newRow("Hermes")      << int(HPSDRHW::Hermes);
+        QTest::newRow("Orion class") << int(HPSDRHW::Angelia);
+        QTest::newRow("HL2")         << int(HPSDRHW::HermesLite);
+    }
+    void aSliceBackBelowB_goesStraightToItsBand()
+    {
+        QFETCH(int, board);
+        ThreadedSession s{HPSDRHW(board)};
+        const int a = s.add(k20mHz);
+        const int b = s.add(k40mHz);
+        QVERIFY(s.model.sliceById(a)->streamIndex() != s.model.sliceById(b)->streamIndex());
+        s.model.sliceById(a)->setFrequency(k10mHz);
+        s.model.removeSlice(a);
+        QCOMPARE(s.take().last().oc, s.oc.maskFor(Band::Band40m, /*tx=*/false));
+
+        // A new pan has its own receiver, on B's frequency: nothing moves.
+        const int c = s.model.addSlice(QStringLiteral("pan-new"));
+        QCOMPARE(s.model.sliceById(c)->streamIndex(), 0);
+        QCOMPARE(bandFromFrequency(s.model.sliceById(c)->frequency()), Band::Band40m);
+        QCOMPARE(s.take().size(), 1);
+        s.model.sliceById(c)->setFrequency(k20mHz);
+        QCOMPARE(s.take().last().oc, s.oc.maskFor(Band::Band20m, /*tx=*/false));
+    }
+
+    // Two slices share a receiver, one leaves the band: the pins stay.
+    void aNewReceiver_neverMovesTheBandOutputs_data()
+    {
+        aSliceBackBelowB_goesStraightToItsBand_data();
+    }
+    void aNewReceiver_neverMovesTheBandOutputs()
+    {
+        QFETCH(int, board);
+        ThreadedSession s{HPSDRHW(board)};
+        const int a = s.add(k20mHz);
+        const int b = s.add(k20mHz + 20000.0);
+        QCOMPARE(s.model.sliceById(b)->streamIndex(), s.model.sliceById(a)->streamIndex());
+        s.take();
+        s.model.sliceById(b)->setFrequency(k40mHz);
+        QCOMPARE(s.model.sliceById(b)->streamIndex(), 1);
+        for (const auto& outputs : s.take()) {
+            QCOMPARE(outputs.oc, s.oc.maskFor(Band::Band20m, /*tx=*/false));
+            QCOMPARE(outputs.lpf, codec::alex::computeLpf(k20mHz / 1e6));
+        }
     }
 
     // ── The connection's own high-pass, with no model decision ───────────

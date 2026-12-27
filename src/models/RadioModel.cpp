@@ -16115,6 +16115,9 @@ void RadioModel::requestDdcAssignment()
     const QPointer<RadioModel> self(this);
     emit ddcAssignmentRequested();
     if (!self) { return; }
+    // The slots, frequencies, filters and VFOs published below are one
+    // change to the radio: gathered here, sent together at the end.
+    ++m_receiverUpdateDepth;
     invokeCodecDdcAssignment();
     // The assignment publishes Diversity synchronously. Its observer may
     // retire this model before the Alex and VFO publication tail resumes.
@@ -16132,6 +16135,16 @@ void RadioModel::requestDdcAssignment()
     // same events move it: a bind, a removal, and every VFO tick
     // (frequencyChanged -> bindSliceToStream -> requestDdcAssignment).
     republishReceiverVfoFrequencies();
+    if (--m_receiverUpdateDepth == 0) { sendReceiverUpdate(); }
+}
+
+void RadioModel::sendReceiverUpdate()
+{
+    const ReceiverUpdate update = std::exchange(m_receiverUpdate, {});
+    if (m_connection == nullptr) { return; }
+    QMetaObject::invokeMethod(m_connection, [conn = m_connection, update]() {
+        conn->applyReceiverUpdate(update);
+    });
 }
 
 bool RadioModel::sampleRateIsRadioWide() const
@@ -16911,7 +16924,9 @@ void RadioModel::commitStreamSampleRateChange(
         republishStreamBindings(st);
     }
 
-    if (m_receiverManager) {
+    // With a codec requestDdcAssignment below does this, as in
+    // syncReceiverToStream.
+    if (m_receiverManager && !ddcCodecPresent()) {
         for (int st = 0; st < m_streamAllocator.streamCount(); ++st) {
             if (slicesOnStream(st).isEmpty()) {
                 m_receiverManager->deactivateReceiver(st);
@@ -17047,8 +17062,13 @@ void RadioModel::syncReceiverToStream(int streamIndex, bool live)
     const QPointer<RadioModel> self(this);
     if (!m_receiverManager || streamIndex < 0) { return; }
 
+    // Started here, a receiver has no DDC yet: ReceiverManager gives it the
+    // first free number, 0 on a G2, and the band outputs and receive filters
+    // follow a receiver that does not exist until the assignment lands. So
+    // with a codec the assignment does both edges, in one publish.
+    const bool codecDecides = ddcCodecPresent();
     if (!live) {
-        m_receiverManager->deactivateReceiver(streamIndex);
+        if (!codecDecides) { m_receiverManager->deactivateReceiver(streamIndex); }
         return;
     }
 
@@ -17071,7 +17091,7 @@ void RadioModel::syncReceiverToStream(int streamIndex, bool live)
             return;
         }
     }
-    m_receiverManager->activateReceiver(streamIndex);
+    if (!codecDecides) { m_receiverManager->activateReceiver(streamIndex); }
 }
 
 // iPhone app Task 74: claims `streamIndex` (or moves its centre when it is
@@ -25475,6 +25495,10 @@ void RadioModel::wireReceiverManagerHardwarePushes()
     // frequencies that follow a rebuild (Phase 3F section 16.3.2).
     connect(m_receiverManager, &ReceiverManager::hardwareSlotsChanged,
             this, [this](quint32 slotMask) {
+        if (m_receiverUpdateDepth > 0) {
+            m_receiverUpdate.slotMask = slotMask;
+            return;
+        }
         if (m_connection) {
             QMetaObject::invokeMethod(m_connection, [conn = m_connection, slotMask]() {
                 conn->setLiveReceiverSlots(slotMask);
@@ -25484,6 +25508,10 @@ void RadioModel::wireReceiverManagerHardwarePushes()
 
     connect(m_receiverManager, &ReceiverManager::hardwareReceiverCountChanged,
             this, [this](int count) {
+        if (m_receiverUpdateDepth > 0) {
+            m_receiverUpdate.receiverCount = count;
+            return;
+        }
         if (m_connection) {
             QMetaObject::invokeMethod(m_connection, [conn = m_connection, count]() {
                 conn->setActiveReceiverCount(count);
@@ -25493,6 +25521,10 @@ void RadioModel::wireReceiverManagerHardwarePushes()
 
     connect(m_receiverManager, &ReceiverManager::hardwareFrequencyChanged,
             this, [this](int hwIndex, quint64 freq) {
+        if (m_receiverUpdateDepth > 0) {
+            m_receiverUpdate.frequencies.append({hwIndex, freq});
+            return;
+        }
         if (m_connection) {
             QMetaObject::invokeMethod(m_connection, [conn = m_connection, hwIndex, freq]() {
                 conn->setReceiverFrequency(hwIndex, freq);
@@ -31062,6 +31094,11 @@ void RadioModel::republishAlexAdcSlices()
     if (m_connection == nullptr) {
         // Disconnected: AlexController's state still updated above, which is
         // what the CH indicator and FilterPolicyDialog read. Nothing to send.
+        return;
+    }
+
+    if (m_receiverUpdateDepth > 0) {
+        m_receiverUpdate.alexRxBpf = bpf;
         return;
     }
 
@@ -39524,6 +39561,10 @@ void RadioModel::republishReceiverVfoFrequencies()
     }
 
     const QVector<quint64> vfoHz = receiverVfoHzBySlot();
+    if (m_receiverUpdateDepth > 0) {
+        m_receiverUpdate.vfoHzBySlot = vfoHz;
+        return;
+    }
     RadioConnection* conn = m_connection;
     QMetaObject::invokeMethod(conn, [conn, vfoHz]() {
         conn->setReceiverVfoFrequencies(vfoHz);
@@ -43221,6 +43262,19 @@ void RadioModel::reconcileWidebandDemand()
             });
         }
     } while (m_widebandDemandDirty);
+}
+
+// The same sources, in the same order, as computeDdcAssignmentForContext.
+bool RadioModel::ddcCodecPresent() const
+{
+    if (auto* p2conn = qobject_cast<P2RadioConnection*>(m_connection)) {
+        return p2conn->p2Codec() != nullptr;
+    }
+    if (auto* p1conn = qobject_cast<NereusSDR::P1RadioConnection*>(m_connection)) {
+        return p1conn->p1Codec() != nullptr;
+    }
+    return m_receiverManager
+        && (m_receiverManager->p2Codec() != nullptr || m_receiverManager->p1Codec() != nullptr);
 }
 
 std::optional<NereusSDR::DdcAssignment> RadioModel::computeDdcAssignment() const

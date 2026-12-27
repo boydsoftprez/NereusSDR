@@ -8583,7 +8583,13 @@ public:
     /// or dropped. Called from bindSliceToStream on both edges. Idempotent.
     /// See the definition for the bench defect that showed the two were never
     /// connected.
+    ///
+    /// With a DDC codec it only creates the receiver: the assignment that
+    /// follows every bind and removal (applyDdcMapping) starts and stops
+    /// receivers, each on the DDC the codec chose.
     void syncReceiverToStream(int streamIndex, bool live);
+    /// Whether computeDdcAssignment has a codec to ask.
+    bool ddcCodecPresent() const;
 
     /// Stage the current slice set for `streamIndex` for RxDspWorker and emit
     /// streamBindingsChanged at once. Called after every bind / unbind.
@@ -8607,6 +8613,10 @@ public:
 
     /// Emit ddcAssignmentRequested and drive the per-board codec recompute.
     void requestDdcAssignment();
+    /// Hand the connection what requestDdcAssignment gathered, as one change.
+    void sendReceiverUpdate();
+    int m_receiverUpdateDepth{0};
+    NereusSDR::ReceiverUpdate m_receiverUpdate;
 
     /// Phase 3F: group the live slices by the ADC their stream sits on, hand
     /// each group to AlexController::notifySlicesOnAdc, and push the resulting

@@ -42,6 +42,7 @@
 #include "core/TxSliceArbiter.h"
 #include "core/codec/AlexFilterMap.h"
 #include "core/codec/P2CodecSaturn.h"
+#include "fakes/P2FakeRadio.h"
 #include "models/Band.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
@@ -55,6 +56,7 @@ constexpr double k20mHz = 14200000.0;
 constexpr double k40mHz =  7100000.0;
 constexpr double k80mHz =  3700000.0;
 
+constexpr int kDxByte      = 1397;
 constexpr int kOcByte      = 1401;
 constexpr int kAlex0Offset = 1432;
 
@@ -149,6 +151,113 @@ struct G2Session {
     RadioModel       model;
     ConnectedP2      conn;
     DetachConnection detach;
+};
+
+// An Anvelina PRO III whose DX outputs follow the band, streaming from the
+// loopback radio, so every high-priority packet sent is kept. Each band has
+// its own pins, none 0.
+struct AnvelinaOnTheWire {
+    AnvelinaOnTheWire()
+    {
+        AppSettings::instance().clear();
+        started = fake.start();
+        RadioInfo info = fake.radioInfo();
+        model.setHpsdrModelForTest(HPSDRModel::ANVELINAPRO3);
+        model.setLastRadioInfoForTest(info);
+        OcMatrix& oc = model.ocMatrixMutable();
+        oc.setMacAddress(info.macAddress);
+        oc.setDxFollowsBand(true);
+        int pin = 0;
+        for (Band band : {Band::Band10m, Band::Band20m, Band::Band40m, Band::Band80m}) {
+            oc.setPin(band, pin, /*tx=*/false, true);
+            oc.setPin(band, OcMatrix::kPinCount + pin, /*tx=*/false, true);
+            ++pin;
+        }
+        conn.setPortBasesForTest(fake.outboundPortBase(), fake.inputRolePortBase());
+        conn.init();
+        conn.setOcMatrix(&oc);
+        conn.setHardwareProfile(profileForModel(HPSDRModel::ANVELINAPRO3));
+        conn.connectToRadio(info);
+        started = started && QTest::qWaitFor([this]() { return fake.hasClient(); }, 3000);
+        fake.sendDdc(2);
+        started = started && QTest::qWaitFor([this]() {
+            return conn.state() == ConnectionState::Connected; }, 3000);
+
+        model.configureStreamPool(5, 5, 192000);
+        model.injectConnectionForTest(&conn);
+        model.wireReceiverManagerHardwarePushesForTest();
+        connect(model.receiverManager());
+    }
+    ~AnvelinaOnTheWire()
+    {
+        model.injectConnectionForTest(nullptr);
+        conn.disconnect();
+        fake.stop();
+        AppSettings::instance().clear();
+    }
+    void connect(ReceiverManager* receivers)
+    {
+        QObject::connect(receivers, &ReceiverManager::hardwareSlotsChanged, receivers,
+                         [this](quint32 mask) { masks.append(mask); });
+    }
+    int add(double hz)
+    {
+        const int id = model.addSlice();
+        model.sliceById(id)->setFrequency(hz);
+        return id;
+    }
+    int ddcOf(int id) const { return model.sliceById(id)->ddcIndex(); }
+    // Everything sent so far has arrived, and the record starts again.
+    void mark()
+    {
+        settle();
+        first = fake.highPriorityPackets().size();
+        masks.clear();
+    }
+    void settle() { QTest::qWait(100); }
+    static quint8 at(const QByteArray& p, int offset) { return quint8(p.at(offset)); }
+    static quint32 alex0(const QByteArray& p)
+    {
+        return readBE32(reinterpret_cast<const quint8*>(p.constData()), kAlex0Offset);
+    }
+    // What the packets since mark() carried, without repeats in a row.
+    template <typename Value>
+    QVector<quint32> steps(Value value) const
+    {
+        QVector<quint32> out;
+        const auto& packets = fake.highPriorityPackets();
+        // From the last packet before mark(), the state the change began in.
+        for (qsizetype i = std::max<qsizetype>(0, first - 1); i < packets.size(); ++i) {
+            const quint32 v = value(packets.at(i));
+            if (out.isEmpty() || out.last() != v) { out.append(v); }
+        }
+        return out;
+    }
+    QVector<quint32> ocSteps() const
+    {
+        return steps([](const QByteArray& p) { return quint32(at(p, kOcByte)); });
+    }
+    QVector<quint32> dxSteps() const
+    {
+        return steps([](const QByteArray& p) { return quint32(at(p, kDxByte)); });
+    }
+    QVector<quint32> alexSteps() const { return steps(alex0); }
+    QVector<quint32> lpfSteps() const
+    {
+        return steps([](const QByteArray& p) { return quint32(lpfMaskFromReg(alex0(p))); });
+    }
+    quint32 oc(Band band) const { return wireOc(model.ocMatrix().maskFor(band, false)); }
+    quint32 dx(Band band) const
+    {
+        return model.ocMatrix().dxMaskFor(band, false, false, false);
+    }
+
+    Test::P2FakeRadio fake;
+    RadioModel        model;
+    P2RadioConnection conn;
+    bool              started{false};
+    qsizetype         first{0};
+    QVector<quint32>  masks;
 };
 
 } // namespace
@@ -294,6 +403,94 @@ private slots:
         conn.setLiveReceiverSlots((1u << 2) | (1u << 4));
         QCOMPARE(alex0Lpf(conn),
                  codec::alex::computeLpf((separateRx2 ? k80mHz : k10mHz) / 1e6));
+    }
+
+    // ── No packet of a half-made receiver change reaches the radio ───────
+    //
+    // Relays, filters and antenna switches hang on these outputs. A receiver
+    // was started before the codec had given it a DDC, on DDC0, which became
+    // the RX1 stand-in for some milliseconds: bytes 1401 and 1397 went to 0.
+    void newReceiver_neverMovesTheBandOutputs()
+    {
+        AnvelinaOnTheWire s;
+        QVERIFY(s.started);
+        const int a = s.add(k20mHz);
+        const int b = s.add(k20mHz + 20000.0);
+        QCOMPARE(s.ddcOf(a), 2);
+        QCOMPARE(s.ddcOf(b), 2);
+        s.mark();
+
+        s.model.sliceById(b)->setFrequency(k40mHz);
+        s.settle();
+        QCOMPARE(s.ddcOf(a), 2);
+        QCOMPARE(s.ddcOf(b), 3);
+        QCOMPARE(s.ocSteps(), QVector<quint32>{s.oc(Band::Band20m)});
+        QCOMPARE(s.dxSteps(), QVector<quint32>{s.dx(Band::Band20m)});
+        QCOMPARE(s.masks, QVector<quint32>{0b1100});
+        QCOMPARE(s.lpfSteps(), QVector<quint32>{codec::alex::computeLpf(k20mHz / 1e6)});
+        // The high-pass goes from one band to the two sharing the input.
+        QVERIFY2(s.alexSteps().size() <= 2, "Alex0 passed through another value");
+
+        // The new receiver is tuned.
+        const QByteArray last = s.fake.highPriorityPackets().last();
+        QCOMPARE(readBE32(reinterpret_cast<const quint8*>(last.constData()), 9 + 3 * 4),
+                 readBE32(reinterpret_cast<const quint8*>(
+                              s.conn.cmdHighPriorityPacketForTest().constData()), 9 + 3 * 4));
+        QVERIFY(readBE32(reinterpret_cast<const quint8*>(last.constData()), 9 + 3 * 4)
+                != readBE32(reinterpret_cast<const quint8*>(last.constData()), 9 + 2 * 4));
+        QCOMPARE(s.model.receiverManager()->receiverConfig(1).frequencyHz, quint64(k40mHz));
+    }
+
+    // Slice A closed, B alone on DDC3; the next slice takes DDC2 and is the
+    // new RX1. DDC2 still held A's frequency, on 10 m.
+    void receiverBackBelowB_goesStraightToItsBand()
+    {
+        AnvelinaOnTheWire s;
+        QVERIFY(s.started);
+        const int a = s.add(k20mHz);
+        const int b = s.add(k40mHz);
+        s.model.sliceById(a)->setFrequency(k10mHz);
+        QCOMPARE(s.ddcOf(a), 2);
+        QCOMPARE(s.ddcOf(b), 3);
+        s.mark();
+
+        s.model.removeSlice(a);
+        s.settle();
+        QCOMPARE(s.masks, QVector<quint32>{0b1000});
+        QCOMPARE(s.ocSteps(), (QVector<quint32>{s.oc(Band::Band10m), s.oc(Band::Band40m)}));
+        QCOMPARE(s.dxSteps(), (QVector<quint32>{s.dx(Band::Band10m), s.dx(Band::Band40m)}));
+        s.mark();
+
+        // A new pan has its own receiver, on B's frequency: nothing moves.
+        const int c = s.model.addSlice(QStringLiteral("pan-new"));
+        s.settle();
+        QCOMPARE(s.ddcOf(c), 2);
+        QCOMPARE(bandFromFrequency(s.model.sliceById(c)->frequency()), Band::Band40m);
+        QCOMPARE(s.ocSteps(), QVector<quint32>{s.oc(Band::Band40m)});
+        QCOMPARE(s.dxSteps(), QVector<quint32>{s.dx(Band::Band40m)});
+        QCOMPARE(s.masks, QVector<quint32>{0b1100});
+        QCOMPARE(s.alexSteps().size(), 1);
+    }
+
+    // Diversity moves slice A from DDC2 to the DDC0 + DDC1 pair and back.
+    void diversityOnAndOff_neverMovesTheBandOutputs()
+    {
+        AnvelinaOnTheWire s;
+        QVERIFY(s.started);
+        const int a = s.add(k20mHz);
+        const int b = s.add(k40mHz);
+        QCOMPARE(s.ddcOf(b), 3);
+        s.mark();
+        s.model.sliceById(a)->setDiversityEnabled(true);
+        s.settle();
+        QCOMPARE(s.ddcOf(a), 0);
+        QCOMPARE(s.masks, QVector<quint32>{0b1001});
+        s.model.sliceById(a)->setDiversityEnabled(false);
+        s.settle();
+        QCOMPARE(s.ddcOf(a), 2);
+        QCOMPARE(s.ocSteps(), QVector<quint32>{s.oc(Band::Band20m)});
+        QCOMPARE(s.dxSteps(), QVector<quint32>{s.dx(Band::Band20m)});
+        QCOMPARE(s.lpfSteps(), QVector<quint32>{codec::alex::computeLpf(k20mHz / 1e6)});
     }
 };
 

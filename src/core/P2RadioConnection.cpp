@@ -2079,6 +2079,26 @@ void P2RadioConnection::setLiveReceiverSlots(quint32 slotMask)
 }
 
 // ---------------------------------------------------------------------------
+// applyReceiverUpdate: every setter below sends its own high-priority packet,
+// and between the first and the last of them the packet mixed old and new
+// receivers: the band outputs (bytes 1401 and 1397) went to 0 or to another
+// band for some milliseconds. One packet, once all of it is in.
+// ---------------------------------------------------------------------------
+void P2RadioConnection::applyReceiverUpdate(const ReceiverUpdate& update)
+{
+    m_receiverUpdateOpen = true;
+    m_receiverUpdateSend = false;
+    m_receiverUpdateBandOutputs = false;
+    RadioConnection::applyReceiverUpdate(update);
+    m_receiverUpdateOpen = false;
+    if (m_receiverUpdateSend) {
+        sendCmdHighPriority();
+    } else if (m_receiverUpdateBandOutputs) {
+        pushBandOutputsIfChanged();
+    }
+}
+
+// ---------------------------------------------------------------------------
 // setHpfBypassOnTx: "HPF Bypass on TX" (plan Task 14). Stored by the base
 // and read by buildCodecContext; sent at once, because Thetis's setter
 // re-applies the high-pass immediately (console.cs:18754-18762
@@ -2376,6 +2396,10 @@ quint8 P2RadioConnection::composedDxByte() const
 void P2RadioConnection::pushBandOutputsIfChanged()
 {
     if (!m_running) {
+        return;
+    }
+    if (m_receiverUpdateOpen) {
+        m_receiverUpdateBandOutputs = true;
         return;
     }
     const quint8 byte = (m_useLegacyP2Codec || !m_codec) ? quint8(0) : composedOcByte();
@@ -5162,6 +5186,10 @@ QByteArray P2RadioConnection::buildCmdHighPriorityPacket()
 
 void P2RadioConnection::sendCmdHighPriority()
 {
+    if (m_receiverUpdateOpen) {
+        m_receiverUpdateSend = true;
+        return;
+    }
     noteSending();
     const QByteArray pkt = buildCmdHighPriorityPacket();
     // From Thetis network.c:1062

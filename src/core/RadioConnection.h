@@ -118,6 +118,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <utility>
 
 namespace NereusSDR {
 
@@ -201,6 +202,16 @@ struct AlexRxBpf {
     int hpfBitsAdc0 {-1};
     int hpfBitsAdc1 {-1};
     quint32 countedSlotsAdc0 {0};
+};
+
+// One change of the live receivers, delivered whole
+// (RadioConnection::applyReceiverUpdate). Only what is set is applied.
+struct ReceiverUpdate {
+    QVector<std::pair<int, quint64>> frequencies;   // hardware receiver, Hz
+    std::optional<QVector<quint64>> vfoHzBySlot;
+    std::optional<AlexRxBpf> alexRxBpf;
+    std::optional<quint32> slotMask;
+    std::optional<int> receiverCount;
 };
 
 // A bounded copy made on the radio connection's parser thread for the
@@ -460,6 +471,13 @@ public slots:
     //
     // Non-pure so existing test mocks compile unchanged; P1 and P2 override.
     virtual void setAlexRxBpf(AlexRxBpf /*bpf*/) {}
+
+    // The receivers moved between hardware slots: their frequencies, VFOs,
+    // receive filters and live slots, as one change on this thread. The slots
+    // go last, so a receiver that becomes Thetis's RX1 is already known by
+    // its frequency and VFO, and no packet carries the band outputs or
+    // filters of a half-made change. P2 sends one packet for all of it.
+    virtual void applyReceiverUpdate(const ReceiverUpdate& update);
 
     // Level Cal: the Alex receive attenuator, 0 (none), 1 (10 dB), 2 (20 dB)
     // or 3 (30 dB). The preamp settings and the step attenuator above 31 dB

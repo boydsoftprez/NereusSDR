@@ -189,6 +189,17 @@ void RadioConnection::applyTransmitCut()
     setTrxRelay(false);
 }
 
+void RadioConnection::applyReceiverUpdate(const ReceiverUpdate& update)
+{
+    for (const auto& [receiver, hz] : update.frequencies) {
+        setReceiverFrequency(receiver, hz);
+    }
+    if (update.vfoHzBySlot) { setReceiverVfoFrequencies(*update.vfoHzBySlot); }
+    if (update.alexRxBpf) { setAlexRxBpf(*update.alexRxBpf); }
+    if (update.slotMask) { setLiveReceiverSlots(*update.slotMask); }
+    if (update.receiverCount) { setActiveReceiverCount(*update.receiverCount); }
+}
+
 // ---------------------------------------------------------------------------
 // CW transmit (2026-10-26). NereusSDR-original.
 // ---------------------------------------------------------------------------

@@ -3099,7 +3099,7 @@ nereus_add_test(tst_shared_input_filters)
 # reaches the wire on both protocols (console.cs:6843-6848).
 # NereusSDR-original tests: no Thetis port.
 nereus_add_test(tst_p1_band_outputs_follow_tx_slice)
-nereus_add_test(tst_p2_band_outputs_and_rx_lpf)
+nereus_add_test(tst_p2_band_outputs_and_rx_lpf fakes/P2FakeRadio.cpp)
 nereus_add_test(tst_hpf_bypass_on_tx)
 # Anvelina filter/OC plan Task 5: "Gnd BPF2 on Tx" (Thetis chkBPF2Gnd)
 # grounds the BPF2 input while keyed (P2 Alex1 bit 8), taken at the TX

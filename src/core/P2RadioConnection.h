@@ -408,6 +408,7 @@ public slots:
     void setCwWireState(const NereusSDR::CwWireState& s) override;
     void setAntennaRouting(AntennaRouting routing) override;
     void setAlexRxBpf(AlexRxBpf bpf) override;
+    void applyReceiverUpdate(const NereusSDR::ReceiverUpdate& update) override;
     // Level Cal: the Alex receive attenuator (Thetis SetAlexAtten).
     void setAlexAtten(int bits) override;
     void setWatchdogEnabled(bool enabled) override;
@@ -614,6 +615,11 @@ private:
     // --- Command senders (compose + UDP dispatch) ---
     void sendCmdGeneral();       // network.c:821 → port 1024
     void sendCmdHighPriority();  // network.c:913 → port 1027
+    // While applyReceiverUpdate runs, a high-priority packet or a band
+    // outputs check asked for is noted, and made once at its end.
+    bool m_receiverUpdateOpen{false};
+    bool m_receiverUpdateSend{false};
+    bool m_receiverUpdateBandOutputs{false};
     void sendCmdRx();            // network.c:1066 → port 1025
     void sendCmdTx();            // network.c:1181 → port 1026
 
