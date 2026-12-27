@@ -4,6 +4,9 @@
 // no-port-check: NereusSDR-original. See RxPluginController.h.
 //
 // Modification history (NereusSDR):
+//   2026-12-27 - The periodic save of a plugin's settings waits while
+//                 anything is keyed. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-12-23 - Review fixes: see RxPluginController.h; also bypassed
 //                 during RADE, and a limit on a saved state's size. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -968,7 +971,16 @@ void RxPluginController::tick()
 {
 #ifdef HAVE_PLUGIN_HOST
     ++m_ticks;
-    const bool saveNow = (m_ticks % kStateSaveTicks) == 0;
+    if ((m_ticks % kStateSaveTicks) == 0) {
+        m_stateSaveDue = true;
+    }
+    // Reading a plugin's settings holds this thread, which also ends a
+    // transmission: while anything is keyed it waits for the first look after.
+    const bool saveNow =
+        m_stateSaveDue && !(m_hooks.isTransmitting && m_hooks.isTransmitting());
+    if (saveNow) {
+        m_stateSaveDue = false;
+    }
     bool busy = false;
     for (auto it = m_closing.begin(); it != m_closing.end();) {
         // A channel that is gone took what was left with it.

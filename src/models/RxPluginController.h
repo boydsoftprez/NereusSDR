@@ -17,6 +17,8 @@
 // command. The GUI makes the same calls on either side.
 //
 // Modification history (NereusSDR):
+//   2026-12-27 - m_stateSaveDue. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-12-23 - Review fixes: closeSlice and captureAll; a load asked for
 //                 during a transmission holds nothing until it ends; bad
 //                 output is given up on after a few resets; a saved plugin
@@ -283,6 +285,7 @@ private:
     QSet<QString> m_searchedFor;
     QTimer m_timer;
     int m_ticks{0};
+    bool m_stateSaveDue{false};
 };
 
 } // namespace NereusSDR

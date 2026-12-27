@@ -15,6 +15,8 @@
 // here needs audio.
 //
 // Modification history (NereusSDR):
+//   2026-12-27 - No periodic save of a plugin's settings while keyed.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-23 - The review fixes. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
 //   2026-12-19 - Created for the receive plugins plan (Task 7). Brian
@@ -352,6 +354,34 @@ private slots:
         QVERIFY(controller.plugin(&slice) == nullptr);   // told before the load
         QTRY_VERIFY(controller.plugin(&slice) != nullptr);
         QCOMPARE(slice.rxPluginStatus(), SliceModel::RxPluginStatus::On);
+    }
+
+    // Reading a plugin's settings holds the main thread too.
+    void settingsAreSavedAfterTheTransmission()
+    {
+        auto channel = makeChannel(7);
+        RxChannel* rx = channel.get();
+        SliceModel slice(7);
+        bool transmitting = false;
+        RxPluginController controller(RxPluginController::Hooks{
+            [rx](int) { return rx; }, []() { return false; }, [](SliceModel*) {},
+            [&transmitting]() { return transmitting; }});
+        controller.attachSlice(&slice);
+        PluginDescriptor d;
+        d.identifier = m_adelayId;
+        controller.choose(&slice, d);
+        QTRY_VERIFY(controller.plugin(&slice) != nullptr);
+        controller.captureState(&slice);
+        const QByteArray before = slice.rxPluginState();
+        controller.setParameter(&slice, kDelayId, 0.75f);
+        transmitting = true;
+        for (int i = 0; i < 2 * RxPluginController::kStateSaveTicks; ++i) {
+            controller.tickForTest();
+        }
+        QCOMPARE(slice.rxPluginState(), before);
+        transmitting = false;
+        controller.tickForTest();
+        QVERIFY(slice.rxPluginState() != before);
     }
 
     // A plugin that ended the app while it was starting is skipped at the
