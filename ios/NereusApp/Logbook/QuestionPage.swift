@@ -1,6 +1,7 @@
 // NereusSDR for iOS: a question about the log that only the operator can answer, opened by pressing the line that asks
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 
+import NereusMirror
 import NereusModels
 import SwiftUI
 
@@ -23,6 +24,8 @@ struct QuestionPage: View {
     @State private var sides: [Side] = []
     @State private var isOpen = true
     @State private var isAnswering = false
+    /// The answer on its way is one the Core asks Wavelog about.
+    @State private var isAskingWavelog = false
     @State private var problem: String?
     @Environment(\.dismiss) private var dismiss
 
@@ -34,6 +37,7 @@ struct QuestionPage: View {
 
     private var question: LogQuestion { newer ?? opened }
 
+    static let askingWavelogText = "The Core is checking with Wavelog. A large log takes minutes."
     static let noLinesReason = "The Core did not say what is different. Answer it in the Logbook on a computer."
 
     var body: some View {
@@ -65,6 +69,10 @@ struct QuestionPage: View {
                 }
                 if isOpen {
                     answers
+                    if isAskingWavelog {
+                        LogbookChrome.Reason(text: Self.askingWavelogText)
+                            .accessibilityIdentifier("logbook.answer.working")
+                    }
                 } else {
                     Text("This question was answered.")
                         .logbookFont(14)
@@ -74,7 +82,7 @@ struct QuestionPage: View {
                 if let problem {
                     Text(verbatim: problem)
                         .logbookFont(14)
-                        .foregroundStyle(ConnectChrome.badText)
+                        .foregroundStyle(LogbookClient.mayBeWorking.contains(problem) ? ChromeColours.text : ConnectChrome.badText)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("logbook.answer.problem")
                 }
@@ -191,9 +199,12 @@ struct QuestionPage: View {
         LogbookChrome.Wide(title: title, look: look, reason: reason, busy: isAnswering || !ready || model.reason != nil,
                            identifier: "logbook.answer.\(answer.rawValue)") {
             isAnswering = true
+            isAskingWavelog = answer.asksWavelog
+            problem = nil
             Task {
                 problem = await model.answer(question, answer, picks: picks)
                 isAnswering = false
+                isAskingWavelog = false
                 if problem == nil {
                     dismiss()
                 }
@@ -218,6 +229,9 @@ struct QuestionPage: View {
         if !Task.isCancelled {
             sides = found
             isOpen = open?.contains { $0.id == opened.id } ?? true
+            if !isOpen {
+                problem = nil
+            }
             if let now = open?.first(where: { $0.id == opened.id }), now != question {
                 // It was changed meanwhile: a line that says something else is picked again.
                 let same = question.lines.filter(now.lines.contains).map(\.field)

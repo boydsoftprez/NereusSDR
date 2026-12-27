@@ -35,6 +35,7 @@ public actor LogbookCopy {
     static let tooLargeText = "This contact is too large to save."
     private static let incompleteText = "A contact needs a callsign and a valid date and time."
     private static let missingText = "That contact is not in this log."
+    static let unreadableText = "This change was saved on this device and cannot be read any more, so the Core does not have it. Check the contact."
     static let restoredText = "Put back in the log with this change, which was made before the delete was known"
 
     public init(url: URL) throws {
@@ -457,13 +458,15 @@ public actor LogbookCopy {
     // MARK: Undo
 
     /// Whether a group was undone, and that undo was not itself undone.
-    private func isUndone(_ group: UUID) throws -> Bool {
+    private func isUndone(_ group: UUID, seen: Set<UUID> = []) throws -> Bool {
         var undoing: [UUID] = []
         try file.run("SELECT DISTINCT group_id FROM history WHERE undoes=? AND group_id<>undoes", [.uid(group)]) { row in
             undoing += [row.uid(0)].compactMap { $0 }
         }
-        // An undo is always newer than what it reverses, so this ends.
-        return try undoing.contains { try !isUndone($0) }
+        // An undo is always newer than what it reverses, so this ends. In a
+        // spoiled file one may lead back to itself: it is not followed twice.
+        let seen = seen.union([group])
+        return try undoing.contains { try !seen.contains($0) && !isUndone($0, seen: seen) }
     }
 
     private func undo(_ group: UUID, with set: ChangeSet, at: Int64) throws {
@@ -576,16 +579,32 @@ public actor LogbookCopy {
         try file.run("UPDATE outbox SET offline=1 WHERE confirmed=0 AND offline=0")
     }
 
+    /// Changes that wait and cannot be read any more. They are kept, and not sent.
+    private var unreadable: [Int64] = []
+    private var untold: [String] = []
+
+    /// The words for each change that could not be read since this was last asked.
+    public func takeUnreadable() -> [String] {
+        defer { untold = [] }
+        return untold
+    }
+
     /// The next request, with at most `most` changes; nil until there is a whole copy.
     public func exchangeRequest(most: Int = LogWire.mostContacts) throws -> LogWire.ExchangeRequest? {
         guard let place = try place() else {
             return nil
         }
+        let known = unreadable.count
         var changes: [LogWire.Change] = [], contacts = 0, bytes = 0, isFull = false
-        try file.run("SELECT body,offline FROM outbox WHERE confirmed=0 ORDER BY id LIMIT ?",
+        let left = unreadable.isEmpty ? "" : " AND id NOT IN (\(unreadable.map(String.init).joined(separator: ",")))"
+        try file.run("SELECT body,offline,id FROM outbox WHERE confirmed=0\(left) ORDER BY id LIMIT ?",
                      [.int(min(max(most, 1), LogWire.mostContacts))]) { row in
-            guard !isFull, let body = row.text(0),
+            guard !isFull else {
+                return
+            }
+            guard let body = row.text(0),
                   var change = try? JSONDecoder().decode(LogWire.Change.self, from: Data(body.utf8)) else {
+                unreadable += [row.int(2)].compactMap { $0 }
                 return
             }
             contacts += change.contacts.count
@@ -595,6 +614,11 @@ public actor LogbookCopy {
                 change.offline = row.int(1) == 1 ? true : nil
                 changes.append(change)
             }
+        }
+        if unreadable.count > known {
+            untold += try unreadable[known...].map { try notice($0, Self.unreadableText) }
+            // Again without them: they may have taken the place of others.
+            return try exchangeRequest(most: most)
         }
         return LogWire.ExchangeRequest(book: place.book, after: place.seq, last: try lastOp(place), changes: changes)
     }

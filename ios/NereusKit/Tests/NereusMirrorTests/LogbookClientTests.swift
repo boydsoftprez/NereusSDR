@@ -20,10 +20,22 @@ import Testing
         private var commands: CommandClient?
         private var sent: [String] = []
         private var losing = 0
+        private var isHolding = false
+        private var held: [@Sendable () -> Void] = []
         private var replacing: [String] = []
 
         func connect(_ commands: CommandClient) { lock.withLock { self.commands = commands } }
         var requests: [String] { lock.withLock { sent } }
+        /// The answers wait until ``letGo()``, though the Core has the requests.
+        func hold() { lock.withLock { isHolding = true } }
+        func letGo() {
+            let all = lock.withLock {
+                defer { held = [] }
+                isHolding = false
+                return held
+            }
+            all.forEach { $0() }
+        }
         /// The next answers are lost, though the Core did what was asked.
         func loseNext(_ count: Int) { lock.withLock { losing = count } }
         /// The next answer is this text, and the Core is not asked.
@@ -49,10 +61,21 @@ import Testing
                 guard let answer, let commands = lock.withLock({ commands }) else {
                     return
                 }
-                Task {
-                    await commands.receive(.commandResult(LinkMessage.CommandResult(
-                        verb: invoke.verb, id: invoke.id, accepted: true, reason: "", affected: [],
-                        values: [.init(ordinal: 0, name: "batch", value: .utf8(answer))])))
+                let deliver: @Sendable () -> Void = {
+                    Task {
+                        await commands.receive(.commandResult(LinkMessage.CommandResult(
+                            verb: invoke.verb, id: invoke.id, accepted: true, reason: "", affected: [],
+                            values: [.init(ordinal: 0, name: "batch", value: .utf8(answer))])))
+                    }
+                }
+                let waits = lock.withLock {
+                    if isHolding {
+                        held.append(deliver)
+                    }
+                    return isHolding
+                }
+                if !waits {
+                    deliver()
                 }
             }
         }
@@ -464,6 +487,60 @@ import Testing
         await #expect(throws: LogbookError.refused("This question was already answered.")) {
             try await client.answer(question, .keepBoth)
         }
+    }
+
+    /// A contact on the Core's log that it says is gone from Wavelog, and its question.
+    private func gone() async throws -> LogQuestion {
+        let uid = UUID()
+        await connect()
+        _ = try await client.save(Invented.add(uid))
+        await client.settled()
+        line.core.ask(.goneFromWavelog, about: [uid])
+        await tell()
+        return try #require(try await #require(client.copy).questions().first)
+    }
+
+    private func sent(_ kind: String) async -> Bool {
+        for _ in 0..<20_000 where !line.requests.contains(where: { $0.contains(kind) }) {
+            await Task.yield()
+        }
+        return line.requests.contains { $0.contains(kind) }
+    }
+
+    @Test("An answer the Core asks Wavelog about may take minutes")
+    func longAnswer() async throws {
+        let question = try await gone()
+        line.hold()
+        let answering = Task { try await client.answer(question, .deleteHere) }
+        #expect(await sent("\"choice\":\"deleteHere\""))
+        await clock.advance(by: 95_000)
+        line.letGo()
+        try await answering.value
+        await client.settled()
+        #expect(client.questions == 0)
+    }
+
+    @Test("When no word comes of a long answer it is not called a failure, and the log is read again")
+    func noWordOfLongAnswer() async throws {
+        let question = try await gone()
+        line.loseNext(1)
+        let answering = Task { try await client.answer(question, .deleteHere) }
+        #expect(await sent("\"choice\":\"deleteHere\""))
+        await clock.advance(by: 600_000)
+        await #expect(throws: LogbookError.refused(LogbookClient.mayBeWorkingText)) { try await answering.value }
+        await client.settled()
+        #expect(client.questions == 0, "the Core had done it")
+
+        // The link goes while the Core works on another.
+        await drop()
+        let second = try await gone()
+        line.hold()
+        let again = Task { try await client.answer(second, .putBack) }
+        #expect(await sent("\"choice\":\"putBack\""))
+        await drop()
+        await #expect(throws: LogbookError.refused(LogbookClient.lostWhileWorkingText)) { try await again.value }
+        // Not sent at all is nothing to wait for.
+        await #expect(throws: LogbookError.offline) { try await client.answer(second, .putBack) }
     }
 
     @Test("QRZ and the services are asked through the Core")

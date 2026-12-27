@@ -350,6 +350,37 @@ func putInStep(_ copy: LogbookCopy, _ core: FakeCoreLog, _ device: FakeCoreLog.D
         #expect(try await copy.contact(uid)?.record.fields == core.contact(uid)?.fields)
     }
 
+    @Test("Undos that lead round in a circle in a spoiled file come to an end")
+    func circle() async throws {
+        let copy = try folder.open()
+        _ = try await copy.apply(Invented.add(uid))
+        let edit = ChangeSet(title: "Edited K1ABC", ContactChange(uid: uid, action: .edit, base: 1, fields: ["NAME": "Alma"]))
+        _ = try await copy.apply(edit)
+        let undo = ChangeSet(undoes: edit.id)
+        #expect(try await copy.apply(undo).status == .applied)
+        try LogbookFile(url: folder.url.appendingPathComponent("copy.sqlite"))
+            .run("UPDATE history SET undoes=? WHERE group_id=?", [.uid(undo.id), .uid(edit.id)])
+        #expect(try await copy.apply(ChangeSet(undoes: edit.id)).reason == "This was already undone.")
+    }
+
+    @Test("A saved change that cannot be read is told once and does not hold up the others")
+    func unreadable() async throws {
+        let copy = try folder.open()
+        try await putInStep(copy, core, phone)
+        let other = UUID()
+        _ = try await copy.apply(Invented.add(uid))
+        _ = try await copy.apply(Invented.add(other, Invented.fields("W1QRA")))
+        try LogbookFile(url: folder.url.appendingPathComponent("copy.sqlite"))
+            .run("UPDATE outbox SET body='spoiled' WHERE id=(SELECT min(id) FROM outbox)")
+        // Also one at a time, as after an answer that said the request was too large.
+        let request = try #require(try await copy.exchangeRequest(most: 1))
+        #expect(request.changes.flatMap(\.contacts).map(\.uid) == [other.wireText])
+        #expect(await copy.takeUnreadable() == ["K1ABC: \(LogbookCopy.unreadableText)"])
+        #expect(try await copy.exchangeRequest()?.changes.count == 1)
+        #expect(await copy.takeUnreadable().isEmpty)
+        #expect(try await copy.contact(uid)?.call == "K1ABC", "the contact stays here")
+    }
+
     @Test("A large set is sent in parts that Undo reverses as one")
     func sendsInParts() async throws {
         let copy = try folder.open()

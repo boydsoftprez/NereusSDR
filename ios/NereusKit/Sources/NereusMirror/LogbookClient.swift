@@ -266,6 +266,7 @@ public final class LogbookClient {
     @ObservationIgnored private let countries: CallsignCountry
     @ObservationIgnored private let clock: any LinkClock
     @ObservationIgnored private let timeout: Duration
+    @ObservationIgnored private let longTimeout: Duration
 
     @ObservationIgnored private var core: String?
     @ObservationIgnored private var openFailure: (any Error)?
@@ -295,14 +296,18 @@ public final class LogbookClient {
     ///   - folder: where the copies are kept, one file for each Core.
     ///   - countries: the country file the app bundles.
     ///   - timeout: how long the Core has to answer.
+    ///   - longTimeout: how long it has when it asks Wavelog first: reading
+    ///     and comparing a log of 100,000 contacts took it 102 seconds.
     public init(mirror: MirrorStore, commands: CommandClient, folder: URL, countries: CallsignCountry = .bundled,
-                clock: any LinkClock = SystemLinkClock(), timeout: Duration = .seconds(60)) {
+                clock: any LinkClock = SystemLinkClock(), timeout: Duration = .seconds(60),
+                longTimeout: Duration = .seconds(600)) {
         self.mirror = mirror
         self.commands = commands
         self.folder = folder
         self.countries = countries
         self.clock = clock
         self.timeout = timeout
+        self.longTimeout = longTimeout
     }
 
     // MARK: Which log
@@ -496,6 +501,11 @@ public final class LogbookClient {
     private static let noAnswer = "The Core did not answer."
     public static let noSpotsReason = "This Core does not offer sending spots."
     public static let mayHaveGone = "The spot may have been sent."
+    /// The Core asks Wavelog about an answer, and no word came of it. That is not a failure.
+    public static let mayBeWorking = [mayBeWorkingText, lostWhileWorkingText]
+    static let mayBeWorkingText = "The Core has not finished yet and may still be working on it. The question goes away when it is done."
+    static let lostWhileWorkingText =
+        "The connection to the Core was lost. The Core may still be working on it. The question goes away when it is done."
 
     /// What QRZ knows of a callsign, or nil when it knows nothing.
     public func lookup(_ call: String) async throws -> StationRecord? {
@@ -526,9 +536,26 @@ public final class LogbookClient {
     /// pick for each of its lines, and says which lines were shown.
     public func answer(_ question: LogQuestion, _ answer: QuestionAnswer, picks: [String: LogQuestion.Pick] = [:]) async throws {
         let isMerge = answer == .merge, state = question.details["state"]?.text ?? ""
-        try Self.accept(try await ask(Answering(question: question.id.wireText, choice: answer.rawValue,
-                                                fields: isMerge ? picks.mapValues(\.rawValue) : nil,
-                                                state: isMerge && !state.isEmpty ? state : nil)))
+        let answering = Answering(question: question.id.wireText, choice: answer.rawValue,
+                                  fields: isMerge ? picks.mapValues(\.rawValue) : nil,
+                                  state: isMerge && !state.isEmpty ? state : nil)
+        guard answer.asksWavelog else {
+            try Self.accept(try await ask(answering))
+            sync()
+            return
+        }
+        try requireCore()
+        let text: String
+        do {
+            text = try await ask(answering, timeout: longTimeout)
+        } catch LogbookError.refused(Self.noAnswer) {
+            // The question may be answered by now.
+            sync()
+            throw LogbookError.refused(Self.mayBeWorkingText)
+        } catch LogbookError.offline {
+            throw LogbookError.refused(Self.lostWhileWorkingText)
+        }
+        try Self.accept(text)
         sync()
     }
 
@@ -603,7 +630,7 @@ public final class LogbookClient {
     }
 
     /// Asks beside the exchange, no more at once than the Core lets wait.
-    private func ask(_ message: some Encodable) async throws -> String {
+    private func ask(_ message: some Encodable, timeout: Duration? = nil) async throws -> String {
         try requireCore()
         while asks >= Self.mostAsks {
             await withCheckedContinuation { askWaiters.append($0) }
@@ -616,7 +643,7 @@ public final class LogbookClient {
             }
         }
         try requireCore()
-        return try await send(try LogWire.encode(message))
+        return try await send(try LogWire.encode(message), timeout: timeout)
     }
 
     private func requireCore() throws {
@@ -627,10 +654,11 @@ public final class LogbookClient {
         }
     }
 
-    private func send(_ batch: String) async throws -> String {
+    private func send(_ batch: String, timeout: Duration? = nil) async throws -> String {
         let result: CommandResult
         do {
-            result = try await commands.invoke(Self.verb, arguments: [.init(name: "batch", value: .text(batch))], timeout: timeout)
+            result = try await commands.invoke(Self.verb, arguments: [.init(name: "batch", value: .text(batch))],
+                                               timeout: timeout ?? self.timeout)
         } catch CommandError.timedOut {
             throw LogbookError.refused(Self.noAnswer)
         } catch {
@@ -802,6 +830,7 @@ public final class LogbookClient {
         guard mine == session, let request = try await copy.exchangeRequest(most: most) else {
             return
         }
+        notices += await copy.takeUnreadable()
         let reply: LogWire.ExchangeReply
         do {
             reply = try LogWire.decode(LogWire.ExchangeReply.self, from: try await send(try LogWire.encode(request)))

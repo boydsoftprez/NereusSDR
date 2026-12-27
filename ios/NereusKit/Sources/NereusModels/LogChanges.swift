@@ -202,6 +202,9 @@ public enum QuestionAnswer: String, Sendable {
     case firstLook
     /// Many corrected in Wavelog at once: what Wavelog has is right for all of them.
     case useWavelog
+
+    /// The Core asks Wavelog before it does this, which for a large log takes minutes.
+    public var asksWavelog: Bool { ![.keepOne, .keepBoth].contains(self) }
 }
 
 extension LogQuestion {
