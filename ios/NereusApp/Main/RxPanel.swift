@@ -409,9 +409,15 @@ struct PanelSliderRow: View {
             gestureDraft.modelChanged(notConfirmed: notConfirmed)
         }
         .onChange(of: notConfirmed) { gestureDraft.modelChanged(notConfirmed: notConfirmed) }
-        .onChange(of: held) { _, now in onEditingChanged?(now) }
+        .onChange(of: held) { _, now in
+            if !now, gestureDraft.editing {
+                finger.cancel(model: value)
+            }
+            onEditingChanged?(now)
+        }
         .onChange(of: greyed) {
             if greyed {
+                pacer.retire()
                 gestureDraft.disable()
             }
         }
@@ -471,25 +477,25 @@ struct PanelSliderRow: View {
                 state = range != nil && value != nil && !greyed
             }
             .onChanged { gesture in
-                guard let range, value != nil, !greyed else {
-                    return
-                }
-                gestureDraft.begin()
-                let position = min(max(Double((gesture.location.x - thumb / 2) / usable), 0), 1)
-                let next = RxPanelModel.snapped(range.min + position * (range.max - range.min), to: range)
-                if next != gestureDraft.value {
-                    gestureDraft.move(to: next)
-                    pacer.send = { next in gestureDraft.submitted(next); onChange(next) }
-                    pacer.move(to: next)
+                if let next = fingerValue(gesture.location.x, width: width, thumb: thumb) {
+                    finger.move(to: next)
                 }
             }
-            .onEnded { _ in
-                pacer.send = { next in gestureDraft.submitted(next); onChange(next) }
-                pacer.release()
-                // The mirror shows the value sent from now on, held until
-                // the Core answers; the finger's value goes as it arrives.
-                gestureDraft.release(model: value)
+            .onEnded { gesture in
+                finger.lift(at: fingerValue(gesture.location.x, width: width, thumb: thumb), model: value)
             })
+    }
+
+    private var finger: SliderFinger {
+        SliderFinger(draft: $gestureDraft, pacer: pacer, onChange: onChange)
+    }
+
+    /// The value under a finger at `x`; nil while the slider cannot change.
+    private func fingerValue(_ x: CGFloat, width: CGFloat, thumb: CGFloat) -> Double? {
+        guard let range, value != nil, !greyed else {
+            return nil
+        }
+        return SliderFinger.value(atX: x, width: width, thumb: thumb, range: range)
     }
 
     /// The slider with `action` told while a finger holds it.

@@ -268,6 +268,9 @@ struct YourVolumeRow: View {
     let place: String
 
     @State private var dragging: Double?
+    @State private var finger = FingerPlace<Double>()
+    /// A finger holds the slider; reset on its own when the touch ends or is cancelled.
+    @GestureState private var held = false
 
     var body: some View {
         let label = VStack(alignment: .leading, spacing: 1) {
@@ -342,14 +345,26 @@ struct YourVolumeRow: View {
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0)
+                .updating($held) { _, state, _ in state = true }
                 .onChanged { gesture in
-                    let next = (min(max(Double((gesture.location.x - thumb / 2) / usable), 0), 1) * 100).rounded() / 100
-                    if next != dragging {
+                    if let next = finger.move(to: Self.level(atX: gesture.location.x, width: proxy.size.width, thumb: thumb)) {
                         dragging = next
                         setLevel(next, level.muted)
                     }
                 }
-                .onEnded { _ in dragging = nil })
+                .onEnded { gesture in
+                    // A lift can come with no move before it.
+                    if let last = finger.lift(at: Self.level(atX: gesture.location.x, width: proxy.size.width, thumb: thumb)) {
+                        setLevel(last, level.muted)
+                    }
+                    dragging = nil
+                })
+            .onChange(of: held) { _, now in
+                if !now {
+                    dragging = nil
+                    finger = FingerPlace()
+                }
+            }
         }
         .frame(height: 44)
         .accessibilityElement(children: .ignore)
@@ -360,6 +375,11 @@ struct YourVolumeRow: View {
             setLevel(min(max(level.level + step, 0), 1), level.muted)
         }
         .accessibilityIdentifier("\(place)Volume\(letter)")
+    }
+
+    /// The level, in whole hundredths, under a finger at `x`.
+    static func level(atX x: CGFloat, width: CGFloat, thumb: CGFloat) -> Double {
+        (min(max(Double((x - thumb / 2) / max(width - thumb, 1)), 0), 1) * 100).rounded() / 100
     }
 
     private var value: some View {
