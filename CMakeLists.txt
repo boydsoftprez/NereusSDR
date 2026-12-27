@@ -1408,6 +1408,7 @@ set(CORE_SOURCES
     src/core/LogbookStore.cpp
     src/core/logbook/ActivationFiles.cpp
     src/core/logbook/Activations.cpp
+    src/core/logbook/AnswerFile.cpp
     src/core/logbook/Awards.cpp
     src/core/logbook/Confirmations.cpp
     src/core/logbook/Cabrillo.cpp

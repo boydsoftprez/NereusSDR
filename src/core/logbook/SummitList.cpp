@@ -97,9 +97,7 @@ bool SummitList::other(const QJsonObject& request, const LogDevice& device,
     if (device.isRemoved()) { return refuse(tr("This device is no longer paired with the Core.")); }
     // It begins with how large it gets.
     if (whole.size() < 4 || qFromBigEndian<quint32>(whole.constData()) > kMostFileBytes) { return refuse(damaged()); }
-    const QByteArray csv = qUncompress(whole);
-    if (csv.isEmpty()) { return refuse(damaged()); }
-    take(csv, [this, answer](const QString& why) {
+    take([whole] { return qUncompress(whole); }, [this, answer](const QString& why) {
         answer(why.isEmpty() ? QJsonObject{{"ok", true}, {"count", table()->size()}}
                              : QJsonObject{{"ok", false}, {"reason", why}});
     });

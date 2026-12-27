@@ -7,6 +7,8 @@
 #include "core/logbook/ServiceHttp.h"
 #include "core/logbook/SignInStore.h"
 #include "core/wavelog/WavelogCredentials.h"
+#include "core/station/StationHost.h"
+#include "models/RadioModel.h"
 #include "core/wavelog/WavelogSync.h"
 #include "core/wavelog/WavelogUploads.h"
 #include "fakes/FakeHttpService.h"
@@ -415,7 +417,10 @@ private slots:
         // Nothing on the disk says it, and one file cannot stand in for another.
         for (QDirIterator it(bench.dir.path(), QDir::Files); it.hasNext();) {
             QFile file(it.next());
-            QVERIFY(file.open(QIODevice::ReadOnly));
+            if (!file.open(QIODevice::ReadOnly)) {
+                QVERIFY2(!file.exists(), qPrintable(file.fileName())); // The log's own, which come and go.
+                continue;
+            }
             const QByteArray bytes = file.readAll();
             QVERIFY(!bytes.contains(kKey) && !bytes.contains(kOther) && !bytes.contains("K1ABC"));
         }
@@ -530,6 +535,40 @@ private slots:
         WavelogCredentials::forget(sync, [&done](bool ok) { done = ok; });
         QTRY_VERIFY(done.has_value());
         QVERIFY(*done && !WavelogCredentials::remembered() && m_keys->held.isEmpty());
+        QCOMPARE(m_keys->onMain.load(), 0);
+    }
+
+    // The system may ask first there too. The Core and its radio go on meanwhile.
+    void aCoreStartsWithoutWaitingForTheKey()
+    {
+        AppSettings& settings = AppSettings::instance();
+        const QUuid id = QUuid::createUuid();
+        settings.setValue("Wavelog/CredentialId", id.toString(QUuid::WithoutBraces));
+        settings.setValue("Wavelog/Server", "https://log.example");
+        settings.setValue("Wavelog/UploadServer", "https://log.example");
+        settings.setValue("Wavelog/StationId", 3);
+        settings.setValue("Wavelog/Uploads", "True");
+        m_keys->held.insert({"Wavelog", id}, json({{"server", "https://log.example"}, {"key", kKey}}));
+        m_keys->slowMs = 1500;
+        m_keys->onMain = 0;
+        const auto fast = qScopeGuard([this] { m_keys->slowMs = 0; });
+        RadioModel radio;
+        StationHostOptions options;
+        options.settings = &settings;
+        StationHost host(&radio, options);
+        QVERIFY(host.start());
+        QCOMPARE(m_keys->onMain.load(), 0);
+        QTRY_VERIFY_WITH_TIMEOUT(radio.findChild<WavelogSync*>() && radio.findChild<WavelogSync*>()->uploads()->enabled(), 15000);
+        QCOMPARE(radio.findChild<WavelogSync*>()->key(), kKey);
+        QCOMPARE(radio.findChild<WavelogSync*>()->uploads()->station(), 3);
+        // Started again it has the same one, and one that is stopped at once is all right.
+        host.stop();
+        QVERIFY(host.start());
+        QCOMPARE(radio.findChildren<WavelogSync*>().size(), 1);
+        host.stop();
+        delete radio.findChild<WavelogSync*>();
+        QVERIFY(host.start());
+        host.stop();
         QCOMPARE(m_keys->onMain.load(), 0);
     }
 

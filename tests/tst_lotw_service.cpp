@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // no-port-check: NereusSDR-original tests of what NereusSDR does with LoTW. LoTW
 // and TQSL are stand-ins here.
+#include "MainThreadHold.h"
 #include "core/LogbookStore.h"
 #include "core/SupportBundle.h"
 #include "core/logbook/LogbookService.h"
@@ -466,6 +467,30 @@ private slots:
         QVERIFY(bench.isOk("since", {{"date", ""}}));
         QTRY_COMPARE_WITH_TIMEOUT(bench.lotw.requests.size(), 3, 30000);
         QVERIFY(bench.lotw.requests.last().path.endsWith("&qso_qslsince=1900-01-01"));
+    }
+
+    // The first report can hold twenty years.
+    void aVeryLongReportIsTakenIn()
+    {
+        Bench bench(true);
+        bench.apply({contact("JA9QXD"), contact("DL9QXC")});
+        QTRY_VERIFY_WITH_TIMEOUT(!bench.does("state").value("confirmationsAt").toString().isEmpty(), 30000);
+        const QByteArray filler = "<CALL:5>K9QXB\r\n<BAND:3>20M\r\n<MODE:3>FT8\r\n<QSO_DATE:8>20200101\r\n<TIME_ON:6>100500\r\n<QSL_RCVD:1>N\r\n<COMMENT:30000>"
+            + QByteArray("<eor> ").repeated(5000) + "\r\n<eor>\r\n";
+        bench.lotw.answer(200, reportOf(kConfirmed + filler.repeated(1300) + QByteArray(kConfirmed).replace("JA9QXD", "DL9QXC"), "2026-12-23 01:00:00"));
+        bench.now = bench.now.addDays(1);
+        bench.service->work();
+        QTRY_VERIFY_WITH_TIMEOUT(bench.since() == "2026-12-23 01:00:00" || !bench.problem().isEmpty(), 60000);
+        QCOMPARE(bench.problem(), "");
+        QCOMPARE(bench.since(), "2026-12-23 01:00:00");
+        QCOMPARE(bench.does("state").value("confirmed").toInt(), 2);
+        QCOMPARE(bench.does("state").value("notInLog").toInt(), 0);
+        bench.lotw.answerRaw("HTTP/1.1 200 Invented\r\nContent-Length: 999999999999\r\n\r\n<EOH>");
+        bench.now = bench.now.addDays(1);
+        bench.service->work();
+        QTRY_VERIFY_WITH_TIMEOUT(!bench.problem().isEmpty(), 30000);
+        QVERIFY2(bench.problem().contains("too large"), qPrintable(bench.problem()));
+        QCOMPARE(bench.since(), "2026-12-23 01:00:00");
     }
 
     void onlyAWholeReportIsTaken_data()

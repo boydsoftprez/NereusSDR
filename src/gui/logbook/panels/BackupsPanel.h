@@ -52,6 +52,7 @@ private:
     void addOnlyHere();
     void leaveOnlyHereOut();
     std::function<void()> undoOf(const QUuid& group);
+    void lookForRestore();
     void ask(const QString& action, const QString& id, const QString& busy, std::function<void(const QJsonObject&)> done);
     QWidget* makeRow(const QJsonObject& backup);
     QWidget* makeLook(const QJsonObject& backup);
@@ -82,6 +83,9 @@ private:
     bool m_narrow{false}; // The count stands with the reason then.
     QLabel* m_status;
     UndoBar* m_said;
+    // A restore that the Core did not answer in time, and may still do.
+    QUuid m_lateRestore;
+    std::function<void(const QJsonObject&)> m_lateDone;
     QJsonArray m_backups;
     QString m_problem;  // Why there is no list.
     QString m_open;     // The backup that is looked at.

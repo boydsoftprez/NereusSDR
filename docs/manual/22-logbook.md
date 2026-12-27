@@ -141,7 +141,9 @@ In the **Log** panel:
   were changed.
 - To delete, open **More** and choose **Delete**, or press the **Delete** key.
   The contact moves to **Deleted**. Click **Undo**, or find it under the
-  **Deleted** filter and **Restore** it.
+  **Deleted** filter and **Restore** it. With 20 or more contacts selected, a
+  question comes first. It says how many there are, and whether they are
+  deleted from Wavelog too.
 
 A change to many contacts shows its progress with **Stop**, then offers
 **Undo**. It carries on if you close the window.

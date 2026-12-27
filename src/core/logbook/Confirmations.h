@@ -14,6 +14,7 @@
 
 namespace NereusSDR {
 
+class AnswerFile;
 class LogbookService;
 class LogbookStore;
 class LogbookWorker;
@@ -28,6 +29,7 @@ struct ConfirmationReport {
     QUuid group;     // For Undo. Null when nothing was changed.
     QString problem; // Why it was not finished, for the operator.
     qint64 seq{0};   // The newest change of the log when they were compared.
+    int unmatched{0}; // How many had no match or two. Of all of them, when they came in parts.
 };
 
 // How a set of changes gets into the log: LogbookService::apply, or
@@ -50,6 +52,15 @@ NEREUS_CORE_EXPORT void applyConfirmations(LogbookWorker* log, const ApplyChange
 // kept there for the operator to see, before `done` is called.
 NEREUS_CORE_EXPORT void applyConfirmations(LogbookService* service, LogSource source, const QVector<LogEntry>& records,
                                            QObject* context, std::function<void(ConfirmationReport)> done);
+// The same for more of them than fit in memory. `next` adds some records, up to
+// `most`, on the log's thread. It answers false when there are no more, and
+// says in `problem` when it could not go on. They are taken in a part at a time, all as one group,
+// and the report has no records.
+using NextConfirmations = std::function<bool(QVector<LogEntry>& records, int most, QString& problem)>;
+NEREUS_CORE_EXPORT void applyConfirmations(LogbookService* service, LogSource source, const NextConfirmations& next,
+                                           QObject* context, std::function<void(ConfirmationReport)> done);
+// Those in the file of an answer.
+NEREUS_CORE_EXPORT NextConfirmations recordsIn(AnswerFile file);
 
 // A contact to ask for a card, because nothing like it is confirmed.
 struct CardToAsk {

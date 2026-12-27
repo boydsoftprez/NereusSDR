@@ -177,6 +177,40 @@ private slots:
         QCOMPARE(countAfterStart(kDay + 1), 2);
     }
 
+    // Made while the clock was a month ahead. They neither stand for the last
+    // backup nor push out the ones made since.
+    void backupsFromAClockThatWasAheadDoNotCount()
+    {
+        const QDateTime today(QDate(2026, 10, 10), QTime(20, 0), kZone);
+        {
+            Core ahead(m_dir->path(), today.addDays(30));
+            for (int night = 31; night <= 50; ++night) {
+                ahead.settle();
+                ahead.now = QDateTime(today.date().addDays(night), QTime(3, 0), kZone);
+                ahead.service->backups()->checkTime();
+            }
+            ahead.settle();
+        }
+        Core core(m_dir->path(), today);
+        core.settle();
+        const QDir folder(core.places.backupFolder);
+        const auto before = [&] {
+            int count = 0;
+            for (const BackupEntry& entry : core.service->backups()->entries()) { count += entry.at <= core.now ? 1 : 0; }
+            return count;
+        };
+        QCOMPARE(before(), 1);
+        const qsizetype later = folder.entryList(QDir::Files).size() - 1;
+        QVERIFY(later > 14);
+        for (int night = 1; night <= 10; ++night) {
+            core.now = QDateTime(today.date().addDays(night), QTime(3, 0), kZone);
+            core.service->backups()->checkTime();
+            core.settle();
+        }
+        QCOMPARE(before(), 11);
+        QCOMPARE(folder.entryList(QDir::Files).size(), later + 11);
+    }
+
     void beforeAnImportAndTwentyContacts()
     {
         Core core(m_dir->path());

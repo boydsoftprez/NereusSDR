@@ -90,7 +90,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
   change it for that contact. RADE is logged as **Digital voice (FreeDV)**.
 - Correct, delete and undo, with the history of each contact. The Core backs
   the log up every night and before big changes, and **Look** shows what a
-  restore would do first.
+  restore would do first. The desktop asks before it deletes 20 or more
+  contacts at once.
 - Wavelog is kept in step both ways after a first look that only counts. QRZ,
   eQSL and LoTW get new contacts and bring back confirmations. Corrections and
   deletions are not sent to QRZ, eQSL or LoTW.

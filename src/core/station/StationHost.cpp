@@ -44,6 +44,21 @@
 #include <algorithm>
 
 namespace NereusSDR {
+namespace {
+
+// The upload queue of a Core without a window is only seen in its log file.
+void sayUploads(WavelogSync* sync)
+{
+    WavelogUploads* const uploads = sync->uploads();
+    if (uploads->enabled()) { qCInfo(lcApp) << "Wavelog uploads enabled for station" << uploads->station(); }
+    if (uploads->enabled() || uploads->serviceManaged()) {
+        QObject::connect(uploads, &WavelogUploads::changed, uploads, [uploads] {
+            qCInfo(lcApp) << "Wavelog queue" << uploads->status();
+        });
+    }
+}
+
+} // namespace
 
 StationHost::StationHost(RadioModel* model, const StationHostOptions& options)
     : m_radioModel(model), m_options(options)
@@ -216,20 +231,24 @@ bool StationHost::start()
                 }
             } else if (saved) {
                 sync->uploads()->setSignIns(SignInStore::forDesktop(), false);
-                WavelogCredentials::restore(*sync);
-                sync->configure(sync->server(), sync->name(), sync->key(), false);
-                sync->uploads()->restore();
-            }
-            if (sync->uploads()->enabled()) {
-                qCInfo(lcApp) << "Wavelog uploads enabled for station" << sync->uploads()->station();
-            }
-            if (sync->uploads()->enabled() || sync->uploads()->serviceManaged()) {
-                WavelogUploads* uploads = sync->uploads();
-                connect(uploads, &WavelogUploads::changed, uploads, [uploads] {
-                    qCInfo(lcApp) << "Wavelog queue" << uploads->status();
-                });
-                sync->setParent(m_radioModel);
+                // The system may ask the operator, or take its time. The radio
+                // does not wait for that.
+                WavelogSync* const later = sync.get();
+                later->setParent(m_radioModel);
                 sync.release();
+                WavelogCredentials::restoreSoon(*later, [later] {
+                    later->configure(later->server(), later->name(), later->key(), false);
+                    later->uploads()->restore();
+                    sayUploads(later);
+                    if (!later->uploads()->enabled()) { later->deleteLater(); }
+                });
+            }
+            if (sync) {
+                sayUploads(sync.get());
+                if (sync->uploads()->enabled() || sync->uploads()->serviceManaged()) {
+                    sync->setParent(m_radioModel);
+                    sync.release();
+                }
             }
         }
     }

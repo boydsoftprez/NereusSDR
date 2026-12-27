@@ -33,7 +33,9 @@ constexpr int kMostComing = 64;
 constexpr int kMostDone = 256;
 constexpr int kMostShown = 12;
 constexpr qint64 kLargestFile = 8 * 1024 * 1024;
-constexpr int kLockMs = 500;
+constexpr int kLockMs = 500;            // Only when closing.
+constexpr int kInUseMs = 500;           // Until a list in use is tried again,
+constexpr int kNotWrittenMs = 10 * 1000; // and one that could not be written.
 
 bool settingIsOn(const char* key)
 {
@@ -71,14 +73,18 @@ void fillFrom(LogEntry& entry, const LogEntry& other)
     setFields(entry, fields);
 }
 
-std::optional<QList<WsjtxLogging::Held>> readFile(const QString& path)
+// `damaged` is one that will not be read later either.
+std::optional<QList<WsjtxLogging::Held>> readFile(const QString& path, bool* damaged = nullptr)
 {
     QFile file(path);
     if (!file.exists()) { return QList<WsjtxLogging::Held>(); }
-    if (file.size() > kLargestFile || !file.open(QIODevice::ReadOnly)) { return std::nullopt; }
+    if (!file.open(QIODevice::ReadOnly)) { return std::nullopt; }
+    if (damaged) { *damaged = true; }
+    if (file.size() > kLargestFile) { return std::nullopt; }
     QJsonParseError error;
     const QJsonDocument json = QJsonDocument::fromJson(file.readAll(), &error);
     if (error.error != QJsonParseError::NoError) { return std::nullopt; }
+    if (damaged) { *damaged = false; }
     QList<WsjtxLogging::Held> out;
     for (const QJsonValue& row : json.object().value("held").toArray()) {
         const QUuid uid(row["uid"].toString());
@@ -142,6 +148,11 @@ WsjtxLogging::WsjtxLogging(WsjtxClient* client, std::function<LogbookAccess*()> 
     m_silence.setSingleShot(true);
     m_silence.setInterval(times.silentMs);
     connect(&m_silence, &QTimer::timeout, this, [this] { setHearing(Hearing::Silent); });
+    m_saveAgain.setSingleShot(true);
+    connect(&m_saveAgain, &QTimer::timeout, this, [this] {
+        const bool saved = saveHeld();
+        if (saved) { emit changed(); }
+    });
     if (client) {
         m_hearing = client->isListening() ? Hearing::NotHeardYet : Hearing::Off;
         connect(client, &WsjtxClient::listening, this, [this] {
@@ -169,6 +180,12 @@ WsjtxLogging::~WsjtxLogging()
         // What was given to the log is still saved there.
         if (!contact.saving) { hold(contact.uid, contact.entry, tr("NereusSDR was closing when it came.")); }
     }
+    if (m_unsaved.isEmpty() || m_path.isEmpty()) { return; }
+    // The last chance. Even while another program has the list, what waits here
+    // is written: a contact that is lost does not come again.
+    QLockFile lock(m_path + QStringLiteral(".lock"));
+    if (!lock.tryLock(kLockMs)) { qCWarning(lcLogbook) << "WSJT-X: the waiting list is in use"; }
+    writeChanges();
 }
 
 QString WsjtxLogging::heldPath()
@@ -415,7 +432,7 @@ void WsjtxLogging::logHeld(const QUuid& uid)
     emit changed();
     save(uid, entry, [this, uid](const QString& problem) {
         m_saving.removeAll(uid);
-        changeHeld([&](QList<Held>& all) {
+        changeHeld([uid, problem](QList<Held>& all) {
             if (problem.isEmpty()) {
                 all.removeIf([&uid](const Held& h) { return h.uid == uid; });
                 return;
@@ -430,12 +447,12 @@ void WsjtxLogging::logHeld(const QUuid& uid)
 void WsjtxLogging::skip(const QUuid& uid)
 {
     if (isSaving(uid)) { return; }
-    changeHeld([&uid](QList<Held>& all) { all.removeIf([&uid](const Held& h) { return h.uid == uid; }); });
+    changeHeld([uid](QList<Held>& all) { all.removeIf([&uid](const Held& h) { return h.uid == uid; }); });
 }
 
 void WsjtxLogging::hold(const QUuid& uid, const LogEntry& entry, const QString& why)
 {
-    changeHeld([&](QList<Held>& all) {
+    changeHeld([uid, entry, why](QList<Held>& all) {
         const bool known = std::any_of(all.cbegin(), all.cend(), [&uid](const Held& h) { return h.uid == uid; });
         if (known) { return; }
         if (all.size() >= kMostHeld) {
@@ -448,7 +465,7 @@ void WsjtxLogging::hold(const QUuid& uid, const LogEntry& entry, const QString& 
 
 void WsjtxLogging::readHeld()
 {
-    if (m_unwritten) { return; }
+    if (!m_unsaved.isEmpty()) { return; }
     if (const auto held = readFile(m_path)) {
         m_held = *held;
     } else {
@@ -459,15 +476,56 @@ void WsjtxLogging::readHeld()
 
 // Every window on this computer has the same list, so each change is made to
 // what the file has now.
+// It may be made again later, so it holds copies of what it needs.
 void WsjtxLogging::changeHeld(const std::function<void(QList<Held>&)>& change)
 {
-    QLockFile lock(m_path + QStringLiteral(".lock"));
-    if (!m_path.isEmpty() && !lock.tryLock(kLockMs)) { qCWarning(lcLogbook) << "WSJT-X: the waiting list is in use"; }
-    QList<Held> all = m_unwritten ? m_held : readFile(m_path).value_or(m_held);
-    change(all);
-    m_held = all;
-    m_unwritten = !writeFile(m_path, m_held);
+    change(m_held);
+    m_unsaved.append(change);
+    saveHeld();
     emit changed();
+}
+
+// This thread may be the radio's, so it never waits for another program that
+// has the list. It is tried again instead.
+bool WsjtxLogging::saveHeld()
+{
+    if (m_unsaved.isEmpty()) { return true; }
+    if (m_path.isEmpty()) {
+        m_unwritten = true;
+        return false;
+    }
+    QLockFile lock(m_path + QStringLiteral(".lock"));
+    QDir().mkpath(QFileInfo(m_path).absolutePath());
+    if (!lock.tryLock(0)) {
+        m_saveAgain.start(kInUseMs);
+        return false;
+    }
+    if (!writeChanges()) {
+        m_saveAgain.start(kNotWrittenMs);
+        return false;
+    }
+    return true;
+}
+
+bool WsjtxLogging::writeChanges()
+{
+    bool damaged = false;
+    std::optional<QList<Held>> all = readFile(m_path, &damaged);
+    if (damaged) {
+        // The contacts in it may still be told by a person.
+        const QString aside = m_path + QStringLiteral(".unreadable-")
+            + QDateTime::currentDateTimeUtc().toString(QStringLiteral("yyyyMMdd-HHmmss-zzz"));
+        qCWarning(lcLogbook) << "WSJT-X: the list of waiting contacts could not be read. It is kept as" << aside;
+        if (QFile::rename(m_path, aside)) { all = m_held; }
+    }
+    m_unwritten = !all;
+    if (!all) { return false; }
+    for (const auto& change : std::as_const(m_unsaved)) { change(*all); }
+    m_unwritten = !writeFile(m_path, *all);
+    if (m_unwritten) { return false; }
+    m_held = *all;
+    m_unsaved.clear();
+    return true;
 }
 
 } // namespace NereusSDR

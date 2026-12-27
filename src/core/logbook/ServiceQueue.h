@@ -23,7 +23,7 @@ struct LogDevice;
 // What keeps a service from working. It is stored by name.
 enum class ServiceProblem { None, KeyRefused, NoAnswer, KeyLacksPermission, TooOld, PasswordRefused,
                             SubscriptionEnded, CertificateExpired, ProgramMissing, NotHeard, BadAnswer, StorageFull,
-                            StationRefused,
+                            StationRefused, AnswerTooLarge,
                             LogsNotCompared }; // Nothing is sent before the operator has seen both logs.
 
 // The service as the operator knows it, or empty when there is no such id. The
