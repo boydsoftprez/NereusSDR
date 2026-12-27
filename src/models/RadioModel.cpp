@@ -20,6 +20,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - A tune, XIT or filter past a band edge, or a band change,
+//                 during a RADE end-of-over tail ends the tail and waits for
+//                 receive.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-27 - A tune that was refused and put back moves no antenna.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-27 - The transmit slice closed under a key: nothing of the next
@@ -9656,17 +9660,28 @@ void RadioModel::holdTransmitInsideRange()
     //           return;
     // Thetis checks as it tunes; here XIT, the filter and the mode are checked
     // too. From one allowed band to another the key stays on, as there. A key
-    // already being released is left alone, as `_mox` leaves it there.
+    // already being released is left alone, as `_mox` leaves it there, but
+    // for an end-of-over tail (ours, RADE): it sends for up to a second more.
+    const bool tail = endOfOverTailActive();
     if (m_role != Role::Local || m_moxController == nullptr || txBoundSlice() == nullptr
-        || !isTransmitting() || !m_moxController->isMox() || m_transmitHeldForUnkey) {
+        || !isTransmitting() || (!m_moxController->isMox() && !tail) || m_transmitHeldForUnkey) {
         return;
     }
     const safety::BandPlanGuard::MoxCheckResult check =
         bandPlanCheckForTxSlice(/*ignoreFilter=*/m_isTuning, /*onAir=*/true);
-    if (check.ok) {
+    // The over is finished, so its tail does not follow the operator to
+    // another band on this one's drive and antenna either.
+    const bool tailLeavesBand =
+        tail && m_alexRoutingTx && m_alexRoutingTxBand != transmitSliceBand();
+    if (check.ok && !tailLeavesBand) {
         return;
     }
     m_transmitHeldForUnkey = true;
+    if (tail) {
+        // The operator has already released the key: nothing to tell.
+        m_moxController->abortEndOfOverTail();
+        return;
+    }
     const QPointer<RadioModel> self(this);
     // No end-of-over tail: the transmitter goes off now.
     const bool refusedTail = std::exchange(m_refuseEndOfOverTail, true);

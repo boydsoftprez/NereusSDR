@@ -321,6 +321,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
   transmission now ends before the change reaches the radio, with the same
   message as a key pressed there. Extended transmit still passes the edges it
   passed before, and tuning straight into another band keeps you on the air.
+  The second of RADE that is still sent after you let go ends the same way,
+  on another band too.
 - **Fixed:** closing the transmit slice while transmitting could move the radio
   to the next slice's frequency before the transmitter was off.
 - **Fixed:** a tune that was refused, because no receiver was free for it,
