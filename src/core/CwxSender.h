@@ -588,6 +588,13 @@ private:
     std::atomic<bool> m_sending{false};
     bool m_messageQueued{false};   // something was queued since the last emptied
 
+#if defined(Q_OS_WIN)
+    // The sender thread's timer. Owned here, not thread_local: MinGW frees
+    // a std::thread's own storage before the objects in it are destroyed,
+    // and this one closes a handle.
+    class HighResolutionNap;
+    std::unique_ptr<HighResolutionNap> m_nap;
+#endif
     std::thread m_thread;
 };
 

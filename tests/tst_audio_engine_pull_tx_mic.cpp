@@ -32,9 +32,14 @@
 #include "core/AudioEngine.h"
 #include "core/IAudioBus.h"
 
+#include "ThreadEndFaults.h"
 #include "fakes/FakeAudioBus.h"
 
+#include <array>
+#include <cstdint>
 #include <cstring>
+#include <thread>
+#include <vector>
 
 using namespace NereusSDR;
 
@@ -313,6 +318,47 @@ private slots:
         QCOMPARE(dst[0], 8192.0f / 32768.0f);
         // Remaining dst slots are untouched.
         QCOMPARE(dst[1], 0.0f);
+    }
+
+    // ── 10. A plain thread may pull and end ────────────────────────────────
+    // The remote window's microphone thread is a std::thread. On Windows
+    // (MinGW) a buffer of the thread's own was destroyed after the memory
+    // holding it was freed. A plain run mostly survives that; under a
+    // debugger, whose heap checks, the old code stopped here every time.
+
+    void aPlainThreadPullsAndEnds()
+    {
+        const Test::ThreadEndFaults faults;
+        Harness h = makeHarness(float32StereoFmt());
+        for (int i = 0; i < 8; ++i) {
+            h.bus->setPullData(makeFloat32StereoBytes({{0.25f, 0.0f}, {-0.5f, 0.0f}}));
+            std::array<float, 480> dst{};
+            int got = 0;
+            std::thread([&] { got = h.engine->pullTxMic(dst.data(), 480); }).join();
+            QCOMPARE(got, 2);
+            QCOMPARE(dst[0], 0.25f);
+            QCOMPARE(dst[1], -0.5f);
+        }
+        QCOMPARE(faults.count(), 0);
+    }
+
+    // ── 11. A pull larger than the engine's buffer comes whole ─────────────
+
+    void aLargePullComesWholeAndInOrder()
+    {
+        constexpr int kFrames = 20000;
+        Harness h = makeHarness(int16StereoFmt());
+        QByteArray bytes;
+        for (int i = 0; i < kFrames; ++i) {
+            const std::int16_t frame[2] = {static_cast<std::int16_t>(i), -1};
+            bytes.append(reinterpret_cast<const char*>(frame), sizeof(frame));
+        }
+        h.bus->setPullData(bytes);
+        std::vector<float> dst(kFrames, 9.0f);
+        QCOMPARE(h.engine->pullTxMic(dst.data(), kFrames), kFrames);
+        for (int i = 0; i < kFrames; ++i) {
+            QCOMPARE(dst[size_t(i)], static_cast<float>(static_cast<std::int16_t>(i)) / 32768.0f);
+        }
     }
 };
 

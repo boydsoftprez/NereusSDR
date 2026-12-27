@@ -1458,8 +1458,9 @@ public:
     // Threading: called from the WDSP audio thread (via
     // VaxTxMicSource::pullSamples → CompositeTxMicRouter dispatch).
     // Audio-thread-safe: m_vaxTxBus->pull is lock-free (POSIX shm
-    // ring); a thread_local scratch buffer absorbs the stereo source
-    // bytes so we do not allocate per call.
+    // ring); an engine buffer sized ahead (m_vaxTxPullScratch) absorbs
+    // the stereo source bytes so we do not allocate per call. One reader
+    // at a time, as the bus itself wants.
     int pullVaxTxMic(float* dst, int n);
 
     // As pullVaxTxMic(), for a reader that takes the audio in bursts: a
@@ -2199,6 +2200,19 @@ private:
     std::vector<float> m_vaxScratch;     // one VAX channel's mix
     std::vector<float> m_rxLevelerScratch; // the leveled copy of one block
     std::atomic<int> m_mixScratchFrames{0};
+
+    // What pullTxMic and pullVaxTxMic read from the bus into, one for each
+    // bus's one reader. Sized in the constructor and never grown: a larger
+    // pull is read a buffer at a time. Not thread_local: the reader may be
+    // a std::thread that ends (the remote window's microphone), and MinGW
+    // frees such a thread's storage before the vector in it is destroyed,
+    // which damages the heap. 4800 frames is the largest pull asked for
+    // (RemoteRigctlServer's kPumpFrames).
+    static constexpr int kTxPullScratchFrames = 4800;
+    static constexpr int kTxPullScratchBytes =
+        kTxPullScratchFrames * 2 * static_cast<int>(sizeof(float));
+    std::vector<char> m_txMicPullScratch;
+    std::vector<char> m_vaxTxPullScratch;
 
     // One receive-only remote-media observer.  Its lifetime is owned by the
     // caller; set/clear establish the quiescent boundary before the raw

@@ -427,6 +427,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
   whole Core for seconds: receive controls, the end of a transmission and the
   other devices. A recorder on a drive of its own did the same every few
   seconds. The drive list now fills in when the answer comes.
+- **Fixed on Windows:** a remote window could damage its own memory when its
+  microphone closed, which can crash it later.
 
 ### Meters and tuners
 

@@ -438,7 +438,9 @@ void nameThisThread()
 // later). An older Windows refuses it, and the nap falls back to a yield.
 constexpr DWORD kHighResolutionTimerFlag = 0x00000002;
 
-class HighResolutionNap {
+} // namespace
+
+class CwxSender::HighResolutionNap {
 public:
     HighResolutionNap()
         : m_timer(CreateWaitableTimerExW(nullptr, nullptr, kHighResolutionTimerFlag,
@@ -470,6 +472,8 @@ public:
 private:
     HANDLE m_timer{nullptr};
 };
+
+namespace {
 
 // The condition variable's timeout follows the system timer (15.6 ms
 // unless raised), so the coarse wait stops well short of the deadline and
@@ -553,18 +557,6 @@ void setCwxTimeConstraintPolicy()
 }
 #endif
 
-void shortNap(std::chrono::microseconds length)
-{
-#if defined(Q_OS_WIN)
-    static thread_local HighResolutionNap timer;
-    if (!timer.nap(length)) {
-        std::this_thread::yield();
-    }
-#else
-    std::this_thread::sleep_for(length);
-#endif
-}
-
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -606,6 +598,9 @@ CwxSender::CwxSender(Clock clock, Sleeper sleeper, FirstEdgeTraceForTest* trace,
     for (int i = 0; i < kMemoryCount; ++i) {
         m_memories.append(QString());
     }
+#if defined(Q_OS_WIN)
+    m_nap = std::make_unique<HighResolutionNap>();
+#endif
     m_thread = std::thread([this] { run(); });
 }
 
@@ -1129,8 +1124,15 @@ void CwxSender::preciseSleepUntil(TimePoint until)
                 sleep->lastNapEntered = steady_clock::now();
             }
 #endif
-            shortNap(std::chrono::duration_cast<std::chrono::microseconds>(
-                std::min<steady_clock::duration>(left - kSpinWindow, kNapMax)));
+            const auto nap = std::chrono::duration_cast<std::chrono::microseconds>(
+                std::min<steady_clock::duration>(left - kSpinWindow, kNapMax));
+#if defined(Q_OS_WIN)
+            if (!m_nap->nap(nap)) {
+                std::this_thread::yield();
+            }
+#else
+            std::this_thread::sleep_for(nap);
+#endif
 #ifdef NEREUS_BUILD_TESTS
             if (sleep) {
                 sleep->lastNapReturned = steady_clock::now();
