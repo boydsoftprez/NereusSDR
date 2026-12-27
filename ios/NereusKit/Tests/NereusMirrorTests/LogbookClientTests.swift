@@ -497,7 +497,8 @@ import Testing
         await client.settled()
         line.core.ask(.goneFromWavelog, about: [uid])
         await tell()
-        return try #require(try await #require(client.copy).questions().first)
+        let copy = try #require(client.copy)
+        return try #require(try await copy.questions().first)
     }
 
     private func sent(_ kind: String) async -> Bool {
