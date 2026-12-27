@@ -25492,7 +25492,9 @@ void RadioModel::wireReceiverManagerHardwarePushes()
 {
     // The live slots go first, in the order ReceiverManager emits them, so a
     // Protocol 1 connection has the slot set before the count and the
-    // frequencies that follow a rebuild (Phase 3F section 16.3.2).
+    // frequencies that follow a rebuild (Phase 3F section 16.3.2). Inside a DDC
+    // assignment they are only gathered: RadioConnection::applyReceiverUpdate
+    // has its own order there, the slots after the frequencies and VFOs.
     connect(m_receiverManager, &ReceiverManager::hardwareSlotsChanged,
             this, [this](quint32 slotMask) {
         if (m_receiverUpdateDepth > 0) {
