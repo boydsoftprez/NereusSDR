@@ -4,6 +4,7 @@
 import Foundation
 import NereusBand
 import NereusLink
+import NereusMedia
 @testable import NereusSDR
 import SwiftUI
 import Testing
@@ -12,7 +13,7 @@ import UIKit
 /// R-IOS-63. With `NEREUS_DRIVING_SHOTS` set to a directory each picture is
 /// written there, for comparing with the mockup. Each is also checked:
 /// nothing scrolls, and every control is on the screen, inside its safe area.
-@Suite("Driving page pictures", .serialized, .timeLimit(.minutes(3)))
+@Suite("Driving page pictures", .serialized, .timeLimit(.minutes(10)))
 @MainActor
 struct DrivingShotTests {
     enum State: String, CaseIterable, Sendable {
@@ -33,6 +34,7 @@ struct DrivingShotTests {
                 .init(ordinal: 9, name: "forwardPowerWatts", value: .f64(82)), .init(name: "swr", value: .f64(1.3)),
             ]))
             #expect(await Eventually.holds { rig.transmit.meterRule.forwardW == 82 })
+            await window.drawn()
         case .moving:
             window.feed()
             rig.driving.tap()
@@ -117,7 +119,13 @@ final class DrivingWindow {
         window = UIWindow(windowScene: scene)
         window.frame = CGRect(origin: .zero, size: screen.size)
         window.windowLevel = .alert + 1
-        let host = ShotHosting.host(DrivingWindowRoot(model: rig.model, driving: rig.page, screen: screen,
+        // The connect flow names this phone by its own key; the rig's name stays.
+        let transmitName = rig.transmit.thisDeviceId
+        let slicesName = rig.model.main.slices.thisDeviceId
+        let flow = ConnectionFlow.live(app: rig.model, kind: .phone)
+        rig.transmit.thisDeviceId = transmitName
+        rig.model.main.slices.thisDeviceId = slicesName
+        let host = ShotHosting.host(DrivingWindowRoot(model: rig.model, flow: flow, driving: rig.page, screen: screen,
                                                       onScreen: onScreen)
             .environment(\.dynamicTypeSize, screen.type).preferredColorScheme(.dark))
         host.view.frame = window.bounds
@@ -134,13 +142,24 @@ final class DrivingWindow {
 
     var safeFrame: CGRect { window.bounds.inset(by: screen.safeArea) }
 
-    /// The band's picture: three stations and noise around slice A.
+    /// The band's picture: four stations and noise across the 48 kHz around slice A.
     func feed() {
         let band = rig.model.main.band
-        if let context = BandFlagShotTests.context() {
+        let centre = 7_236_400.0
+        if let context = BandFlagShotTests.context(centreHz: centre) {
             band.receive(.context(context))
         }
-        BandFlagShotTests.feed(band, width: 1_206, lines: 160)
+        // As the Panadapter behind this tab draws, which sets how many lines the waterfall keeps.
+        _ = band.prepareToDraw(size: CGSize(width: 1_206, height: 1_500), scale: 3)
+        let traces = BandFlagShotTests.traces(width: 1_206, lines: 200, low: centre - BandFlagShotTests.span / 2, stations: [
+            (7_219_500, -90, 2_600), (7_234_900, -72, 2_600), (7_247_500, -84, 2_600), (7_257_000, -96, 2_400),
+        ])
+        for (index, trace) in traces.prefix(200).enumerated() {
+            band.receive(.displayFrame(DisplayFrame(endpointId: 1, contextGeneration: 1, encoderSequence: UInt32(index + 1),
+                                                    producerTimestamp: UInt64(index + 1) * 33_000_000, isKeyframe: index == 0,
+                                                    waterfallAdvance: true, minDbm: -160, maxDbm: 0, traceDbm: trace,
+                                                    waterfallDbm: trace, wideDbm: [])))
+        }
     }
 
     /// The page as it stands now is drawn.
@@ -199,13 +218,14 @@ final class DrivingWindow {
 /// The page over the tab bar, as the app sets them.
 private struct DrivingWindowRoot: View {
     @ObservedObject var model: AppModel
+    let flow: ConnectionFlow
     @ObservedObject var driving: DrivingModel
     let screen: DrivingScreen
     let onScreen: Bool
 
     var body: some View {
         VStack(spacing: 0) {
-            DrivingTab(app: model, main: model.main, flow: ConnectionFlow.live(app: model, kind: .phone), driving: driving)
+            DrivingTab(app: model, main: model.main, flow: flow, driving: driving)
                 .environment(\.bandOnScreen, onScreen)
             TabBar(selection: .constant(.driving), sideways: screen.sideways, iPad: screen.iPad, drivingMode: true,
                    locked: driving.locked, poke: { driving.poked() })

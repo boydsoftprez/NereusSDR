@@ -402,7 +402,7 @@ struct DrivingTransmitTests {
         await rig.end()
     }
 
-    @Test("opening the band, slice or step page ends a key that waits for the microphone; Settings, which has PTT, does not",
+    @Test("a key that waits for the microphone: the step page ends it, the band and slice pages do not open, Settings lets it go on",
           arguments: [DrivingModel.Page.band, .slices, .steps, .settings])
     func coveringPageEndsAKey(_ next: DrivingModel.Page) async throws {
         let rig = try await Rig()
