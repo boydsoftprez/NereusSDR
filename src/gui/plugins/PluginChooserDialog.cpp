@@ -4,6 +4,9 @@
 // no-port-check: NereusSDR-original. See PluginChooserDialog.h.
 //
 // Modification history (NereusSDR):
+//   2026-12-27 - A long name ends in dots, whole in its tooltip; one plugin
+//                 or several that could not be read. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-27 - Names a plugin folder that does not exist. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-23 - Says when an older app may lose its connection. J.J. Boyd (KG4VCF),
@@ -23,9 +26,25 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPushButton>
+#include <QStyledItemDelegate>
 #include <QVBoxLayout>
 
 namespace NereusSDR {
+
+namespace {
+
+// A row asks for no width, so the list makes it as wide as itself and the
+// name ends in dots there.
+class ListWideRows final : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+    QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override
+    {
+        return {1, QStyledItemDelegate::sizeHint(option, index).height()};
+    }
+};
+
+} // namespace
 
 PluginChooserDialog::PluginChooserDialog(const QString& sliceName, PluginListSource* list,
                                          QWidget* parent)
@@ -41,6 +60,9 @@ PluginChooserDialog::PluginChooserDialog(const QString& sliceName, PluginListSou
     layout->addWidget(m_search);
 
     m_list = new QListWidget(this);
+    m_list->setItemDelegate(new ListWideRows(m_list));
+    m_list->setTextElideMode(Qt::ElideRight);
+    m_list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     layout->addWidget(m_list, 1);
 
     m_detail = new QLabel(this);
@@ -116,6 +138,8 @@ void PluginChooserDialog::refill()
         auto* item = new QListWidgetItem(
             d.vendor.isEmpty() ? d.name : tr("%1 (%2)").arg(d.name, d.vendor), m_list);
         item->setData(Qt::UserRole, i);
+        // The maker's own words, never read as formatted text.
+        item->setToolTip(QStringLiteral("<qt>%1</qt>").arg(item->text().toHtmlEscaped()));
     }
     m_choose->setEnabled(false);
 }
@@ -144,8 +168,9 @@ void PluginChooserDialog::updateStatus()
     }
     const auto failures = m_catalog->failures();
     if (!failures.isEmpty()) {
-        lines << tr("%n plugin(s) could not be read; Setup, NR/ANF, Plugins lists them.", "",
-                    static_cast<int>(failures.size()));
+        lines << (failures.size() == 1
+                      ? tr("1 plugin could not be read; Setup, NR/ANF, Plugins lists it.")
+                      : tr("%1 plugins could not be read; Setup, NR/ANF, Plugins lists them.").arg(failures.size()));
     }
     m_status->setText(lines.join(QLatin1Char('\n')));
 }

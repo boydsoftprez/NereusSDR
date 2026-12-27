@@ -4,6 +4,9 @@
 // no-port-check: NereusSDR-original. See RxPluginController.h.
 //
 // Modification history (NereusSDR):
+//   2026-12-27 - Bypassed during RADE is said before there is a receiver
+//                 too. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-12-27 - The periodic save of a plugin's settings waits while
 //                 anything is keyed. J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
@@ -589,6 +592,11 @@ void RxPluginController::loadNow(SliceModel* slice, quint64 generation)
     updateStatus(slice);
 }
 
+QString RxPluginController::radeBypassText()
+{
+    return tr("Bypassed during RADE to protect the modem signal. Your settings are saved.");
+}
+
 void RxPluginController::updateStatus(SliceModel* slice)
 {
     if (slice == nullptr) {
@@ -618,6 +626,10 @@ void RxPluginController::updateStatus(SliceModel* slice)
         }
         if (entry != nullptr && entry->channel == nullptr) {
             // No channel yet (not connected): say only what is chosen.
+            if (slice->rxPluginOn() && isRadeDspMode(slice->dspMode())) {
+                slice->setRxPluginStatus(Status::Bypassed, radeBypassText(), knownName, knownVendor);
+                return;
+            }
             slice->setRxPluginStatus(slice->rxPluginOn() ? Status::On : Status::Off, {},
                                      knownName, knownVendor);
             return;
@@ -642,10 +654,7 @@ void RxPluginController::updateStatus(SliceModel* slice)
     if (!slice->rxPluginOn()) {
         slice->setRxPluginStatus(Status::Off, {}, d.name, d.vendor);
     } else if (isRadeDspMode(slice->dspMode())) {
-        slice->setRxPluginStatus(Status::Bypassed,
-                                 tr("Bypassed during RADE to protect the modem signal. "
-                                    "Your settings are saved."),
-                                 d.name, d.vendor);
+        slice->setRxPluginStatus(Status::Bypassed, radeBypassText(), d.name, d.vendor);
     } else if (slot.bypass() == RxPluginSlot::Bypass::Overrun) {
         slice->setRxPluginStatus(Status::Bypassed,
                                  tr("Bypassed: the plugin was too slow, so the other "

@@ -597,6 +597,23 @@ private slots:
             QVERIFY2(!button(page, tests.at(i))->isEnabled(), qPrintable(tests.at(i)));
         }
         QVERIFY(!button(*noStore.at(1), "qrzLogbookTest")->isEnabled());
+        // Wavelog can be the one that does not run: there may be a safe place.
+        const QString notRunning = "Wavelog is not running on this Core.";
+        const QJsonObject before = log.answer;
+        for (const bool safe : {true, false}) {
+            log.answers = [safe](const QJsonObject& asked) {
+                QJsonObject out{{"ok", true}, {"state", "off"}, {"problem", ""}, {"waiting", 0}};
+                if (asked.value("service") != "wavelog") { out.insert("canSignIn", safe); }
+                return out;
+            };
+            WavelogLogPage page(&radio, nullptr);
+            show(page);
+            QTRY_VERIFY2(readable(page).contains(safe ? notRunning : "no safe place to keep a sign-in"), qPrintable(readable(page)));
+            QVERIFY(!readable(page).contains(safe ? "no safe place" : notRunning));
+            QVERIFY(!button(page, "wavelogTest")->isEnabled());
+        }
+        log.answers = {};
+        log.answer = before;
         // Nothing to compare before there is a key.
         QPushButton* const compare = button(*noStore.at(1), "qrzPanel");
         QVERIFY(!compare->isEnabled());

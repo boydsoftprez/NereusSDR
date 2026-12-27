@@ -8,6 +8,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - A checkbox can have a factory default; Reset can be off
+//                 with a reason. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-04-23 — Imported from AetherSDR. Namespace changed from
 //                AetherSDR to NereusSDR; otherwise byte-for-byte.
 //                Authored by J.J. Boyd (KG4VCF) with AI-assisted
@@ -25,6 +28,7 @@
 #include <QVector>
 #include <climits>
 #include <functional>
+#include <optional>
 
 class QVBoxLayout;
 class QScrollArea;
@@ -59,11 +63,14 @@ public:
                    const QString& tooltip = QString(),
                    int factoryDefault = INT_MIN);  // INT_MIN → use defaultVal
     QCheckBox* addCheckbox(const QString& label, bool defaultVal,
-                     std::function<void(bool)> onChange);
+                     std::function<void(bool)> onChange,
+                     std::optional<bool> factoryDefault = std::nullopt);  // empty: use defaultVal
     void addWidget(QWidget* widget);
 
     // Finalize layout (adds More Settings + Reset buttons)
-    void finalize(std::function<void()> onMore, std::function<void()> onReset);
+    // With `resetBlocked`, Reset is off and says why.
+    void finalize(std::function<void()> onMore, std::function<void()> onReset,
+                  const QString& resetBlocked = QString());
 
     QSize sizeHint() const override;
 

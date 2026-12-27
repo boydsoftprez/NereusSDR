@@ -58,7 +58,7 @@ QString someCalls(const QJsonArray& samples, int all)
 } // namespace
 
 WavelogLogPage::WavelogLogPage(RadioModel* model, WavelogSync* sync, QWidget* parent)
-    : ServicePage(tr("Wavelog"), model, {kWavelog}, parent), m_sync(sync)
+    : ServicePage(tr("Wavelog"), model, {kWavelog, QStringLiteral("qrz")}, parent), m_sync(sync)
 {
     buildConnection();
     buildSync();

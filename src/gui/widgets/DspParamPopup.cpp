@@ -23,8 +23,9 @@
 //                 Brian Sutton (W4KZO), AI-assisted via Anthropic
 //                 Claude Code.
 //   2026-12-27 - A slider's name that does not fit ends in dots, whole in the
-//                 tooltip. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
-//                 Claude Code.
+//                 tooltip; a checkbox can have a factory default, and
+//                 Reset can be off with a reason. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "DspParamPopup.h"
@@ -170,7 +171,8 @@ DspParamPopup::SliderRow DspParamPopup::addSlider(const QString& label, int min,
 }
 
 QCheckBox* DspParamPopup::addCheckbox(const QString& label, bool defaultVal,
-                                 std::function<void(bool)> onChange)
+                                 std::function<void(bool)> onChange,
+                                 std::optional<bool> factoryDefault)
 {
     auto* cb = new QCheckBox(label);
     cb->setChecked(defaultVal);
@@ -180,8 +182,8 @@ QCheckBox* DspParamPopup::addCheckbox(const QString& label, bool defaultVal,
         if (onChange) onChange(on);
     });
 
-    m_resetters.append([cb, defaultVal]() {
-        cb->setChecked(defaultVal);
+    m_resetters.append([cb, resetVal = factoryDefault.value_or(defaultVal)]() {
+        cb->setChecked(resetVal);
     });
     return cb;
 }
@@ -193,7 +195,8 @@ void DspParamPopup::addWidget(QWidget* widget)
     }
 }
 
-void DspParamPopup::finalize(std::function<void()> onMore, std::function<void()> onReset)
+void DspParamPopup::finalize(std::function<void()> onMore, std::function<void()> onReset,
+                             const QString& resetBlocked)
 {
     m_layout->addSpacing(4);
 
@@ -207,6 +210,9 @@ void DspParamPopup::finalize(std::function<void()> onMore, std::function<void()>
     btnRow->addWidget(moreBtn);
 
     auto* resetBtn = new QPushButton("Reset");
+    resetBtn->setObjectName(QStringLiteral("popupReset"));
+    resetBtn->setEnabled(resetBlocked.isEmpty());
+    resetBtn->setToolTip(resetBlocked);
     connect(resetBtn, &QPushButton::clicked, this, [this, onReset]() {
         for (auto& fn : m_resetters) fn();
         if (onReset) onReset();

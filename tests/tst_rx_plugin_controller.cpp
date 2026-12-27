@@ -15,6 +15,8 @@
 // here needs audio.
 //
 // Modification history (NereusSDR):
+//   2026-12-27 - Bypassed during RADE before there is a receiver too.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-27 - No periodic save of a plugin's settings while keyed.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-23 - The review fixes. J.J. Boyd (KG4VCF),
@@ -665,6 +667,21 @@ private slots:
         controller.choose(&slice, d);
         QTRY_VERIFY(controller.plugin(&slice) != nullptr);
         slice.setDspMode(DSPMode::RADE_U);
+        QCOMPARE(slice.rxPluginStatus(), SliceModel::RxPluginStatus::Bypassed);
+        QVERIFY(slice.rxPluginStatusText().contains(QStringLiteral("RADE")));
+        slice.setDspMode(DSPMode::USB);
+        QCOMPARE(slice.rxPluginStatus(), SliceModel::RxPluginStatus::On);
+    }
+
+    void radeShowsFxBypassedBeforeThereIsAReceiver()
+    {
+        SliceModel slice(17);
+        slice.setRxPluginId(m_adelayId);
+        slice.setRxPluginOn(true);
+        slice.setDspMode(DSPMode::RADE_U);
+        RxPluginController controller(RxPluginController::Hooks{
+            [](int) -> RxChannel* { return nullptr; }, []() { return false; }, [](SliceModel*) {}});
+        controller.attachSlice(&slice);
         QCOMPARE(slice.rxPluginStatus(), SliceModel::RxPluginStatus::Bypassed);
         QVERIFY(slice.rxPluginStatusText().contains(QStringLiteral("RADE")));
         slice.setDspMode(DSPMode::USB);

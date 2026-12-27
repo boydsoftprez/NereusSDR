@@ -10,7 +10,8 @@
 //                 follow the Core's values.
 //                 Brian Sutton (W4KZO), AI-assisted via Anthropic
 //                 Claude Code.
-//   2026-12-27 - A remote window does not point at a window it cannot open.
+//   2026-12-27 - A remote window does not point at a window it cannot open;
+//                 Reset goes to the plugin's defaults, and is off without one.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
@@ -138,7 +139,7 @@ void populate(DspParamPopup* popup, RadioModel* model, SliceModel* slice,
                                                 [plugins, guard, id, moved](bool on) {
                 moved->start();
                 if (guard) { plugins->setParameter(guard.data(), id, on ? 1.0f : 0.0f); }
-            });
+            }, p.defaultValue >= 0.5f);
             box->setObjectName(QStringLiteral("fxControl%1").arg(id));
             QObject::connect(plugins, &RxPluginController::controlsChanged, box, [box, held, now]() {
                 const auto c = now();
@@ -199,7 +200,20 @@ void populate(DspParamPopup* popup, RadioModel* model, SliceModel* slice,
         popup->addWidget(delay);
     }
 
-    popup->finalize(std::move(openSetup), nullptr);
+    const QString resetBlocked = slice->rxPluginId().isEmpty() ? tr("No plugin is chosen.")
+                               : !running                      ? tr("The plugin is not loaded.")
+                                                               : QString();
+    popup->finalize(std::move(openSetup), [plugins, guard]() {
+        // Also those beyond the ones shown, which only this computer's plugin
+        // tells of.
+        const AudioPlugin* const own = plugins != nullptr && guard ? plugins->plugin(guard.data()) : nullptr;
+        if (own == nullptr) {
+            return;
+        }
+        for (const PluginParameter& p : own->parameters()) {
+            plugins->setParameter(guard.data(), p.id, p.defaultValue);
+        }
+    }, resetBlocked);
 }
 
 } // namespace NereusSDR::FxPanel
