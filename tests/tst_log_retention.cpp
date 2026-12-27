@@ -7,6 +7,7 @@
 #include <QProcessEnvironment>
 #include <QTemporaryDir>
 #include "core/LogSink.h"
+#include "ThreadEndFaults.h"
 
 using namespace NereusSDR;
 namespace {
@@ -228,6 +229,26 @@ private slots:
         LogSink next;
         QVERIFY(next.setRotatingOutput(dir.path(), false, 128, 5));
         QCOMPARE(logs(dir.path()).size(), 2);
+    }
+    // The writer opens the next file itself once one is full. On Windows
+    // (MinGW) it then read a null pointer as it ended, when the program
+    // closed: Qt6Core 6.11.0 + 0x2664bc.
+    void theWriterOpensTheNextFileAndEnds() {
+        const Test::ThreadEndFaults faults;
+        for (int round = 0; round < 3; ++round) {
+            QTemporaryDir dir;
+            LogSink sink;
+            QVERIFY(sink.setRotatingOutput(dir.path(), false, 512));
+            sink.start();
+            for (int i = 0; i < 4; ++i) {
+                QVERIFY(sink.offer(QString::number(i) + QString(380, 'x') + '\n'));
+            }
+            QTRY_COMPARE(sink.lastSequence(), quint64(4));
+            QCOMPARE(logs(dir.path()).size(), 4);
+            sink.stop();
+            QVERIFY(!sink.isRunning());
+        }
+        QCOMPARE(faults.count(), 0);
     }
 };
 QTEST_GUILESS_MAIN(TstLogRetention)

@@ -429,6 +429,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
   seconds. The drive list now fills in when the answer comes.
 - **Fixed on Windows:** a remote window could damage its own memory when its
   microphone closed, which can crash it later.
+- **Fixed on Windows:** NereusSDR could crash while closing, after it had run
+  long enough to start a second log file.
 
 ### Meters and tuners
 
