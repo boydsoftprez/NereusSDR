@@ -107,6 +107,8 @@ struct FxSheet: View {
         .background(ChromeColours.sheet.ignoresSafeArea())
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+        // Without this the name of the sheet takes the place of its buttons' own.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("fxSheet")
     }
 

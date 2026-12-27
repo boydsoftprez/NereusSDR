@@ -190,6 +190,49 @@ final class KeyedPttUITests: XCTestCase {
         unkeyInSheet(app, "Diversity", done: app.navigationBars["Diversity"].buttons["Done"])
     }
 
+    /// The Logbook's sheets have one title row, seen here over a contact's
+    /// Edit: its TX pill unkeys, and what was typed stays.
+    @MainActor
+    func testLogbookSheetUnkeysAKeyedPtt() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .phone, "The phone's Logbook pages: run on an iPhone")
+        let app = launch(extra: ["-NereusLogFixture"])
+        key(app)
+        app.buttons["tab.tools"].tap()
+        let row = app.descendants(matching: .any)["tools.logbook"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 20), "The Logbook is not under Tools")
+        row.tap()
+        let contact = app.descendants(matching: .any)["logbook.contact.W1QRA"].firstMatch
+        XCTAssertTrue(contact.waitForExistence(timeout: 20), "The invented log has no W1QRA")
+        contact.tap()
+        let edit = app.buttons["logbook.edit"]
+        XCTAssertTrue(edit.waitForExistence(timeout: 10), "The contact has no Edit")
+        XCTAssertTrue(waitUntil { edit.isEnabled }, "The contact cannot be edited")
+        edit.tap()
+        let name = app.textFields["logbook.edit.name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 10), "Edit did not open")
+        name.tap()
+        name.typeText("Alma")
+        let close = app.buttons["logbook.sheet.close"]
+        // The page behind has a pill of its own; the one that can be tapped is the sheet's.
+        func pill() -> XCUIElement? {
+            app.buttons.matching(identifier: "txPill").allElementsBoundByIndex.first { $0.isHittable }
+        }
+        XCTAssertTrue(waitUntil { pill() != nil }, "Keyed, the Edit sheet shows no way to unkey")
+        let stop = try XCTUnwrap(pill())
+        XCTAssertFalse(stop.frame.intersects(close.frame), "The Edit sheet's TX pill covers Close")
+        stop.tap()
+        XCTAssertTrue(waitUntil { app.buttons.matching(identifier: "txPill").count == 0 }, "Stop in the Edit sheet did not unkey")
+        XCTAssertEqual(name.value as? String, "Alma", "Stop lost what was typed")
+        // Pulled down with something typed in it, the sheet stays.
+        app.swipeDown(velocity: .fast)
+        XCTAssertTrue(name.waitForExistence(timeout: 3) && name.value as? String == "Alma", "A pull down lost what was typed")
+        close.tap()
+        XCTAssertTrue(name.waitForNonExistence(timeout: 10), "Close did not close the Edit sheet")
+        app.buttons["tab.panadapter"].tap()
+        let ptt = app.buttons["ptt"]
+        XCTAssertTrue(waitUntil { ptt.exists && !ptt.isSelected }, "The PTT still reads keyed")
+    }
+
     @MainActor
     private func key(_ app: XCUIApplication) {
         let ptt = app.buttons["ptt"]

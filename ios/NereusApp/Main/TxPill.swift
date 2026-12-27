@@ -8,6 +8,11 @@
 import NereusLink
 import SwiftUI
 
+extension EnvironmentValues {
+    /// The transmitter a sheet's title row shows ``TxPill`` for: such a sheet covers PTT.
+    @Entry var sheetTransmit: TransmitModel?
+}
+
 /// While a key of this phone's is on, every tab's title bar carries the TX
 /// pill (spec section 5.1 item 12, the board's `.txpill`): a red dot, TX
 /// and the transmission's clock, and Stop, which ends everything of this

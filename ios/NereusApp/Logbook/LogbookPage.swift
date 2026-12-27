@@ -522,6 +522,7 @@ enum LogbookChrome {
     struct SheetTitle: View {
         let title: String
         let close: () -> Void
+        @Environment(\.sheetTransmit) private var transmit
 
         var body: some View {
             HStack(alignment: .top) {
@@ -531,6 +532,12 @@ enum LogbookChrome {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
+                // The sheet covers PTT: while this device transmits, Stop is here.
+                if let transmit {
+                    TxPill(transmit: transmit)
+                        .fixedSize()
+                        .frame(height: 40)
+                }
                 Button(action: close) {
                     Image(systemName: "xmark")
                         .font(.system(size: 14, weight: .bold))

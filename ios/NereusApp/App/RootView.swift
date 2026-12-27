@@ -199,6 +199,8 @@ struct RootView: View {
         // Every switch in the app draws in the desktop's workspace look (W7),
         // under the workspace accent (W6); each presentation repeats it.
         .workspacePresentationRoot()
+        // The Logbook's sheets cover PTT: they have the TX pill with Stop.
+        .environment(\.sheetTransmit, model.main.transmit)
     }
 
     private var tabs: some View {
