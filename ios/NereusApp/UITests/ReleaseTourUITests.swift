@@ -270,9 +270,22 @@ final class ReleaseTourUITests: XCTestCase {
         XCTAssertLessThan(column.frame.width, buttons.width + 10)
         shoot("band-button-column")
         if !pad {
-            // Under an open panel VoiceOver no longer reaches the buttons.
-            txPanel(app)
-            XCTAssertTrue(app.buttons["bandColumn.band"].waitForNonExistence(timeout: 5))
+            // An open panel takes the buttons out of reach, and closing it gives
+            // them back. A test's tree keeps what is hidden, so this asks for a
+            // tap; SwipeShortcutsTests asks what VoiceOver reads.
+            let band = app.buttons["bandColumn.band"]
+            XCTAssertTrue(band.isHittable, "BAND cannot be tapped with no panel open")
+            for panel in ["txPanel", "rxPanel"] {
+                let button = app.buttons[panel]
+                button.tap()
+                XCTAssertTrue(item(app, panel + "Drawer").waitForExistence(timeout: 10), "no \(panel)")
+                XCTAssertTrue(waitUntil { button.value as? String == "Open" }, "\(panel) is not open")
+                wait(0.7)
+                XCTAssertFalse(band.isHittable, "BAND can be tapped under \(panel)")
+                button.tap()
+                XCTAssertTrue(waitUntil { button.value as? String == "Closed" }, "\(panel) is not closed")
+                XCTAssertTrue(waitUntil { band.isHittable }, "BAND cannot be tapped after \(panel) closed")
+            }
         }
     }
 
