@@ -130,10 +130,7 @@ struct DrivingLevelRow<Leading: View, Trailing: View>: View {
 
     @State private var draft = SliderGestureDraft()
     @State private var pacer = SliderSendPacer()
-    /// The value the drag began from; nil until a sideways drag begins.
-    @State private var origin: Double?
-    /// The drag went up or down: it scrolls the page and changes nothing.
-    @State private var scrolling = false
+    @State private var way = DrivingDrag()
     @GestureState private var held = false
 
     private var usable: Bool { range != nil && value != nil && !greyed }
@@ -169,10 +166,15 @@ struct DrivingLevelRow<Leading: View, Trailing: View>: View {
                 draft.disable()
             }
         }
-        // Ended or taken away by the system alike.
+        // Taken away by the system: a lift has already ended its drag.
         .onChange(of: held) { _, now in
-            if !now {
-                finish()
+            guard !now else {
+                return
+            }
+            way = DrivingDrag()
+            if draft.editing {
+                pacer.release()
+                draft.release(model: value)
             }
         }
     }
@@ -197,43 +199,13 @@ struct DrivingLevelRow<Leading: View, Trailing: View>: View {
     private func drag(width: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 12)
             .updating($held) { _, state, _ in state = true }
-            .onChanged { gesture in
-                guard usable, let range, let value, !scrolling else {
-                    return
-                }
-                if origin == nil {
-                    guard abs(gesture.translation.width) > abs(gesture.translation.height) else {
-                        scrolling = true
-                        return
-                    }
-                    origin = value
-                    draft.begin()
-                }
-                let moved = Double(gesture.translation.width / max(width, 1)) * (range.max - range.min)
-                let next = RxPanelModel.snapped((origin ?? value) + moved, to: range)
-                if next != shown {
-                    draft.move(to: next)
-                    pacer.send = { next in
-                        draft.submitted(next)
-                        onChange(next)
-                    }
-                    pacer.move(to: next)
-                }
-            }
+            .onChanged { finger(width: width).move(by: $0.translation, model: value) }
+            .onEnded { finger(width: width).lift(at: $0.translation, model: value) }
     }
 
-    private func finish() {
-        scrolling = false
-        guard origin != nil else {
-            return
-        }
-        origin = nil
-        pacer.send = { next in
-            draft.submitted(next)
-            onChange(next)
-        }
-        pacer.release()
-        draft.release(model: value)
+    private func finger(width: CGFloat) -> DrivingFinger {
+        DrivingFinger(way: $way, slider: SliderFinger(draft: $draft, pacer: pacer, onChange: onChange),
+                      range: usable ? range : nil, width: width)
     }
 }
 

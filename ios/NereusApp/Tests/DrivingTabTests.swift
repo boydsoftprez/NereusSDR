@@ -53,6 +53,66 @@ struct DrivingTabTests {
         #expect(DrivingSteps.txHighEdge(from: 400, lowHz: 300, up: false) == 400)
     }
 
+    // MARK: A finger on a level
+
+    /// A finger on a level at 80 of 100, its bar 200 wide, as the row holds it.
+    @MainActor private final class FingerRig {
+        let clock = TestLinkClock()
+        lazy var pacer = SliderSendPacer(clock: clock)
+        var draft = SliderGestureDraft()
+        var way = DrivingDrag()
+        var sent: [Double] = []
+        var usable = true
+
+        var finger: DrivingFinger {
+            DrivingFinger(way: Binding(get: { self.way }, set: { self.way = $0 }),
+                          slider: SliderFinger(draft: Binding(get: { self.draft }, set: { self.draft = $0 }), pacer: pacer) {
+                              self.sent.append($0)
+                          }, range: usable ? StationCatalog.Range(min: 0, max: 100, step: 1) : nil, width: 200)
+        }
+
+        func move(_ x: CGFloat, _ y: CGFloat = 0) { finger.move(by: CGSize(width: x, height: y), model: 80) }
+        func lift(_ x: CGFloat, _ y: CGFloat = 0) { finger.lift(at: CGSize(width: x, height: y), model: 80) }
+    }
+
+    @Test("a drag ends where the finger lifts: past its last move, and with no move at all")
+    func liftIsTheLastValue() async {
+        let rig = FingerRig()
+        rig.move(-20)
+        await rig.clock.advance(by: 10)
+        rig.move(-40)
+        rig.lift(-120)
+        #expect(rig.sent == [70, 20])
+        rig.lift(-100)
+        #expect(rig.sent == [70, 20, 30])
+        await rig.clock.advance(by: 200)
+        #expect(rig.sent == [70, 20, 30], "a value went after the last one")
+        #expect(rig.draft.value == nil && !rig.draft.editing)
+    }
+
+    @Test("a drag up or down scrolls the page and sends nothing, however it goes on; the next one starts afresh")
+    func scrollSendsNothing() async {
+        let rig = FingerRig()
+        rig.move(4, 14)
+        rig.move(-90, 20)
+        rig.lift(-90, 20)
+        await rig.clock.advance(by: 200)
+        #expect(rig.sent.isEmpty && rig.draft.value == nil)
+        rig.lift(-60)
+        #expect(rig.sent == [50])
+    }
+
+    @Test("a drag back to where it began, and one on a level that cannot change, send nothing")
+    func noChangeSendsNothing() async {
+        let rig = FingerRig()
+        rig.lift(0.4)
+        rig.usable = false
+        rig.move(-50)
+        rig.lift(-90)
+        await rig.clock.advance(by: 200)
+        #expect(rig.sent.isEmpty && !rig.draft.editing)
+    }
+
     @Test("the wide PTT keys from its corners; the round one does not")
     func pttCorners() {
         for round in [true, false] {

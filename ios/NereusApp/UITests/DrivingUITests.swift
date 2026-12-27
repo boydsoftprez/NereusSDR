@@ -10,14 +10,7 @@ final class DrivingUITests: XCTestCase {
 
     @MainActor
     func testLevelsMoveByTheDragAndPttKeys() throws {
-        let app = XCUIApplication()
-        app.launchArguments = ["-NereusShowBand", "-NereusFlagsOnBand", "-NereusKeyedFixture"]
-        let root = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent()
-        app.launchEnvironment["NEREUS_UITEST_CATALOGUE"] = root
-            .appendingPathComponent("tests/data/link/v1/sessions/catalog-anan-g2.json").path
-        app.launchFresh()
+        let app = launch()
         let tab = app.otherElements["Sections"].buttons["Driving"]
         XCTAssertTrue(tab.waitForExistence(timeout: 30))
         // Behind the Panadapter this tab's PTT would lie over the band's.
@@ -74,6 +67,34 @@ final class DrivingUITests: XCTestCase {
             try app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: directory)
                 .appendingPathComponent("driving-app.png"))
         }
+    }
+
+    /// A busy phone hands over a touch and its lift with no move between.
+    @MainActor
+    func testADragEndsAtTheLiftWithoutItsMoves() {
+        let app = launch("-NereusDropTouchMoves")
+        app.otherElements["Sections"].buttons["Driving"].tap()
+        let level = app.descendants(matching: .any)["drivingAgc"]
+        XCTAssertTrue(level.waitForExistence(timeout: 10))
+        XCTAssertTrue(waitUntil { level.value as? String == "-80" }, "AGC-T reads \(String(describing: level.value))")
+        level.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: level.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)))
+        // The bar is -160 to 2, so half of it from -80 is about 1.
+        XCTAssertTrue(waitUntil { Double(level.value as? String ?? "").map { $0 > -20 } ?? false },
+                      "the drag stopped short of the lift: \(String(describing: level.value))")
+    }
+
+    @MainActor
+    private func launch(_ arguments: String...) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-NereusShowBand", "-NereusFlagsOnBand", "-NereusKeyedFixture"] + arguments
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent()
+        app.launchEnvironment["NEREUS_UITEST_CATALOGUE"] = root
+            .appendingPathComponent("tests/data/link/v1/sessions/catalog-anan-g2.json").path
+        app.launchFresh()
+        return app
     }
 
     @MainActor

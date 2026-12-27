@@ -1,8 +1,10 @@
 // NereusSDR for iOS: what one press of a Driving tab button changes: the next value, step and filter preset
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 
+import CoreGraphics
 import NereusMirror
 import NereusModels
+import SwiftUI
 
 /// The Driving tab's − and + buttons, worked out apart from its views.
 @MainActor
@@ -59,4 +61,63 @@ enum DrivingSteps {
     }
 
     static let txPressHz: Int64 = 100
+}
+
+/// A drag along a Driving tab level: which way it went, and the value it
+/// began from.
+@MainActor
+struct DrivingDrag {
+    private enum Way {
+        /// It scrolls the page and changes nothing.
+        case upOrDown
+        case sideways(from: Double)
+    }
+
+    private var way: Way?
+
+    /// The value a drag that has gone `translation` stands at: the value it
+    /// began from and the drag's length, a whole bar the whole range. Nil
+    /// for one that began up or down.
+    mutating func value(_ translation: CGSize, width: CGFloat, model: Double, range: StationCatalog.Range) -> Double? {
+        let began = way ?? (abs(translation.width) > abs(translation.height) ? .sideways(from: model) : .upOrDown)
+        way = began
+        guard case .sideways(let origin) = began else {
+            return nil
+        }
+        let moved = Double(translation.width / max(width, 1)) * (range.max - range.min)
+        return RxPanelModel.snapped(origin + moved, to: range)
+    }
+}
+
+/// The finger on a Driving tab level. Where it lifts is the last value
+/// sent, as on the app's other sliders (``SliderFinger``): a busy phone can
+/// hand over the touch and the lift with no move between.
+@MainActor
+struct DrivingFinger {
+    let way: Binding<DrivingDrag>
+    let slider: SliderFinger
+    /// Nil while the level cannot change.
+    let range: StationCatalog.Range?
+    let width: CGFloat
+
+    func move(by translation: CGSize, model: Double?) {
+        if let next = value(translation, model: model) {
+            slider.move(to: next)
+        }
+    }
+
+    func lift(at translation: CGSize, model: Double?) {
+        slider.lift(at: value(translation, model: model), model: model)
+        way.wrappedValue = DrivingDrag()
+    }
+
+    /// The drag's value; nil when it changes nothing.
+    private func value(_ translation: CGSize, model: Double?) -> Double? {
+        guard let range, let model,
+              let next = way.wrappedValue.value(translation, width: width, model: model, range: range),
+              slider.draft.wrappedValue.value != nil || next != model else {
+            return nil
+        }
+        return next
+    }
 }
