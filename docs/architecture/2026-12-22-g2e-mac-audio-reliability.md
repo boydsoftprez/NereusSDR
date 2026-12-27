@@ -352,3 +352,39 @@ repository's isolated test settings.
 cmake --build build --target tst_remote_audio_receiver tst_audio_jitter_buffer tst_radio_codec_speaker_out tst_remote_telemetry tst_p2_tx_iq_send tst_p2_tx_iq_wire
 ctest --test-dir build -R '^tst_(remote_audio_receiver(_wifi)?|audio_jitter_buffer|radio_codec_speaker_out|remote_telemetry|p2_tx_iq_send|p2_tx_iq_wire)$' --output-on-failure
 ```
+
+### Protocol 1 speaker catch-up on the Hermes Lite 2
+
+The P1 sender has a similar failure mode. Thetis sends from the 48 kHz
+audio clock (networkproto1.c:700–748, v2.10.3.15). Nereus uses a timed
+EP2 sender that can owe up to 16 packets in one pass. Each packet consumes
+two zones of 63 stereo frames. A delayed pass lets the mixer fill the
+speaker ring while packets wait to be sent. Treating every queued frame
+as surplus over the drift threshold discards part of the pending burst.
+
+With 64-frame mixer writes, the cushion is 1,024 and the trim threshold
+is 2,048. Prime with 18 writes and consume one packet, leaving 1,026.
+Supply two writes per subsequent packet. At eight missed wakeups the
+queue holds 2,050 and the old check drops 1,026. At nine it drops 1,154
+and then runs out of audio. The mixer supplied identical input on time
+in both cases.
+
+The sender now subtracts the other zones due in the current pass from
+the depth used to decide whether to trim. The shared ring still checks
+the full depth during startup and recovery. The packet cap, 2,625 µs
+cadence, TX data, command order and 20 ms margin are unchanged.
+
+The speaker regression compares complete EP2 frames against an on-time
+sender at 1, 7, 8, 9 and 16 packets due. It also checks actual drift and
+a stalled producer. An isolated ARM64 replay of the same sender captured
+all burst sizes 1–16. The original mismatched nine cases, the changed
+version matched all sixteen without trimming or underrunning. Mac
+speaker, P1 loopback and CW overlay tests passed.
+
+This reproduces a local source of silence without packet loss. On the
+Pi 4 all three intermittent Voice Premium underruns coincided with trims
+in one-second samples. Those samples cannot establish event ordering.
+CW Premium separately recorded 70 underruns with no trims over 63 seconds
+at 98.7% worker load. The burst correction cannot recover audio that the
+DSP has yet to produce. Live confirmation and separate measurements of
+I/Q sequence gaps, scheduling delays and remote playback are still needed.
