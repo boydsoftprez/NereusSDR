@@ -11,10 +11,11 @@
 // transmit scene refuses to run if one exists).
 //
 // Modification history (NereusSDR):
+//   2026-12-27: Scenes for receive plugins, RADE2, the PA readings and the
+//               longest logbook words. Every callsign in the scenes is made up.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-27: The QRZ panel beside the QSO Log and alone. J.J. Boyd
 //               (KG4VCF), AI-assisted via Anthropic Claude Code.
-//   2026-12-27: Every callsign in the scenes is made up. J.J. Boyd (KG4VCF),
-//               AI-assisted via Anthropic Claude Code.
 //   2026-12-05: The rotor Setup page's scrolled scene (look-dialog-setup-
 //               rotor--scrolled) shows the new "Other programs" group.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -521,6 +522,7 @@
 #include "models/logbook/LotwSigner.h"
 #include "models/logbook/SecondCopy.h"
 #include "models/logbook/StationPlaces.h"
+#include "core/logbook/ContactFields.h"
 #include "core/logbook/LogbookSchema.h"
 #include "core/logbook/ServiceQueue.h"
 #include "gui/logbook/panels/ConfirmationsPanel.h"
@@ -580,6 +582,15 @@
 #include "gui/widgets/TxBoundConfirmDialog.h"
 #include "models/Band.h"
 #include "core/WdspTypes.h"
+#include "core/WdspEngine.h"
+#include "core/RxChannel.h"
+#include "core/plugins/AudioPlugin.h"
+#include "core/plugins/PluginHost.h"
+#include "core/plugins/PluginListSource.h"
+#include "core/session/RxPluginsFacade.h"
+#include "gui/plugins/PluginChooserDialog.h"
+#include "gui/plugins/PluginLoadingOverlay.h"
+#include "models/RxPluginController.h"
 #include "core/meters/SliceMeterPump.h"
 #include "gui/DiversityDialog.h"
 #include "gui/MainWindow.h"
@@ -7967,10 +7978,11 @@ void appendRoundtableScenes(QVector<Scene>& scenes)
     // default split leaves pan 1 enough waterfall for the details below);
     // `details`: 0 none, 1 open downward, 2 open upward.
     using StripTalk = WindowRoundtable::StripTalk;
+    // `drag` pulls the details' bottom edge that far before the picture.
     const auto stripScene = [&scenes](const QString& name, StripTalk talk, int listeners, float spectrumFrac,
-                                      int details, const QString& note) {
+                                      int details, const QString& note, int drag = 0) {
         scenes.append({name, QStringLiteral("2v"), false,
-                       [name, talk, listeners, spectrumFrac, details, note](SceneContext& ctx) {
+                       [name, talk, listeners, spectrumFrac, details, note, drag](SceneContext& ctx) {
             onRoundtableClock([&] {
                 WindowRoundtable rt(ctx.model, true);
                 if (rt.model == nullptr) {
@@ -7992,6 +8004,7 @@ void appendRoundtableScenes(QVector<Scene>& scenes)
                         return;
                     }
                     if (auto* open = s->findChild<RoundtableFrequencyPeek*>(); open != nullptr && open->isOpen()) {
+                        if (drag != 0) { open->setChosenHeight(std::nullopt); }
                         open->closePeek();
                     }
                     if (savedFrac > 0.0f) {
@@ -8024,6 +8037,18 @@ void appendRoundtableScenes(QVector<Scene>& scenes)
                     sendMouse(s, QEvent::MouseButtonRelease, line.center(), Qt::LeftButton, Qt::NoButton);
                     pump(kFinalSettleMs);
                 }
+                auto* const open = s->findChild<RoundtableFrequencyPeek*>();
+                if (drag != 0 && open != nullptr && open->isOpen()) {
+                    // As the operator does: its bottom edge, pulled.
+                    QWidget* const edge = open->bottomEdgeForTest();
+                    const QPoint at = middleOf(edge);
+                    sendMouse(edge, QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::LeftButton);
+                    sendMouse(edge, QEvent::MouseMove, at + QPoint(0, drag), Qt::NoButton, Qt::LeftButton);
+                    sendMouse(edge, QEvent::MouseButtonRelease, middleOf(edge), Qt::LeftButton, Qt::NoButton);
+                    pump(kFinalSettleMs);
+                    ctx.notes.append(QStringLiteral("%1: bottom edge pulled %2 px, now %3 px tall")
+                                         .arg(name).arg(drag).arg(open->inspectorRect().height()));
+                }
                 captureWindow(ctx, name);
                 if (details > 0) {
                     checkRoundtableDetails(ctx, name, details == 2);
@@ -8052,6 +8077,10 @@ void appendRoundtableScenes(QVector<Scene>& scenes)
     stripScene(QStringLiteral("roundtable-strip-details-short"), StripTalk::Talking, 5, 0.80f, 2,
                QStringLiteral("the details opened from your line with under 140 px of waterfall: they open "
                               "upward over the spectrum"));
+    stripScene(QStringLiteral("roundtable-strip-details-smallest"), StripTalk::Talking, 5, 0.0f, 1,
+               QStringLiteral("the details pulled as small as they go"), -3000);
+    stripScene(QStringLiteral("roundtable-strip-details-largest"), StripTalk::Talking, 5, 0.0f, 1,
+               QStringLiteral("the details pulled as tall as they go"), 3000);
 
     // JJ's capture, steady: his frequency with 0, 1 and 2 reports, the dial near
     // pan 1's right end (as in his window) and near its left end, the details
@@ -12723,6 +12752,54 @@ void appendSyncScenes(const Add& add)
     }
 }
 
+// The longest a contact is likely to say, in the log and being entered.
+QMap<QString, QString> longestContact()
+{
+    return {{"CALL", "VP2E/KG4QRV/P"}, {"NAME", "Maximiliana Featherstonehaugh-Montgomery"}, {"QTH", "Llanfairpwllgwyngyll-by-the-Sea"},
+            {"STATE", "NC"}, {"COUNTRY", "Saint Vincent and the Grenadines"}, {"GRIDSQUARE", "FK93JD17"}, {"RST_SENT", "59+20"},
+            {"RST_RCVD", "59+20"}, {"POTA_REF", "NZ-9001,NZ-9002,US-9004,BR-9003,GR-9005"},
+            {"COMMENT", "Portable on a windy hill with a wire in a tree, 5 W from a battery, thanks for the patience and the second report"}};
+}
+
+bool logLongestContact(Test::FakeLogbookAccess& log)
+{
+    QMap<QString, QString> fields = longestContact();
+    fields.insert({{"QSO_DATE", "20261220"}, {"TIME_ON", "143000"}, {"FREQ", "14.250300"}, {"BAND", "20m"}, {"MODE", "SSB"}, {"SUBMODE", "USB"},
+                   {"TX_PWR", "1500"}, {QString::fromLatin1(ContactFields::kLocation), "Grandmother's cabin on the far side of the lake"}});
+    bool saved = false;
+    bool done = false;
+    log.worker->ask<bool>(&log, [fields](LogbookStore& store) {
+        ContactChange change;
+        change.uid = QUuid::createUuid();
+        change.action = LogAction::Add;
+        change.fields = fields;
+        ChangeSet set;
+        set.opId = QUuid::createUuid();
+        set.changes = {change};
+        return store.apply(set).status == ApplyResult::Status::Applied;
+    }, [&](bool ok) {
+        saved = ok;
+        done = true;
+    });
+    for (int i = 0; i < 200 && !done; ++i) { pump(20); }
+    return saved;
+}
+
+void enterLongestContact(ContactInProgress& contact)
+{
+    const QMap<QString, QString> all = longestContact();
+    const QString call = all.value("CALL");
+    contact.setCall(call);
+    pump(kDialogSettleMs);
+    contact.answerLookup(call, true, {{"call", call}, {"name", all.value("NAME")}, {"city", all.value("QTH")}, {"country", all.value("COUNTRY")},
+        {"grid", all.value("GRIDSQUARE")}, {"class", "Extra"}, {"lotw", "yes"}, {"eqsl", "yes"}, {"mailQsl", "yes"},
+        {"email", "maximiliana.featherstonehaugh-montgomery@example.org"}}, {});
+    for (auto it = all.cbegin(); it != all.cend(); ++it) {
+        if (it.key() != u"CALL") { contact.type(it.key(), it.value()); }
+    }
+    pump(kDialogSettleMs);
+}
+
 // Two parks and a summit activated, in DIGU without a mode picked, and a spot
 // that took the place of what was typed.
 void askForInventedMode(ContactInProgress& contact)
@@ -12848,6 +12925,16 @@ void appendLogbookScenes(QVector<Scene>& scenes)
                 enterInventedContact(contact);
                 contact.setSpotted("NZ-9001,NZ-9002", {});
                 if (name == QStringLiteral("look-logbook-asks-mode")) { askForInventedMode(contact); }
+                if (name == QStringLiteral("look-logbook-longest-text")) {
+                    places.save({{"id", "far"}, {"name", "Grandmother's cabin on the far side of the lake"}, {"callsign", "VP2E/W1QRA/P"},
+                                 {"grid", "FK93JD17"}, {"watts", 1500}, {"antenna", "Three element beam on a telescoping mast"}, {"contacts", 1}}, {});
+                    places.use(QStringLiteral("far"));
+                    if (!logLongestContact(log)) {
+                        ctx.failure = QStringLiteral("%1: the contact could not be logged").arg(name);
+                        return;
+                    }
+                    enterLongestContact(contact);
+                }
             }
             AppSettings::instance().setValue(QStringLiteral("User/GridSquare"), radio ? QStringLiteral("EM85AA") : QString());
             window.setLocation(radio ? QStringLiteral("EM85AA") : QString());
@@ -13002,6 +13089,23 @@ void appendLogbookScenes(QVector<Scene>& scenes)
         });
         pump(kDialogSettleMs);
         captureDialog(ctx, &window, image);
+    });
+    // The longest words: entered and in the log, then chosen, then edited.
+    add(QStringLiteral("look-logbook-longest-text"), names.first(), true, true,
+        [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess&, const QString& image) {
+        auto* const panel = dynamic_cast<LogTablePanel*>(window.panels()->panel(QStringLiteral("log")));
+        auto* const table = panel->findChild<QTableView*>(QStringLiteral("logTable"));
+        table->clearSelection();
+        pump(2 * kDialogSettleMs);
+        captureDialog(ctx, &window, image);
+        table->selectRow(0);
+        pump(2 * kDialogSettleMs);
+        captureDialog(ctx, &window, image + QStringLiteral("-chosen"));
+        panel->editSelected();
+        pump(kDialogSettleMs);
+        captureDialog(ctx, panel->editor(), image + QStringLiteral("-edit"));
+        panel->editor()->reject();
+        pump(kDialogSettleMs);
     });
     // Chosen in the Log panel, and so on the map and in the Station panel. Then
     // several, and one that was just deleted there.
@@ -16471,6 +16575,478 @@ void appendReleaseWindowScenes(QVector<Scene>& scenes)
     }
 }
 
+// ---- receive plugins (FX), RADE2, the PA readings: 2026.12.3's new screens ----
+
+using FxStatus = SliceModel::RxPluginStatus;
+
+constexpr const char* kFxId = "vst3:0011223344556677";
+constexpr const char* kFxName = "Quiet Harbor";
+constexpr const char* kFxVendor = "Example Audio";
+constexpr const char* kFxLongName = "Grandmaster Adaptive Broadband Noise Suppressor Professional Edition";
+constexpr const char* kFxLongVendor = "Northern Example Audio Research and Development Laboratories";
+
+// A made-up plugin's controls: sliders, one with steps, a switch.
+QVector<PluginControl> madeUpControls(int count)
+{
+    QVector<PluginControl> out;
+    const auto add = [&out](const QString& name, const QString& unit, float value, const QString& text, int steps = 0) {
+        PluginControl c;
+        c.parameter.id = quint32(out.size() + 1);
+        c.parameter.name = name;
+        c.parameter.unit = unit;
+        c.parameter.defaultValue = 0.5F;
+        c.parameter.stepCount = steps;
+        c.parameter.isSwitch = steps == 1;
+        c.value = value;
+        c.text = text;
+        out.append(c);
+    };
+    add(QStringLiteral("Strength"), QStringLiteral("%"), 0.62F, QStringLiteral("62"));
+    add(QStringLiteral("Release"), QStringLiteral("ms"), 0.3F, QStringLiteral("180"));
+    add(QStringLiteral("Voice"), {}, 0.5F, QStringLiteral("Bright"), 2);
+    add(QStringLiteral("Hear what is removed"), {}, 0.0F, QStringLiteral("Off"), 1);
+    while (out.size() < count) {
+        add(QStringLiteral("Band %1 threshold").arg(out.size() - 3), QStringLiteral("dB"), 0.4F, QStringLiteral("-24.0"));
+    }
+    out.resize(count);
+    return out;
+}
+
+class MadeUpPlugin final : public AudioPlugin {
+public:
+    explicit MadeUpPlugin(int controls) : m_controls(madeUpControls(controls)) {}
+    PluginDescriptor descriptor() const override
+    {
+        return {QString::fromLatin1(kFxId), QString::fromLatin1(kFxName), QString::fromLatin1(kFxVendor),
+                QStringLiteral("VST3"), {}};
+    }
+    bool prepare(double, int) override { return true; }
+    void processMono(float*, int) noexcept override {}
+    void reset() noexcept override {}
+    QVector<PluginParameter> parameters() const override
+    {
+        QVector<PluginParameter> out;
+        for (const PluginControl& c : m_controls) { out.append(c.parameter); }
+        return out;
+    }
+    float parameterValue(quint32 id) const override { return m_controls.at(int(id) - 1).value; }
+    void setParameterValue(quint32 id, float value) override { m_controls[int(id) - 1].value = value; }
+    QString parameterText(quint32 id, float) const override { return m_controls.at(int(id) - 1).text; }
+    bool hasEditor() const override { return true; }
+    int latencyFrames() const override { return 480; }
+
+private:
+    QVector<PluginControl> m_controls;
+};
+
+// A Core another window controls, and what it said about its plugins.
+struct FxCore {
+    Test::FakeStationLink link;
+    RadioModel model{RadioModel::Role::Remote};
+
+    FxCore()
+    {
+        model.setHpsdrModelForTest(HPSDRModel::ANVELINAPRO3);
+        link.pluginsOffered = true;
+        model.attachStation(&link);
+        model.setConnectionStateForTest(ConnectionState::Connected);
+        model.addSliceWithStationId(0);
+        say("catalog", {{"available", true}, {"scanning", false}, {"plugins", QJsonArray{}}, {"failures", QJsonArray{}}});
+    }
+    ~FxCore() { model.detachStation(); }
+    void say(const char* what, const QJsonObject& document)
+    {
+        model.rxPluginsFacade()->applyStationValue(
+            what, QString::fromUtf8(QJsonDocument(document).toJson(QJsonDocument::Compact)));
+        model.rxPluginsFacade()->noteAvailabilityChanged();
+    }
+    // One plugin on slice A. `count` is how many controls it has.
+    void slice(const QString& status, int count, const QString& name, const QString& vendor)
+    {
+        QJsonArray controls;
+        for (const PluginControl& c : madeUpControls(std::min(count, kMaxPluginControls))) {
+            controls.append(QJsonObject{{"id", qint64(c.parameter.id)}, {"name", c.parameter.name}, {"unit", c.parameter.unit},
+                                        {"value", c.value}, {"default", c.parameter.defaultValue},
+                                        {"steps", c.parameter.stepCount}, {"text", c.text}});
+        }
+        say("slices", {{"slices", QJsonArray{QJsonObject{{"slice", 0}, {"id", QString::fromLatin1(kFxId)}, {"name", name},
+                                                         {"vendor", vendor}, {"on", true}, {"status", status},
+                                                         {"delayMs", 10.0}, {"controlCount", count}, {"controls", controls}}}}});
+    }
+};
+
+// The window's own flag with FX in view. `pose` says how it stands; with a
+// Core the flag is that of a remote window on it.
+void fxScene(SceneContext& ctx, const std::function<void(SceneContext&, VfoWidget*, QPushButton*)>& pose, FxCore* core = nullptr)
+{
+    runWindowScene(ctx, defaultPoses(), 0, {}, [&](SceneContext& c) {
+        VfoWidget* const flag = flagA(c);
+        QPushButton* const fx = flag != nullptr ? flag->fxButtonForTest() : nullptr;
+        if (fx == nullptr) {
+            c.failure = QStringLiteral("no FX button on slice A's flag");
+            return;
+        }
+        SliceModel* const slice = flag->sliceForTest();
+        const auto putBack = qScopeGuard([&] {
+            if (core != nullptr) { flag->setRadioModel(c.model); }
+            slice->setRxPluginId({});
+            slice->setRxPluginOn(false);
+            slice->setRxPluginStatus(FxStatus::None, {}, {}, {});
+        });
+        if (core != nullptr) {
+            const SliceModel* const said = core->model.sliceById(0);
+            slice->setRxPluginId(said->rxPluginId());
+            slice->setRxPluginOn(said->rxPluginOn());
+            slice->setRxPluginStatus(said->rxPluginStatus(), said->rxPluginStatusText(), said->rxPluginName(), said->rxPluginVendor());
+            flag->setRadioModel(&core->model);
+            // As the main window says while this window may transmit.
+            flag->setTransmitPermitted(true);
+            flag->setRxBypassPermitted(true, QString());
+        }
+        if (!openFlagTabFor(c, flag, fx)) {
+            if (c.failure.isEmpty()) { c.failure = QStringLiteral("FX is not shown on the DSP tab"); }
+            return;
+        }
+        pose(c, flag, fx);
+    });
+}
+
+void poseFx(VfoWidget* flag, FxStatus status, const QString& text = {}, const QString& name = QString::fromLatin1(kFxName),
+            const QString& vendor = QString::fromLatin1(kFxVendor))
+{
+    SliceModel* const slice = flag->sliceForTest();
+    if (status != FxStatus::None) { slice->setRxPluginId(QString::fromLatin1(kFxId)); }
+    slice->setRxPluginOn(status != FxStatus::None && status != FxStatus::Off);
+    slice->setRxPluginStatus(status, text, status == FxStatus::None ? QString() : name, status == FxStatus::None ? QString() : vendor);
+    pump(kFinalSettleMs);
+}
+
+void shootFxTip(SceneContext& c, QPushButton* fx, const QString& name)
+{
+    const QPoint local = middleOf(fx);
+    const QPoint global = globalAt(fx, local);
+    shootToolTip(c, name, global, [fx, local, global] {
+        QHelpEvent help(QEvent::ToolTip, local, global);
+        QCoreApplication::sendEvent(fx, &help);
+    });
+}
+
+void shootFxWindow(SceneContext& c, QPushButton* fx, const QString& name)
+{
+    shootPopup(c, name, [fx] { emit fx->customContextMenuRequested(middleOf(fx)); },
+               {.anchor = globalAt(fx, middleOf(fx))});
+}
+
+class MadeUpPluginList final : public PluginListSource {
+public:
+    MadeUpPluginList(int count, bool here, QVector<Failure> failures = {}, bool looking = false)
+        : m_failures(std::move(failures)), m_looking(looking)
+    {
+        setScannedForChooser(true);
+        const char* const words[][2] = {{kFxName, kFxVendor}, {"Clean Signal", "Example Audio"}, {kFxLongName, kFxLongVendor},
+                                        {"Even Keel", ""}, {"Notch Garden", "Sample Sound"}};
+        for (int i = 0; i < count; ++i) {
+            const auto& [name, vendor] = words[i % 5];
+            PluginDescriptor d;
+            d.identifier = QStringLiteral("vst3:%1").arg(i);
+            d.name = QString::fromLatin1(name) + (i < 5 ? QString() : QStringLiteral(" %1").arg(i / 5 + 1));
+            d.vendor = QString::fromLatin1(vendor);
+            if (here) { d.path = QStringLiteral("C:/Program Files/Common Files/VST3/%1.vst3").arg(d.name); }
+            m_plugins.append(d);
+        }
+        std::sort(m_plugins.begin(), m_plugins.end(), [](const auto& a, const auto& b) { return a.name < b.name; });
+    }
+    bool isScanning() const override { return m_looking; }
+    void startScan(bool) override {}
+    QVector<PluginDescriptor> plugins() const override { return m_plugins; }
+    QVector<Failure> failures() const override { return m_failures; }
+
+private:
+    QVector<PluginDescriptor> m_plugins;
+    QVector<Failure> m_failures;
+    bool m_looking;
+};
+
+#if defined(HAVE_PLUGIN_HOST) && defined(NEREUS_PLUGIN_SCAN_HELPER)
+// Looks for plugins with the real helper, in the test's folder only.
+void useTestPluginFolder(const QString& folder)
+{
+    PluginCatalog& catalog = PluginCatalog::instance();
+    catalog.setHelperPathForTest(QStringLiteral(NEREUS_PLUGIN_SCAN_HELPER));
+    catalog.setIncludeStandardFolders(false);
+    catalog.setExtraFolder(folder);
+    catalog.forgetForTest();
+}
+
+// This computer's own plugin, running: a real receiver holds it, and what it
+// says of itself is made up.
+bool runMadeUpPlugin(SceneContext& c, SliceModel* slice, int controls)
+{
+    WdspEngine* const engine = c.model->wdspEngine();
+    if (!engine->isInitialized()) {
+        engine->setSynchronousInitForTest(true);
+        engine->initialize(QDir::tempPath() + QLatin1Char('/'));
+    }
+    RxChannel* const channel = engine->rxChannel(slice->sliceIndex()) != nullptr ? engine->rxChannel(slice->sliceIndex())
+                                                                                  : engine->createRxChannel(slice->sliceIndex());
+    useTestPluginFolder(QStringLiteral(NEREUS_TEST_VST3_DIR));
+    PluginCatalog& catalog = PluginCatalog::instance();
+    catalog.scanBlocking(true);
+    const QVector<PluginDescriptor> found = catalog.plugins();
+    if (channel == nullptr || found.isEmpty()) {
+        c.failure = QStringLiteral("no receiver or no plugin to run in it");
+        return false;
+    }
+    c.model->rxPlugins()->choose(slice, found.first());
+    QElapsedTimer t;
+    t.start();
+    while (c.model->rxPlugins()->plugin(slice) == nullptr && t.elapsed() < 15000) { pump(20); }
+    if (c.model->rxPlugins()->plugin(slice) == nullptr) {
+        c.failure = QStringLiteral("the plugin did not start");
+        return false;
+    }
+    channel->pluginSlot().publish(std::make_unique<MadeUpPlugin>(controls));
+    return true;
+}
+
+void stopMadeUpPlugin(SceneContext& c, SliceModel* slice)
+{
+    c.model->rxPlugins()->clear(slice);
+    c.model->wdspEngine()->destroyRxChannel(slice->sliceIndex());
+    useTestPluginFolder(QString());
+}
+#endif
+
+// The filter buttons of the mode before, gone as the program's own event loop
+// has them go. pump() leaves them.
+void dropOldButtons()
+{
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    pump(kFinalSettleMs);
+}
+
+void appendFxScenes(QVector<Scene>& scenes)
+{
+    const auto add = [&scenes](const QString& name, const std::function<void(SceneContext&, const QString&)>& run) {
+        scenes.append({name, QStringLiteral("1"), false, [name, run](SceneContext& ctx) { run(ctx, name); }, true});
+    };
+    // The button on the flag, each with its tooltip.
+    const struct { const char* name; FxStatus status; const char* text; } buttons[] = {
+        {"fx-button--none", FxStatus::None, ""},
+        {"fx-button--off", FxStatus::Off, ""},
+        {"fx-button--on", FxStatus::On, ""},
+        {"fx-button--loading", FxStatus::Loading, ""},
+        {"fx-button--bypassed", FxStatus::Bypassed, "Bypassed: the plugin was too slow. Turn FX off and on to try again."},
+        {"fx-button--not-installed", FxStatus::NotInstalled, "This plugin is not installed on this computer."}};
+    for (const auto& b : buttons) {
+        add(QString::fromLatin1(b.name), [b](SceneContext& ctx, const QString& name) {
+            fxScene(ctx, [&](SceneContext& c, VfoWidget* flag, QPushButton* fx) {
+                poseFx(flag, b.status, QString::fromLatin1(b.text));
+                shootFxTip(c, fx, name);
+            });
+        });
+    }
+    // In a remote window: on, a Core that cannot, and no Core.
+    for (const char* const state : {"on", "older-core", "no-core"}) {
+        add(QStringLiteral("fx-button-remote--%1").arg(QLatin1String(state)), [state = QString::fromLatin1(state)](SceneContext& ctx, const QString& name) {
+            FxCore core;
+            if (state == u"on") { core.slice(QStringLiteral("on"), 4, QString::fromLatin1(kFxName), QString::fromLatin1(kFxVendor)); }
+            core.link.pluginsOffered = state != u"older-core";
+            core.link.ready = state != u"no-core";
+            fxScene(ctx, [&](SceneContext& c, VfoWidget*, QPushButton* fx) { shootFxTip(c, fx, name); }, &core);
+        });
+    }
+    // Its window: nothing chosen, and a plugin that did not start.
+    const struct { const char* name; FxStatus status; const char* text; bool longNames; } windows[] = {
+        {"fx-window--empty", FxStatus::None, "", false},
+        {"fx-window--not-installed", FxStatus::NotInstalled, "This plugin is not installed on this computer.", false},
+        {"fx-window--did-not-load", FxStatus::Unavailable, "This plugin does not run on receive audio.", false},
+        {"fx-window--did-not-load-long", FxStatus::Skipped,
+         "Skipped: NereusSDR stopped while this plugin was starting. Choose it again to try it once more.", true}};
+    for (const auto& w : windows) {
+        add(QString::fromLatin1(w.name), [w](SceneContext& ctx, const QString& name) {
+            fxScene(ctx, [&](SceneContext& c, VfoWidget* flag, QPushButton* fx) {
+                poseFx(flag, w.status, QString::fromLatin1(w.text), QString::fromLatin1(w.longNames ? kFxLongName : kFxName),
+                       QString::fromLatin1(w.longNames ? kFxLongVendor : kFxVendor));
+                shootFxWindow(c, fx, name);
+            });
+        });
+    }
+    // And with one running: a few controls, more than are shown, long names.
+    const struct { const char* name; int controls; bool longNames; } running[] = {
+        {"one", 4, false}, {"many-controls", 31, false}, {"long-names", 4, true}};
+    for (const auto& r : running) {
+#if defined(HAVE_PLUGIN_HOST) && defined(NEREUS_PLUGIN_SCAN_HELPER)
+        add(QStringLiteral("fx-window--%1").arg(QLatin1String(r.name)), [r](SceneContext& ctx, const QString& name) {
+            fxScene(ctx, [&](SceneContext& c, VfoWidget* flag, QPushButton* fx) {
+                SliceModel* const slice = flag->sliceForTest();
+                if (runMadeUpPlugin(c, slice, r.controls)) {
+                    slice->setRxPluginStatus(FxStatus::On, {}, QString::fromLatin1(r.longNames ? kFxLongName : kFxName),
+                                             QString::fromLatin1(r.longNames ? kFxLongVendor : kFxVendor));
+                    shootFxWindow(c, fx, name);
+                }
+                stopMadeUpPlugin(c, slice);
+            });
+        });
+#endif
+        add(QStringLiteral("fx-window-remote--%1").arg(QLatin1String(r.name)), [r](SceneContext& ctx, const QString& name) {
+            FxCore core;
+            core.slice(QStringLiteral("on"), r.controls, QString::fromLatin1(r.longNames ? kFxLongName : kFxName),
+                       QString::fromLatin1(r.longNames ? kFxLongVendor : kFxVendor));
+            fxScene(ctx, [&](SceneContext& c, VfoWidget*, QPushButton* fx) { shootFxWindow(c, fx, name); }, &core);
+        });
+    }
+    for (const char* const state : {"bypassed", "notInstalled", "loading"}) {
+        add(QStringLiteral("fx-window-remote--%1").arg(QString::fromLatin1(state).toLower()),
+            [state = QString::fromLatin1(state)](SceneContext& ctx, const QString& name) {
+            FxCore core;
+            core.slice(state, state == u"bypassed" ? 4 : 0, QString::fromLatin1(kFxName), QString::fromLatin1(kFxVendor));
+            fxScene(ctx, [&](SceneContext& c, VfoWidget*, QPushButton* fx) { shootFxWindow(c, fx, name); }, &core);
+        });
+    }
+    // Choosing one. A Core's plugins have no place on this computer.
+    using List = std::function<std::unique_ptr<MadeUpPluginList>()>;
+    const QVector<PluginListSource::Failure> two = {{QStringLiteral("C:/Plugins/Torn Sail.vst3"), QStringLiteral("This plugin stopped while it was being read.")},
+                                                    {QStringLiteral("C:/Plugins/Old Rope.vst3"), QStringLiteral("not a plugin")}};
+    const std::pair<const char*, List> choosers[] = {
+        {"none", [] { return std::make_unique<MadeUpPluginList>(0, true); }},
+        {"looking", [] { return std::make_unique<MadeUpPluginList>(0, true, QVector<PluginListSource::Failure>{}, true); }},
+        {"few", [] { return std::make_unique<MadeUpPluginList>(3, true); }},
+        {"many", [two] { return std::make_unique<MadeUpPluginList>(60, true, two); }},
+        {"remote-older-app", [] { auto out = std::make_unique<MadeUpPluginList>(4, false); out->setOlderAppConnected(true); return out; }}};
+    for (const auto& [state, make] : choosers) {
+        const QString named = QStringLiteral("fx-chooser--%1").arg(QLatin1String(state));
+        scenes.append({named, QStringLiteral("2v"), true, [make, name = named](SceneContext& ctx) {
+            prepareForDialog(ctx);
+            const auto list = make();
+            PluginChooserDialog dialog(QStringLiteral("Slice A"), list.get(), ctx.window);
+            dialog.show();
+            pump(kDialogSettleMs);
+            if (dialog.listForTest()->count() > 0) {
+                // The longest name, or the first.
+                const int row = std::min(1, dialog.listForTest()->count() - 1);
+                dialog.listForTest()->setCurrentRow(row);
+                pump(kFinalSettleMs);
+            }
+            captureDialog(ctx, &dialog, name);
+        }, true});
+    }
+    add(QStringLiteral("fx-loading-overlay"), [](SceneContext& ctx, const QString& name) {
+        fxScene(ctx, [&](SceneContext& c, VfoWidget* flag, QPushButton*) {
+            poseFx(flag, FxStatus::Loading);
+            auto* const cover = c.window->findChild<PluginLoadingOverlay*>();
+            if (cover == nullptr) {
+                c.failure = QStringLiteral("the window has no loading cover");
+                return;
+            }
+            cover->showLoading();
+            captureWindow(c, name);
+            cover->hideLoading();
+        });
+    });
+    // Setup > DSP > NR/ANF > Plugins.
+    const auto addSetup = [&scenes](const QString& name, const std::function<void(SceneContext&, const QString&)>& run) {
+        scenes.append({name, QStringLiteral("2v"), true, [name, run](SceneContext& ctx) { run(ctx, name); }, true});
+    };
+#if defined(HAVE_PLUGIN_HOST) && defined(NEREUS_PLUGIN_SCAN_HELPER)
+    for (const char* const state : {"no-folder", "folder", "missing-folder"}) {
+        addSetup(QStringLiteral("dialog-setup-nr-anf--plugins--%1").arg(QLatin1String(state)),
+                 [state = QString::fromLatin1(state)](SceneContext& ctx, const QString& name) {
+            const auto radio = releaseRadio(HPSDRModel::ANVELINAPRO3);
+            PluginCatalog& catalog = PluginCatalog::instance();
+            const auto putBack = qScopeGuard([&catalog] {
+                AppSettings::instance().remove(QString::fromLatin1(PluginCatalog::kCacheKey));
+                useTestPluginFolder({});
+                catalog.forgetForTest();
+            });
+            if (state == u"folder") {
+                // As a scan leaves it in the settings: made-up plugins.
+                QJsonArray modules;
+                for (const PluginDescriptor& d : MadeUpPluginList(5, true).plugins()) {
+                    modules.append(QJsonObject{{"module", d.path}, {"stamp", 1},
+                                               {"plugins", QJsonArray{QJsonObject{{"identifier", d.identifier}, {"name", d.name}, {"vendor", d.vendor}}}}});
+                }
+                AppSettings::instance().setValue(QString::fromLatin1(PluginCatalog::kCacheKey),
+                                                 QString::fromUtf8(QJsonDocument(modules).toJson(QJsonDocument::Compact)));
+                useTestPluginFolder(QStringLiteral("D:/Audio/Receive plugins"));
+            } else {
+                AppSettings::instance().remove(QString::fromLatin1(PluginCatalog::kCacheKey));
+                useTestPluginFolder(state == u"no-folder" ? QString() : QStringLiteral("D:/Audio/A folder that is not there any more"));
+                catalog.scanBlocking(true);
+            }
+            const auto dialog = releaseSetup(ctx, radio.get(), QStringLiteral("NR/ANF"), {QStringLiteral("Plugins")});
+            if (dialog) { captureDialog(ctx, dialog.get(), name); }
+        });
+    }
+#endif
+    for (const char* const state : {"list", "empty", "older-core"}) {
+        addSetup(QStringLiteral("dialog-remote-setup-nr-anf--plugins--%1").arg(QLatin1String(state)),
+                 [state = QString::fromLatin1(state)](SceneContext& ctx, const QString& name) {
+            FxCore core;
+            core.link.pluginsOffered = state != u"older-core";
+            if (state == u"list") {
+                QJsonArray plugins;
+                for (const PluginDescriptor& d : MadeUpPluginList(5, false).plugins()) {
+                    plugins.append(QJsonObject{{"id", d.identifier}, {"name", d.name}, {"vendor", d.vendor}});
+                }
+                core.say("catalog", {{"available", true}, {"scanning", false}, {"plugins", plugins}, {"failures", QJsonArray{"Torn Sail.vst3"}}});
+            }
+            const auto dialog = releaseSetup(ctx, &core.model, QStringLiteral("NR/ANF"), {QStringLiteral("Plugins")});
+            if (dialog) { captureDialog(ctx, dialog.get(), name); }
+        });
+    }
+    // RADE on the flag, with FX and the note that NR is off.
+    add(QStringLiteral("fx-rade"), [](SceneContext& ctx, const QString& name) {
+        fxScene(ctx, [&](SceneContext& c, VfoWidget* flag, QPushButton*) {
+            SliceModel* const slice = flag->sliceForTest();
+            const DSPMode before = slice->dspMode();
+            slice->setDspMode(DSPMode::RADE_U);
+            poseFx(flag, FxStatus::On);
+            dropOldButtons();
+            captureWindow(c, name);
+            slice->setDspMode(before);
+        });
+    });
+    // RADE2's filter, on the flag's Mode tab and in the RX panel.
+    add(QStringLiteral("rade2-filter"), [](SceneContext& ctx, const QString& name) {
+        QVector<PanPose> poses = defaultPoses();
+        poses[0].mode = DSPMode::RADE2_U;
+        std::tie(poses[0].filterLo, poses[0].filterHi) = radeSlicePassband(DSPMode::RADE2_U);
+        runWindowScene(ctx, poses, 0, {}, [&](SceneContext& c) {
+            if (VfoWidget* const flag = flagA(c)) { flag->showTab(VfoWidget::Tab::Mode); }
+            dropOldButtons();
+        });
+        if (ctx.failure.isEmpty()) { captureWindow(ctx, name); }
+    });
+    // The PA readings over the CPU's: receive, on the air, a radio without them.
+    const struct { const char* state; double volts; double amps; } readings[] = {
+        {"receive", 50.1, 0.38}, {"on-the-air", 47.6, 12.94}, {"no-sensors", 0.0, 0.0}};
+    for (const auto& r : readings) {
+        add(QStringLiteral("pa-readings--%1").arg(QLatin1String(r.state)), [r](SceneContext& ctx, const QString& name) {
+            ctx.extraCrops = [](SceneContext& c, QVector<CropRect>& crops, double dpr) {
+                addCrop(crops, QStringLiteral("pa-tile"), c.window, c.window->findChild<SystemTile*>(), dpr);
+            };
+            runWindowScene(ctx, defaultPoses(), 0, {}, [&](SceneContext& c) {
+                auto* const tile = c.window->findChild<SystemTile*>();
+                if (tile == nullptr) {
+                    c.failure = QStringLiteral("no PA and CPU tile");
+                    return;
+                }
+                if (r.volts > 0) {
+                    tile->setPaVolts(r.volts);
+                    tile->setPaCurrent(r.amps);
+                }
+                pump(kFinalSettleMs);
+            });
+            if (ctx.failure.isEmpty()) { captureWindow(ctx, name); }
+            if (auto* const tile = ctx.window->findChild<SystemTile*>()) {
+                tile->clearPaVolts();
+                tile->clearPaCurrent();
+            }
+        });
+    }
+}
+
 } // namespace
 
 void appendReleaseScenes(QVector<Scene>& scenes, bool setupPages)
@@ -16480,6 +17056,7 @@ void appendReleaseScenes(QVector<Scene>& scenes, bool setupPages)
     appendReleaseTransmitScenes(added);
     appendReleaseAccessoryScenes(added);
     appendReleaseWindowScenes(added);
+    appendFxScenes(added);
     for (const Scene& scene : std::as_const(added)) {
         if (scene.name.startsWith(QLatin1String("dialog-setup-")) == setupPages) { scenes.append(scene); }
     }

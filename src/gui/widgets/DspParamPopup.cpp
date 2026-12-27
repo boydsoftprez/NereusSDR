@@ -22,6 +22,9 @@
 //   2026-12-21 - Receive plugins phase 2: addSlider and addCheckbox return their widgets.
 //                 Brian Sutton (W4KZO), AI-assisted via Anthropic
 //                 Claude Code.
+//   2026-12-27 - A slider's name that does not fit ends in dots, whole in the
+//                 tooltip. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 // =================================================================
 
 #include "DspParamPopup.h"
@@ -143,6 +146,13 @@ DspParamPopup::SliderRow DspParamPopup::addSlider(const QString& label, int min,
     row->addWidget(val);
 
     m_layout->addLayout(row);
+    // A plugin's own name for a control can be longer than its place.
+    lbl->ensurePolished();
+    const QString shown = lbl->fontMetrics().elidedText(label, Qt::ElideRight, lbl->width());
+    if (shown != label) {
+        lbl->setText(shown);
+        if (tooltip.isEmpty()) { lbl->setToolTip(label); }
+    }
 
     connect(slider, &QSlider::valueChanged, this, [val, format, onChange](int v) {
         if (format) val->setText(format(v));
