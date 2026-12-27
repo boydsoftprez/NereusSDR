@@ -1190,7 +1190,11 @@ final class BandSlicesModel: ObservableObject {
         // (StationClient.cpp:1040-1068). A choice that will key takes the
         // badge off a slice on another pan too.
         let lit = evenIfShown ? litTransmitSlices : entries.filter(\.slice.txSlice).map(\.id)
-        let shows = lit.filter { $0 != sliceId }
+        // An earlier choice the Core never answered left its slices marked not
+        // confirmed: this newer choice's answer settles those too.
+        let unsettled = store.objects(ofClass: Self.sliceClass)
+            .filter { store.isUnconfirmed($0.key, property: "txSlice") }.compactMap(Self.sliceId)
+        let shows = Set(lit + unsettled).subtracting([sliceId]).sorted()
             .map { CommandHoldQueue.Shown("slice:\($0)", "txSlice", .bool(false)) }
             + [CommandHoldQueue.Shown("slice:\(sliceId)", "txSlice", .bool(true))]
         commandHolds.send(Self.setTxSliceVerb, shows: shows, invokeWithLate: { late in
@@ -1215,6 +1219,7 @@ final class BandSlicesModel: ObservableObject {
             case .success(let result):
                 if result.accepted {
                     self.transmitSliceChosen(sliceId)
+                    self.transmitSliceAccepted?(sliceId)
                     self.refusal = nil
                     answer.tell(.accepted)
                 } else {
@@ -1234,6 +1239,11 @@ final class BandSlicesModel: ObservableObject {
         })
     }
 
+    /// Told the slice of each `tx.setTxSlice` the Core accepted, before the
+    /// caller hears its answer: every open pan drops its "taken here" mark
+    /// (``PanStackModel/transmitSliceAccepted``).
+    var transmitSliceAccepted: ((Int) -> Void)?
+
     /// The Core took the slice as this phone's transmit slice: its first
     /// key no longer waits for that.
     func transmitSliceChosen(_ sliceId: Int) {
@@ -1244,8 +1254,8 @@ final class BandSlicesModel: ObservableObject {
     /// Whether a key now goes out on this slice: its badge is lit and no
     /// other slice's is, no choice of transmit slice waits for its answer or
     /// went without one, this phone did not take it without naming it
-    /// since, and a radio still on the air is on it. Read from the mirror
-    /// itself, which the flags follow a turn later.
+    /// since, and the Core's `txSliceId`, where it sends one, names it.
+    /// Read from the mirror itself, which the flags follow a turn later.
     func transmitSliceIsSettled(_ sliceId: Int) -> Bool {
         guard store.isSnapshotComplete, !store.isStale, litTransmitSlices == [sliceId],
               !commandHolds.isSending(Self.setTxSliceVerb), !takenHere.contains(sliceId),
@@ -1256,11 +1266,11 @@ final class BandSlicesModel: ObservableObject {
         }
         // The Core accepts a new transmit slice while the radio is still
         // leaving transmit, and moves to it once the radio is off the air.
-        if let state = store.object("txState"), state["keyed"]?.flag == true,
-           let onAir = state["txSliceId"]?.number, onAir >= 0 {
-            return Int(onAir) == sliceId
+        // It may also drop that move: only its own word says where transmit is.
+        guard let bound = store.object("txState")?["txSliceId"]?.number else {
+            return true
         }
-        return true
+        return Int(bound) == sliceId
     }
 
     /// Every slice on the Core whose TX badge is lit, on any pan.

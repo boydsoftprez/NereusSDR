@@ -104,6 +104,10 @@ final class PanStackModel: ObservableObject {
         didSet { bands.values.forEach { $0.subscriber.paintFps = paintFps } }
     }
 
+    /// Each slice the Core accepted as this phone's transmit slice, from
+    /// whichever pan it was chosen, once no open pan marks it as taken.
+    let transmitSliceAccepted = PassthroughSubject<Int, Never>()
+
     /// The pans the radio allows.
     var limit: Int { PanLimits.panCount(capabilities: mirror.capabilities) }
 
@@ -158,6 +162,7 @@ final class PanStackModel: ObservableObject {
         bands[.first] = first
         shared.activePanId = PanIdentity.first.storeKey
         watchRefusal(first)
+        watchTransmitChoices(first.slices)
         // The other pans follow Pan 1's long-session policy and its asks.
         first.subscriber.sessionChanged = { [weak self] session in
             self?.others.forEach { $0.subscriber.session = session }
@@ -199,6 +204,18 @@ final class PanStackModel: ObservableObject {
     private struct SpareInput: Equatable {
         let id: Int
         let panKey: String?
+    }
+
+    /// Take control marks a slice on the pan it was taken on; a choice made
+    /// on any pan answers for all of them.
+    private func watchTransmitChoices(_ slices: BandSlicesModel) {
+        slices.transmitSliceAccepted = { [weak self] sliceId in
+            guard let self else { return }
+            for pan in self.open {
+                self.band(for: pan).slices.transmitSliceChosen(sliceId)
+            }
+            self.transmitSliceAccepted.send(sliceId)
+        }
     }
 
     /// Every open pan's band but Pan 1's.
@@ -520,6 +537,7 @@ final class PanStackModel: ObservableObject {
         }
         let slices = BandSlicesModel(store: mirror, commands: commands, catalog: catalogFeed.catalog)
         slices.thisDeviceId = first.slices.thisDeviceId
+        watchTransmitChoices(slices)
         let subscriber = BandSubscriber(band: band, slices: slices, mirror: mirror, settings: settings,
                                         operations: operations, deadline: deadline, pan: pan, shared: shared)
         subscriber.session = first.subscriber.session

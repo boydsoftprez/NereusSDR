@@ -33,6 +33,15 @@ public final class CommandSendPermit: @unchecked Sendable {
         self.handoffReceipt = handoffReceipt
     }
     public func revoke() { lock.withLock { revoked = true } }
+    /// Revokes, unless a handoff under this permit has already been
+    /// accepted: false then, and the command's other copies still go.
+    func revokeUnlessSent() -> Bool {
+        lock.withLock {
+            guard handoffReceipt?.wasSent != true else { return false }
+            revoked = true
+            return true
+        }
+    }
     public var isRevoked: Bool {
         lock.withLock { revoked || parents.contains { $0.isRevoked } }
     }
