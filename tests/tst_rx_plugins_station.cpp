@@ -406,6 +406,48 @@ private slots:
         mox->setMox(false);
     }
 
+    // A plugin chosen on the air loads after the release, also of a key a
+    // band edge ended, and a press held since then does not key after it.
+    void aBandEdgeDropEndsBeforeThePluginLoads()
+    {
+        auto harness = ConnectableRadioModel::create();
+        QVERIFY(harness);
+        RadioModel& core = harness->model();
+        QTRY_VERIFY_WITH_TIMEOUT(core.isConnected(), 10000);
+        SliceModel* slice = core.sliceById(0);
+        QVERIFY(slice != nullptr);
+        slice->setDspMode(DSPMode::USB);
+        slice->setFrequency(14'200'000.0);
+        MoxController* mox = core.moxController();
+        core.rxPlugins()->clear(slice);   // a plugin an earlier test left
+        QTRY_VERIFY(!core.rxPlugins()->holdsTransmit());
+        core.setTune(true);
+        QVERIFY2(mox->isMox(), qPrintable(mox->lastRefusal().text));
+        QTRY_VERIFY(core.isTransmitting());
+        PluginDescriptor d;
+        d.identifier = m_adelayId;
+        core.rxPlugins()->choose(slice, d);
+        QVERIFY(!core.rxPlugins()->holdsTransmit());
+        bool settled = false;
+        connect(core.rxPlugins(), &RxPluginController::pluginLoadStarted, &core,
+                [&]() { settled = !core.isTransmitting() && !core.transmitHeldForUnkey(); });
+        slice->setFrequency(14'400'000.0);
+        QVERIFY(!mox->isMox());
+        QVERIFY(core.transmitHeldForUnkey());
+        QVERIFY(!core.rxPlugins()->holdsTransmit());
+        // Held from the release on, off the band.
+        QTRY_VERIFY(core.rxPlugins()->holdsTransmit());
+        mox->onMicPttFromRadio(true);
+        QCOMPARE(mox->lastRefusal().text, TxRefusals::pluginStarting().text);
+        QTRY_VERIFY(core.rxPlugins()->plugin(slice) != nullptr);
+        QVERIFY(settled);
+        slice->setFrequency(14'200'000.0);
+        QTRY_VERIFY(!core.rxPlugins()->holdsTransmit());
+        mox->onMicPttFromRadio(true);
+        QVERIFY(!mox->isMox());
+        mox->onMicPttFromRadio(false);
+    }
+
     // The window refuses a press at once, and always sends a stop.
     void theWindowHoldsPressesButNeverAStop()
     {
