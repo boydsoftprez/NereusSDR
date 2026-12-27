@@ -74,8 +74,10 @@ struct DsrStripPlace: Equatable {
 
     /// The gap kept above the band's own controls at the waterfall's foot.
     static let controlsGap: CGFloat = 6
-    /// The strip never gets shorter than this to keep clear of them.
-    static let shortest: CGFloat = 120
+    /// The strip never gets shorter than this to keep clear of them: LIVE,
+    /// SAVE and the clock fit, and zoom's plus shows above the knob on the
+    /// smallest iPhone and on an iPad mini held upright.
+    static let shortest: CGFloat = 96
 
     /// `avoid`: the band's own controls (zoom, the dial, PTT); the strip
     /// and the map end above any that sit under them.
