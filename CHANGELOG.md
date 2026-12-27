@@ -53,6 +53,7 @@ the time of writing nobody had tried them on the equipment they are meant for:
   tried on a radio.
 - **The transmit antenna, band change and band edge fixes** at the end of
   Transmit have not been tried on a radio. Use a dummy load the first time.
+- **The receive antenna after closing a slice** has not been tried on a radio.
 - **The HF-Auto buttons** have not been tried on a real tuner. Watch the
   tuner's own front panel.
 - **WaveNode over USB** has not been tried on a real meter, and its watts have
@@ -218,6 +219,9 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - **Fixed:** with Extended View on, when **B** switched to a narrower band the
   old display width could briefly bypass the Alex filter. Thanks to Sigi
   (DH1KLM).
+- **Fixed:** closing a slice could leave the radio on that slice's receive
+  antenna. The radio now goes back to the antenna shown on the first slice that
+  is left. In a remote window this needs the Core updated.
 
 ### Transmit
 
