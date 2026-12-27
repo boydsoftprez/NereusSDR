@@ -216,5 +216,9 @@ import Testing
         #expect(change.fields.map(\.value) == [.flag(true), .whole(10), .text("mp3"), .text(""), .flag(false)])
         #expect(change.setsOnAirSwitches)
         #expect(!RecordingsSettingsChange(sidesApart: true).setsOnAirSwitches)
+        let levels = RecordingsSettingsChange(receiveLevelDb: -6, myVoiceLevelDb: 4)
+        #expect(levels.fields.map(\.name) == ["receiveLevelDb", "myVoiceLevelDb"])
+        #expect(levels.fields.map(\.value) == [.whole(-6), .whole(4)])
+        #expect(levels.setsLevels && !change.setsLevels)
     }
 }

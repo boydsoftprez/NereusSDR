@@ -103,6 +103,7 @@ private slots:
     void disksAndSdCardNote();
     void recordingsButtonAsksForTheWindow();
     void onAirSwitchesWaitForVersionTwo();
+    void levelsSendOnceAndWaitForVersionFive();
     void notConnectedDimsEveryGroup();
     void olderCoreSaysWhy();
     void voiceButtonSwitchIsThisComputers();
@@ -323,6 +324,57 @@ void TestRecordingsSetupPage::onAirSwitchesWaitForVersionTwo()
         QVERIFY(box->isEnabled());
         QVERIFY(box->toolTip().isEmpty());
     }
+}
+
+// How loud each side goes into a recording: one change when a drag ends,
+// the Core's value shown without an echo, and greyed with the reason on an
+// older Core (which records at 0 dB) or, for your voice, while it is off.
+void TestRecordingsSetupPage::levelsSendOnceAndWaitForVersionFive()
+{
+    FakeRecordingsAccess access;
+    access.version = 4;
+    access.setDocument(defaultDocument());
+    RecordingsSetupPage page(&access);
+    QSlider* hear = page.hearLevelSlider();
+    QSlider* voice = page.myVoiceLevelSlider();
+    for (QSlider* slider : {hear, voice}) {
+        QVERIFY(!slider->isHidden());
+        QVERIFY(!slider->isEnabled());
+        QCOMPARE(slider->toolTip(), RecordingsAccess::needsNewerCoreReason());
+        QCOMPARE(slider->value(), 0);
+    }
+    QVERIFY(page.levelsNote()->text().contains(RecordingsAccess::needsNewerCoreReason()));
+
+    access.version = 5;
+    const QJsonObject doc = withSetting(withSetting(defaultDocument(), QStringLiteral("receiveLevelDb"), -6),
+                                        QStringLiteral("myVoiceLevelDb"), 4);
+    access.setDocument(doc);
+    QVERIFY(hear->isEnabled() && voice->isEnabled());
+    QCOMPARE(hear->minimum(), -20);
+    QCOMPARE(hear->maximum(), 10);
+    QCOMPARE(hear->value(), -6);
+    QCOMPARE(page.hearLevelReadout()->text(), QStringLiteral("-6 dB"));
+    QCOMPARE(voice->value(), 4);
+    QVERIFY(access.settingsSent.isEmpty());
+
+    // A drag: the number follows, the Core hears once, and a document that
+    // arrives meanwhile does not pull the slider away.
+    hear->setSliderDown(true);
+    hear->setSliderPosition(-9);
+    hear->setSliderPosition(-12);
+    QCOMPARE(page.hearLevelReadout()->text(), QStringLiteral("-12 dB"));
+    access.setDocument(doc);
+    QCOMPARE(hear->sliderPosition(), -12);
+    QVERIFY(access.settingsSent.isEmpty());
+    hear->setSliderDown(false);
+    voice->setValue(2);
+    QCOMPARE(access.settingsSent, (QList<QJsonObject>{QJsonObject{{QStringLiteral("receiveLevelDb"), -12}},
+                                                      QJsonObject{{QStringLiteral("myVoiceLevelDb"), 2}}}));
+
+    access.setDocument(withSetting(doc, QStringLiteral("keepMyVoice"), false));
+    QVERIFY(hear->isEnabled());
+    QVERIFY(!voice->isEnabled());
+    QVERIFY(!voice->toolTip().isEmpty());
 }
 
 void TestRecordingsSetupPage::notConnectedDimsEveryGroup()

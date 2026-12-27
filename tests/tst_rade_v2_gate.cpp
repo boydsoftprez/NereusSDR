@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Modification history (NereusSDR):
+//   2026-12-24 — the flag fits its filter buttons after a mode change. J.J. Boyd (KG4VCF); AI-assisted via Claude Code.
 //   2026-10-12 — J.J. Boyd (KG4VCF); AI-assisted via OpenAI Codex.
 // no-port-check: NereusSDR-original.
 // V2 is available by default. Only the Core startup override can disable it.
@@ -132,7 +133,7 @@ private slots:
             for (QWidget* widget : {static_cast<QWidget*>(&vfo), static_cast<QWidget*>(&rx)}) {
                 for (QPushButton* button : widget->findChildren<QPushButton*>()) {
                     QVERIFY(!button->property("filterLow").isValid());
-                    QVERIFY(!button->toolTip().contains(QStringLiteral("-2350 Hz to -650 Hz")));
+                    QVERIFY(!button->toolTip().contains(QStringLiteral("-2000 Hz to -1000 Hz")));
                 }
             }
         }
@@ -279,6 +280,34 @@ private slots:
                 QCOMPARE(combo->findData(QStringLiteral("RADE2-L")) >= 0, expectV2());
             }
             QVERIFY(foundModes);
+        }
+    }
+    void theFlagFitsItsFilterButtonsAfterAModeChange()
+    {
+        if (!expectV2()) { QSKIP("RADE V2 is off in this process"); }
+        QWidget pan;
+        pan.resize(900, 700);
+        VfoWidget vfo(&pan);
+        vfo.setMode(DSPMode::USB);
+        pan.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&pan));
+        vfo.show();
+        vfo.showTab(VfoWidget::Tab::Mode);
+        QTest::qWait(50);
+        const int usbHeight = vfo.height();
+        for (const DSPMode mode : {DSPMode::RADE2_U, DSPMode::USB, DSPMode::RADE_U, DSPMode::USB}) {
+            vfo.setMode(mode);
+            QTest::qWait(50);
+            QCOMPARE(vfo.height(), vfo.sizeHint().height());
+            int buttons = 0;
+            for (const QPushButton* button : vfo.findChildren<QPushButton*>()) {
+                if (!button->property("filterLow").isValid()) { continue; }
+                ++buttons;
+                QVERIFY(vfo.rect().contains(QRect(button->mapTo(&vfo, QPoint(0, 0)), button->size())));
+            }
+            QCOMPARE(buttons, mode == DSPMode::USB ? 10 : 1);
+            if (mode == DSPMode::USB) { QCOMPARE(vfo.height(), usbHeight); }
+            else { QVERIFY(vfo.height() < usbHeight); }
         }
     }
 };

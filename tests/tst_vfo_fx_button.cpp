@@ -1,0 +1,226 @@
+// =================================================================
+// tests/tst_vfo_fx_button.cpp  (NereusSDR)
+// =================================================================
+// no-port-check: NereusSDR-original test.
+//
+// Receive plugins plan, Tasks 8 and 9 (design 4.8 and 4.9):
+//   The FX button sits in the VFO flag's DSP grid and follows the slice:
+//   no plugin, off, on, bypassed (warning colour, the reason in its
+//   tooltip), not installed (warning colour), and disabled with the
+//   reason in a remote window. A left-click with a plugin chosen turns FX
+//   on and off. A right-click opens the quick controls with Choose.
+//   The chooser lists what the catalog found and filters by name.
+//   Setup's NR/ANF page has a Plugins tab.
+//   No string the operator sees says "VST" (A10 for these surfaces).
+//
+// Modification history (NereusSDR):
+//   2026-12-19 - Created for the receive plugins plan (Tasks 8, 9). Brian
+//                 Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
+//   2026-12-20 - FX while a plugin is loading. Brian Sutton (W4KZO),
+//                 AI-assisted via Anthropic Claude Code.
+// =================================================================
+#include <QtTest/QtTest>
+
+#include <QLineEdit>
+#include <QListWidget>
+#include <QPushButton>
+#include <QSignalSpy>
+#include <QTabWidget>
+
+#include "core/AppSettings.h"
+#include "gui/plugins/PluginChooserDialog.h"
+#include "gui/setup/DspSetupPages.h"
+#include "gui/widgets/DspParamPopup.h"
+#include "gui/widgets/VfoWidget.h"
+#include "models/RadioModel.h"
+#include "models/RxPluginController.h"
+#include "models/SliceModel.h"
+
+#ifdef HAVE_PLUGIN_HOST
+#include "core/plugins/PluginHost.h"
+#endif
+
+using namespace NereusSDR;
+
+namespace {
+
+bool saysVst(const QString& text)
+{
+    return text.contains(QStringLiteral("VST"), Qt::CaseInsensitive);
+}
+
+int popupsOf(const QWidget& widget)
+{
+    return int(widget.findChildren<DspParamPopup*>().size());
+}
+
+} // namespace
+
+class TestVfoFxButton : public QObject {
+    Q_OBJECT
+
+private slots:
+    void initTestCase()
+    {
+        AppSettings::instance().clear();
+    }
+
+    void followsTheSlice()
+    {
+        RadioModel model;
+        model.addSlice();
+        SliceModel* slice = model.activeSlice();
+        QVERIFY(slice);
+        VfoWidget vfo;
+        vfo.setRadioModel(&model);
+        vfo.setSlice(slice);
+        QPushButton* fx = vfo.fxButtonForTest();
+        QVERIFY(fx);
+        QCOMPARE(fx->text(), QStringLiteral("FX"));
+#ifdef HAVE_PLUGIN_HOST
+        QVERIFY(fx->isEnabled());
+#endif
+        QVERIFY(!fx->isChecked());
+        QVERIFY(fx->toolTip().contains(QStringLiteral("chooses")));
+        QVERIFY(!saysVst(fx->toolTip()));
+
+        using Status = SliceModel::RxPluginStatus;
+        slice->setRxPluginStatus(Status::On, {}, QStringLiteral("Clear"), QStringLiteral("Maker"));
+        QVERIFY(fx->isChecked());
+        QVERIFY(fx->toolTip().contains(QStringLiteral("Clear is on")));
+        QVERIFY(!fx->property("fxWarning").toBool());
+
+        slice->setRxPluginStatus(Status::Bypassed, QStringLiteral("Bypassed: too slow."),
+                                 QStringLiteral("Clear"), QStringLiteral("Maker"));
+        QVERIFY(fx->isChecked());
+        QVERIFY(fx->property("fxWarning").toBool());
+        QVERIFY(fx->toolTip().contains(QStringLiteral("Bypassed: too slow.")));
+
+        // Loading: FX says so on its face, not only in the tooltip.
+        slice->setRxPluginOn(true);
+        slice->setRxPluginStatus(Status::Loading, {}, QStringLiteral("Clear"),
+                                 QStringLiteral("Maker"));
+        QCOMPARE(fx->text(), QStringLiteral("FX\u2026"));
+        QVERIFY(fx->isChecked());
+        QVERIFY(!fx->property("fxWarning").toBool());
+        QVERIFY(fx->toolTip().contains(QStringLiteral("Loading Clear")));
+        QVERIFY(!saysVst(fx->toolTip()));
+        slice->setRxPluginOn(false);
+
+        slice->setRxPluginStatus(Status::NotInstalled, QStringLiteral("x"), QStringLiteral("Clear"),
+                                 QStringLiteral("Maker"));
+        QCOMPARE(fx->text(), QStringLiteral("FX"));
+        QVERIFY(!fx->isChecked());
+        QVERIFY(fx->property("fxWarning").toBool());
+        QVERIFY(fx->toolTip().contains(QStringLiteral("not installed")));
+        QVERIFY(!saysVst(fx->toolTip()));
+    }
+
+#ifdef HAVE_PLUGIN_HOST
+    void leftClickTurnsAChosenPluginOnAndOff()
+    {
+        RadioModel model;
+        model.addSlice();
+        SliceModel* slice = model.activeSlice();
+        VfoWidget vfo;
+        vfo.setRadioModel(&model);
+        vfo.setSlice(slice);
+        // Chosen, not connected: the controller reports only on or off.
+        slice->setRxPluginId(QStringLiteral("vst3:0123456789ABCDEF0123456789ABCDEF"));
+        QPushButton* fx = vfo.fxButtonForTest();
+        QVERIFY(!fx->isChecked());
+        fx->click();
+        QVERIFY(slice->rxPluginOn());
+        QVERIFY(fx->isChecked());
+        fx->click();
+        QVERIFY(!slice->rxPluginOn());
+        QVERIFY(!fx->isChecked());
+    }
+
+    void rightClickOpensTheQuickControls()
+    {
+        RadioModel model;
+        model.addSlice();
+        VfoWidget vfo;
+        vfo.setRadioModel(&model);
+        vfo.setSlice(model.activeSlice());
+        QCOMPARE(popupsOf(vfo), 0);
+        emit vfo.fxButtonForTest()->customContextMenuRequested(QPoint(1, 1));
+        QCOMPARE(popupsOf(vfo), 1);
+        DspParamPopup* popup = vfo.findChildren<DspParamPopup*>().first();
+        auto* choose = popup->findChild<QPushButton*>(QStringLiteral("fxChange"));
+        QVERIFY(choose);
+        QVERIFY(!saysVst(choose->text()));
+        QVERIFY(popup->findChild<QPushButton*>(QStringLiteral("fxRemove")) == nullptr);
+    }
+#endif
+
+    void remoteWindowDisablesFxWithTheReason()
+    {
+        RadioModel remote(RadioModel::Role::Remote);
+        remote.addSlice();
+        VfoWidget vfo;
+        vfo.setRadioModel(&remote);
+        vfo.setSlice(remote.activeSlice());
+        QPushButton* fx = vfo.fxButtonForTest();
+        QVERIFY(!fx->isEnabled());
+        QVERIFY(!fx->toolTip().isEmpty());
+        QVERIFY(!saysVst(fx->toolTip()));
+        emit fx->customContextMenuRequested(QPoint(1, 1));
+        QCOMPARE(popupsOf(vfo), 0);
+    }
+
+#ifdef HAVE_PLUGIN_HOST
+    void chooserListsAndFilters()
+    {
+        PluginCatalog catalog;
+        catalog.setHelperPathForTest(QStringLiteral(NEREUS_PLUGIN_SCAN_HELPER));
+        catalog.setIncludeStandardFolders(false);
+        catalog.setExtraFolder(QStringLiteral(NEREUS_TEST_VST3_DIR));
+        QVERIFY(catalog.scanBlocking(true));
+
+        PluginChooserDialog dialog(QStringLiteral("Slice A"), &catalog);
+        QVERIFY(!saysVst(dialog.windowTitle()));
+        // The first opening in a run starts a scan; let it finish.
+        if (catalog.isScanning()) {
+            QSignalSpy done(&catalog, &PluginCatalog::scanFinished);
+            QVERIFY(done.wait(60000));
+        }
+        QListWidget* list = dialog.listForTest();
+        bool sawAdelay = false;
+        for (int i = 0; i < list->count(); ++i) {
+            sawAdelay = sawAdelay || list->item(i)->text().startsWith(QStringLiteral("ADelay"));
+        }
+        QVERIFY(sawAdelay);
+        dialog.searchForTest()->setText(QStringLiteral("no such plugin"));
+        QCOMPARE(list->count(), 0);
+        dialog.searchForTest()->setText(QStringLiteral("adel"));
+        QCOMPARE(list->count(), 1);
+    }
+#endif
+
+    void setupHasAPluginsTab()
+    {
+        RadioModel model;
+        model.addSlice();
+        NrAnfSetupPage page(&model);
+        auto* tabs = page.findChild<QTabWidget*>();
+        QVERIFY(tabs);
+        int pluginsTab = -1;
+        for (int i = 0; i < tabs->count(); ++i) {
+            QVERIFY(!saysVst(tabs->tabText(i)));
+            if (tabs->tabText(i) == QStringLiteral("Plugins")) {
+                pluginsTab = i;
+            }
+        }
+        QVERIFY(pluginsTab >= 0);
+        page.selectPluginsTab();
+        QCOMPARE(tabs->currentIndex(), pluginsTab);
+        for (QLabel* label : tabs->widget(pluginsTab)->findChildren<QLabel*>()) {
+            QVERIFY2(!saysVst(label->text()), qPrintable(label->text()));
+        }
+    }
+};
+
+QTEST_MAIN(TestVfoFxButton)
+#include "tst_vfo_fx_button.moc"

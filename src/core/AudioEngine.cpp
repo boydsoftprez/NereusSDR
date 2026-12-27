@@ -5653,7 +5653,7 @@ void AudioEngine::setTxMonitorSampleRate(int hz)
 
 // Plan: 3M-1b E.3. Pre-code review §4.3 + §4.4.
 //
-// Receives the transmit channel's output (its I leg) from
+// Receives the operator's audio, from before the PureSignal correction, from
 // TxChannel::sip1OutputReady via Qt::DirectConnection, on the transmit
 // thread. When TX monitor is enabled it brings the mono block to the mix
 // rate and queues it for the DSP thread; pumpTxMonitorHandoff() expands it
@@ -5664,11 +5664,10 @@ void AudioEngine::setTxMonitorSampleRate(int hz)
 //
 // Two things this block is not, and the mixer needs both:
 //
-//  - It is not at the mix rate. It is the transmit channel's output, at
-//    the rate the radio takes its transmit I/Q: 192 kHz on Protocol 2, so
-//    256 frames for every 64 the mixer plays. Mixed in as it stands, it
-//    plays at a quarter of its speed and the ring discards three quarters
-//    of it. Thetis registers the transmitter's mixer input at that rate
+//  - It is not at the mix rate. It comes at the transmit DSP rate
+//    (TxChannel::kTxMonitorSampleRateHz, 96 kHz): 128 frames for every 64
+//    the mixer plays. Mixed in as it stands, it plays at half its speed
+//    and the ring discards half of it. Thetis registers the transmitter's mixer input at that rate
 //    and resamples it in the mixer:
 //    From Thetis cmaster.c:295-296 [v2.10.3.15]
 //      for (i = 0; i < pcm->cmXMTR; i++)

@@ -13,6 +13,10 @@
 //   each device's own, as the Core's table. Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
 // 2026-12-18: Roundtable/ChatReadMarks (how far the desktop chat is read and cleared)
 //   is each device's own, as the Core's table. Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.5.
+// 2026-12-22: Roundtable/InspectorHeight (how tall the desktop inspector is) is each
+//   device's own, as the Core's table. Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.6.
+// 2026-12-23: the RxPluginState/ prefix (a receive plugin's saved state) stays on the
+//   Core, as the Core's table. Brian Sutton (W4KZO), AI-assisted via Claude Code / Opus 5.6.
 
 /// Whether a setting key is kept by the Core (station-scoped, proxied to
 /// the app) or by each app itself (operator-local, never sent), by the
@@ -70,6 +74,7 @@ public enum SettingsScope: Sendable, Equatable {
         Rule(text: "Roundtable/FirstRunSeen", scope: .operatorLocal),
         Rule(text: "Roundtable/WindowGeometry", scope: .operatorLocal),
         Rule(text: "Roundtable/InspectorScale", scope: .operatorLocal),
+        Rule(text: "Roundtable/InspectorHeight", scope: .operatorLocal),
         Rule(text: "Roundtable/ChatWindowGeometry", scope: .operatorLocal),
         Rule(text: "Roundtable/MessagesAlertColor", scope: .operatorLocal),
         Rule(text: "Roundtable/ChatWindowTextScale", scope: .operatorLocal),
@@ -82,6 +87,8 @@ public enum SettingsScope: Sendable, Equatable {
         Rule(text: "hardware/", scope: .station),
         Rule(text: "Tci", scope: .operatorLocal),
         Rule(text: "Slice", scope: .station),
+        // A receive plugin's saved state: only the computer running it reads it.
+        Rule(text: "RxPluginState/", scope: .operatorLocal),
         Rule(text: "Vfo", scope: .station),
         Rule(text: "radios/", scope: .operatorLocal),
         Rule(text: "ConnectionTargets/", scope: .operatorLocal),
@@ -98,6 +105,7 @@ public enum SettingsScope: Sendable, Equatable {
         Rule(text: "FreeDv", scope: .station),
         // The Core runs Roundtable, so its answers are the Core's.
         Rule(text: "Roundtable/InspectorScale/", scope: .operatorLocal),
+        Rule(text: "Roundtable/InspectorHeight/", scope: .operatorLocal),
         Rule(text: "Roundtable", scope: .station),
         // WSJT-X and SpotCollector listen on the computer they run on, so
         // each device keeps its own (link 8; parity Task 19).

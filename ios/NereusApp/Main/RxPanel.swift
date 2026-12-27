@@ -76,7 +76,9 @@ struct RxPanel: View {
                         }
                         .accessibilityHint(button.reason ?? button.warning ?? "")
                     }
+                    FxButton(fx: model.fx, surface: .rxPanel)
                 }
+                FxLine(fx: model.fx, surface: .rxPanel)
                 NnrStepBack(rx: model, identifier: "rxPanelNnr")
                 ForEach(model.noise.filter { $0.reason != nil && !($0.id == "NNR" && model.nnrPriorityReason != nil) }) { button in
                     note("\(button.label): \(button.reason ?? "")")

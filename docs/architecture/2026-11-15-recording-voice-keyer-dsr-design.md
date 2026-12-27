@@ -113,7 +113,7 @@ On the **Core**:
 | Part | Does |
 |---|---|
 | **Recording store** | One folder of recordings on the chosen disk, with a small index (kind, slice, start, length, frequency, mode, call, name, size). Names, renames, deletes, reports disk use. Never deletes by itself. |
-| **Contact recorder** | One per slice. Takes the slice's receive audio after demodulation and, while transmitting, the transmitted audio (as sent, after processing), at 24 kHz. Mixes them (together) or puts them left and right (apart). Writes WAV, or MP3 through LAME. Handles the start-by-itself and stop-by-itself rules. |
+| **Contact recorder** | One per slice. Takes the slice's receive audio after demodulation and, while transmitting, the operator's own audio (after processing and ALC, before the PureSignal correction; ahead of the modulator in AM and FM), at 24 kHz. Sets each to its own level, mixes them (together) or puts them left and right (apart), and turns peaks above -1 dB down smoothly (2026-12-22). Writes WAV, or MP3 through LAME. Handles the start-by-itself and stop-by-itself rules. |
 | **Player** | Plays one recording at a time for each client, sending the audio down that client's existing receive-audio path. Knows each client's position. |
 | **On-air source** | A new source in `CompositeTxMicRouter`: while a client that is playing keys the radio, the transmit input comes from that client's playback instead of its mic, from the current position (V5, V6). Applies the five processing switches for as long as it is on the air, then restores them. |
 | **Voice keyer** | Stores M1 to M8 per station (48 kHz WAV, V3), records them from the client's mic stream before processing, sends one on request through the same on-air source with normal processing, keys and unkeys, repeats with its delay. |
@@ -177,18 +177,19 @@ Recorder) and Setup > Recording settings on the phone and iPad:
 
 | Group | Settings | Default |
 |---|---|---|
-| What the Record button keeps | What you hear on the slice (always); your own voice when you transmit; the two sides together or apart | on; together |
+| What the Record button keeps | What you hear on the slice (always); your own voice when you transmit; a recording level for each, -20 to +10 dB; the two sides together or apart | on; -3 dB each; together |
 | Starting and stopping | Start by itself when I transmit; stop by itself when it goes quiet; quiet for | off; on; 2 min |
 | Files | Save as MP3 or WAV (with size per hour); name example | MP3 |
 | Where they are kept | Disk (choice), count and space used, Recordings ›. An SD card is allowed for these, with a note that they do not wear it like the recorder would. | the Core's own disk |
 | Playing back | Keying while a recording plays sends it on the air. Use while it goes out: EQ, compressor, leveler, CFC, phase rotator | each off |
 
-The same Files choice applies to "Save sound only" from the DSR. Not connected: every group dims, with a note.
+The same Files choice, and the level of what you hear, apply to "Save sound only" from the DSR. Not connected: every group dims, with a note.
 
 Keys (Core AppSettings, PascalCase, booleans `"True"` / `"False"`): `RecordingsKeepMyVoice`,
 `RecordingsSidesApart`, `RecordingsAutoStartOnTransmit`, `RecordingsAutoStopWhenQuiet`, `RecordingsQuietMinutes`,
 `RecordingsFormat` (`Mp3` / `Wav`), `RecordingsDisk`, `RecordingsOnAirUseTxEq`, `RecordingsOnAirUseCompressor`,
-`RecordingsOnAirUseLeveler`, `RecordingsOnAirUseCfc`, `RecordingsOnAirUsePhaseRotator`.
+`RecordingsOnAirUseLeveler`, `RecordingsOnAirUseCfc`, `RecordingsOnAirUsePhaseRotator`,
+`RecordingsReceiveLevelDb`, `RecordingsMyVoiceLevelDb`.
 
 ### 6.6 Voice keyer
 

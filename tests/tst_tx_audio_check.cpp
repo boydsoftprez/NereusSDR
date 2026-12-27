@@ -11,6 +11,7 @@
 //     siphon, and the check's own signal carries sound.
 //   ordinaryTransmitIsWdspsOutputSampleForSample: on the air, every sample
 //     the connection and the MON siphon get equals what WDSP itself gives
+//     (its output, and its monitor audio from before PureSignal)
 //     for the same input, with the check off, and also with its flag left on.
 //   theCheckPlaysAsMonDoes: the same block gives the same samples as MON,
 //     at the monitor volume, with MON off; MON off alone stays silent.
@@ -69,6 +70,7 @@ namespace {
 constexpr int kTxId = WdspEngine::kTxChannelId;
 constexpr int kRateHz = 48000;
 constexpr int kTxInSize = 64;
+constexpr int kMonitorFrames = kTxInSize * (TxChannel::kTxMonitorSampleRateHz / kRateHz);
 constexpr int kBlocks = 600;
 constexpr int kLaneIdleTimeoutMs = 600000;   // as tst_tx_rf_hold: FFT planning
 
@@ -267,7 +269,7 @@ private slots:
 
         rig.tx->setCheckMonitor(true);
         rig.pumpBlocks(kBlocks);
-        QCOMPARE(rig.check.size(), size_t(kBlocks * kTxInSize));
+        QCOMPARE(rig.check.size(), size_t(kBlocks * kMonitorFrames));
         QVERIFY2(peakOf(rig.check) > 0.01f, qPrintable(QString::number(peakOf(rig.check))));
         QVERIFY(rig.conn.sent.empty());
         QVERIFY(rig.mon.empty());
@@ -300,6 +302,7 @@ private slots:
             QVERIFY(rig.key());
             const int outN = kTxInSize;
             std::vector<double> in(2 * kTxInSize), out(2 * outN);
+            std::vector<float> monitor(kMonitorFrames);
             ChannelRig::feed(kBlocks, [&](const double* b) {
                 std::copy(b, b + 2 * kTxInSize, in.begin());
                 std::fill(out.begin(), out.end(), 0.0);
@@ -308,11 +311,14 @@ private slots:
                 for (int i = 0; i < outN; ++i) {
                     wdsp.iq.push_back(static_cast<float>(out[size_t(2 * i)]));
                     wdsp.iq.push_back(static_cast<float>(out[size_t(2 * i + 1)]));
-                    wdsp.mon.push_back(static_cast<float>(out[size_t(2 * i)]));
                 }
+                std::fill(monitor.begin(), monitor.end(), 0.0f);
+                NereusTxMonitorBlock(kTxId, monitor.data(), kMonitorFrames);
+                wdsp.mon.insert(wdsp.mon.end(), monitor.begin(), monitor.end());
             });
         }
         QVERIFY(peakOf(wdsp.iq) > 0.01f);
+        QVERIFY(peakOf(wdsp.mon) > 0.01f);
 
         const Result off = transmit(false);
         QVERIFY(off.ok);

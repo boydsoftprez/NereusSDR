@@ -1130,9 +1130,9 @@ private slots:
         const qsizetype cleaned = window.indexOf(call);
         const qsizetype windows = window.indexOf(QStringLiteral("GuiConnectionController connections"));
         QVERIFY(loaded >= 0); QVERIFY(cleaned > loaded); QVERIFY(windows > cleaned);
-        // No schema version of its own: 10 is two-tone leaving TX profiles
-        // (9 before that merged, 2026-10-11).
-        QVERIFY(coreInit.contains(QStringLiteral("ensureSettingsAtVersion(10)")));
+        // No schema version of its own: 11 is RADE V2's own filter width
+        // (10, two-tone leaving TX profiles, before that).
+        QVERIFY(coreInit.contains(QStringLiteral("ensureSettingsAtVersion(11)")));
     }
     void masterKeepsPauseAndSavedFields()
     {

@@ -19,6 +19,9 @@
 //                (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-12 - Keep the popup within the click's screen and make oversized
 //                content scrollable. J.J. Boyd (KG4VCF), OpenAI Codex.
+//   2026-12-21 - Receive plugins phase 2: addSlider and addCheckbox return their widgets.
+//                 Brian Sutton (W4KZO), AI-assisted via Anthropic
+//                 Claude Code.
 // =================================================================
 
 #include "DspParamPopup.h"
@@ -113,7 +116,7 @@ void DspParamPopup::addRadioGroup(const QString& label, const QStringList& optio
     });
 }
 
-void DspParamPopup::addSlider(const QString& label, int min, int max, int defaultVal,
+DspParamPopup::SliderRow DspParamPopup::addSlider(const QString& label, int min, int max, int defaultVal,
                                std::function<QString(int)> format,
                                std::function<void(int)> onChange,
                                const QString& tooltip,
@@ -153,9 +156,10 @@ void DspParamPopup::addSlider(const QString& label, int min, int max, int defaul
     m_resetters.append([slider, resetVal]() {
         slider->setValue(resetVal);
     });
+    return {slider, val};
 }
 
-void DspParamPopup::addCheckbox(const QString& label, bool defaultVal,
+QCheckBox* DspParamPopup::addCheckbox(const QString& label, bool defaultVal,
                                  std::function<void(bool)> onChange)
 {
     auto* cb = new QCheckBox(label);
@@ -169,6 +173,7 @@ void DspParamPopup::addCheckbox(const QString& label, bool defaultVal,
     m_resetters.append([cb, defaultVal]() {
         cb->setChecked(defaultVal);
     });
+    return cb;
 }
 
 void DspParamPopup::addWidget(QWidget* widget)

@@ -30,6 +30,9 @@
 //   2026-12-27: setBandDriveSettle: a key right after a band change has the
 //               new band's drive. J.J. Boyd (KG4VCF), AI-assisted via
 //               Anthropic Claude Code.
+//   2026-12-27: a CW press refused while a receive plugin starts is never
+//               queued. J.J. Boyd (KG4VCF), with AI-assisted implementation
+//               via Anthropic Claude Code.
 //   2026-12-26: requireNewMicPress: the radio's PTT held through a lost
 //               link keys only on a new press. J.J. Boyd (KG4VCF), with
 //               AI-assisted implementation via Anthropic Claude Code.
@@ -1897,6 +1900,12 @@ void MoxController::reportCwRefusal(const TxRefusal& r)
     if (!lifetime) { return; }
     if (isCwKeyHeld()) {
         m_refusedHeld |= kRefusedCw;
+        // Receive plugins: never queued, as setMox's own check says for the
+        // other sources. The radio repeats its PTT level, so a key held past
+        // the load would otherwise key when the hold ends.
+        if (r == TxRefusals::pluginStarting()) {
+            m_notQueuedHeld |= kRefusedCw;
+        }
     }
 }
 

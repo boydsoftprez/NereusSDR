@@ -698,6 +698,10 @@ private slots:
             << QStringLiteral("Roundtable/InspectorScale") << int(SettingsScope::OperatorLocal);
         QTest::newRow("workspace zoom stays on the desktop")
             << QStringLiteral("Roundtable/InspectorScale/workspace-1") << int(SettingsScope::OperatorLocal);
+        QTest::newRow("inspector height stays on the desktop")
+            << QStringLiteral("Roundtable/InspectorHeight") << int(SettingsScope::OperatorLocal);
+        QTest::newRow("workspace inspector height stays on the desktop")
+            << QStringLiteral("Roundtable/InspectorHeight/workspace-1") << int(SettingsScope::OperatorLocal);
         QTest::newRow("only the inspector scale subtree is local")
             << QStringLiteral("Roundtable/InspectorScaleOther") << int(SettingsScope::Station);
         QTest::newRow("Roundtable/ChatWindowGeometry is OperatorLocal (this computer's window)")

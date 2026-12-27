@@ -266,6 +266,7 @@ class TestRxChannelAudioPanel;
 class TestTxAnalyzerSkirt;
 // R-IOS-13: the transmit path's DSP latency test.
 class TestTxLatencyDsp;
+class TestTxMonitorTap;
 // Leveler lane: the remote microphone leveler measurement on real channels.
 class TestTxLevelerRemoteMic;
 class TestTxKeyDspOptions;
@@ -1217,6 +1218,7 @@ private:
     friend class ::TestTxAnalyzerSkirt;
     // R-IOS-13: the filter type and DEXP timing test on real channels.
     friend class ::TestTxLatencyDsp;
+    friend class ::TestTxMonitorTap;
     friend class ::TestTxKeyDspOptions;
     // Leveler lane: the remote microphone leveler measurement.
     friend class ::TestTxLevelerRemoteMic;

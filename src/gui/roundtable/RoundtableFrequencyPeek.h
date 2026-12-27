@@ -28,6 +28,13 @@
 // Roundtable/InspectorScale, on a pan and on a canvas alike, one for each
 // workspace (setScaleWorkspace); a double-click on the grip puts it back to 1x.
 //
+// Its bottom and top edges change only the height, so more stations show
+// without scrolling. The edge that is not pulled stays put; pulling the one its
+// spot holds (the top, under the strip) leaves it where it is then, as a drag by
+// the head does. The height is kept at 1x in Roundtable/InspectorHeight, one for
+// each workspace, and zooms with the rest. With none, or after a double-click on
+// an edge, it is as tall as what it lists. A fold's list always is.
+//
 // It holds no model. MainWindow gives it a RoundtableCardModel on the 200 ms
 // refresh while it is open. Escape and the close box close it here; Tune, a refused
 // read and a change of pan close it from MainWindow. A click on the band does not
@@ -36,6 +43,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-22: Its bottom and top edges set its height (setChosenHeight,
+//               heightPressed, Roundtable/InspectorHeight), each workspace its
+//               own. The corner grip is unchanged. Brian Sutton (W4KZO),
+//               AI-assisted via Claude Code / Opus 5.6.
 //   2026-12-16 - Integrate Roundtable chat, zoom and unread alerts with Live Desk.
 //                J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 //   2026-12-13: The grip in the corner resizes it, and everything in it zooms
@@ -164,9 +175,15 @@ public:
     /// Clamped to kMinScale..kMaxScale. Saves it and emits resized() when it
     /// changed.
     void setScale(double scale);
+    /// The height the user gave the station view, at 1x; none while it is as
+    /// tall as what it lists.
+    std::optional<int> chosenHeight() const { return m_height; }
+    /// Saves it and emits resized() when it changed. None goes back to the
+    /// height of what it lists.
+    void setChosenHeight(std::optional<int> logicalHeight);
     /// Which workspace's size it shows and saves: the profile id, or empty
-    /// with no workspaces. A change shows that workspace's own size (1x if
-    /// it never had one), open or not.
+    /// with no workspaces. A change shows that workspace's own size (1x and
+    /// as tall as its contents if it never had one), open or not.
     void setScaleWorkspace(const QString& workspaceId);
     QString scaleWorkspace() const { return m_scaleWorkspace; }
     /// Its full width at this scale, where the host has room: what the pan
@@ -174,6 +191,9 @@ public:
     int inspectorWidth() const;
     /// The resize grip on its free edge.
     QWidget* gripForTest() const { return m_grip; }
+    /// The edges that change its height.
+    QWidget* bottomEdgeForTest() const { return m_bottomEdge; }
+    QWidget* topEdgeForTest() const { return m_topEdge; }
 
     bool isOpen() const { return m_open; }
     /// Open on your own frequency.
@@ -270,6 +290,20 @@ private:
     void gripPressed(const QPoint& global);
     void gripMoved(const QPoint& global);
     void gripReleased();
+    // The least the station view needs at 1x: its head, a station, its buttons.
+    int minimumHeight() const;
+    std::optional<int> savedHeight() const;
+    void saveHeight() const;
+    // Draws it at m_height and says so, without saving it.
+    void showHeight();
+    void savePosition() const;
+    // `placed` made as tall as chosen where its own spot has no such room: a
+    // dragged view, or one on a canvas, is not held to the waterfall.
+    QRect withChosenHeight(const RoundtableDetailsPlacement& placed) const;
+    void placeHeightEdges();
+    void heightPressed(const QPoint& global, bool top);
+    void heightMoved(const QPoint& global);
+    void heightReleased();
     // The anchor's top left in the parent's coordinates: none unless free.
     QPoint anchorOffset() const;
     // Free: every widget from the anchor up to the canvas, for its moves.
@@ -331,6 +365,19 @@ private:
     int m_gripPressHeight{0};
     bool m_gripPressLeft{false};
     double m_gripOriginalScale{1.0};
+    std::optional<int> m_height;
+    QWidget* m_bottomEdge{nullptr};
+    QWidget* m_topEdge{nullptr};
+    // A pull on the top or bottom edge: where it was pressed, and how the view
+    // stood then.
+    struct HeightPull {
+        QPoint global;
+        bool top{false};
+        QRect rect;
+        std::optional<int> height;
+        std::optional<QPoint> dragTopLeft;
+    };
+    std::optional<HeightPull> m_heightPull;
 
     // The drag's step to the mouse at `global`, from the view or its picture.
     void dragTo(const QPoint& global);

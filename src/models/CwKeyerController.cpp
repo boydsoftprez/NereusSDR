@@ -9,6 +9,11 @@
 //   2026-12-27: the keyer waits for the new band's drive after a band change
 //               under a key. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //               Claude Code.
+//   2026-12-27: a paddle held past a plugin's start keys only after its
+//               release. J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
+//   2026-12-22: the keyer is refused while a receive plugin starts. Brian
+//               Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
 //   2026-10-26: CW transmit, the CW keyer controller (R-CW-05, R-CW-06,
 //               R-CW-07, R-CW-10, R-CW-13, R-CW-16, R-CW-20, R-CW-22,
 //               R-CW-38, D16). J.J. Boyd (KG4VCF), AI-assisted via
@@ -38,7 +43,9 @@
 #include "core/TxInterlockPolicy.h"
 #include "core/TxSliceArbiter.h"
 #include "core/WdspTypes.h"
+#include "core/safety/TxRefusal.h"
 #include "models/RadioModel.h"
+#include "models/RxPluginController.h"
 #include "models/SliceModel.h"
 #include "models/TransmitModel.h"
 
@@ -143,14 +150,21 @@ void CwKeyerController::reevaluate()
     evaluate();
 }
 
+void CwKeyerController::onPluginHoldChanged(bool holds)
+{
+    m_heldPastPluginStart = !holds && radioKeyDown();
+    evaluate();
+}
+
 void CwKeyerController::onRadioKeyStatus(bool dot, bool dash, bool keyOut)
 {
     const bool changed = m_dot != dot || m_dash != dash || m_keyOut != keyOut;
     m_dot = dot;
     m_dash = dash;
     m_keyOut = keyOut;
-    if (m_stopLatched && !dot && !dash && !keyOut) {
+    if ((m_stopLatched || m_heldPastPluginStart) && !dot && !dash && !keyOut) {
         m_stopLatched = false;
+        m_heldPastPluginStart = false;
         evaluate();
     }
     if (changed) {
@@ -220,6 +234,14 @@ safety::CwKeyerGateInputs CwKeyerController::gateInputs() const
         // The carrier alone (R-CW-05, Thetis console.cs:6778-6813
         // [v2.10.3.15]); BandPlanGuard ignores the filter for CW anyway.
         in.bandPlan = m_radio.bandPlanCheckForTxSlice(/*ignoreFilter=*/true);
+        // Receive plugins: nor while one is starting (the MOX check's words).
+        if (in.bandPlan.ok && (m_heldPastPluginStart
+                               || (m_radio.rxPlugins() != nullptr
+                                   && m_radio.rxPlugins()->holdsTransmit()))) {
+            const TxRefusal starting = TxRefusals::pluginStarting();
+            in.bandPlan = {false, starting.text, /*notQueued=*/true};
+            in.bandPlan.refusalCode = starting.code;
+        }
     }
     in.receiveOnly = m_radio.receiveOnlyTxOperationsBlocked() || m_radio.isRxOnly();
     in.txInhibited = m_radio.isTxInhibited();

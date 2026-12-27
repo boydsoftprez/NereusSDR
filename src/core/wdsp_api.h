@@ -257,6 +257,9 @@
 //                 exported from third_party/wdsp/src/dsplock.c; no Thetis
 //                 counterpart. AI-assisted implementation via Anthropic
 //                 Claude Code.
+//   2026-12-19 - WDSP_NR_STAGE_FX, the receive plugin slot's stage (receive
+//                 plugins plan Task 2). Brian Sutton (W4KZO), AI-assisted
+//                 via Anthropic Claude Code.
 // =================================================================
 
 /*  wdsp.cs
@@ -524,7 +527,8 @@ long long TakeChannelDspIntervalMaxBlockUs(int channel);
 // NNR model bits are the model that ran at the call's start. When WDSP's
 // worker applied an NNR limit inside the call, WDSP_NR_NNR_LIMIT_APPLIED is
 // set with the model before (FROM) and after (TO); neither bit of a pair
-// means NNR off. DFNR and MNR are NereusSDR's stages after fexchange2.
+// means NNR off. DFNR, MNR and FX (the receive plugin slot) are NereusSDR's
+// stages after fexchange2.
 #ifndef NEREUS_WDSP_NR_STAGES_DEFINED
 #define NEREUS_WDSP_NR_STAGES_DEFINED
 enum {
@@ -539,6 +543,7 @@ enum {
     WDSP_NR_NNR_FROM_PREMIUM = 0x0100,
     WDSP_NR_NNR_TO_STANDARD = 0x0200,
     WDSP_NR_NNR_TO_PREMIUM = 0x0400,
+    WDSP_NR_STAGE_FX = 0x0800,             // the receive plugin slot
     WDSP_NR_STAGE_DFNR = 0x1000,
     WDSP_NR_STAGE_MNR = 0x2000,
     WDSP_NR_STAGE_NNR_MODEL2 = 0x4000,
@@ -1316,6 +1321,9 @@ void SetTXAEQRun(int channel, int run);
 void NereusSetRxEqPosition(int channel, int late);
 unsigned int NereusRequestRxPeaks(int channel, double* peaks);
 unsigned int NereusAudioFrame(int channel, int tx, float* samples, int size, int* rate);
+// iobuffs.c: the monitor audio of the block fexchange0 just returned, at the
+// channel's dsp_rate. 1, or 0 with `out` untouched when there is none.
+int NereusTxMonitorBlock(int channel, float* out, int frames);
 void NereusRxEqProfile(int channel, int nfreqs, double* f, double* g, double* q);
 // third_party/wdsp/src/eq.c:656
 void SetRXAEQRun(int channel, int run);

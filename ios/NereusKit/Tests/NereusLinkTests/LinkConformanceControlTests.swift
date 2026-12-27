@@ -142,7 +142,8 @@ import Testing
         // and power limits add setPowerLimit.
         // The WaveNode meter adds waveNode.meter, and the HF-Auto buttons
         // hfAuto.control. The AMP button adds setOutputAmp.
-        #expect(commands.count == 252)
+        // Receive plugins phase 2 adds the five rxPlugins.* verbs.
+        #expect(commands.count == 257)
         #expect(Set(commands.compactMap { $0["verb"] as? String }).count == commands.count)
         let expected: [(verb: String, capability: String, version: Int, names: [String], kinds: [String])] = [
             ("diversity.setAutoNull", "diversityControlVersion", 2,
@@ -186,6 +187,11 @@ import Testing
             ("cw.paddle", "remoteCwVersion", 3, ["dot", "dash"], ["bool", "bool"]),
             ("txProfile.import", "transmitSettingsVersion", 17, ["name", "keysJson"], ["utf8", "utf8"]),
             ("zeroBeat", "zeroBeatVersion", 1, ["sliceId"], ["i64"]),
+            ("rxPlugins.choose", "rxPluginsVersion", 1, ["sliceId", "identifier"], ["i64", "utf8"]),
+            ("rxPlugins.clear", "rxPluginsVersion", 1, ["sliceId"], ["i64"]),
+            ("rxPlugins.setOn", "rxPluginsVersion", 1, ["sliceId", "on"], ["i64", "bool"]),
+            ("rxPlugins.setParameter", "rxPluginsVersion", 1, ["sliceId", "parameterId", "value"], ["i64", "i64", "f64"]),
+            ("rxPlugins.scan", "rxPluginsVersion", 1, ["force"], ["bool"]),
             ("hfAuto.read", "hfAutoVersion", 1, [], []),
             ("audioTools.read", "audioToolsVersion", 1, ["channel", "flags"], ["i64", "i64"]),
             ("audioTools.resetGuards", "audioToolsVersion", 1, ["token"], ["utf8"]),
