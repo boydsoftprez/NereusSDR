@@ -184,7 +184,10 @@ final class ActivationModel {
         }
         problem = nil
         do {
-            let made = try await book(for: activation).files(activation)
+            let contacts = try await contacts(for: activation), call = call, moment = now()
+            let made = await Task.detached(priority: .userInitiated) {
+                LogActivations(contacts: contacts, call: call, now: moment).files(activation)
+            }.value
             guard made.problem == nil else {
                 // Without a contact, the page has that under the button to share again.
                 problem = shown[program]?.contacts.isEmpty == true ? nil : made.problem
@@ -225,22 +228,33 @@ final class ActivationModel {
 
     // MARK: Counting
 
-    private func book(for activation: LogActivation) async throws -> LogActivations {
+    /// What to read for an activation: whole UTC days, as the programs count
+    /// them, up to the day it ended.
+    nonisolated static func filter(for activation: LogActivation) -> LogFilter {
+        func dayBegins(_ date: Date) -> TimeInterval { (date.timeIntervalSince1970 / 86_400).rounded(.down) * 86_400 }
         var filter = LogFilter()
-        // Whole UTC days, as the programs count them.
-        filter.from = Date(timeIntervalSince1970: (activation.start.timeIntervalSince1970 / 86_400).rounded(.down) * 86_400)
-        let contacts = try await logbook.client.copy?.page(filter, offset: 0, limit: -1).rows ?? []
-        return LogActivations(contacts: contacts, call: call, now: now())
+        filter.from = Date(timeIntervalSince1970: dayBegins(activation.start))
+        filter.to = activation.end.map { Date(timeIntervalSince1970: dayBegins($0) + 86_400 - 1) }
+        return filter
+    }
+
+    private func contacts(for activation: LogActivation) async throws -> [LogContact] {
+        try await logbook.client.copy?.page(Self.filter(for: activation), offset: 0, limit: -1).rows ?? []
     }
 
     func read() async {
         var out: [LogActivation.Program: Shown] = [:]
         for program in LogActivation.Program.allCases {
-            guard let activation = latest(program), let book = try? await book(for: activation) else {
+            guard let activation = latest(program), let contacts = try? await contacts(for: activation) else {
                 continue
             }
-            out[program] = Shown(activation: activation, progress: book.progress(activation),
-                                 contacts: book.made(from: activation).reversed())
+            // Beside the screens: an old activation, or a long one, has many contacts to sort and count.
+            let call = call, moment = now()
+            out[program] = await Task.detached(priority: .userInitiated) { () -> Shown in
+                let book = LogActivations(contacts: contacts, call: call, now: moment)
+                return Shown(activation: activation, progress: book.progress(activation),
+                             contacts: book.made(from: activation).reversed())
+            }.value
         }
         if !Task.isCancelled {
             shown = out

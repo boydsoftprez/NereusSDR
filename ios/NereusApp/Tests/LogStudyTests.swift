@@ -228,6 +228,16 @@ struct LogStudyTests {
         await screen.close()
     }
 
+    @Test("an activation reads the log up to the end of the UTC day it ended on")
+    func activationDays() throws {
+        let start = try #require(LogTime.date("2026-12-20T13:05:00Z")), end = try #require(LogTime.date("2026-12-21T00:10:00Z"))
+        var activation = LogActivation(program: .pota, reference: "US-9004", start: start)
+        #expect(ActivationModel.filter(for: activation).to == nil, "it still runs")
+        activation.end = end
+        let filter = ActivationModel.filter(for: activation)
+        #expect(filter.from == LogTime.date("2026-12-20T00:00:00Z") && filter.to == LogTime.date("2026-12-21T23:59:59Z"))
+    }
+
     @Test("a summit and a park run at once; a new UTC day starts a new count, and finishing with nothing logged says so")
     func summit() async throws {
         let (shack, _) = try await Self.shack(places: false)
