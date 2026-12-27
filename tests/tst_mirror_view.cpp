@@ -43,6 +43,7 @@
 #include "core/session/StateMirror.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
+#include "models/TransmitModel.h"
 
 using namespace NereusSDR;
 
@@ -178,6 +179,31 @@ private slots:
         // A: neither; its own write is answered elsewhere (property.result).
         QVERIFY2(gotA.ofKind(SessionMessageKind::Delta).isEmpty(),
                  "the writer's own view must not echo its write or its side effects");
+    }
+
+    // What only the Core sets, changed on another object by a write, is no
+    // echo: the writer hears it as everyone does (TUNE ended by a tune past
+    // the band edge).
+    void theWritersViewHearsWhatItsWriteEndsOnTheCore()
+    {
+        SharedReceiver r;
+        r.model.transmitModel().setTune(true);
+        r.mirror.watch("transmit", &r.model.transmitModel());
+        QObject::connect(r.a, &SliceModel::frequencyChanged, r.a, [&r] {
+            r.model.transmitModel().setTune(false);
+        });
+        Received gotA;
+        MirrorView viewA(&r.mirror, gotA.sink());
+        viewA.attach();
+        gotA.messages.clear();
+
+        QVERIFY(r.mirror.applyInbound("slice:0", "frequency", QVariant(14351000.0), &viewA)
+                    .accepted);
+        viewA.flush();
+        const QVariant tune = gotA.deltaValue("transmit", "tune");
+        QVERIFY(tune.isValid());
+        QVERIFY(!tune.toBool());
+        QVERIFY(!gotA.deltaValue("slice:0", "frequency").isValid());
     }
 
     void theWritersViewHearsLaterChangesAgain()

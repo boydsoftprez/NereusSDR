@@ -8,6 +8,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - A plugin folder that does not exist is named.
+//                 J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-26 - American spelling in the words shown. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
 //   2026-12-26: The ANF tab and the CW page's APF say in the page why their
@@ -217,6 +220,7 @@
 #include <QLineEdit>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
+#include <QDir>
 #include <QFileInfo>
 #include <QFrame>
 #include <QGroupBox>
@@ -2263,6 +2267,11 @@ void NrAnfSetupPage::rebuildForActiveSlice()
                 }
                 rescan->setEnabled(true);
                 QStringList lines;
+                if (const QString missing = found->missingFolder(); !missing.isEmpty()) {
+                    lines << QCoreApplication::translate("NrAnfSetupPage",
+                                 "The plugin folder %1 does not exist.")
+                                 .arg(QDir::toNativeSeparators(missing));
+                }
                 for (const PluginDescriptor& d : found->plugins()) {
                     lines << (d.vendor.isEmpty() ? d.name : QStringLiteral("%1 (%2)").arg(d.name, d.vendor));
                 }

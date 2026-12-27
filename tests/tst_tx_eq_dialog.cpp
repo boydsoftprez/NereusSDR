@@ -199,6 +199,7 @@ private slots:
         auto* receive = rx.findChild<QCheckBox*>(QStringLiteral("TxEqEnableChk"));
         auto* transmit = tx.findChild<QCheckBox*>(QStringLiteral("TxEqEnableChk"));
         QVERIFY(receive && transmit);
+        QVERIFY2(rx.windowTitle().contains(QStringLiteral("Slice C")), qPrintable(rx.windowTitle()));
         QVERIFY(receive->isEnabled());
         QVERIFY(!transmit->isEnabled());
         QVERIFY(!receive->isChecked());

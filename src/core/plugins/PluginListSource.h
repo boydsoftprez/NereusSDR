@@ -11,6 +11,9 @@
 // Main thread only.
 //
 // Modification history (NereusSDR):
+//   2026-12-27 - missingFolder.
+//                 J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-23 - olderAppConnected. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
 //   2026-12-21 - Created for receive plugins phase 2 (remote control).
@@ -59,6 +62,9 @@ public:
     // Sorted by name. path is empty on a remote window's list.
     virtual QVector<PluginDescriptor> plugins() const = 0;
     virtual QVector<Failure> failures() const = 0;
+
+    // The extra plugin folder when one is set and is not there.
+    virtual QString missingFolder() const { return {}; }
 
     // The first opening of the chooser in a run scans once.
     bool scannedForChooser() const { return m_scannedForChooser; }

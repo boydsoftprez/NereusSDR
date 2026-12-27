@@ -43,6 +43,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - The RX equalizer names the slice by letter.
+//                 J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-12 — Observe the hosting station's transmit holder for TX
 //                 Audio Check. J.J. Boyd (KG4VCF) with OpenAI Codex.
 //   2026-12-12 — Retain TX edits when a floating panel returns or closes.
@@ -315,7 +318,7 @@ TxEqDialog::TxEqDialog(RadioModel* radio, QWidget* parent, SliceModel* rx,
         connect(rx, &SliceModel::readOnlyListenerChanged, this, refresh);
         if (m_receivers.watchAccess) { m_receivers.watchAccess(this, refresh); }
     }
-    setWindowTitle(rx ? tr("RX Equalizer · Slice %1").arg(rx->sliceIndex() + 1) : tr("TX Equalizer"));
+    setWindowTitle(rx ? tr("RX Equalizer · Slice %1").arg(rx->sliceLetter()) : tr("TX Equalizer"));
     setObjectName(QStringLiteral("TxEqDialog"));
     // Modeless: don't block other interaction.
     setModal(false);
@@ -372,7 +375,7 @@ void TxEqDialog::syncReceiveSettings(bool force)
     m_receiveOverride->setChecked(key == own);
     m_receiveBypass->setChecked(store.value(own + QStringLiteral("/Bypass")).toString() == QStringLiteral("True"));
     m_receiveLate->setChecked(store.value(key + QStringLiteral("/Late")).toString() == QStringLiteral("True"));
-    setWindowTitle(tr("RX Equalizer · Slice %1 · %2").arg(id + 1)
+    setWindowTitle(tr("RX Equalizer · Slice %1 · %2").arg(m_receiveSlice->sliceLetter())
         .arg(key == own ? tr("Override") : tr("Shared default")));
     if (!force && key == m_receiveKey && data == m_receiveData) { return; }
     if (m_updatingFromModel) {

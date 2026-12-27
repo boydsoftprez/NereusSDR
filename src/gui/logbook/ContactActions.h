@@ -26,8 +26,9 @@ class LogChanger;
 class NEREUS_GUI_EXPORT ContactActions final : public QObject {
     Q_OBJECT
 public:
-    // For `panel`, which owns the editor's window.
-    ContactActions(LogbookAccess* logbook, QWidget* panel, std::function<QDateTime()> now);
+    // For `panel`, which owns the editor's window. Without a `now` the editor
+    // goes by this computer's clock.
+    ContactActions(LogbookAccess* logbook, QWidget* panel, std::function<QDateTime()> now = {});
 
     ContactEditor* editor(); // Made when it is first asked for.
     void edit(const QVector<QUuid>& contacts);

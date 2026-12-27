@@ -4,6 +4,8 @@
 // no-port-check: NereusSDR-original. See PluginChooserDialog.h.
 //
 // Modification history (NereusSDR):
+//   2026-12-27 - Names a plugin folder that does not exist. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-23 - Says when an older app may lose its connection. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
 //   2026-12-19 - Created for the receive plugins plan (Task 8). Brian
@@ -16,6 +18,7 @@
 #include "gui/plugins/PluginChooserDialog.h"
 
 #include <QDialogButtonBox>
+#include <QDir>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -131,6 +134,9 @@ void PluginChooserDialog::updateStatus()
     if (m_catalog->olderAppConnected()) {
         lines << tr("A phone or computer with an older version of NereusSDR is connected. "
                     "It may lose its connection while a plugin starts.");
+    }
+    if (const QString missing = m_catalog->missingFolder(); !missing.isEmpty()) {
+        lines << tr("The plugin folder %1 does not exist.").arg(QDir::toNativeSeparators(missing));
     }
     if (m_plugins.isEmpty()) {
         lines << tr("No plugins found. Install one in the standard plugin folders, or set "

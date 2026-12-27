@@ -33,7 +33,8 @@ class LogChanger;
 class NEREUS_GUI_EXPORT ContactEditor final : public QDialog {
     Q_OBJECT
 public:
-    ContactEditor(LogbookAccess* logbook, QWidget* parent, std::function<QDateTime()> now);
+    // Without a `now` it goes by this computer's clock.
+    ContactEditor(LogbookAccess* logbook, QWidget* parent, std::function<QDateTime()> now = {});
     ~ContactEditor() override;
 
     using QDialog::open;
