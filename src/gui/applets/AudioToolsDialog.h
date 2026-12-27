@@ -21,6 +21,8 @@ inline constexpr int kAudioChainTxReadings = 6;
 inline constexpr int kAudioChainPollMs = 100;
 inline constexpr int kAudioChainFreshMs = 400;
 inline constexpr double kAudioChainOverDb = 0.0;
+// WDSP's value for a stage with nothing to read (meter.c xmeter).
+inline constexpr double kAudioChainNoReadingDb = -400.0;
 bool audioChainTxBypassed(const TransmitModel& tx, AudioChainTxReading reading);
 // The object names the lights' click finds the window and its menu item by.
 inline constexpr auto kAudioChainDialogName = "AudioChainDialog";
