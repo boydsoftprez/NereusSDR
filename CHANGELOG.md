@@ -364,6 +364,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - **Fixed:** **Audio Chain** showed -400.0 dBFS for a stage with nothing to
   read, such as the leveler while a recording is sent without it. It now shows
   a dash.
+- **Fixed:** the title of the **RX Equalizer** showed the slice's number, not
+  its letter.
 - **Fixed:** closing the transmit slice while transmitting could move the radio
   to the next slice's frequency before the transmitter was off.
 - **Fixed:** a tune that was refused, because no receiver was free for it,
