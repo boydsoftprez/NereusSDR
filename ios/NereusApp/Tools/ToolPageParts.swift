@@ -230,6 +230,8 @@ enum ToolPageParts {
             }
         }
         private var physical: Input?
+        /// The finger on the thumb: a drag ends where it lifts, though no move came between.
+        private var grip: SliderGrip?
         private var deferredTerminal: Input?
         private var adjusting = false
         private var nativeCallDepth = 0
@@ -282,16 +284,29 @@ enum ToolPageParts {
         }
 
         override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+            let held = SliderGrip(touch, on: self)
             #if DEBUG
-            beginPhysical(pointer: touch) {
+            let began = beginPhysical(pointer: touch) {
                 nativeProbe("begin.before", touch: touch, geometry: true)
                 let accepted = super.beginTracking(touch, with: event)
                 nativeProbe("begin.after", touch: touch, accepted: accepted, geometry: true)
                 return accepted
             }
             #else
-            beginPhysical(pointer: touch) { super.beginTracking(touch, with: event) }
+            let began = beginPhysical(pointer: touch) { super.beginTracking(touch, with: event) }
             #endif
+            if began { grip = held }
+            return began
+        }
+        override func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+            grip?.move(touch, on: self)
+            return super.continueTracking(touch, with: event)
+        }
+        /// The lift's own value, in place of the one UISlider kept without a move.
+        private func takeMissedValue() {
+            if let missed = grip?.missedValue(on: self, followsAtOnce: false) {
+                setValue(Float(missed), animated: false)
+            }
         }
         override func endTracking(_ touch: UITouch?, with event: UIEvent?) {
             let retainedPhase = (physical?.pointer as? UITouch)?.phase
@@ -300,11 +315,16 @@ enum ToolPageParts {
             endPhysical(hasTouch: touch != nil, pointer: touch, retainedPhase: retainedPhase) {
                 nativeProbe("end.before", touch: touch, geometry: true)
                 super.endTracking(touch, with: event)
+                takeMissedValue()
                 nativeProbe("end.after", touch: touch, geometry: true)
             }
             #else
-            endPhysical(hasTouch: touch != nil, pointer: touch, retainedPhase: retainedPhase) { super.endTracking(touch, with: event) }
+            endPhysical(hasTouch: touch != nil, pointer: touch, retainedPhase: retainedPhase) {
+                super.endTracking(touch, with: event)
+                takeMissedValue()
+            }
             #endif
+            if physical == nil { grip = nil }
         }
         override func cancelTracking(with event: UIEvent?) {
             #if DEBUG
@@ -609,10 +629,11 @@ enum ToolPageParts {
                             endInViewUpdate: prepareDeferredNativeEnd))
                         .frame(minHeight: 44)
                 } else {
-                    Slider(value: Binding(get: { current }, set: { next in
+                    SetupSlider(value: Binding(get: { current }, set: { next in
                         #if DEBUG
                         recordOrigin("binding.move", offered: next)
                         #endif
+                        guard enabled, value != nil else { return }
                         if let captureCommit {
                             let offer = captureCommit(next)
                             synchronizeGeneration(offer.generation)
@@ -624,7 +645,8 @@ enum ToolPageParts {
                         gestureDraft.move(to: next)
                         pacer.send = pacedCommit
                         pacer.move(to: next)
-                    }), in: range, step: step) { editing in
+                    }), range: range, step: step, label: title, identifier: identifier,
+                        valueText: value == nil ? "Not sent" : shown(current), systemTint: ChromeColours.accent) { editing in
                         #if DEBUG
                         recordOrigin("primary.\(editing)")
                         #endif
@@ -639,11 +661,7 @@ enum ToolPageParts {
                         }
                         if !editing { finishEditing() }
                     }
-                    .tint(ChromeColours.accent)
                     .disabled(!enabled || value == nil)
-                    .accessibilityLabel(title)
-                    .accessibilityValue(value == nil ? "Not sent" : shown(current))
-                    .accessibilityIdentifier(identifier)
                 }
                 ValueBox(text: value == nil ? "--" : shown(current))
             }
@@ -709,7 +727,11 @@ enum ToolPageParts {
 
         private func finishEditing() {
             if observesPhysicalLifetime { releaseLifecycle.release(finishDraft) }
-            else { finishDraft() }
+            else {
+                // A slider grayed out under the finger sends nothing more.
+                if !enabled || value == nil { pacer.retire() }
+                finishDraft()
+            }
         }
 
         private func discardDraft() {

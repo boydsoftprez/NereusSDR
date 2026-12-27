@@ -460,17 +460,14 @@ struct DsrSetupPage: View {
                         .font(.body.monospacedDigit())
                         .foregroundStyle(WorkspacePalette.textSecondary)
                 }
-                Slider(value: Binding(get: { model.draggedSizeGb ?? Double(model.sizeGb) },
-                                      set: { model.draggedSizeGb = $0 }),
-                       in: model.sliderRange, step: 1) { editing in
+                SetupSlider(value: Binding(get: { model.draggedSizeGb ?? Double(model.sizeGb) },
+                                           set: { model.draggedSizeGb = $0 }),
+                            range: model.sliderRange, step: 1, label: "Size", identifier: "dsrSetup.size",
+                            valueText: "\(model.shownSizeGb) GB", systemTint: WorkspacePalette.accentFill) { editing in
                     if !editing {
                         Task { await model.commitSize() }
                     }
                 }
-                .tint(WorkspacePalette.accentFill)
-                .accessibilityIdentifier("dsrSetup.size")
-                .accessibilityLabel("Size")
-                .accessibilityValue("\(model.shownSizeGb) GB")
                 Text(model.holdsText)
                     .font(.footnote)
                     .foregroundStyle(WorkspacePalette.textSecondary)
