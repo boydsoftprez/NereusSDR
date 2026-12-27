@@ -96,6 +96,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - Wavelog is kept in step both ways after a first look that only counts. QRZ,
   eQSL and LoTW get new contacts and bring back confirmations. Corrections and
   deletions are not sent to QRZ, eQSL or LoTW.
+- The band map shades your slice's own filter, in any mode, and follows it when
+  you change it.
 - Maps, awards, statistics, spots by what you need, spot sending, CQ World Wide
   and ARRL Field Day, and parks and summits. POTA and SOTAwatch spots are
   finished on their own pages.

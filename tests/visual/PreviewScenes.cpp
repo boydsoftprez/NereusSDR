@@ -12865,7 +12865,12 @@ void appendLogbookScenes(QVector<Scene>& scenes)
                         panel->setSpots(&live, [](int) { return QString(); });
                         return panel;
                     });
-                contact.setRadioReader([reader] { return RadioNow::from(reader()); });
+                contact.setRadioReader([reader] {
+                    RadioNow now = RadioNow::from(reader());
+                    now.lowHz = double(now.hz) + 200;
+                    now.highHz = double(now.hz) + 2900;
+                    return now;
+                });
                 const GoToSpot stay = [](int) { return QString(); };
                 live.lightLampOf(&contact);
                 const auto put = [&window](const char* id, const std::function<LogbookPanel*(QWidget*)>& make) {
