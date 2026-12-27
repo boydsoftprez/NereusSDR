@@ -2,7 +2,8 @@
 
 **Date:** 2026-12-27
 **Author:** J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code
-**Status:** Draft for JJ's review. The decisions in section 3 are JJ's, made on 2026-12-27 against the mockup. The calls in section 13 were settled while writing this and are listed for his veto.
+**Status:** Approved by JJ on 2026-12-27. The decisions in section 3 are his, made that day against the mockup. The calls in section 13 were listed for his veto and stand.
+**Plan:** [2026-12-27-driving-mode-plan.md](2026-12-27-driving-mode-plan.md)
 **Base:** `origin/main` at `c369046cb`. Every `file:line` below is on that tree unless it says PR 943, which means [boydsoftprez/NereusSDR#943](https://github.com/boydsoftprez/NereusSDR/pull/943) at `af0a2d7ae`.
 **Applies to:** the iPhone and iPad app under `ios/`. The desktop, the Core and the station link do not change.
 **Mockup:** [2026-12-27-driving-mode-mockup.html](2026-12-27-driving-mode-mockup.html). Open it in a browser. Its top buttons turn the phone sideways, show the iPad, put another device on the air and drop the link. Section 12 lists where the app differs from it.
