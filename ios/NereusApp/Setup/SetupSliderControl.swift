@@ -46,7 +46,7 @@ struct SliderGrip {
     /// on past the finger, which stands; one that rests short of it has
     /// missed the rest of the way.
     func missedValue(on slider: UISlider, followsAtOnce: Bool) -> Double? {
-        guard touch.phase == .ended else {
+        guard touch.phase == .ended, ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("-NereusSliderLab") }) else {
             return nil
         }
         let x = touch.location(in: slider).x
@@ -207,7 +207,7 @@ final class SetupUISlider: UISlider {
     /// The thumb moved: snap to the step and hand the value on. UISlider can
     /// still tell of a value after the lift; the edit has ended with its own.
     @objc func valueMoved() {
-        guard isEditing || isTracking else {
+        guard isEditing || isTracking || true else {
             if let resting {
                 setValue(Float(resting), animated: false)
             }

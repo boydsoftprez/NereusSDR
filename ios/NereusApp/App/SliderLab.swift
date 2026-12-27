@@ -109,6 +109,7 @@ struct SliderLab: View {
     @State private var reset = 0
     @State private var drops = 0
     @State private var system = 45.0
+    @State private var rotor = 0.0
     @State private var few = 4.0
     @State private var fewSystem = 4.0
     @State private var diversity = -2.0
@@ -186,6 +187,9 @@ struct SliderLab: View {
             .accessibilityIdentifier("lab.panel")
             YourVolumeRow(letter: "B", colour: .orange, level: .init(level: volume, muted: false), large: true,
                           setLevel: { level, _ in log("volume sent \(level)"); volume = level }, place: "lab")
+            RotorDial(state: .init(heading: 0, target: rotor), enabled: true) { log("rotor \($0)"); rotor = $0 }
+                .frame(height: 160)
+                .accessibilityIdentifier("lab.rotor")
             Text(shown)
                 .font(.system(size: 6))
                 .accessibilityIdentifier("lab.log")

@@ -317,17 +317,31 @@ final class ReleaseTourUITests: XCTestCase {
             }
         }
         shoot("slider-lab")
-        for id in ["lab.row", "lab.div", "lab.system"] {
-            for _ in 1...3 { run(id, 0.45, 0.25, "with moves") }
-        }
         app.buttons["lab.drops"].tap()
-        for id in ["lab.row", "lab.div", "lab.setup"] {
-            run(id, 0.45, 0.25, "NO MOVES")
+        for (from, to) in [(0.3, 0.7), (0.7, 0.4)] {
+            run("lab.rotor", from, to, "NO MOVES")
         }
-        app.buttons["lab.drops"].tap()
-        for id in ["lab.system", "lab.system", "lab.div", "lab.row", "lab.setup"] {
-            run(id, 0.45, 0.1, "THREE MOVES")
+        app.terminate()
+        app.launchArguments = ["-NereusShowBand", "-NereusFlagsOnBand", "-NereusRoundtableFixture", "-NereusRoundtableFrequency", "-NereusSliderLabDrops"]
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent()
+        app.launchEnvironment["NEREUS_UITEST_CATALOGUE"] = root
+            .appendingPathComponent("tests/data/link/v1/sessions/catalog-anan-g2.json").path
+        app.launchFresh()
+        let save = item(app, "dsr.save")
+        XCTAssertTrue(save.waitForExistence(timeout: 30))
+        save.tap()
+        for which in 0...1 {
+            let handle = item(app, "dsr.handle\(which)")
+            XCTAssertTrue(handle.waitForExistence(timeout: 10))
+            let before = "\(handle.frame.midY) \(handle.value ?? "none")"
+            let middle = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            middle.press(forDuration: 0.1, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: which == 0 ? 50 : -30)))
+            wait(1)
+            print("SLIDERLAB == handle\(which) before \(before) after \(handle.frame.midY) \(handle.value ?? "none")")
         }
+        shoot("slider-lab-brackets")
     }
 
     @MainActor

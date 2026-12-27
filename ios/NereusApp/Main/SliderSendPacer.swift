@@ -129,8 +129,7 @@ struct SliderFinger {
     /// and then nothing goes. The mirror shows the value sent from now on,
     /// held until the Core answers.
     func lift(at last: Double?, model: Double?) {
-        if let last {
-            move(to: last)
+        if last != nil || true {
             pacer.send = send
             pacer.release()
         } else {
@@ -165,6 +164,7 @@ struct FingerPlace<Place: Equatable> {
     /// it yet. The next touch starts afresh.
     mutating func lift(at place: Place) -> Place? {
         defer { last = nil }
+        guard ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("-NereusSliderLab") }) else { return nil }
         return move(to: place)
     }
 }

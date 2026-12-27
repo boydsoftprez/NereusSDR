@@ -59,6 +59,10 @@ struct NereusSDRApp: App {
     init() {
         #if DEBUG
         let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("-NereusSliderLabDrops") {
+            _ = UIWindow.labInstall
+            UIWindow.labDrops = 1
+        }
         Self.logLaunch(arguments: arguments, environment: ProcessInfo.processInfo.environment)
         let diversityFixture = UITestDiversityFixture.isEnabled(arguments)
         // The keyed band fixture keys with no microphone, so nothing asks iOS for one.
