@@ -23,7 +23,9 @@ import UIKit
 }
 
 extension UIWindow {
-    static var labDropsMoves = false
+    /// 0 none, 1 every move, 2 every move after the third.
+    static var labDrops = 0
+    static var labMoves = 0
     static let labInstall: Void = {
         guard let old = class_getInstanceMethod(UIWindow.self, #selector(UIWindow.sendEvent(_:))),
               let new = class_getInstanceMethod(UIWindow.self, #selector(UIWindow.labSendEvent(_:))) else {
@@ -37,7 +39,9 @@ extension UIWindow {
     @objc func labSendEvent(_ event: UIEvent) {
         if event.type == .touches, let touches = event.allTouches, let touch = touches.first {
             let moves = touches.allSatisfy { $0.phase == .moved || $0.phase == .stationary }
-            let drops = moves && UIWindow.labDropsMoves
+            if touch.phase == .began { UIWindow.labMoves = 0 }
+            if moves { UIWindow.labMoves += 1 }
+            let drops = moves && (UIWindow.labDrops == 1 || (UIWindow.labDrops == 2 && UIWindow.labMoves > 3))
             if !drops {
                 SliderLabLog.shared.add("touch phase \(touch.phase.rawValue) x \(touch.location(in: nil).x)")
             }
@@ -103,7 +107,11 @@ private struct RawRow: UIViewRepresentable {
 
 struct SliderLab: View {
     @State private var reset = 0
-    @State private var drops = false
+    @State private var drops = 0
+    @State private var system = 45.0
+    @State private var few = 4.0
+    @State private var fewSystem = 4.0
+    @State private var diversity = -2.0
     @State private var shown = ""
     @State private var stock = 45.0
     @State private var setup = 45.0
@@ -113,24 +121,32 @@ struct SliderLab: View {
 
     private func log(_ line: String) { SliderLabLog.shared.add(line) }
 
+    /// Where the stock slider's own thumb stands.
+    private static func native(_ steps: Int) -> String {
+        func find(_ view: UIView) -> [UISlider] { (view as? UISlider).map { [$0] } ?? view.subviews.flatMap(find) }
+        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+        return windows.flatMap(find).filter { type(of: $0) == UISlider.self }.map { "\($0.value)" }.joined(separator: ",")
+    }
+
     var body: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 6) {
             HStack {
-                Button("drops \(drops ? "on" : "off")") {
-                    drops.toggle()
-                    UIWindow.labDropsMoves = drops
+                Button("drops \(drops)") {
+                    drops = (drops + 1) % 3
+                    UIWindow.labDrops = drops
                 }
                 .accessibilityIdentifier("lab.drops")
                 Button("reset") {
                     reset += 1
                     stock = 45; setup = 45; row = 45; panel = 45; volume = 0.45
+                    system = 45; few = 4; fewSystem = 4; diversity = -2
                     shown = ""
                     SliderLabLog.shared.clear()
                 }
                 .accessibilityIdentifier("lab.reset")
                 Button("show") {
                     shown = SliderLabLog.shared.lines.joined(separator: "\n")
-                        + "\nnow stock \(stock) setup \(setup) row \(row) panel \(panel) volume \(volume)"
+                        + "\nnow stock \(stock) setup \(setup) row \(row) panel \(panel) volume \(volume) system \(system) few \(few) fewSystem \(fewSystem) diversity \(diversity)"
                 }
                 .accessibilityIdentifier("lab.show")
             }
@@ -140,6 +156,20 @@ struct SliderLab: View {
                 log("stock editing \($0)")
             }
             .accessibilityIdentifier("lab.stock")
+            SetupSlider(value: Binding(get: { system }, set: { log("system set \($0)"); system = $0 }), range: 0...100,
+                        step: 1, identifier: "lab.system", systemTint: .blue) { log("system editing \($0)") }
+            Slider(value: Binding(get: { few }, set: { log("few set \($0) native \(Self.native(9))"); few = $0 }), in: 0...9, step: 1) {
+                log("few editing \($0)")
+            }
+            .accessibilityIdentifier("lab.few")
+            SetupSlider(value: Binding(get: { fewSystem }, set: { log("fewSystem set \($0)"); fewSystem = $0 }), range: 0...9,
+                        step: 1, identifier: "lab.fewSystem", systemTint: .blue) { log("fewSystem editing \($0)") }
+            ToolPageParts.SliderRow(title: "Div", value: diversity, range: -20...20, shown: { "\(Int($0))" },
+                                    identifier: "lab.div", editingChanged: { log("div editing \($0)") },
+                                    observesPhysicalLifetime: true, interactionGeneration: 1) {
+                log("div sent \($0)")
+                diversity = $0
+            }
             SetupSlider(value: Binding(get: { setup }, set: { log("setup set \($0)"); setup = $0 }), range: 0...100,
                         step: 1, identifier: "lab.setup") { log("setup editing \($0)") }
                 .frame(height: 44)

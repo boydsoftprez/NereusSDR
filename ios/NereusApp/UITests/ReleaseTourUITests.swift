@@ -316,16 +316,19 @@ final class ReleaseTourUITests: XCTestCase {
                 print("SLIDERLAB " + line)
             }
         }
-        let sliders = ["lab.raw", "lab.stock", "lab.setup", "lab.row", "lab.panel", "labVolumeB"]
-        for id in sliders {
+        shoot("slider-lab")
+        for id in ["lab.stock", "lab.system", "lab.few", "lab.fewSystem", "lab.div", "lab.row"] {
             run(id, 0.45, 0.25, "with moves")
             run(id, 0.45, 0.25, "with moves, held", hold: true)
         }
-        shoot("slider-lab")
         app.buttons["lab.drops"].tap()
-        for id in sliders {
+        for id in ["lab.system", "lab.fewSystem", "lab.div", "lab.setup", "lab.row", "lab.panel", "labVolumeB"] {
             run(id, 0.45, 0.25, "NO MOVES")
             run(id, 0.45, 0.65, "NO MOVES")
+        }
+        app.buttons["lab.drops"].tap()
+        for id in ["lab.raw", "lab.stock", "lab.system", "lab.div", "lab.setup", "lab.panel", "labVolumeB"] {
+            run(id, 0.45, 0.1, "THREE MOVES")
         }
     }
 

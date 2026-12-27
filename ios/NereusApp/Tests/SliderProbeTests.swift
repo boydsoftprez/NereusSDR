@@ -1,27 +1,10 @@
-// NereusSDR for iOS: DIAGNOSTIC ONLY, never to be joined: whether a made touch drives Apple's slider
+// NereusSDR for iOS: DIAGNOSTIC ONLY, never to be joined: how SwiftUI sets up its own slider, against ours
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 
 import SwiftUI
 import Testing
 import UIKit
 @testable import NereusSDR
-
-@MainActor private final class MadeTouch: UITouch {
-    var x: CGFloat = 0
-    var made = UITouch.Phase.began
-    var time: TimeInterval = 100
-    weak var target: UIView?
-    override var phase: UITouch.Phase { made }
-    override var timestamp: TimeInterval { time }
-    override var view: UIView? { target }
-    override var window: UIWindow? { target?.window }
-    override var tapCount: Int { 1 }
-    override func location(in view: UIView?) -> CGPoint {
-        guard let target else { return .zero }
-        return target.convert(CGPoint(x: x, y: target.bounds.midY), to: view)
-    }
-    override func previousLocation(in view: UIView?) -> CGPoint { location(in: view) }
-}
 
 @MainActor @Suite("Slider probe", .serialized)
 struct SliderProbeTests {
@@ -31,54 +14,43 @@ struct SliderProbeTests {
         return nil
     }
 
-    @Test("made touches", arguments: ["raw", "setup", "stock"], [false, true])
-    func made(kind: String, moves: Bool) async throws {
-        var log: [String] = []
-        var value = 45.0
-        let binding = Binding<Double>(get: { value }, set: { value = $0; log.append("set \($0)") })
-        let host: UIViewController
-        switch kind {
-        case "setup":
-            host = UIHostingController(rootView: SetupSlider(value: binding, range: 0...100, step: 1) { log.append("editing \($0)") }
-                .frame(width: 234, height: 44))
-        case "stock":
-            host = UIHostingController(rootView: Slider(value: binding, in: 0...100, step: 1) { log.append("editing \($0)") }
-                .frame(width: 234, height: 44))
-        default:
-            host = UIViewController()
-            let slider = UISlider(frame: CGRect(x: 50, y: 200, width: 234, height: 44))
-            slider.maximumValue = 100
-            slider.value = 45
-            slider.addAction(UIAction { _ in log.append("changed \(slider.value)") }, for: .valueChanged)
-            host.view.addSubview(slider)
-        }
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+    private func shot(_ view: AnyView, _ name: String) async throws -> (UIImage, CGSize) {
+        let host = UIHostingController(rootView: view.frame(width: 240).padding(20).background(Color.black).ignoresSafeArea().preferredColorScheme(.dark))
+        let own = UIHostingController(rootView: view).sizeThatFits(in: CGSize(width: 240, height: 500))
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 280, height: 120)
+        window.windowLevel = .alert + 1
         window.rootViewController = host
-        window.makeKeyAndVisible()
+        window.isHidden = false
         window.layoutIfNeeded()
-        try await Task.sleep(for: .milliseconds(300))
+        try await Task.sleep(for: .milliseconds(500))
         let slider = try #require(find(host.view))
-        let touch = MadeTouch()
-        touch.target = slider
-        touch.x = 105
-        slider.touchesBegan([touch], with: nil)
-        log.append("began tracking \(slider.isTracking) value \(slider.value)")
-        if moves {
-            for step in 1...6 {
-                touch.made = .moved
-                touch.x = 105 - CGFloat(step) * 47 / 6
-                touch.time += 0.016
-                slider.touchesMoved([touch], with: nil)
-                log.append("moved \(slider.value)")
-            }
-        }
-        touch.made = .ended
-        touch.x = 58
-        touch.time += 0.016
-        slider.touchesEnded([touch], with: nil)
-        log.append("ended tracking \(slider.isTracking) value \(slider.value)")
-        try await Task.sleep(for: .milliseconds(1_200))
-        log.append("later value \(slider.value) type \(type(of: slider)) thumb \(slider.thumbRect(forBounds: slider.bounds, trackRect: slider.trackRect(forBounds: slider.bounds), value: 45))")
-        for line in log { print("SLIDERPROBE \(kind) moves \(moves) | \(line)") }
+        var config = "none"
+        if #available(iOS 26.0, *) { config = slider.trackConfiguration.map { "\($0)" } ?? "nil"; config += " style \(slider.sliderStyle)" }
+        print("SLIDERPROBE \(name) fits \(own) frame \(slider.convert(slider.bounds, to: nil)) intrinsic \(slider.intrinsicContentSize) value \(slider.value) \(slider.minimumValue)...\(slider.maximumValue) tint \(String(describing: slider.minimumTrackTintColor)) \(slider.tintColor!) max \(String(describing: slider.maximumTrackTintColor)) thumb \(String(describing: slider.thumbTintColor)) config \(config)")
+        let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+        window.isHidden = true
+        return (image, own)
+    }
+
+    @Test("ours against SwiftUI's", arguments: [9, 27, 100, 1000], [true, false])
+    func same(steps: Int, enabled: Bool) async throws {
+        let range = 0...Double(steps)
+        let at = (Double(steps) * 0.45).rounded()
+        let (a, sa) = try await shot(AnyView(Slider(value: .constant(at), in: range, step: 1).tint(ChromeColours.accent).disabled(!enabled)), "stock \(steps) \(enabled)")
+        let (b, sb) = try await shot(AnyView(SetupSlider(value: .constant(at), range: range, step: 1, systemTint: ChromeColours.accent).disabled(!enabled)), "ours \(steps) \(enabled)")
+        let (x, y) = (bytes(a), bytes(b))
+        let off = zip(x, y).filter { abs(Int($0) - Int($1)) > 4 }.count
+        print("SLIDERPROBE compare \(steps) \(enabled) sizes \(sa) \(sb) bytes off \(off) of \(x.count)")
+    }
+
+    private func bytes(_ image: UIImage) -> [UInt8] {
+        let cg = image.cgImage!
+        var out = [UInt8](repeating: 0, count: cg.width * cg.height * 4)
+        CGContext(data: &out, width: cg.width, height: cg.height, bitsPerComponent: 8, bytesPerRow: cg.width * 4,
+                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            .draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+        return out
     }
 }
