@@ -792,6 +792,64 @@ private slots:
         QVERIFY(lit(appletPresets(applet)).isEmpty());
     }
 
+    // Another slice in another mode brings its own mode's presets, on the
+    // applet and on its copy, and a press applies one of those.
+    void theFilterPresetsFollowTheSlicePicked()
+    {
+        RadioModel radio;
+        SliceModel usb(0);
+        SliceModel cw(1);
+        usb.setDspMode(DSPMode::USB);
+        cw.setDspMode(DSPMode::CWU);
+        RxApplet applet(nullptr, &radio);
+        ContainerContentRegistry registry;
+        registerRxSectionContent(registry, &applet);
+        QWidget host;
+        auto* copy = qobject_cast<RxFilterSection*>(
+            registry.createWidget(registry.makeEntry(QStringLiteral("rx.filter")), &host));
+        QVERIFY(copy);
+        const auto shown = [](const QList<QPushButton*>& buttons) {
+            QStringList all;
+            for (const QPushButton* button : buttons) { all.append(button->toolTip().section(QStringLiteral(": "), 1)); }
+            return all;
+        };
+        const auto expected = [](DSPMode mode) {
+            QStringList all;
+            const auto presets = SliceModel::presetsForMode(mode);
+            for (int i = 0; i < qMin(10, int(presets.size())); ++i) {
+                all.append(QStringLiteral("%1 Hz to %2 Hz").arg(presets[i].first).arg(presets[i].second));
+            }
+            return all;
+        };
+        const auto follows = [&](DSPMode mode) {
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            const QStringList want = expected(mode);
+            const auto starts = [&want](const QStringList& have) {
+                return have.size() == want.size()
+                    && std::equal(have.begin(), have.end(), want.begin(),
+                                  [](const QString& a, const QString& b) { return a.startsWith(b); });
+            };
+            return starts(shown(appletPresets(applet))) && starts(shown(copy->buttons()));
+        };
+        for (SliceModel* slice : {&usb, &cw, &usb, &cw}) {
+            applet.setSlice(slice);
+            QVERIFY2(follows(slice->dspMode()), qPrintable(shown(appletPresets(applet)).join(QLatin1Char('|'))));
+            const auto preset = SliceModel::presetsForMode(slice->dspMode()).at(3);
+            appletPresets(applet).at(3)->click();
+            QCOMPARE(slice->filterLow(), preset.first);
+            QCOMPARE(slice->filterHigh(), preset.second);
+            const auto other = SliceModel::presetsForMode(slice->dspMode()).at(5);
+            copy->buttons().at(5)->click();
+            QCOMPARE(slice->filterLow(), other.first);
+            QCOMPARE(slice->filterHigh(), other.second);
+        }
+        // With no slice, the presets a new applet shows.
+        applet.setSlice(nullptr);
+        QVERIFY(follows(DSPMode::USB));
+        applet.setSlice(&cw);
+        QVERIFY(follows(DSPMode::CWU));
+    }
+
     // Shift-click on a copied preset sets the RX filter and matches the TX
     // passband, as the applet's own preset does.
     void shiftClickOnACopiedPreset()

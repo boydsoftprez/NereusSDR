@@ -395,6 +395,9 @@ the time of writing nobody had tried them on the equipment they are meant for:
   narrow window.
 - **Fixed:** a panel docked in the workspace could resize its neighbors and
   scramble their meters. Thanks to Joe Torrey (WD5Y).
+- **Fixed:** picking a slice in another mode left the **RX** panel's filter
+  buttons on the old mode's widths, so a CW slice could be given an SSB
+  filter. The buttons now follow the slice.
 - **Fixed:** in the container editor, turning the mouse wheel to scroll the
   **Properties** no longer changes the drop-down or number under the pointer.
   Click into a number first to change it with the wheel.
