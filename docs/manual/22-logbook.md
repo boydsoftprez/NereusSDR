@@ -517,7 +517,8 @@ line before anything is sent.
 
 On the iPad, the list stands beside the chosen contact, which has **Edit**,
 **Log again** and **Spot**. **Select** ticks several contacts to **Share** them
-as an ADIF file or **Delete** them. During an activation, the logging form
+as an ADIF file or **Delete** them. **Delete** asks first, and says when they
+are deleted from Wavelog too. During an activation, the logging form
 stays open beside it.
 
 [![The iPad logbook with the contact list on the left and the chosen contact with Edit, Log again and Spot on the right](images/logbook-ipad.png)](images/logbook-ipad.png)

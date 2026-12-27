@@ -187,6 +187,13 @@ This procedure is for voice operation when the Core and radio support it and thi
 6. If this phone already holds transmit, tap the intended owned slice's **TX** badge and wait for its accepted indication. If nobody holds transmit, verify the intended original owned slice and the Core's TX indication before the first key. Do not use a refused badge choice as proof that the transmitter moved. If the Core asks for a choice you cannot make in the starting state above, stop at that limitation.
 7. Tap **PTT** once. Confirm the button turns red and displays **TX** plus an elapsed timer. Watch the transmit panel and any offered power/SWR or mic indication. When a Power Genius XL or RF2K-S is in OPERATE, the meter shows the amplifier's output and the panel adds a **DRIVE** figure for the radio's own power; a meter reads `--` when there is no reading. Keep the radio's own indication in view when operating at the station. Tap PTT again and confirm it returns to receive before leaving the screen.
 
+While this device transmits, every tab but the radio screen, which has PTT
+itself, shows a red **TX** mark in its title bar with a clock and **Stop**.
+Sheets that cover PTT show it too, such as FX, Diversity, the monitor
+settings and the logbook's **Edit** and **Spot**. **Stop** ends everything this
+device has on the air. The system's own share sheet covers PTT and cannot
+show the mark.
+
 The **TX panel** has **RF Power** and **Tune Pwr** sliders, in the radio's own units. They are grayed, with the reason under them, when the Core will not let this phone change them. If the connected Core describes **Setup > Transmit > Power**, that page has more: read its control labels, units, range, help and ownership tag, change only a control the Core offers, and confirm the Core's resulting readback. A shared-change sheet means other devices or slices will be affected.
 
 ### Limit the power on each band
