@@ -1,7 +1,6 @@
 // NereusSDR for iOS: the iPad's Logbook page: the list beside the station, awards drawn large, a map with its contact beside it, and an external keyboard
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 
-import NereusMirror
 import NereusModels
 import Observation
 import SwiftUI
@@ -28,8 +27,6 @@ final class LogbookDesk {
     @ObservationIgnored private var sharing: URL?
     /// The spot being looked over, before anything is sent.
     var spot: SpotModel?
-    /// Contacts deleted here are deleted from Wavelog too; the question says so.
-    private(set) var deletesInWavelog = false
     /// Why the last delete or share did nothing.
     private(set) var problem: String?
 
@@ -107,22 +104,6 @@ final class LogbookDesk {
     func select() {
         isSelecting = true
         problem = nil
-    }
-
-    /// Asks the Core as the selecting starts, so the question has it by the time it is put.
-    func learnOfWavelog(from client: LogbookClient) async {
-        deletesInWavelog = client.hasWavelog
-        if let known = await client.deletesInWavelog() {
-            deletesInWavelog = known
-        }
-    }
-
-    /// Under the question before contacts are deleted.
-    static func deleteText(_ count: Int, wavelog: Bool) -> String {
-        let one = count == 1
-        return (one ? "It moves to Deleted here, on the Core and on every device. Undo brings it back."
-            : "They move to Deleted here, on the Core and on every device. Undo brings them back.")
-            + (wavelog ? one ? " It is deleted from Wavelog too." : " They are deleted from Wavelog too." : "")
     }
 
     func stopSelecting() {
@@ -464,7 +445,7 @@ struct LogbookSplit<Notices: View>: View {
                     desk.stopSelecting()
                 } else {
                     desk.select()
-                    Task { await desk.learnOfWavelog(from: model.client) }
+                    Task { await model.learnOfWavelog() }
                 }
             }
         }
@@ -526,7 +507,7 @@ struct LogbookSplit<Notices: View>: View {
                         Task { await desk.delete(in: model) }
                     }
                 } message: {
-                    Text(LogbookDesk.deleteText(desk.ticked.count, wavelog: desk.deletesInWavelog))
+                    Text(LogbookText.deleting(desk.ticked.count, wavelog: model.deletesInWavelog))
                 }
             } else {
                 Text(ContactsList.countText(model))

@@ -51,7 +51,7 @@ struct StationPage: View {
                                             titleVisibility: .visible) {
                             Button("Delete contact", role: .destructive) { delete(shown) }
                         } message: {
-                            Text("It moves to Deleted here, on the Core and on every device. Undo brings it back.")
+                            Text(LogbookText.deleting(1, wavelog: model.deletesInWavelog))
                         }
                     }
                 }
@@ -68,6 +68,11 @@ struct StationPage: View {
         }
         // Asked again when there is a Core to ask.
         .task(id: model.reason) { await model.lookUp(call) }
+        .task(id: model.reason) {
+            if contact != nil {
+                await model.learnOfWavelog()
+            }
+        }
     }
 
     // MARK: Who
