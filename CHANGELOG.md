@@ -66,6 +66,12 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - **The fix for a slow unkey on Windows** has not been tried on a radio.
 - **The drive fix** for the Core has not been tried in the app with a drive
   that does not answer.
+- **Fewer speaker dropouts** has been tried against simulated and recorded
+  network traffic. Nobody has listened to it on a station yet.
+- **The recording levels and MON from before PureSignal** have not been tried
+  on a radio or by ear, and neither has **the narrower RADE V2 filter**.
+- **Steadier PA volts and amps** and **the transmit meters after a reconnect**
+  have been tried only without a real radio.
 - **Moving the window between monitors** was tried with a program doing the
   move. Nobody has dragged it there by hand.
 - **The new controls and the slider fix on the iPhone and iPad** have not been
@@ -151,6 +157,9 @@ the time of writing nobody had tried them on the equipment they are meant for:
   closest one lights now.
 - **Fixed:** **Audio Chain** gave a slice a number, such as **Slice 4** for
   slice D. It now uses the slice's letter.
+- **Fixed:** the radio's own speaker or headphone jack could drop short pieces
+  of sound when the computer was briefly late sending to the radio. This is
+  fixed for Protocol 1 and Protocol 2 radios.
 - **Fixed:** with Extended View on, when **B** switched to a narrower band the
   old display width could briefly bypass the Alex filter. Thanks to Sigi
   (DH1KLM).
@@ -461,6 +470,9 @@ the time of writing nobody had tried them on the equipment they are meant for:
 
 ### Remote operation
 
+- **Fixed:** sound in a remote window could drop out for a moment when the
+  network delivered it late, even with sound still waiting to play. The window
+  now covers the gap before playback runs dry.
 - The **TX** mark at the bottom right of a remote window lights while the Core
   transmits, and reads **Held** while the Core holds the power off. It stayed
   gray. It also lights when another device on that Core transmits.
@@ -509,6 +521,12 @@ the time of writing nobody had tried them on the equipment they are meant for:
   **The buttons have not been tried on a real tuner.** Check the tuner's own
   display.
 - The HF-Auto panel shows the tuner's frequency and antenna in bypass too.
+- **PA volts and amps on the status bar hold steadier.** The numbers no longer
+  jump with every reading. Only the display is smoothed: protection,
+  calibration and logs use the readings as they come. Thanks to Joe Torrey
+  (WD5Y).
+- **Fixed:** the LEVELER, ALC, MIC and compression meters stayed blank for the
+  rest of the session after the radio dropped and came back.
 - **Fixed:** **Values received** in **Tools > Meter Data Sources (MMIO)** did
   not change while the window was open. It now follows what arrives, and
   **Remove** there is gray when no source is picked.
