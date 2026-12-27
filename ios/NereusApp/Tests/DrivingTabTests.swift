@@ -462,6 +462,27 @@ struct DrivingTabTests {
         await rig.end()
     }
 
+    @Test("a Core that sends no bands: Band is grayed and says why", .timeLimit(.minutes(2)))
+    func noBands() async throws {
+        let rig = try await Rig()
+        let json = try #require(MainScreenTests.catalogueJSON())
+        var object = try #require(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        object["bands"] = nil
+        let older = String(decoding: try JSONSerialization.data(withJSONObject: object), as: UTF8.self)
+        await rig.fake.deliver(.delta(LinkMessage.Delta(key: "catalog", properties: [
+            .init(ordinal: 0, name: "json", value: .utf8(older)),
+            .init(ordinal: 1, name: "revision", value: .i64(3)),
+        ])))
+        #expect(await Eventually.holds { rig.station.slices.catalog?.bands?.isEmpty != false })
+        let window = try await DrivingWindow(rig, screen: Self.upright)
+        await window.drawn()
+        let band = try #require(window.element("drivingBandButton"))
+        #expect(band.accessibilityTraits.contains(.notEnabled) && band.accessibilityHint == "Needs a newer Core")
+        #expect(try Self.usable("drivingPtt", window))
+        await window.close()
+        await rig.end()
+    }
+
     @Test("Settings opens the rows with PTT, and Done goes back", .timeLimit(.minutes(2)))
     func settingsPage() async throws {
         let rig = try await Rig()
