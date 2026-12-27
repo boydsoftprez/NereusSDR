@@ -6,8 +6,8 @@ import NereusMirror
 import NereusModels
 import SwiftUI
 
-/// The Driving tab: the active slice's frequency, then its step, RX width,
-/// AGC-T and noise, then mic gain, drive, tune power, TX width, VOX and
+/// The Driving tab: the active slice's frequency and its small band, then its
+/// step, RX width, AGC-T and noise, then mic gain, drive, tune power, TX width, VOX and
 /// anti-VOX, each a large − and + around its value, and PTT pinned at the
 /// foot. Every control is the Modes tab's or the TX panel's own, on the
 /// same models, so a change here shows there and one refused there is
@@ -20,6 +20,7 @@ struct DrivingTab: View {
     @ObservedObject private var transmit: TransmitModel
     @ObservedObject private var model: ModesTabModel
     @ObservedObject private var rx: RxPanelModel
+    @StateObject private var page: DrivingPageModels
     @State private var nrListOpen = false
 
     init(app: AppModel, main: MainScreenModel, flow: ConnectionFlow) {
@@ -29,6 +30,7 @@ struct DrivingTab: View {
         transmit = main.transmit
         model = main.modes
         rx = main.rx
+        _page = StateObject(wrappedValue: DrivingPageModels(main: main))
     }
 
     var body: some View {
@@ -41,6 +43,10 @@ struct DrivingTab: View {
                               link: LinkState(connection: app.connection, roundTripMs: app.roundTripMs,
                                               offline: flow.offline, relayed: app.linkRelayed),
                               core: main.coreName ?? app.coreHost)
+                DrivingBandView(band: page.band, station: page.station)
+                    .frame(height: side ? DrivingLayout.bandSideHeight : DrivingLayout.bandHeight)
+                    .padding(.horizontal, 10)
+                    .padding(.top, 8)
                 HStack(spacing: 0) {
                     ScrollView {
                         DrivingControls(model: model, slices: model.slices, rx: rx, transmit: transmit,
@@ -86,6 +92,19 @@ struct DrivingTab: View {
         .environment(\.panelButtonHeight, DrivingLayout.rowHeight)
         .environment(\.panelTextScale, 1.25)
         .background(ChromeColours.panel.ignoresSafeArea(edges: [.top, .horizontal]))
+    }
+}
+
+/// The page's own models, kept with the tab. It publishes nothing: the band
+/// draws up to 20 times a second, and only its own view redraws with it.
+@MainActor
+private final class DrivingPageModels: ObservableObject {
+    let station: DrivingStation
+    let band: DrivingBand
+
+    init(main: MainScreenModel) {
+        station = DrivingStation(main: main)
+        band = DrivingBand(station: station)
     }
 }
 

@@ -15,6 +15,9 @@ enum DrivingLayout {
     /// The PTT across the foot, and its width at the side of a phone on its side.
     static let pttHeight: CGFloat = 68
     static let pttSideWidth: CGFloat = 104
+    /// The small band, and on a phone on its side.
+    static let bandHeight: CGFloat = 120
+    static let bandSideHeight: CGFloat = 80
     /// From this width the receive and transmit controls sit side by side.
     static let twoColumns: CGFloat = 640
     /// Below this height the PTT sits at the side.
