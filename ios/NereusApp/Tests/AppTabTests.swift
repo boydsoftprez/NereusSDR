@@ -6,8 +6,8 @@ import Testing
 
 @Suite("AppTab")
 struct AppTabTests {
-    @Test("five tabs: Panadapter, Modes, Tools, Radio, Setup")
+    @Test("six tabs: Panadapter, Driving, Modes, Tools, Radio, Setup")
     func order() {
-        #expect(AppTab.allCases.map(\.title) == ["Panadapter", "Modes", "Tools", "Radio", "Setup"])
+        #expect(AppTab.allCases.map(\.title) == ["Panadapter", "Driving", "Modes", "Tools", "Radio", "Setup"])
     }
 }

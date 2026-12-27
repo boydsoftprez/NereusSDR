@@ -592,7 +592,11 @@ the pass (D34). Pictures are in `2026-09-23-iphone-app-design/`.
 1. The toolbar, left to right: RX panel, the Sound panel (D77), Slice A, Pan 1,
    Display, the link dot with its round-trip time (a tap opens the Radio tab, JJ
    2026-09-26), and TX panel.
-2. The tab bar: Panadapter, Modes, Tools, Radio, Setup.
+2. The tab bar: Panadapter, Driving, Modes, Tools, Radio, Setup. Driving
+   (2026-12-26) is one page of large controls for the road: step, RX width,
+   AGC-T, noise, mic gain, drive, tune power, TX width, VOX and anti-VOX, with
+   PTT at its foot. A drag on a level moves it by the drag; a tap on it does
+   nothing.
 3. Tap the band to tune the active slice there; drag the band to move it;
    drag a flag or its passband to tune that slice in its step (D74). Zoom
    minus and plus sit at the bottom right of the waterfall; PTT at the bottom

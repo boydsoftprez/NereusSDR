@@ -91,11 +91,12 @@ procedures and explains missing or disabled features. Use
 
 ## Finding your way around the iPhone app
 
-Once connected to a Core, the app has five tabs:
+Once connected to a Core, the app has six tabs:
 
 | Tab | Use it for |
 | --- | --- |
 | **Panadapter** | View the band and operate from the main spectrum and waterfall screen. |
+| **Driving** | Change the few settings used on the road from one page of large controls, with PTT. |
 | **Modes** | Open the selected slice's operating controls. |
 | **Tools** | Open station tools such as Spot Hub and FreeDV Reporter. |
 | **Radio** | Open radio management and status pages. |

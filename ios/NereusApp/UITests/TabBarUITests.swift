@@ -20,7 +20,7 @@ final class TabBarUITests: XCTestCase {
     }
 
     @MainActor
-    func testLaunchesToFiveTabsInOrder() {
+    func testLaunchesToSixTabsInOrder() {
         let app = XCUIApplication()
         // The band and its tabs, with no Core (a debug build's launch argument).
         app.launchArguments = ["-NereusShowBand"]
@@ -28,7 +28,7 @@ final class TabBarUITests: XCTestCase {
         let tabBar = app.otherElements["Sections"]
         XCTAssertTrue(tabBar.waitForExistence(timeout: 30))
         let titles = tabBar.buttons.allElementsBoundByIndex.map(\.label)
-        XCTAssertEqual(titles, ["Panadapter", "Modes", "Tools", "Radio", "Setup"])
+        XCTAssertEqual(titles, ["Panadapter", "Driving", "Modes", "Tools", "Radio", "Setup"])
         XCTAssertTrue(tabBar.buttons["Panadapter"].isSelected)
     }
 
@@ -104,7 +104,7 @@ final class TabBarUITests: XCTestCase {
         XCTAssertTrue(app.otherElements["rxPanelDrawer"].waitForExistence(timeout: 10))
         let tabBar = app.otherElements["Sections"]
         XCTAssertTrue(tabBar.exists)
-        XCTAssertEqual(tabBar.buttons.count, 5)
+        XCTAssertEqual(tabBar.buttons.count, 6)
     }
 
     @MainActor

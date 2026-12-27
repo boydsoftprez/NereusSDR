@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### iPhone and iPad
+
+- The new **Driving** tab puts step, RX and TX width, AGC-T, noise, mic gain,
+  drive, tune power, VOX and anti-VOX on one page of large controls, with PTT
+  at the bottom.
+
 ### WDSP 2.2.0
 
 - Choose Voice Standard, Voice Premium, CW Standard or CW Premium in NNR.
