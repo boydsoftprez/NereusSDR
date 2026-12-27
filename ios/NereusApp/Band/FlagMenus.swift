@@ -794,6 +794,13 @@ struct FlagDiversitySheet: ViewModifier {
                     }
                 }
             }
+            // The sheet covers PTT: while this device transmits, Stop is
+            // here, in the title bar as on every tab, across from Done.
+            .overlay(alignment: .topLeading) {
+                TxPill(transmit: app.main.transmit)
+                    .padding(.top, 13)
+                    .padding(.leading, 12)
+            }
             .workspacePresentationRoot()
         }
     }

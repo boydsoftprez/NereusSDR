@@ -10,6 +10,8 @@ import SwiftUI
 /// (the PA feedback receiver, `ModMon/FbStream`, which every device shares).
 struct ModMonitorSettingsSheet: View {
     @ObservedObject var model: ModMonitorModel
+    /// This device's transmit, for the title row's TX pill.
+    var transmit: TransmitModel?
     /// The sheet closes itself; a preview or a screenshot can leave it open.
     var close: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
@@ -27,6 +29,11 @@ struct ModMonitorSettingsSheet: View {
                     .foregroundStyle(ChromeColours.textBright)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 4)
+                // The sheet covers PTT: while this device transmits, Stop is here.
+                if let transmit {
+                    TxPill(transmit: transmit)
+                        .fixedSize()
+                }
                 Button {
                     if let close {
                         close()

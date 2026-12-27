@@ -137,11 +137,7 @@ final class KeyedPttUITests: XCTestCase {
     func testFxSheetUnkeysAKeyedPtt() throws {
         try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .phone, "The RX panel's drawer: run on an iPhone")
         let app = launch(extra: ["-NereusFxFixture"])
-        let ptt = app.buttons["ptt"]
-        XCTAssertTrue(ptt.waitForExistence(timeout: 30), "The band has no PTT")
-        XCTAssertTrue(waitUntil { ptt.isEnabled }, "PTT is not usable: the fixture's link is not up")
-        ptt.tap()
-        XCTAssertTrue(waitUntil { ptt.isSelected }, "A tap at the PTT did not key")
+        key(app)
         app.buttons["rxPanel"].tap()
         let line = app.buttons["fxLine"]
         XCTAssertTrue(line.waitForExistence(timeout: 10), "The RX panel has no FX line")
@@ -149,14 +145,74 @@ final class KeyedPttUITests: XCTestCase {
             app.descendants(matching: .any)["rxPanelDrawer"].firstMatch.swipeUp()
         }
         line.tap()
-        XCTAssertTrue(app.buttons["fxDone"].waitForExistence(timeout: 10), "The FX sheet did not open")
+        unkeyInSheet(app, "FX", done: app.buttons["fxDone"])
+    }
 
+    /// The same for the settings sheets of both modulation monitors, opened
+    /// from the TX panel.
+    @MainActor
+    func testMonitorSettingsSheetsUnkeyAKeyedPtt() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .phone, "The TX panel's drawer: run on an iPhone")
+        for (mode, identifier) in [("AM", "modMonitorSettings"), ("LSB", "ssbModMonitorSettings")] {
+            let app = launch(environment: ["NEREUS_UITEST_MONITOR": mode])
+            key(app)
+            app.buttons["TX panel"].tap()
+            let drawer = app.descendants(matching: .any)["txPanelDrawer"].firstMatch
+            XCTAssertTrue(drawer.waitForExistence(timeout: 10), "The TX panel did not open")
+            let settings = app.buttons[identifier]
+            // By the panel's margin, clear of its sliders.
+            for _ in 0..<16 where !settings.isHittable {
+                drawer.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.8)).withOffset(CGVector(dx: 4, dy: 0))
+                    .press(forDuration: 0.05,
+                           thenDragTo: drawer.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.45))
+                               .withOffset(CGVector(dx: 4, dy: 0)), withVelocity: .fast, thenHoldForDuration: 0.1)
+            }
+            XCTAssertTrue(settings.isHittable, "The \(mode) monitor's Settings is not in the TX panel")
+            settings.tap()
+            unkeyInSheet(app, "\(mode) monitor settings", done: app.buttons[identifier + "Done"])
+            app.terminate()
+        }
+    }
+
+    /// The same for the Diversity sheet, opened from a flag's more menu.
+    @MainActor
+    func testDiversitySheetUnkeysAKeyedPtt() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .phone, "The flag's menu over the phone's band: run on an iPhone")
+        let app = launch()
+        key(app)
+        app.buttons["flagMoreA"].tap()
+        let row = app.buttons["flagMoreDiversity"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "The flag's more menu has no Diversity...")
+        for _ in 0..<4 where !row.isHittable {
+            app.swipeUp()
+        }
+        row.tap()
+        unkeyInSheet(app, "Diversity", done: app.navigationBars["Diversity"].buttons["Done"])
+    }
+
+    @MainActor
+    private func key(_ app: XCUIApplication) {
+        let ptt = app.buttons["ptt"]
+        XCTAssertTrue(ptt.waitForExistence(timeout: 30), "The band has no PTT")
+        XCTAssertTrue(waitUntil { ptt.isEnabled }, "PTT is not usable: the fixture's link is not up")
+        ptt.tap()
+        XCTAssertTrue(waitUntil { ptt.isSelected }, "A tap at the PTT did not key")
+    }
+
+    /// The sheet that just opened over a keyed PTT has the TX pill, clear of
+    /// Done; Stop unkeys with the sheet still open, and PTT then reads so.
+    @MainActor
+    private func unkeyInSheet(_ app: XCUIApplication, _ sheet: String, done: XCUIElement) {
+        XCTAssertTrue(done.waitForExistence(timeout: 10), "The \(sheet) sheet did not open")
         let pill = app.buttons["txPill"].firstMatch
-        XCTAssertTrue(pill.waitForExistence(timeout: 5), "Keyed, the FX sheet shows no way to unkey")
-        XCTAssertTrue(waitUntil { pill.isHittable }, "The sheet's TX pill cannot be tapped")
+        XCTAssertTrue(pill.waitForExistence(timeout: 5), "Keyed, the \(sheet) sheet shows no way to unkey")
+        XCTAssertTrue(waitUntil { pill.isHittable }, "The \(sheet) sheet's TX pill cannot be tapped")
+        XCTAssertFalse(pill.frame.intersects(done.frame), "The \(sheet) sheet's TX pill covers Done")
         pill.tap()
-        XCTAssertTrue(pill.waitForNonExistence(timeout: 10), "Stop in the FX sheet did not unkey")
-        app.buttons["fxDone"].tap()
+        XCTAssertTrue(pill.waitForNonExistence(timeout: 10), "Stop in the \(sheet) sheet did not unkey")
+        XCTAssertTrue(done.exists, "Stop closed the \(sheet) sheet")
+        done.tap()
+        let ptt = app.buttons["ptt"]
         XCTAssertTrue(waitUntil { ptt.exists && !ptt.isSelected }, "The PTT still reads keyed")
     }
 
@@ -178,7 +234,7 @@ final class KeyedPttUITests: XCTestCase {
     }
 
     @MainActor
-    private func launch(extra: [String] = []) -> XCUIApplication {
+    private func launch(extra: [String] = [], environment: [String: String] = [:]) -> XCUIApplication {
         let app = XCUIApplication()
         // The band with slice A and the Core's catalogue, and a Core that
         // lets this device key, with no Core (a debug build's launch arguments).
@@ -190,6 +246,7 @@ final class KeyedPttUITests: XCTestCase {
             .appendingPathComponent("tests/data/link/v1/sessions/catalog-anan-g2.json").path
         // The Core's Display description, so the pill shows in full.
         app.launchEnvironment["NEREUS_UITEST_DISPLAY"] = root.appendingPathComponent("resources/setup/display.json").path
+        app.launchEnvironment.merge(environment) { $1 }
         app.launchFresh()
         return app
     }

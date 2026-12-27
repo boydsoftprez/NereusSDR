@@ -66,6 +66,9 @@ enum UITestBand {
     /// Core, and the keyed meters show while keyed. The app keeps no
     /// microphone with it, so nothing asks iOS for one.
     static let keyedArgument = "-NereusKeyedFixture"
+    /// The Core sends the modulation monitor for this mode, "AM" or "LSB",
+    /// and slice A is in it, so the TX panel shows that monitor.
+    static let monitorEnvironment = "NEREUS_UITEST_MONITOR"
     /// Beside ``ConnectionFlow/showBandArgument``: the launch's first return
     /// to where the operator was keeps the Panadapter tab, whatever tab the
     /// phone kept from an earlier run (the UI tests share one simulator).
@@ -179,6 +182,7 @@ enum UITestBand {
         let noRotor = arguments.contains(noRotorArgument)
         let bandMenu = arguments.contains(bandMenuArgument)
         let twoPans = arguments.contains(twoPansArgument)
+        let monitor = environment[monitorEnvironment]
         let fx = arguments.contains(UITestFx.argument) ? UITestFx(mirror: mirror) : nil
         Self.fx = fx
         if twoPans {
@@ -238,6 +242,8 @@ enum UITestBand {
           + (bandStack == nil ? [] : [.init(ordinal: 14, name: BandStack.capability, value: .i64(1))])
           + (recordings == nil ? [] : [.init(ordinal: 16, name: RecordingsClient.capabilityName, value: .i64(3))])
           + (fx == nil ? [] : UITestFx.capabilities)
+          + (monitor == nil ? [] : [.init(name: AmModulationReading.capabilityName, value: .i64(1)),
+                                    .init(name: SsbModulationReading.capabilityName, value: .i64(1))])
           + (general == nil ? [] : [.init(ordinal: 4, name: "setupDescriptionVersion", value: .i64(31)),
                                     .init(ordinal: 15, name: "transmitSettingsVersion", value: .i64(9))]))))
         if let tour {
@@ -282,7 +288,7 @@ enum UITestBand {
         }
         mirror.apply(.objectCreate(LinkMessage.ObjectCreate(key: "slice:0", className: "SliceModel", properties: [
             .init(ordinal: 1, name: "frequency", value: .f64(sliceHz)),
-            .init(ordinal: 2, name: "dspMode", value: .enumeration(0)),
+            .init(ordinal: 2, name: "dspMode", value: .enumeration(monitor == "AM" ? 6 : 0)),
             .init(ordinal: 3, name: "filterLow", value: .i64(-3000)),
             .init(ordinal: 4, name: "filterHigh", value: .i64(-100)),
             .init(ordinal: 6, name: "stepHz", value: .i64(100)),

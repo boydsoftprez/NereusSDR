@@ -282,11 +282,11 @@ struct TxPanel: View {
                     .accessibilityIdentifier("txPanelNote")
             }
             if let modMonitor {
-                ModMonitorSlot(model: modMonitor)
+                ModMonitorSlot(model: modMonitor, transmit: transmit)
                     .padding(.horizontal, -10)
             }
             if let ssbModMonitor {
-                SsbModMonitorSlot(model: ssbModMonitor)
+                SsbModMonitorSlot(model: ssbModMonitor, transmit: transmit)
                     .padding(.horizontal, -10)
             }
         }

@@ -12,6 +12,8 @@ import SwiftUI
 /// button; greyed controls say why above them.
 struct ModMonitorView: View {
     @ObservedObject var model: ModMonitorModel
+    /// This device's transmit, for the settings sheet's TX pill.
+    var transmit: TransmitModel?
     @State private var settingsOpen = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -56,7 +58,7 @@ struct ModMonitorView: View {
         .onAppear { model.appear() }
         .onDisappear { model.disappear() }
         .sheet(isPresented: $settingsOpen) {
-            ModMonitorSettingsSheet(model: model)
+            ModMonitorSettingsSheet(model: model, transmit: transmit)
                 .workspacePresentationRoot()
         }
         .accessibilityElement(children: .contain)
@@ -764,10 +766,11 @@ struct ModMonitorAsymmetryBar: View {
 /// the Core's readings) when the mode leaves them.
 struct ModMonitorSlot: View {
     @ObservedObject var model: ModMonitorModel
+    var transmit: TransmitModel?
 
     var body: some View {
         if model.shown {
-            ModMonitorView(model: model)
+            ModMonitorView(model: model, transmit: transmit)
         }
     }
 }
