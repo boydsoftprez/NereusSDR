@@ -264,6 +264,9 @@ the time of writing nobody had tried them on the equipment they are meant for:
   transmit antenna too, transmitted on it and saved it for the new band.
 - **Fixed:** the transmit slice tuned, while transmitting, onto a band another
   slice was already on kept transmitting on its old band's antenna.
+- **Fixed:** after you changed band while transmitting, the next transmission
+  went out with the old band's power, limit and PA gain until you tuned again.
+  The new band's are now set as soon as you let go.
 
 ### Radio control
 

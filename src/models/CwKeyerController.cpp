@@ -4,6 +4,9 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-27: the keyer waits for the new band's drive after a band change
+//               under a key. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//               Claude Code.
 //   2026-10-26: CW transmit, the CW keyer controller (R-CW-05, R-CW-06,
 //               R-CW-07, R-CW-10, R-CW-13, R-CW-16, R-CW-20, R-CW-22,
 //               R-CW-38, D16). J.J. Boyd (KG4VCF), AI-assisted via
@@ -222,6 +225,7 @@ safety::CwKeyerGateInputs CwKeyerController::gateInputs() const
     in.radioLinkDown = m_radio.isRadioLinkDown();
     in.radioChangeUnderway = m_radio.stationRadioChangeUnderway();
     in.stopLatched = m_stopLatched;
+    in.bandChangePending = m_radio.transmitDriveWaits();
     if (const MoxController* mox = m_radio.moxController()) {
         in.interlockRefusal = mox->interlockRefusal().text;
     }

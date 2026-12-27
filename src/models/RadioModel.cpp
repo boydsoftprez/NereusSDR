@@ -20,6 +20,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - A band changed to on the air or while a key is released gets
+//                 its own drive at the unkey, and no key goes out on the old
+//                 band's (transmitDriveWaits). J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-27 - A keyed transmit slice tuned onto the band the station is
 //                 already on moves to that band's transmit antenna.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -3437,6 +3441,7 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
     //udRX2StepAttData.Enabled = true; //[2.10.3.6]MW0LGE att_fixes  [console.cs:29648]
     // Display.TXAttenuatorOffset = 0; //[2.10.3.6]MW0LGE att_fixes  [console.cs:29659]
     m_moxController = new MoxController(this);
+    m_moxController->setBandDriveSettle([this] { settleTransmitDrive(); });
     // Source commits only after admission, before the hardware-on fanout.
     connect(m_moxController, &MoxController::txAboutToBegin, this, [this]() {
         const auto& keyer = m_moxController->currentKeyer();
@@ -3566,6 +3571,28 @@ RadioModel::RadioModel(Role role, std::unique_ptr<CwxSender> senderForTest, QObj
             }
         });
     }
+
+    // A band changed on the air: its drive was held for the unkey
+    // (applyTransmitBand). RF is down now.
+    // From Thetis console.cs:29144, 29976-29979, 31681 [v2.10.3.15]
+    // (HdwMOXChanged to receive, with _mox already false, updateVFOFreqs,
+    // txtVFOAFreq_LostFocus):
+    //   updateVFOFreqs(tx);
+    //   txtVFOAFreq_LostFocus(this, EventArgs.Empty);
+    //   SetTXBand(b1, b != b1);
+    connect(this, &RadioModel::transmittingChanged, this, [this](bool on) {
+        if (on || m_role != Role::Local || !transmitDriveIsOldBands()) {
+            return;
+        }
+        refreshTransmitTuneBand();
+        if (m_cwKeyerController) { m_cwKeyerController->reevaluate(); }
+    });
+    // And the radio's own keyer stays off through the release, until then.
+    connect(m_moxController, &MoxController::stateChanged, this, [this](MoxState) {
+        if (m_cwKeyerController && transmitDriveWaits()) {
+            m_cwKeyerController->reevaluate();
+        }
+    });
 
     connect(m_moxController, &MoxController::stateChanged, this,
             [this](MoxState) { refreshAutoAgcAcquisition(); });
@@ -9490,6 +9517,28 @@ void RadioModel::applyPowerHeldForNextBand()
     const Band band = transmitSliceBand();
     m_transmitModel.takePowerHeldForNextBand(band);
     applyTransmitBand(band, /*initializing=*/true);
+}
+
+bool RadioModel::transmitDriveIsOldBands() const
+{
+    return m_txBandKnown && txBoundSlice() != nullptr && m_txBand != transmitSliceBand();
+}
+
+bool RadioModel::transmitDriveWaits() const
+{
+    return m_role == Role::Local && isTransmitting() && m_moxController != nullptr
+        && !m_moxController->isMox() && transmitDriveIsOldBands();
+}
+
+void RadioModel::settleTransmitDrive()
+{
+    if (!transmitDriveWaits()) {
+        return;
+    }
+    refreshTransmitTuneBand();
+    if (m_cwKeyerController) {
+        m_cwKeyerController->reevaluate();
+    }
 }
 
 Band RadioModel::transmitSliceBand() const
@@ -19387,6 +19436,10 @@ int RadioModel::addSliceImpl(int requestedId, const QString& initialPanId,
     // is still a no-op here.
     connect(slice, &SliceModel::frequencyChanged, this, [this, slice]() {
         if (slice == txBoundSlice()) {
+            // The radio's keyer goes off ahead of the new frequency.
+            if (transmitDriveWaits() && m_cwKeyerController) {
+                m_cwKeyerController->reevaluate();
+            }
             pushTxFrequencyFromTxSlice();
             // R-R3-49 (parity Task 2): the transmit band's tune power.
             // Slice control plan Task 11 fix: the band holds while the
@@ -19398,8 +19451,8 @@ int RadioModel::addSliceImpl(int requestedId, const QString& initialPanId,
             // From Thetis console.cs:6512-6513 [v2.10.3.15]
             //     //[2.10.3.6]MW0LGE no band change on TX fix
             //     if (MOX) return;
-            // Nothing re-evaluates on the unkey; the next retune carries
-            // the band, as in Thetis. A move of the binding is not gated:
+            // The unkey carries the band, as in Thetis (transmittingChanged
+            // in the constructor). A move of the binding is not gated:
             // the arbiter unkeys before it moves transmit (ruling 8.10).
             if (!isTransmitting()) {
                 refreshTransmitTuneBand();
@@ -35586,8 +35639,7 @@ void RadioModel::setTune(bool on)
         // the TXBand setter loaded (TunePWR = tunePower_by_band[(int)value]; //MW0LGE_22b),
         // and gbb = GainByBand(TXBand, new_pwr). TXBand holds through a
         // retune while keyed (//[2.10.3.6]MW0LGE no band change on TX fix)
-        // until the next band change, so a TUNE after that unkey drives
-        // the held band.
+        // until the unkey, so a TUNE after that drives the new band.
         const Band currentBand = driveTxBand();
 
         // tunePower retained as a local for the SwrProtectionController

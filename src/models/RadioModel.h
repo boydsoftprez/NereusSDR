@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - transmitDriveWaits: a band changed to on the air or during
+//                 the release is not keyed on the old band's drive.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-27 - followTxAntennaRow and refreshReceiveTxAntenna: every slice
 //                 on a band, and the receive message, take the transmit
 //                 antenna from the band's row. J.J. Boyd (KG4VCF),
@@ -2334,6 +2337,9 @@ public:
     // switchRadio) is the operator's and counts as their disconnect: it
     // restarts the window or the Core run, so a new radio starts unlocked.
     bool isRadioLinkDown() const { return m_radioLinkDown; }
+    /// Between the end of one key and receive: the drive is still that key's
+    /// band's, and the transmit slice is on another band.
+    bool transmitDriveWaits() const;
     static QString radioLinkDownReason();
     // TX-parity-linkdown (fix wave): the link-down lock transmitButtonsLocked,
     // transmitLockCoversMox and transmitLockReasonAlongside use: a lost
@@ -7844,6 +7850,10 @@ private:
     // The transmit slice's band, else m_lastBand: the band refreshTransmitTuneBand
     // hands the TUNE path and applyTransmitBand.
     Band transmitSliceBand() const;
+    bool transmitDriveIsOldBands() const;
+    // The new band's drive now, for a key asked for during a release
+    // (MoxController::setBandDriveSettle).
+    void settleTransmitDrive();
     // Port of Thetis's TXBand setter (console.cs:17511-17545 [v2.10.3.15]):
     // on a transmit band change, saves PWR into the old band's slot and
     // loads the new band's stored power into PWR. `initializing` is the

@@ -38,6 +38,9 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-27: setBandDriveSettle: a key right after a band change has the
+//               new band's drive. J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
 //   2026-12-26: requireNewMicPress: the radio's PTT held through a lost
 //               link keys only on a new press. J.J. Boyd (KG4VCF), with
 //               AI-assisted implementation via Anthropic Claude Code.
@@ -601,6 +604,11 @@ public:
     // contract.
     using MoxCheckFn = std::function<safety::BandPlanGuard::MoxCheckResult()>;
     void setMoxCheck(MoxCheckFn check);
+    // Called ahead of every key asked for while the last one is still being
+    // released (TxToRxInFlight, TxToRxFlush), before the key is checked or
+    // its power read. RadioModel sets the drive of a band changed to
+    // meanwhile, which otherwise waits for receive.
+    void setBandDriveSettle(std::function<void()> settle);
 
     // ── iPhone app plan Task 34: the keying gate (rulings 8.8, 8.13) ────────
     //
@@ -1760,6 +1768,8 @@ private:
     // setMox(true) consults this BEFORE Codex P2 safety effects. If the check
     // returns !ok, moxRejected is emitted and setMox returns early.
     MoxCheckFn m_moxCheck;
+    void settleBandDrive();
+    std::function<void()> m_bandDriveSettle;
 
     // ── Phase 3P-II Task 87: TxInterlockPolicy gate ───────────────────────────
     // Non-owning pointer. Null by default; set by RadioModel after both

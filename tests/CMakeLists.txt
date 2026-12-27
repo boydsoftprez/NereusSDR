@@ -2104,6 +2104,9 @@ nereus_add_test(tst_transmit_model_hl2_persistence)
 #   §8 PaTelemetryScaling::scaleFwdPowerWatts public lift parity
 nereus_add_test(tst_radio_model_drive_path)
 target_compile_definitions(tst_radio_model_drive_path PRIVATE NEREUS_BUILD_TESTS)
+# The power a key takes after a band change on the air or during a release.
+nereus_add_test(tst_tx_drive_after_band_change)
+target_compile_definitions(tst_tx_drive_after_band_change PRIVATE NEREUS_BUILD_TESTS)
 
 # ── Phase 3M-1c F: MicProfileManager (load/save/delete/setActive) ────────────
 # Verifies the per-MAC mic-profile-bank API: F.1 class skeleton + load/save,
