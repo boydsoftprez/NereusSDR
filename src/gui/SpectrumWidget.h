@@ -1,4 +1,7 @@
 // Modification history (NereusSDR):
+//   2026-12-27 - roundtableInspectorCover, for what stands beside the pan.
+//                 J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-21 - J.J. Boyd (KG4VCF), assisted by OpenAI Codex. Adapted
 //                Joe Torrey's (WD5Y) per-row waterfall palette from
 //                a977d5341 (#915) to live and recalled rows.
@@ -3282,6 +3285,9 @@ public:
     /// touches only the tag child, never the static overlay.
     void setRoundtableInspectorRect(const QRect& rect);
     const QRect& roundtableInspectorRect() const { return m_roundtableInspectorRect; }
+    /// The same, and also while it is dragged, when the tags wait for its end.
+    void setRoundtableInspectorCover(const QRect& rect);
+    const QRect& roundtableInspectorCover() const { return m_roundtableInspectorCover; }
     /// A fold's rooms as the inspector lists them.
     QVector<RoundtableFoldRow> roundtableFoldRows(const QStringList& roomIds) const;
     /// The tag of the frequency being viewed gets an outline. Empty for none. Set to
@@ -3588,6 +3594,8 @@ signals:
     /// receiverFlagRegion() changed: a flag moved, folded, opened, showed or
     /// hid.
     void receiverFlagRegionChanged();
+    /// roundtableInspectorCover() changed.
+    void roundtableInspectorCoverChanged();
     /// Task 78: a click on another device's slice label, with what it says.
     void foreignMarkerClicked(int sliceId, const QString& explanation);
     /// A click within kBandStackTickHitPx of a tick, in place of the tune.
@@ -5435,6 +5443,7 @@ private:
     bool m_roundtableViewedIsFold{false};
     QString m_roundtableSliceName{QStringLiteral("A")};
     QRect m_roundtableInspectorRect;
+    QRect m_roundtableInspectorCover;
     // GPU path: tags paint here, above the spectrum and under the flags.
     // A reading updates this widget only, not the panadapter frame.
     QWidget* m_roundtableTagLayer{nullptr};

@@ -125,15 +125,16 @@ public:
         bold.setWeight(QFont::DemiBold);
         const QFontMetrics metrics(bold);
         const QString call = Rows::callOf(card);
-        const int forCall = std::min(metrics.horizontalAdvance(call), upper.width() / 2);
+        QFont plain = option.font;
+        plain.setPixelSize(13);
+        // The callsign whole, and the country in what is left.
+        const int forCall = std::min(QFontMetrics(plain).horizontalAdvance(call), upper.width());
         QRect named = upper.adjusted(0, 0, -forCall - 6, 0);
         if (card.what == CardToAsk::For::Country) { named = CountryFlags::drawBeside(p, named, card.name, metrics); }
         const QString name = metrics.elidedText(Rows::nameOf(card), Qt::ElideRight, named.width());
         p->setFont(bold);
         p->setPen(colour(Style::kTextPrimary, "text"));
         p->drawText(named, Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, name);
-        QFont plain = option.font;
-        plain.setPixelSize(13);
         p->setFont(plain);
         p->setPen(QColor(QLatin1String(kCallColour)));
         p->drawText(upper.adjusted(named.left() - upper.left() + metrics.horizontalAdvance(name) + 6, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine,

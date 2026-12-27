@@ -79,6 +79,9 @@ public:
     std::optional<int> spotAt(const QPointF& at) const;
     // How many dots are drawn now.
     int dots() const;
+    // As last painted: where the chosen callsigns and the key to the colors are.
+    const QVector<QRectF>& nameRooms() const { return m_nameRooms; }
+    const QRectF& keyRoom() const { return m_keyRoom; }
 
 signals:
     void placesClicked(const QStringList& places, const QPoint& globalAt);
@@ -127,8 +130,9 @@ private:
     void drawNight(QPainter& p) const;
     void drawGrids(QPainter& p) const;
     void drawPath(QPainter& p, const GeoPosition& to, int steps) const;
-    void drawOver(QPainter& p) const;
-    void drawKey(QPainter& p) const;
+    void drawOver(QPainter& p);
+    void drawNames(QPainter& p); // Of the chosen contacts, last.
+    QRectF drawKey(QPainter& p) const; // Returns where it is.
     QString wordsAt(const QPointF& at) const;
 
     Options m_options;
@@ -148,6 +152,9 @@ private:
     bool m_moved{false};
 
     QPixmap m_drawn; // Everything but what drawOver() adds. Null when it has to be drawn again.
+    QVector<QRectF> m_nameRooms;
+    QVector<QRectF> m_wordRooms; // Headings and the words in the corner.
+    QRectF m_keyRoom;
     QPixmap m_ground; // The same without contacts, kept while the log is replayed.
     QPointF m_pressedAt, m_draggedAt;
     bool m_pressed{false}, m_dragging{false};

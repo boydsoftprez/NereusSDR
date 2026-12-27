@@ -20,6 +20,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - Nothing of the pan covers Roundtable's details, nor they the
+//                 flag's buttons.
+//                 J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-18: Cover a reused reference across rooms and a legacy double.
 //               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-17: aLiveTurnsTalkerIsKeyedWhateverItsMemberFlagSays. Brian
@@ -4205,6 +4209,27 @@ private slots:
         } else {
             QVERIFY(line->rect.left() > dialX);
         }
+    }
+
+    // Upward, on the dial's other side from the flag, the details stand clear of
+    // the flag's own column of buttons there too.
+    void detailsOpenUpwardClearOfTheFlagsButtons()
+    {
+        Pan pan;
+        pan.widget.setSpectrumFrac(0.80f);
+        int otherSide = 0;
+        for (const int width : {1200, 1000, 960, 920, 880}) {
+            pan.widget.resize(width, 400);
+            pan.widget.updateVfoPositions();
+            const SpectrumWidget::RoundtableInspectorSpot spot = pan.widget.roundtableInspectorSpot(0, 0);
+            const RoundtableDetailsPlacement placed
+                = placeRoundtableDetails({}, spot.above, spot.anchorLeft, spot.above.height(), spot.upwardAnchorLeft);
+            if (placed.rect.left() != spot.upwardAnchorLeft) { continue; } // No room on either side.
+            if ((placed.rect.center().x() < spot.dialX) != spot.flagFlipped) { ++otherSide; }
+            QVERIFY2(!pan.widget.receiverFlagRegion().intersects(placed.rect),
+                     qPrintable(QStringLiteral("%1 px: %2..%3").arg(width).arg(placed.rect.left()).arg(placed.rect.right())));
+        }
+        QVERIFY(otherSide > 0);
     }
 
     // A quiet line that shows only a link note follows a flag into the strip as

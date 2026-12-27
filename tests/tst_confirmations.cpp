@@ -9,6 +9,7 @@
 #include "core/logbook/ServiceQueue.h"
 #include "fakes/FakeLogbookAccess.h"
 #include "gui/logbook/CardPicture.h"
+#include "gui/logbook/LogbookLook.h"
 #include "gui/logbook/panels/ConfirmationsPanel.h"
 
 #include <QApplication>
@@ -16,11 +17,15 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLabel>
+#include <QPainter>
 #include <QPushButton>
 #include <QSignalSpy>
+#include <QTableView>
 #include <QTemporaryDir>
 #include <QTimeZone>
 #include <QtTest>
+
+#include <numeric>
 
 #include <memory>
 
@@ -363,6 +368,71 @@ private slots:
         came.changes = {{alma.uid, LogAction::Edit, 2, {{"QSL_RCVD", "Y"}}}};
         QCOMPARE(store.apply(came).status, ApplyResult::Status::Applied);
         QCOMPARE(words().first(), "Maryland W3QSD 1");
+    }
+
+    // Who to ask is no use without the callsign: the country gives way.
+    void whoToAskShowsTheWholeCallsign()
+    {
+        const QColor tone = QColor(QLatin1String(LogbookLook::kCallColour));
+        // The callsign's ink, column by column, from its first to its last. A
+        // name cut short ends in dots, which stand low and have little of it.
+        const auto inked = [](const QImage& picture) {
+            QVector<int> columns;
+            for (int x = 0; x < picture.width(); ++x) {
+                int ink = 0;
+                for (int y = 0; y < picture.height(); ++y) {
+                    const QColor at = picture.pixelColor(x, y);
+                    // Its hue, however faint at an edge.
+                    if (at.blue() > 90 && at.green() > 90 && at.red() < at.green() / 2) { ++ink; }
+                }
+                columns << ink;
+            }
+            while (!columns.isEmpty() && columns.first() == 0) { columns.removeFirst(); }
+            while (!columns.isEmpty() && columns.last() == 0) { columns.removeLast(); }
+            return columns;
+        };
+        const auto lastLetter = [](const QVector<int>& columns) {
+            const QVector<int> last = columns.mid(columns.size() - std::min(7, int(columns.size())));
+            return std::accumulate(last.cbegin(), last.cend(), 0);
+        };
+        for (const char* const call : {"DL1QSC", "DL1QRB", "DL1QTJ", "DL1QJJ", "SP5QRA/DL/QRP"}) {
+            QTemporaryDir dir;
+            Test::FakeLogbookAccess log;
+            log.openLog(dir.filePath("log.sqlite"));
+            ChangeSet set;
+            set.changes = {contact(call, "120000", {{"DXCC", "230"}, {"COUNTRY", "Fed. Rep. of Germany"}})};
+            log.apply(set, {});
+            ConfirmationsPanel panel(&log);
+            panel.resize(420, 500);
+            panel.show();
+            QTRY_COMPARE(panel.cards().size(), 1);
+            QTableView* list = nullptr;
+            for (QTableView* each : panel.findChildren<QTableView*>()) {
+                if (each->isVisible() && each->model()->rowCount() == 1) { list = each; }
+            }
+            QVERIFY(list);
+            for (const int wide : {420, 330, 260, 240, 200}) {
+                panel.resize(wide, 500);
+                QCoreApplication::processEvents();
+                const QRect row = list->visualRect(list->model()->index(0, 0));
+                const QImage picture = list->viewport()->grab(QRect(row.left(), row.top(), row.width(), row.height() / 2)).toImage();
+                QFont plain = list->font();
+                plain.setPixelSize(13);
+                QImage alone(QSize(200, 40) * picture.devicePixelRatio(), QImage::Format_ARGB32_Premultiplied);
+                alone.setDevicePixelRatio(picture.devicePixelRatio());
+                alone.fill(Qt::black);
+                {
+                    QPainter p(&alone);
+                    p.setFont(plain);
+                    p.setPen(tone);
+                    p.drawText(QRect(10, 5, 180, 30), Qt::AlignLeft | Qt::AlignVCenter, QLatin1String(call));
+                }
+                const QVector<int> shown = inked(picture), whole = inked(alone);
+                QVERIFY2(std::abs(shown.size() - whole.size()) <= 2 && std::abs(lastLetter(shown) - lastLetter(whole)) <= 8,
+                         qPrintable(QStringLiteral("%1 at %2: %3 px, its end %4, not %5 and %6").arg(QLatin1String(call)).arg(wide)
+                                        .arg(shown.size()).arg(lastLetter(shown)).arg(whole.size()).arg(lastLetter(whole))));
+            }
+        }
     }
 
     void askAllMarksTheCardsAndOffersTheAddresses()

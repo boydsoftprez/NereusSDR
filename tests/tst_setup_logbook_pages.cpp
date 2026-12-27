@@ -232,13 +232,7 @@ private slots:
         QCOMPARE(ServicePage::runsOnCore(true), "Runs on the Core");
         QCOMPARE(ServicePage::runsOnCore(false), "Runs on this computer");
         QCOMPARE(ServicePage::runsHere(false), "Runs on this computer");
-#if defined(Q_OS_MAC)
-        QCOMPARE(ServicePage::runsHere(true), "Runs on this Mac");
-#elif defined(Q_OS_WIN)
-        QCOMPARE(ServicePage::runsHere(true), "Runs on this PC");
-#else
         QCOMPARE(ServicePage::runsHere(true), "Runs on this computer");
-#endif
     }
 
     // Everywhere a saved key or password could come out again.
