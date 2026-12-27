@@ -161,6 +161,8 @@ struct LogCardLayer: View {
         let top: CGFloat
     }
 
+    static let noRoomText = "This window has no room for the log form. Make the window larger, or use Log a contact under Tools, Logbook."
+
     let app: AppModel
     let pans: [Pan]
     let band: CGSize
@@ -211,6 +213,21 @@ struct LogCardLayer: View {
                     .accessibilityLabel("New contact")
                     .accessibilityIdentifier("logCard")
                     .offset(x: place.minX, y: place.minY)
+            } else {
+                // It takes no touches: PTT and the buttons may lie under it.
+                Text(Self.noRoomText)
+                    .logbookFont(14)
+                    .foregroundStyle(ChromeColours.textBright)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(12)
+                    .background(ConnectChrome.sheetFill, in: RoundedRectangle(cornerRadius: WorkspacePalette.panelRadius))
+                    .overlay(RoundedRectangle(cornerRadius: WorkspacePalette.panelRadius)
+                        .strokeBorder(ChromeColours.panelEdge, lineWidth: 1))
+                    .frame(maxWidth: 360)
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .top)
+                    .allowsHitTesting(false)
+                    .accessibilityIdentifier("logCard.noRoom")
             }
         }
         .onChange(of: place, initial: true) { held = place; heldFor = room; placed(place) }
