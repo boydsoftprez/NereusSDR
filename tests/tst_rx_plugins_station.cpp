@@ -93,14 +93,16 @@ struct Window {
 
     bool connectTo(StationServer& server, QObject* parent)
     {
-        key = std::make_shared<const ClientDeviceIdentity>(
-            ClientDeviceIdentity::loadOrCreate(keyDir.path()));
-        PairedDevice record;
-        record.id = key->fingerprint();
-        record.publicKeySpki = key->publicKeySpki();
-        record.name = QStringLiteral("Shack MacBook");
-        record.kind = QStringLiteral("computer");
-        if (!server.deviceStore()->add(record)) { return false; }
+        if (!key) {   // else the same computer again, paired already
+            key = std::make_shared<const ClientDeviceIdentity>(
+                ClientDeviceIdentity::loadOrCreate(keyDir.path()));
+            PairedDevice record;
+            record.id = key->fingerprint();
+            record.publicKeySpki = key->publicKeySpki();
+            record.name = QStringLiteral("Shack MacBook");
+            record.kind = QStringLiteral("computer");
+            if (!server.deviceStore()->add(record)) { return false; }
+        }
         client = std::make_unique<StationClient>(&model, &proxy);
         client->setDeviceIdentity(key, QStringLiteral("Shack MacBook"), QStringLiteral("MacBook"));
         stationEnd = new LoopbackTransport(QStringLiteral("station"), parent);
@@ -349,6 +351,78 @@ private slots:
         window.client->disconnectFromStation(QStringLiteral("test"), false);
         QTRY_VERIFY(!fx->isEnabled());
         QVERIFY(!fx->toolTip().isEmpty());
+    }
+
+    // The mode a window sets switches FX off and on during RADE; the window
+    // that set it hears so too, for that slice only.
+    void aWindowsOwnModeChangeShowsFxAroundRade()
+    {
+        auto harness = ConnectableRadioModel::create();
+        QVERIFY(harness);
+        RadioModel& core = harness->model();
+        QTRY_VERIFY_WITH_TIMEOUT(core.isConnected(), 10000);
+        QTemporaryDir settingsDir;
+        QTemporaryDir securityDir;
+        AppSettings settings(settingsDir.filePath(QStringLiteral("NereusSDR.settings")));
+        StationServer server(&core, settings,
+                             NereusSDR::Test::withSharedTlsIdentity(
+                                 NereusSDR::Test::seedCoreIdentity(securityDir.path())));
+        server.setHeartbeatIntervalMs(0);
+        SliceModel* const coreA = core.sliceById(0);
+        QVERIFY(coreA != nullptr);
+        coreA->setDspMode(DSPMode::USB);
+        const int second = core.addSlice();
+        SliceModel* const coreB = core.sliceById(second);
+        QVERIFY(coreB != nullptr);
+        coreB->setDspMode(DSPMode::USB);
+        PluginDescriptor d;
+        d.identifier = m_adelayId;
+        QTRY_VERIFY(core.wdspEngine()->rxChannel(second) != nullptr);
+        core.rxPlugins()->choose(coreA, d);
+        core.rxPlugins()->choose(coreB, d);
+        QTRY_COMPARE(coreA->rxPluginStatus(), Status::On);
+        QTRY_COMPARE(coreB->rxPluginStatus(), Status::On);
+
+        Window window;
+        QVERIFY(window.connectTo(server, this));
+        QTRY_VERIFY(window.model.sliceById(0) && window.model.sliceById(second));
+        SliceModel* const a = window.model.sliceById(0);
+        SliceModel* const b = window.model.sliceById(second);
+        QTRY_COMPARE(a->rxPluginStatus(), Status::On);
+        QTRY_COMPARE(b->rxPluginStatus(), Status::On);
+
+        for (SliceModel* const slice : {a, b}) {
+            SliceModel* const other = slice == a ? b : a;
+            slice->setDspMode(DSPMode::RADE_U);
+            QTRY_COMPARE(slice->rxPluginStatus(), Status::Bypassed);
+            QCOMPARE(slice->rxPluginStatusText(),
+                     core.sliceById(slice->sliceIndex())->rxPluginStatusText());
+            QCOMPARE(other->rxPluginStatus(), Status::On);
+
+            // FX switched meanwhile.
+            window.model.rxPlugins()->setOn(slice, false);
+            QTRY_COMPARE(slice->rxPluginStatus(), Status::Off);
+            window.model.rxPlugins()->setOn(slice, true);
+            QTRY_COMPARE(slice->rxPluginStatus(), Status::Bypassed);
+
+            slice->setDspMode(DSPMode::USB);
+            QTRY_COMPARE(slice->rxPluginStatus(), Status::On);
+            QCOMPARE(other->rxPluginStatus(), Status::On);
+        }
+
+        // A window that connects while a slice is on RADE.
+        a->setDspMode(DSPMode::RADE_U);
+        QTRY_COMPARE(coreA->rxPluginStatus(), Status::Bypassed);
+        window.client->disconnectFromStation(QStringLiteral("test"), false);
+        Window late;
+        late.key = window.key;
+        QVERIFY(late.connectTo(server, this));
+        QTRY_VERIFY(late.model.sliceById(0) && late.model.sliceById(second));
+        QTRY_COMPARE(late.model.sliceById(0)->rxPluginStatus(), Status::Bypassed);
+        QTRY_COMPARE(late.model.sliceById(second)->rxPluginStatus(), Status::On);
+        late.client->disconnectFromStation(QStringLiteral("test"), false);
+        core.rxPlugins()->clear(coreA);
+        core.rxPlugins()->clear(coreB);
     }
 
     // A Core loading a plugin cannot answer for a while. The window waits
