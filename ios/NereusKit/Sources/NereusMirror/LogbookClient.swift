@@ -503,7 +503,7 @@ public final class LogbookClient {
     public static let mayHaveGone = "The spot may have been sent."
     /// The Core asks Wavelog about an answer, and no word came of it. That is not a failure.
     public static let mayBeWorking = [mayBeWorkingText, lostWhileWorkingText]
-    static let mayBeWorkingText = "The Core has not finished yet and may still be working on it. The question goes away when it is done."
+    static let mayBeWorkingText = "The Core has not finished and may still be working on it. The question goes away when it is done."
     static let lostWhileWorkingText =
         "The connection to the Core was lost. The Core may still be working on it. The question goes away when it is done."
 
