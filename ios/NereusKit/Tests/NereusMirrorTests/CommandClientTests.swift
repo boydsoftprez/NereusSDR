@@ -1155,13 +1155,10 @@ extension CommandClientTests {
         // EventRecorder cancels its single stream reader when this scope ends.
     }
 
-    /// Uses the scripted transport's real outgoing frames; yield only as the
-    /// existing settle helpers do, with no sleeps or added wall-clock deadline.
+    /// Uses the scripted transport's real outgoing frames, waiting for the
+    /// send itself: a count of yields can run out first on a busy machine.
     private static func takeSessionInvoke(_ transport: ScriptedTransport) async throws -> LinkMessage.CommandInvoke {
-        for _ in 0..<2_000 {
-            if !transport.pending.isEmpty { break }
-            await Task.yield()
-        }
+        try #require(await transport.waitForSent())
         let message = try LinkCodec.decode(try #require(transport.takeSent()))
         guard case .commandInvoke(let invoke) = message else {
             Issue.record("expected command.invoke, got \(message)")
