@@ -700,7 +700,7 @@ struct SetupSlider: UIViewRepresentable {
         slider.step = step
         slider.onMove = { binding.wrappedValue = $0 }
         slider.onEditingChanged = onEditingChanged
-        slider.isEnabled = context.environment.isEnabled
+        slider.update(enabled: context.environment.isEnabled)
         if let systemTint {
             slider.tintColor = UIColor(systemTint)
         }

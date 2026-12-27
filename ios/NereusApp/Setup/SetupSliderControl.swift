@@ -13,10 +13,11 @@ import UIKit
 struct SliderGrip {
     private let touch: UITouch
     private let startX: CGFloat
-    private let startValue: Double
+    /// The slider's value at the touch.
+    let startValue: Double
     private var lastX: CGFloat
-    /// The way the finger last moved: -1 left, 1 right, 0 not at all.
-    private var heading: CGFloat = 0
+    /// The furthest the finger has been from where it touched.
+    private var reach: CGFloat = 0
 
     /// The system's thumb may rest this far short of the finger: it takes
     /// hold only after some movement, so less is a tap.
@@ -34,17 +35,16 @@ struct SliderGrip {
         guard touch === self.touch else {
             return
         }
-        let x = touch.location(in: slider).x
-        heading = Self.way(from: lastX, to: x) ?? heading
-        lastX = x
+        lastX = touch.location(in: slider).x
+        reach = max(reach, abs(lastX - startX))
     }
 
     /// The value under the finger as it lifts, where UISlider missed the way
     /// there; nil when UISlider's own value stands. `followsAtOnce` is a
     /// thumb with its own picture, which goes with the finger point for
     /// point: it misses what came with the lift. The system's thumb glides
-    /// on past the finger, which stands; one that rests short of it has
-    /// missed the rest of the way.
+    /// on past the finger, away from where it started, and that stands; one
+    /// that rests on the near side of the finger has missed the rest of the way.
     func missedValue(on slider: UISlider, followsAtOnce: Bool) -> Double? {
         guard touch.phase == .ended else {
             return nil
@@ -62,14 +62,14 @@ struct SliderGrip {
         if followsAtOnce {
             return abs(x - lastX) >= 1 ? under : nil
         }
-        let way = Self.way(from: lastX, to: x) ?? heading
-        let short = CGFloat((under - Double(slider.value)) / perPoint) * way
-        return short >= Self.shortPoints ? under : nil
-    }
-
-    /// Which way `x` is from `last`; nil when the finger stayed.
-    private static func way(from last: CGFloat, to x: CGFloat) -> CGFloat? {
-        abs(x - last) < 0.5 ? nil : (x < last ? -1 : 1)
+        guard max(reach, abs(x - startX)) >= Self.shortPoints else {
+            return nil
+        }
+        let glide = Double(slider.value) - under
+        guard abs(glide / perPoint) >= Double(Self.shortPoints), glide * (under - startValue) <= 0 else {
+            return nil
+        }
+        return under
     }
 }
 
@@ -101,7 +101,8 @@ final class SetupUISlider: UISlider {
     /// The value last handed to `onMove`, so a move that snaps to the same
     /// step hands nothing.
     private var lastMoved: Double?
-    /// The value the thumb belongs at while no finger holds it.
+    /// The value the thumb belongs at while no finger holds it: the last one
+    /// handed on, or the one the model has shown since.
     private var resting: Double?
     /// The finger holding the thumb.
     private var grip: SliderGrip?
@@ -127,11 +128,11 @@ final class SetupUISlider: UISlider {
     /// Shows `number` while no edit is under way; an edit's own value is
     /// never pulled back to the model's.
     func show(_ number: Double) {
+        resting = number
         guard !isEditing, !isTracking else {
             return
         }
         lastMoved = nil
-        resting = number
         setValue(Float(number), animated: false)
     }
 
@@ -155,20 +156,24 @@ final class SetupUISlider: UISlider {
         if isEnabled, let missed = grip?.missedValue(on: self, followsAtOnce: !systemLook) {
             setValue(Float(missed), animated: false)
         }
-        grip = nil
         if isEditing, isEnabled {
             valueMoved()
         }
+        letGo()
+    }
+
+    override func cancelTracking(with event: UIEvent?) {
+        super.cancelTracking(with: event)
+        letGo()
+    }
+
+    /// The finger is gone: the edit ends, and the thumb goes to its value.
+    private func letGo() {
+        grip = nil
         editingEnded()
         if let resting {
             setValue(Float(resting), animated: false)
         }
-    }
-
-    override func cancelTracking(with event: UIEvent?) {
-        grip = nil
-        super.cancelTracking(with: event)
-        editingEnded()
     }
 
     override var accessibilityValue: String? {
@@ -201,20 +206,43 @@ final class SetupUISlider: UISlider {
             return
         }
         isEditing = false
-        onEditingChanged(false)
+        lastMoved = nil
+        guard isUpdatingView else {
+            onEditingChanged(false)
+            return
+        }
+        // The slider was grayed out under the finger. SwiftUI's state may not
+        // change while it updates its views.
+        DispatchQueue.main.async { [onEditingChanged] in onEditingChanged(false) }
     }
 
-    /// The thumb moved: snap to the step and hand the value on. UISlider can
-    /// still tell of a value after the lift; the edit has ended with its own.
+    /// Enables or disables the slider from a SwiftUI update; a finger on a
+    /// slider that can no longer change has let go.
+    func update(enabled: Bool) {
+        isUpdatingView = true
+        defer { isUpdatingView = false }
+        isEnabled = enabled
+        if !enabled, isEditing {
+            cancelTracking(with: nil)
+        }
+    }
+
+    private var isUpdatingView = false
+
+    /// The thumb moved: snap to the step and hand the value on. UISlider also
+    /// tells of the value it had at the touch, which is nobody's choice, and
+    /// can tell of one after the lift, when the edit has ended with its own.
     @objc func valueMoved() {
-        guard isEditing || isTracking else {
+        guard isEditing else {
             if let resting {
                 setValue(Float(resting), animated: false)
             }
             return
         }
         let snapped = Self.snapped(Double(value), range: range, step: step)
-        resting = snapped
+        if lastMoved == nil, let grip, snapped == Self.snapped(grip.startValue, range: range, step: step) {
+            return
+        }
         // The system's thumb glides after the finger, so it is put on its step at the lift.
         if Float(snapped) != value, !(systemLook && isTracking) {
             value = Float(snapped)
@@ -223,6 +251,7 @@ final class SetupUISlider: UISlider {
             return
         }
         lastMoved = snapped
+        resting = snapped
         onMove(snapped)
     }
 

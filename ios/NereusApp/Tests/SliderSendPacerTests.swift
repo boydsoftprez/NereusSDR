@@ -75,6 +75,37 @@ struct SliderSendPacerTests {
         }
 
         func lift(_ at: Double) { finger.lift(at: value(Self.x(at)), model: 50) }
+
+        func cancel() { finger.cancel(model: 100) }
+    }
+
+    @Test("a touch taken away sends nothing more, and the slider is the Core's again: touching the same place sends")
+    func cancelledTouch() async {
+        let rig = FingerRig()
+        rig.touch(60)
+        rig.touch(70)
+        rig.cancel()
+        #expect(rig.draft.value == nil && !rig.draft.editing)
+        await rig.clock.advance(by: 200)
+        #expect(rig.sent == [60])
+        rig.touch(60)
+        rig.lift(60)
+        #expect(rig.sent == [60, 60])
+    }
+
+    @Test("a slider that is gone leaves no pacer behind")
+    func pacerIsLetGo() {
+        final class Draft { var value = SliderGestureDraft() }
+        let draft = Draft()
+        weak var left: SliderSendPacer?
+        do {
+            let pacer = SliderSendPacer(clock: TestLinkClock())
+            left = pacer
+            let finger = SliderFinger(draft: Binding(get: { draft.value }, set: { draft.value = $0 }), pacer: pacer) { _ in }
+            finger.move(to: 60)
+            finger.lift(at: 20, model: 50)
+        }
+        #expect(left == nil)
     }
 
     @Test("a slider sends where the finger lifts, though no move came between, and never a value above it", arguments: [20.0, 80.0])

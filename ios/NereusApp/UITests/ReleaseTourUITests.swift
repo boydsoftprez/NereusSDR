@@ -289,6 +289,29 @@ final class ReleaseTourUITests: XCTestCase {
         }
     }
 
+    /// A busy phone hands the app the touch and the lift of a drag, and none
+    /// of its moves: RF Power and Tune Pwr still end at the lift.
+    @MainActor
+    func testADragEndsAtTheLiftWithoutItsMoves() throws {
+        let app = launch("current", keyed: true, arguments: ["-NereusDropTouchMoves"])
+        txPanel(app)
+        for (id, name) in [("txRfPower", "RF Power"), ("txTunePower", "Tune Pwr")] {
+            let slider = item(app, id)
+            XCTAssertTrue(slider.waitForExistence(timeout: 10) && slider.isHittable, "\(name) is not in view")
+            slider.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5))
+                .press(forDuration: 0.1, thenDragTo: slider.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5)))
+            // The touch is past the middle of the track, the lift near its start.
+            XCTAssertTrue(waitUntil { Self.number(slider.value).map { $0 > 3 && $0 < 19 } ?? false },
+                          "\(name) is \(slider.value ?? "nothing"), not where the finger lifted")
+        }
+        shoot("drag-without-moves")
+    }
+
+    /// The number a control's value starts with.
+    private static func number(_ value: Any?) -> Double? {
+        (value as? String).flatMap { Double($0.prefix { $0.isNumber || $0 == "." }) }
+    }
+
     @MainActor
     func testAmpOnARadioWithoutOutputPins() throws {
         let app = launch("noPins")
@@ -405,11 +428,12 @@ final class ReleaseTourUITests: XCTestCase {
     // MARK: Going places
 
     @MainActor
-    private func launch(_ state: String, keyed: Bool = false, textSize: String? = nil) -> XCUIApplication {
+    private func launch(_ state: String, keyed: Bool = false, textSize: String? = nil,
+                        arguments: [String] = []) -> XCUIApplication {
         XCUIDevice.shared.orientation = pad ? .landscapeLeft : .portrait
         let app = XCUIApplication()
         app.launchArguments = ["-NereusShowBand", "-NereusFlagsOnBand"] + (keyed ? ["-NereusKeyedFixture"] : [])
-            + (textSize.map { ["-UIPreferredContentSizeCategoryName", $0] } ?? [])
+            + (textSize.map { ["-UIPreferredContentSizeCategoryName", $0] } ?? []) + arguments
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent()
