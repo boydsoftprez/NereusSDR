@@ -109,6 +109,7 @@ struct DrivingModelTests {
         rig.page.sceneChanged(active: false)
         rig.page.sceneChanged(active: true)
         #expect(rig.page.locked)
+        rig.app.mirror.handle(.stateChanged(.ready))
         rig.app.mirror.handle(.stateChanged(.waitingToRetry(seconds: 2)))
         #expect(await Eventually.holds { !rig.app.main.transmit.keyedReadingsCurrent })
         await Self.quiet()

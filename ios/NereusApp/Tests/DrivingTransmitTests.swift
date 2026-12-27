@@ -338,7 +338,7 @@ struct DrivingTransmitTests {
         let microphone = rig.holdMicrophone()
         rig.driving.tap()
         #expect(await Eventually.holds { microphone.waiting > 0 && rig.transmit.ptt.state == .keying })
-        await rig.settled()
+        await MainQueue.drained()
         rig.clock.passUnheard(DrivingTransmit.limit)
         microphone.open()
         await rig.settled()
