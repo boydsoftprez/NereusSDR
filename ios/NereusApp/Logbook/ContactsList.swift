@@ -267,34 +267,31 @@ struct ContactRow: View {
     /// In a list of one station its callsign says nothing.
     var showsCall = true
     let action: () -> Void
+    @Environment(\.dynamicTypeSize) private var type
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 4) {
-                    LogbookChrome.Side(spacing: 7) {
-                        if showsCall {
-                            Text(verbatim: contact.call)
-                                .logbookFont(16, .bold, .monospaced)
-                                .foregroundStyle(ConnectChrome.codeText)
+                    if showsCall, !type.isAccessibilitySize {
+                        // A long callsign has the line to itself, so it is never broken.
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 7) {
+                                call
+                                facts
+                            }
+                            VStack(alignment: .leading, spacing: 4) {
+                                call
+                                HStack(spacing: 7) { facts }
+                            }
                         }
-                        if !contact.band.isEmpty {
-                            LogbookChrome.BandPill(band: contact.band)
+                    } else {
+                        LogbookChrome.Side(spacing: 7) {
+                            if showsCall {
+                                call
+                            }
+                            facts
                         }
-                        Text(verbatim: LogbookText.mode(contact))
-                            .logbookFont(13)
-                            .foregroundStyle(ChromeColours.textDim)
-                        if contact.needsYou {
-                            LogbookChrome.Tag(text: "Needs you", tone: .amber)
-                        } else if contact.isWaiting {
-                            LogbookChrome.Tag(text: "Waiting", tone: .amber)
-                        }
-                        Spacer(minLength: 0)
-                        Text(verbatim: LogbookText.day(contact))
-                            .logbookFont(13)
-                            .monospacedDigit()
-                            .foregroundStyle(ChromeColours.textFaint)
-                            .fixedSize()
                     }
                     if !who.isEmpty {
                         FlaggedText(text: who, country: showsCall ? contact.place.prefix : "")
@@ -315,6 +312,32 @@ struct ContactRow: View {
         .buttonStyle(.plain)
         .accessibilityLabel(spoken)
         .accessibilityIdentifier("logbook.contact.\(contact.call)")
+    }
+
+    private var call: some View {
+        Text(verbatim: contact.call)
+            .logbookFont(16, .bold, .monospaced)
+            .foregroundStyle(ConnectChrome.codeText)
+    }
+
+    @ViewBuilder private var facts: some View {
+        if !contact.band.isEmpty {
+            LogbookChrome.BandPill(band: contact.band)
+        }
+        Text(verbatim: LogbookText.mode(contact))
+            .logbookFont(13)
+            .foregroundStyle(ChromeColours.textDim)
+        if contact.needsYou {
+            LogbookChrome.Tag(text: "Needs you", tone: .amber)
+        } else if contact.isWaiting {
+            LogbookChrome.Tag(text: "Waiting", tone: .amber)
+        }
+        Spacer(minLength: 0)
+        Text(verbatim: LogbookText.day(contact))
+            .logbookFont(13)
+            .monospacedDigit()
+            .foregroundStyle(ChromeColours.textFaint)
+            .fixedSize()
     }
 
     private var who: String {

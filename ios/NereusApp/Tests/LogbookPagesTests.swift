@@ -21,21 +21,21 @@ struct LogbookShack {
     let app: AppModel
     let station: FakeStation
 
-    init(identity: String = "invented core") async throws {
+    init(identity: String = "invented core", additions: FakeStation.Additions = [.logbook]) async throws {
         let defaults = try #require(UserDefaults(suiteName: "LogbookShack-\(UUID().uuidString)"))
         app = AppModel(phoneSettings: PhoneSettings(defaults: defaults),
                        displaySettings: BandDisplaySettingsStore(defaults: defaults))
-        station = try FakeStation(additions: [.logbook])
+        station = try FakeStation(additions: additions)
         await app.logbook.use(core: identity)
     }
 
     var logbook: LogbookModel { app.logbook }
 
-    func connect() async {
+    func connect(as state: LogbookClient.State = .ready) async {
         await app.connect(to: station.endpoint, trust: station.trust, authenticator: station.authenticator,
                           transportFactory: station.transportFactory)
         #expect(await station.waitUntilLive())
-        #expect(await settle { app.connection == .connected && logbook.client.state == .ready })
+        #expect(await settle { app.connection == .connected && logbook.client.state == state })
     }
 
     /// The invented contacts, each as the file has it.
@@ -383,6 +383,20 @@ struct LogbookPagesTests {
     }
 
     // MARK: Questions
+
+    @Test("an older Core says so on an empty log too, and in the log form in whole sentences")
+    func olderCore() async throws {
+        let shack = try await LogbookShack(additions: []), here = LogbookText.here
+        await shack.connect(as: .needsCoreUpdate)
+        let size = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?.screen.bounds.size ?? .zero
+        try await LogbookWindow.open(shack, size) { page in
+            #expect(page.element("logbook.waiting")?.accessibilityLabel?.contains("saved on this \(here).") == true)
+        }
+        shack.app.logEntry.call = "K4QSH"
+        #expect(shack.app.logEntry.lookupNote
+            == "This Core needs an update for the logbook. The contact is saved on this \(here), and QRZ fills in the rest later.")
+        await shack.app.disconnect()
+    }
 
     @Test("contacts the Core's older log is without are offered: added with one Undo, or left out, which can be taken back")
     func onlyHere() async throws {

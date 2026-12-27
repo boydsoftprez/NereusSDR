@@ -354,7 +354,7 @@ final class EntryModel {
             return nil
         }
         if let reason = logbook.reason {
-            return "\(reason). The contact is saved on this \(here), and QRZ fills in the rest later."
+            return "\(reason)\(reason.hasSuffix(".") ? "" : ".") The contact is saved on this \(here), and QRZ fills in the rest later."
         }
         return switch logbook.lookups[call] {
         case .asking: "Asking QRZ\u{2026}"

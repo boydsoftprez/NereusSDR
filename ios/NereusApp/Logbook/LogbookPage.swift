@@ -141,7 +141,7 @@ struct LogbookPage: View {
                                  button: "Add to the log", second: "Leave out", identifier: "logbook.onlyHere",
                                  action: { Task { await model.addOnlyHere() } }, onSecond: { Task { await model.leaveOnlyHere() } })
         }
-        if model.client.waiting > 0, let reason = model.reason {
+        if let reason = model.reason, model.client.waiting > 0 || model.client.state == .needsCoreUpdate {
             LogbookChrome.Notice(title: reason, text: waitingText, identifier: "logbook.waiting")
         }
         ForEach(Array(model.notices.enumerated()), id: \.offset) { index, text in
@@ -158,6 +158,9 @@ struct LogbookPage: View {
 
     private var waitingText: String {
         let count = model.client.waiting
+        guard count > 0 else {
+            return "Contacts you log are saved on this \(LogbookText.here)."
+        }
         let changes = count == 1 ? "Changes to 1 contact are" : "Changes to \(count) contacts are"
         return model.client.state == .needsCoreUpdate
             ? "\(changes) saved on this \(LogbookText.here) and wait for the Core's update."
