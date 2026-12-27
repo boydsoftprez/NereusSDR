@@ -206,6 +206,39 @@ struct SliderLiftTests {
         }
     }
 
+    @Test("the system's thumb, dropped on the way back: 45 to the furthest place and back ends at the finger, both ways",
+          arguments: [(80.0, 60.0), (10.0, 30.0)])
+    func turnedBack(furthest: Double, lift: Double) {
+        Self.grip { slider, finger, grip, one in
+            let start = finger.x
+            finger.now = .moved
+            finger.x = start + (furthest - 45) * one
+            grip.move(finger, on: slider)
+            slider.value = Float(furthest)
+            finger.now = .ended
+            finger.x = start + (lift - 45) * one
+            #expect(abs((grip.missedValue(on: slider, followsAtOnce: false) ?? 0) - lift) < 0.01)
+        }
+    }
+
+    @Test("a drag that crossed its start and flicked on keeps its glide, also right to left", arguments: [false, true])
+    func crossedTheStart(rightToLeft: Bool) {
+        Self.grip { slider, finger, grip, one in
+            slider.semanticContentAttribute = rightToLeft ? .forceRightToLeft : .forceLeftToRight
+            let start = finger.x, way = rightToLeft ? -one : one
+            finger.now = .moved
+            finger.x = start - 25 * way
+            grip.move(finger, on: slider)
+            finger.x = start + 15 * way
+            grip.move(finger, on: slider)
+            finger.now = .ended
+            slider.value = 70
+            #expect(grip.missedValue(on: slider, followsAtOnce: false) == nil)
+            slider.value = 45
+            #expect(abs((grip.missedValue(on: slider, followsAtOnce: false) ?? 0) - 60) < 0.01)
+        }
+    }
+
     @Test("a finger that hardly moved is a tap on the system's thumb")
     func smallMove() {
         Self.grip { slider, finger, grip, _ in

@@ -16,8 +16,9 @@ struct SliderGrip {
     /// The slider's value at the touch.
     let startValue: Double
     private var lastX: CGFloat
-    /// The furthest the finger has been from where it touched.
-    private var reach: CGFloat = 0
+    /// The furthest the finger has been to the left and to the right.
+    private var leftmost: CGFloat
+    private var rightmost: CGFloat
 
     /// The system's thumb may rest this far short of the finger: it takes
     /// hold only after some movement, so less is a tap.
@@ -28,6 +29,8 @@ struct SliderGrip {
         startX = touch.location(in: slider).x
         startValue = Double(slider.value)
         lastX = startX
+        leftmost = startX
+        rightmost = startX
     }
 
     /// UISlider was told of a move.
@@ -36,15 +39,17 @@ struct SliderGrip {
             return
         }
         lastX = touch.location(in: slider).x
-        reach = max(reach, abs(lastX - startX))
+        leftmost = min(leftmost, lastX)
+        rightmost = max(rightmost, lastX)
     }
 
     /// The value under the finger as it lifts, where UISlider missed the way
     /// there; nil when UISlider's own value stands. `followsAtOnce` is a
     /// thumb with its own picture, which goes with the finger point for
     /// point: it misses what came with the lift. The system's thumb glides
-    /// on past the finger, away from where it started, and that stands; one
-    /// that rests on the near side of the finger has missed the rest of the way.
+    /// on past the finger, away from where it started, and that stands. One
+    /// that rests on the near side of the finger has missed the rest of the
+    /// way, and one beyond a finger that turned back has missed the way back.
     func missedValue(on slider: UISlider, followsAtOnce: Bool) -> Double? {
         guard touch.phase == .ended else {
             return nil
@@ -62,14 +67,19 @@ struct SliderGrip {
         if followsAtOnce {
             return abs(x - lastX) >= 1 ? under : nil
         }
-        guard max(reach, abs(x - startX)) >= Self.shortPoints else {
+        let left = min(leftmost, x), right = max(rightmost, x)
+        guard max(startX - left, right - startX) >= Self.shortPoints else {
             return nil
         }
-        let glide = Double(slider.value) - under
-        guard abs(glide / perPoint) >= Double(Self.shortPoints), glide * (under - startValue) <= 0 else {
+        let past = Double(slider.value) - under
+        guard abs(past / perPoint) >= Double(Self.shortPoints) else {
             return nil
         }
-        return under
+        // Only the turn on the finger's own side of the start: a drag that
+        // crossed the start and flicked on glides as any other.
+        let cameBack = x > startX ? right - x : x - left
+        let glides = past * (under - startValue) > 0 && cameBack < Self.shortPoints
+        return glides ? nil : under
     }
 }
 
