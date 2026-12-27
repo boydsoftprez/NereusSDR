@@ -130,7 +130,7 @@ struct SliderFinger {
     /// held until the Core answers.
     func lift(at last: Double?, model: Double?) {
         if let last {
-            if !LabControl.old { move(to: last) }
+            move(to: last)
             sendOn()
             pacer.release()
         } else {
@@ -142,7 +142,6 @@ struct SliderFinger {
     /// The touch was taken away (a scroll, a call, another app): nothing more
     /// goes, and the slider shows the Core's value.
     func cancel(model: Double?) {
-        if LabControl.old { return }
         pacer.retire()
         draft.wrappedValue.release(model: model)
     }
@@ -150,10 +149,6 @@ struct SliderFinger {
     /// Paced values go to `onChange`. The pacer keeps this closure, so it
     /// holds only what it needs, never the pacer.
     private func sendOn() {
-        if LabControl.old {
-            pacer.send = { value in self.draft.wrappedValue.submitted(value); self.onChange(value) }
-            return
-        }
         pacer.send = { [draft, onChange] value in
             draft.wrappedValue.submitted(value)
             onChange(value)
@@ -181,7 +176,6 @@ struct FingerPlace<Place: Equatable> {
     /// it yet. The next touch starts afresh.
     mutating func lift(at place: Place) -> Place? {
         defer { last = nil }
-        if LabControl.old { return nil }
         return move(to: place)
     }
 }

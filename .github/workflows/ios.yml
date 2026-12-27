@@ -299,7 +299,7 @@ jobs:
         # first, on the simulator sim-settle just booted, where the switch is
         # off, and it must pass: a cancel, or a name that matches no suite,
         # also ends in TEST EXECUTE SUCCEEDED, so the step counts the passes.
-        if: ${{ false }}
+        if: ${{ matrix.part == 1 && !inputs.pictures_only && !inputs.ipad_tests }}
         timeout-minutes: 10
         shell: bash
         run: |
@@ -403,7 +403,7 @@ jobs:
         # first: this runner has no memory for two. The wait after the boot
         # is sim-settle's own: cut to five minutes, the runner was still at
         # a load of 405 and the test app hung before its first test.
-        if: ${{ false }}
+        if: ${{ !cancelled() && matrix.part == 1 && (steps.app-tests.outcome != 'skipped' || (success() && inputs.ipad_tests)) }}
         timeout-minutes: ${{ inputs.ipad_tests && 120 || 70 }}
         shell: bash
         env:
@@ -466,10 +466,30 @@ jobs:
           fi
           ios/scripts/sim-settle.sh "$ipad"
           result="$RUNNER_TEMP/ipad.xcresult"
+          (
+            set +e
+            busy=0
+            while true; do
+              ps -Aro pid=,pcpu=,comm= > "$RUNNER_TEMP/ps.txt" 2>/dev/null
+              app=$(grep '/NereusSDR$' "$RUNNER_TEMP/ps.txt" | head -1)
+              echo "WATCH $(date -u +%H:%M:%S) load $(sysctl -n vm.loadavg) app [$app] top $(head -4 "$RUNNER_TEMP/ps.txt" | awk '{n=split($3,p,"/"); printf "%s %s, ", p[n], $2}')"
+              pid=$(echo "$app" | awk '{print $1}'); cpu=$(echo "$app" | awk '{print int($2)}')
+              if [ -n "$pid" ] && [ "${cpu:-0}" -ge 70 ]; then busy=$((busy + 1)); else busy=0; fi
+              if [ "$busy" = 3 ] || [ "$busy" = 12 ]; then
+                sample "$pid" 2 -file "$RUNNER_TEMP/sample.txt" > /dev/null 2>&1
+                echo "WATCH SAMPLE at busy $busy"
+                grep -A70 'Call graph' "$RUNNER_TEMP/sample.txt" | cut -c1-200 | sed 's/^/WATCHS /'
+              fi
+              sleep 5
+            done
+          ) &
+          watcher=$!
+          trap 'kill $watcher' EXIT
           xcodebuild -project ios/NereusSDR.xcodeproj -scheme NereusSDR \
             -destination "platform=iOS Simulator,name=$ipad" \
             -resultBundlePath "$result" \
             "${selection[@]}" \
+            -test-iterations 4 \
             test-without-building
           count=$(xcrun xcresulttool get test-results summary --path "$result" |
             python3 -c 'import json, sys; print(json.load(sys.stdin).get("passedTests", 0))')

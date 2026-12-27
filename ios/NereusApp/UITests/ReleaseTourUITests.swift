@@ -289,63 +289,6 @@ final class ReleaseTourUITests: XCTestCase {
         }
     }
 
-    /// DIAGNOSTIC ONLY: what each kind of slider does, with its moves and without.
-    @MainActor
-    func testSliderLab() throws {
-        let app = XCUIApplication()
-        app.launchArguments = ["-NereusSliderLab"]
-        app.launch()
-        XCTAssertTrue(app.buttons["lab.reset"].waitForExistence(timeout: 30))
-        wait(2)
-        func run(_ id: String, _ from: Double, _ to: Double, _ note: String, hold: Bool = false) {
-            app.buttons["lab.reset"].tap()
-            wait(0.5)
-            let slider = item(app, id)
-            let start = slider.coordinate(withNormalizedOffset: CGVector(dx: from, dy: 0.5))
-            let end = slider.coordinate(withNormalizedOffset: CGVector(dx: to, dy: 0.5))
-            if hold {
-                start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 1)
-            } else {
-                start.press(forDuration: 0.1, thenDragTo: end)
-            }
-            wait(1.5)
-            app.buttons["lab.show"].tap()
-            wait(0.5)
-            print("SLIDERLAB == \(id) \(from) to \(to) \(note) frame \(slider.frame)")
-            for line in item(app, "lab.log").label.split(separator: "\n") {
-                print("SLIDERLAB " + line)
-            }
-        }
-        shoot("slider-lab")
-        app.buttons["lab.drops"].tap()
-        for (from, to) in [(0.3, 0.7), (0.7, 0.4)] {
-            run("lab.rotor", from, to, "NO MOVES")
-        }
-        app.buttons["lab.drops"].tap()
-        app.buttons["lab.drops"].tap()
-        for id in ["lab.panel", "labVolumeB", "lab.setup"] {
-            run(id, 0.45, 0.25, "TAKEN AWAY", hold: true)
-        }
-        app.buttons["lab.drops"].tap()
-        for id in ["lab.setup", "lab.system"] {
-            run(id, 0.45, 0.25, "GRAYS OUT", hold: true)
-        }
-        for id in ["lab.setup", "lab.system", "lab.row"] {
-            app.buttons["lab.reset"].tap()
-            item(app, id).coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.5)).press(forDuration: 0.4)
-            app.buttons["lab.show"].tap()
-            wait(0.5)
-            print("SLIDERLAB == \(id) STILL")
-            for line in item(app, "lab.log").label.split(separator: "\n") { print("SLIDERLAB " + line) }
-        }
-        app.buttons["lab.reset"].tap()
-        item(app, "lab.raw").coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.5)).press(forDuration: 3.5)
-        app.buttons["lab.show"].tap()
-        wait(0.5)
-        print("SLIDERLAB == lab.raw GRAYED WHILE HELD")
-        for line in item(app, "lab.log").label.split(separator: "\n") { print("SLIDERLAB " + line) }
-    }
-
     /// A busy phone hands the app the touch and the lift of a drag, and none
     /// of its moves: RF Power and Tune Pwr still end at the lift.
     @MainActor
@@ -354,6 +297,10 @@ final class ReleaseTourUITests: XCTestCase {
         txPanel(app)
         for (id, name) in [("txRfPower", "RF Power"), ("txTunePower", "Tune Pwr")] {
             let slider = item(app, id)
+            if pad {
+                // The right column shows the TX panel only once it is scrolled to.
+                show(slider, app, name)
+            }
             XCTAssertTrue(slider.waitForExistence(timeout: 10) && slider.isHittable, "\(name) is not in view")
             slider.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5))
                 .press(forDuration: 0.1, thenDragTo: slider.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5)))

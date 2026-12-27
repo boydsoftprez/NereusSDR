@@ -59,10 +59,6 @@ struct NereusSDRApp: App {
     init() {
         #if DEBUG
         let arguments = ProcessInfo.processInfo.arguments
-        if arguments.contains("-NereusSliderLabDrops") {
-            _ = UIWindow.labInstall
-            UIWindow.labDrops = 1
-        }
         Self.logLaunch(arguments: arguments, environment: ProcessInfo.processInfo.environment)
         UITestTouches.start(arguments)
         let diversityFixture = UITestDiversityFixture.isEnabled(arguments)
@@ -208,9 +204,7 @@ struct NereusSDRApp: App {
     var body: some Scene {
         WindowGroup {
             #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("-NereusSliderLab") {
-                SliderLab().preferredColorScheme(.dark)
-            } else if ProcessInfo.processInfo.arguments.contains("-NereusAboutOpenFailure") {
+            if ProcessInfo.processInfo.arguments.contains("-NereusAboutOpenFailure") {
                 RootView()
                     .environmentObject(model)
                     .environmentObject(flow)
