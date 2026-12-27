@@ -114,8 +114,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - **Fixed:** the peak filter could turn unstable when its center was below
   about 507 Hz. Thanks to Simo (IU3QEZ).
 - **Fixed:** in CW, the **Filter passband** pane and **Filter Display** drew
-  the passband one CW pitch away from the signal you heard. Both are now drawn
-  around your dial frequency, as on the panadapter. Thanks to Simo (IU3QEZ).
+  the passband one CW pitch away from the signal you heard. Both now draw it
+  where the signal you hear is. Thanks to Simo (IU3QEZ).
 - **Fixed:** with Extended View on, when **B** switched to a narrower band the
   old display width could briefly bypass the Alex filter. Thanks to Sigi
   (DH1KLM).
