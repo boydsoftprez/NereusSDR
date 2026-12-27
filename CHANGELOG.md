@@ -506,6 +506,11 @@ an updated Core. With an older one they stay in place, grayed out, and say why.
 - **Fixed:** on a busy phone or iPad, a quick drag on a slider could be lost,
   so RF Power or Tune could stay higher than where you let go. Sliders such as
   RF Power, Tune and AF Gain now end where you lift your finger.
+- **Fixed:** when a call, a scroll or another app took a touch away during a
+  drag, a slider such as RF Power or AF Gain could go on showing where your
+  finger had been instead of the Core's value.
+- **Fixed:** in the app's **Setup**, resting a finger on a slider could put an
+  old value back over a newer one from the Core.
 - **ANF settings.** The **Modes** tab has an **ANF** button beside the noise
   reduction settings: Taps, Delay, Gain, Leak and Position for the active
   slice. The same settings are in **Setup > DSP > NR/ANF**.
