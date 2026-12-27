@@ -274,13 +274,17 @@ struct DrivingBandTests {
         BandFlagShotTests.feed(rig.band, width: 1_206, lines: 200)
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
-        // Clear of the status bar, as on the page: under it the safe area takes 62 points of the view.
-        window.frame = CGRect(x: 0, y: 120, width: 382, height: 120)
+        window.frame = CGRect(x: 0, y: 0, width: 382, height: 120)
         window.windowLevel = .alert + 1
         let host = ShotHosting.host(DrivingBandView(band: rig.small, station: rig.station).preferredColorScheme(.dark))
         host.view.frame = window.bounds
         window.rootViewController = host
         window.isHidden = false
+        // The window has the screen's status bar and home indicator insets, which the page's header and
+        // tab bar take up in the app: taken back out, so the view has its whole 120 points.
+        let insets = window.safeAreaInsets
+        host.additionalSafeAreaInsets = UIEdgeInsets(top: -insets.top, left: -insets.left, bottom: -insets.bottom,
+                                                     right: -insets.right)
         defer {
             window.isHidden = true
             window.rootViewController = nil
