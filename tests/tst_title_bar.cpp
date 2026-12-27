@@ -148,6 +148,12 @@ private slots:
         dock.show();
         bar.resize(windowWidth, bar.height());
         const auto badgeOver = [&] { return dock.isVisible() && dock.x() < segment->geometry().right(); };
+        // While there is room the badge has a place of its own; narrow the
+        // bar until it floats over the segment.
+        for (int width = windowWidth; width > 0 && !badgeOver(); width -= 10) {
+            bar.resize(width, bar.height());
+            QCoreApplication::processEvents();
+        }
         QTRY_VERIFY(badgeOver());
         const bool stackedBefore = bar.volumeStacked();
         segment->setRates(125.9, 0.4);
@@ -168,6 +174,68 @@ private slots:
         const QFontMetrics metrics(WorkspacePreview::readableFont(
             QFont(QStringLiteral("SF Mono"), 10, QFont::DemiBold), segment), segment);
         QVERIFY(segment->textRightForTest() >= 25 + metrics.horizontalAdvance(QStringLiteral("Waiting for radio")));
+    }
+
+    // The link readings are drawn whole or not at all, and which ones show
+    // depends on the room, not on the numbers of the moment.
+    void linkReadingsAreWholeAtEveryWidth() {
+        ConnectionSegment small;
+        ConnectionSegment large;
+        for (ConnectionSegment* segment : {&small, &large}) { segment->setState(ConnectionState::Connected); }
+        small.setRates(9.3, 0.1);
+        small.setRttMs(2);
+        large.setRates(88.8, 48.8);
+        large.setRttMs(88);
+        const QString up = QChar(0x25B2) + QStringLiteral(" 48.8 Mbps");
+        const QString trip = QStringLiteral("88 ms");
+        const QString down = QChar(0x25BC) + QStringLiteral(" 88.8 Mbps");
+        const QString pip(QChar(0x25CF));
+        const QStringList allowed{QString(), down, trip + QLatin1Char(' ') + down,
+                                  trip + QLatin1Char(' ') + down + QLatin1Char(' ') + pip,
+                                  QStringList{up, trip, down, pip}.join(QLatin1Char(' '))};
+        for (int width = 0; width <= 400; ++width) {
+            const QString text = large.localTextForWidth(width);
+            QVERIFY2(allowed.contains(text) || text == pip || text == trip
+                         || text == trip + QLatin1Char(' ') + pip
+                         || text == down + QLatin1Char(' ') + pip,
+                     qPrintable(QStringLiteral("%1 px: %2").arg(width).arg(text)));
+            QCOMPARE(small.localTextForWidth(width).count(QLatin1Char(' ')), text.count(QLatin1Char(' ')));
+        }
+        // At its own size the segment draws every reading, and no reading
+        // changes that size.
+        QCOMPARE(small.sizeHint(), large.sizeHint());
+        large.resize(large.sizeHint());
+        large.grab();
+        QVERIFY(large.localTextForWidth(large.width() - 31) == allowed.last());
+        QVERIFY(large.textRightForTest() <= large.width());
+    }
+
+    // With the window wide enough the whole line stands clear of the badge.
+    void linkReadingsAreWholeBesideTheProfileBadge() {
+        WorkspacePreview::setEnabledForTest(true);
+        const auto restore = qScopeGuard([] { WorkspacePreview::setEnabledForTest(false); });
+        AudioEngine engine;
+        QWidget host;
+        TitleBar bar(&engine, &host);
+        ConnectionSegment* segment = bar.connectionSegment();
+        QLabel* title = nullptr;
+        for (QLabel* label : bar.findChildren<QLabel*>(QString(), Qt::FindDirectChildrenOnly)) {
+            if (label->text() == QStringLiteral("NereusSDR")) { title = label; }
+        }
+        QVERIFY(title);
+        segment->setState(ConnectionState::Connected);
+        segment->setRates(18.7, 0.4);
+        segment->setRttMs(17);
+        host.resize(1366, bar.height());
+        bar.resize(host.size());
+        host.show();
+        ProfileRailDock dock(nullptr, title, &host, &bar);
+        dock.show();
+        QTRY_VERIFY(dock.isVisible());
+        QTRY_COMPARE(segment->coveredFrom(), -1);
+        QTRY_VERIFY(segment->width() >= segment->sizeHint().width());
+        QVERIFY(segment->localTextForWidth(segment->width() - 31).contains(QStringLiteral("18.7 Mbps")));
+        QVERIFY(segment->localTextForWidth(segment->width() - 31).contains(QStringLiteral("0.4 Mbps")));
     }
 
     void fullVolumeFitsBothReadoutFormsAfterReapplication() {

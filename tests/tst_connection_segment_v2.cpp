@@ -316,6 +316,41 @@ private slots:
         QVERIFY(!narrow.isNull());
     }
 
+    // A remote window's line drops whole groups only, and the same ones
+    // whatever the numbers are.
+    void remoteReadingsAreWholeAtEveryWidth() {
+        const auto groups = [](const QString& down, const QString& up, const QString& audio,
+                               const QString& trip) {
+            return QStringList{QStringLiteral("Traffic ↓%1 ↑%2 Mbps").arg(down, up),
+                               QStringLiteral("Audio %1 kbps ▶").arg(audio),
+                               QStringLiteral("Radio ↓%1 ↑%2 Mbps").arg(down, up),
+                               QStringLiteral("Core RTT %1ms").arg(trip)};
+        };
+        const QStringList smallGroups = groups(QStringLiteral("1.1"), QStringLiteral("0.1"),
+                                               QStringLiteral("11"), QStringLiteral("1"));
+        const QStringList largeGroups = groups(QStringLiteral("48.8"), QStringLiteral("88.4"),
+                                               QStringLiteral("488"), QStringLiteral("48"));
+        ConnectionSegment small;
+        ConnectionSegment large;
+        for (ConnectionSegment* seg : {&small, &large}) {
+            seg->setState(ConnectionState::Connected);
+            seg->setRemoteStatusText(QStringLiteral("Core connected"));
+        }
+        small.setRemoteMetrics(smallGroups);
+        large.setRemoteMetrics(largeGroups);
+        QCOMPARE(small.sizeHint(), large.sizeHint());
+        for (int width = 0; width <= large.sizeHint().width(); ++width) {
+            const QString text = large.remoteTextForWidth(width);
+            const QStringList shown = text.split(QStringLiteral(" · "), Qt::SkipEmptyParts);
+            for (const QString& group : shown) {
+                QVERIFY2(largeGroups.contains(group),
+                         qPrintable(QStringLiteral("%1 px: %2").arg(width).arg(text)));
+            }
+            QCOMPARE(small.remoteTextForWidth(width).split(QStringLiteral(" · "), Qt::SkipEmptyParts).size(),
+                     shown.size());
+        }
+    }
+
     void keyboardOpensAndDismissesPopup() {
         ConnectionSegment seg;
         seg.setState(ConnectionState::Connected);

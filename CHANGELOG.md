@@ -400,8 +400,10 @@ the time of writing nobody had tried them on the equipment they are meant for:
   bar's **…** mark, as they were meant to. Point at it to see which.
 - **Fixed:** text that was cut off or ran under something else: the peak
   percentages in the **AM Mod Monitor**, the name of a panel in a top or
-  bottom strip, and the link speeds beside the profile badge at the top of a
-  narrow window.
+  bottom strip, and the link speeds at the top of the window, which lost their
+  end beside the profile badge. The speeds now show whole, and a narrow window
+  leaves out a whole reading instead. The volume sliders may stack in a
+  somewhat wider window to make the room.
 - **Fixed:** a panel docked in the workspace could resize its neighbors and
   scramble their meters. Thanks to Joe Torrey (WD5Y).
 - **Fixed:** on Windows, moving the window to a monitor with another display

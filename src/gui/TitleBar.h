@@ -18,6 +18,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-26: The link readings are never cut. J.J. Boyd (KG4VCF), AI-assisted
+//                 via Anthropic Claude Code.
 //   2026-12-26: The startup wait and the rates keep clear of the profile
 //                 badge. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code.
@@ -102,10 +104,12 @@
 #include <QTimer>
 #include <QWidget>
 #include <QStringList>
+#include <array>
 #include <optional>
 
 class QBoxLayout;
 class QEvent;
+class QFontMetrics;
 class QHBoxLayout;
 class QLabel;
 class QMenuBar;
@@ -181,7 +185,9 @@ public:
     QString remoteTelemetryText() const { return m_remoteTelemetryText; }
     void setRemoteMetrics(const QStringList& groups);
     QString remotePresentationText() const;
+    // What is drawn in this many pixels: whole readings, never a cut one.
     QString remoteTextForWidth(int pixels) const;
+    QString localTextForWidth(int pixels) const;
     void setRemotePaths(std::optional<NetworkPathSnapshot> controls,
                         std::optional<NetworkPathSnapshot> media);
     static QString routeText(const std::optional<NetworkPathSnapshot>& path);
@@ -222,6 +228,16 @@ protected:
     void keyPressEvent(QKeyEvent* event) override;
 
 private:
+    // This window's own link, left to right.
+    enum ReadingIndex { Tx, Rtt, Rx, Audio };
+    static constexpr int kReadings = 4;
+    struct Reading {
+        QString text;
+        int width;  // of its widest normal value
+    };
+    QList<Reading> localReadings(const QFontMetrics& metrics) const;
+    std::array<bool, kReadings> readingsForWidth(int pixels) const;
+    QStringList remoteParts() const;
     QString disconnectedPrompt() const;
     QColor stateDotColor() const;
     QColor rttColor(int rttMs) const;
@@ -240,6 +256,10 @@ private:
     double                  m_rxMbps{0.0};
     double                  m_txMbps{0.0};
     int                     m_rttMs{-1};
+    // Digits before the point each reading has room for on this link.
+    int                     m_txDigits{2};
+    int                     m_rxDigits{2};
+    int                     m_rttDigits{2};
     AudioEngine::FlowState  m_audioFlow{AudioEngine::FlowState::Dead};
     QTimer                  m_pulseTimer;
     bool                    m_pulseOn{false};
