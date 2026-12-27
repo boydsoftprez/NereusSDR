@@ -59,6 +59,9 @@
 //                 Panels, Panel sections, Longpath instruments); a heading
 //                 row cannot be selected and Add on it adds nothing.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-26 - The wheel over a drop-down or number box in Properties
+//                 scrolls the page. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-12-26 - The resize grip is made when the window shows, so it opens
 //                 in the corner on a monitor of any scale. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -359,6 +362,8 @@ mw0lge@grange-lane.co.uk
 #include <QStringList>
 #include <QDoubleSpinBox>
 #include <QSpinBox>
+#include <QAbstractSpinBox>
+#include "gui/widgets/NumberBoxGuard.h"
 #include <QMessageBox>
 #include <QSet>
 #include <QShowEvent>
@@ -541,6 +546,22 @@ ContainerSettingsDialog::ContainerSettingsDialog(ContainerWidget* container,
 ContainerSettingsDialog::~ContainerSettingsDialog()
 {
     qDeleteAll(m_workingItems);
+}
+
+void ContainerSettingsDialog::passWheelToPage(QWidget* page)
+{
+    for (QComboBox* combo : page->findChildren<QComboBox*>()) { combo->installEventFilter(this); }
+    for (QAbstractSpinBox* box : page->findChildren<QAbstractSpinBox*>()) { NumberBoxGuard::attach(box); }
+}
+
+bool ContainerSettingsDialog::eventFilter(QObject* watched, QEvent* event)
+{
+    // An open list has a window of its own and still scrolls.
+    if (event->type() == QEvent::Wheel && qobject_cast<QComboBox*>(watched) != nullptr) {
+        event->ignore();
+        return true;
+    }
+    return QDialog::eventFilter(watched, event);
 }
 
 void ContainerSettingsDialog::showEvent(QShowEvent* event)
@@ -1588,6 +1609,7 @@ void ContainerSettingsDialog::onItemSelectionChanged()
             m_contentEditor->setTabGroups(DockPresentation::groups(c));
             m_contentEditor->setEntry(entry);
             styleSelectorPopups(m_contentEditor);
+            passWheelToPage(m_contentEditor);
             scroll->setWidget(m_contentEditor); m_currentTypeEditor=scroll; m_propertyStack->addWidget(scroll); m_propertyStack->setCurrentWidget(scroll);
             findChild<QPushButton*>("duplicateContent")->setEnabled(!entry.typeId.startsWith("applet:") && !c.locked);
             m_btnRemove->setText(entry.typeId.startsWith("applet:")?tr("Return / hide view"):tr("Remove object"));
@@ -1633,6 +1655,7 @@ void ContainerSettingsDialog::onItemSelectionChanged()
     }
 
     styleSelectorPopups(editor);
+    passWheelToPage(editor);
 
     // Phase 3G-6 block 4b: wrap every editor page in a QScrollArea
     // so tall editors (NeedleItemEditor with 26+ rows + calibration

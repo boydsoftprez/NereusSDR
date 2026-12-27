@@ -144,6 +144,8 @@ public:
 protected:
     // Makes the resize grip once the window stands on its monitor.
     void showEvent(QShowEvent* event) override;
+    // The wheel over a drop-down in Properties goes to the page.
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 public:
     bool importPortableContainer(const QByteArray& bytes);
@@ -194,6 +196,9 @@ private slots:
 
 private:
     void buildLayout();
+    // For what sits in a scrolling page: the wheel over a drop-down or a
+    // number box not clicked into scrolls the page and changes nothing.
+    void passWheelToPage(QWidget* page);
     // Thetis 3-column layout: Available | In-use | Properties.
     void buildAvailablePanel(QWidget* parent);   // left
     void buildInUsePanel(QWidget* parent);       // center

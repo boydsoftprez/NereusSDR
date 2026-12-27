@@ -395,6 +395,9 @@ the time of writing nobody had tried them on the equipment they are meant for:
   narrow window.
 - **Fixed:** a panel docked in the workspace could resize its neighbors and
   scramble their meters. Thanks to Joe Torrey (WD5Y).
+- **Fixed:** in the container editor, turning the mouse wheel to scroll the
+  **Properties** no longer changes the drop-down or number under the pointer.
+  Click into a number first to change it with the wheel.
 - **Fixed:** a signal just above S9 could read **S9+0**. It now reads **S9**.
   Thanks to Joe Torrey (WD5Y).
 - The waterfall takes less processor time to color each line. It looks the

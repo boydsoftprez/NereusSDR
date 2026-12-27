@@ -27,6 +27,8 @@
 #include <QTemporaryDir>
 #include <QSplitter>
 #include <QScrollArea>
+#include <QFontComboBox>
+#include <QScrollArea>
 #include <QScrollBar>
 #include <QSizeGrip>
 #include <QLineEdit>
@@ -261,6 +263,46 @@ private slots:
     auto* grip=dialog.findChild<QSizeGrip*>();QTRY_VERIFY(grip->isVisible());
     QTRY_COMPARE(grip->geometry().bottomRight(),dialog.rect().bottomRight());
     dialog.reject();
+ }
+ // The wheel over a drop-down or a number box in Properties scrolls the
+ // page and leaves the control alone. A number box clicked into still steps.
+ void theWheelOverPropertiesScrollsThePage_data() {
+    QTest::addColumn<QString>("type");
+    QTest::newRow("a composite meter")<<"meter.historyGraph";
+    QTest::newRow("a text overlay, with font pickers")<<"TEXTOVERLAY";
+ }
+ void theWheelOverPropertiesScrollsThePage() {
+    QFETCH(QString,type);
+    QTemporaryDir dir;AppSettings settings(dir.filePath("settings"));ContainerWorkspaceStore store(settings);
+    ContainerContentRegistry registry;MeterPoller poller;QWidget root;QSplitter splitter(&root);
+    ContainerManager manager(&root,&splitter);manager.setWorkspaceAdapter(&store,&registry);manager.setPreviewPoller(&poller);
+    WorkspaceDocument document;document.mainContainerId="A";ContainerDocument container;container.id="A";
+    container.layout=ContentLayout::VerticalStack;container.contents={registry.makeEntry(type)};document.containers={container};
+    QCOMPARE(manager.commitWorkspace(document,0).status,CommitStatus::Saved);
+    ContainerSettingsDialog dialog(manager.container("A"),nullptr,&manager);
+    dialog.findChild<QListWidget*>("containerDraftContents")->setCurrentRow(0);
+    dialog.show();QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+    auto* editor=dialog.findChild<ContentPropertyEditor*>();QVERIFY(editor);
+    auto* scroll=qobject_cast<QScrollArea*>(editor->parentWidget()->parentWidget());QVERIFY(scroll);
+    QScrollBar* bar=scroll->verticalScrollBar();QTRY_VERIFY(bar->maximum()>0);
+    int combos=0,boxes=0,fonts=0;
+    const auto wheel=[&](QWidget* over,int turn) {
+        QTest::wheelEvent(dialog.windowHandle(),over->mapTo(&dialog,over->rect().center()),QPoint(0,turn));
+        QCoreApplication::processEvents();
+    };
+    for(QWidget* control:editor->findChildren<QWidget*>()) {
+        auto* combo=qobject_cast<QComboBox*>(control);auto* box=qobject_cast<QAbstractSpinBox*>(control);
+        if((!combo && !box) || !control->isVisible() || !control->isEnabled() || (combo && combo->count()<2)) {continue;}
+        scroll->ensureWidgetVisible(control,0,20);QCoreApplication::processEvents();
+        dialog.setFocus();
+        const bool down=bar->value()<bar->maximum();const int place=bar->value();
+        const QVariant before=combo?QVariant(combo->currentIndex()):QVariant(box->text());
+        wheel(control,down?-120:120);
+        QVERIFY2((combo?QVariant(combo->currentIndex()):QVariant(box->text()))==before,qPrintable(control->objectName()));
+        QVERIFY2(down?bar->value()>place:bar->value()<place,qPrintable(control->objectName()));
+        combo?++combos:++boxes;if(qobject_cast<QFontComboBox*>(control)) {++fonts;}
+    }
+    QVERIFY(combos>0);QVERIFY(boxes>0);QCOMPARE(fonts>0,type=="TEXTOVERLAY");
  }
  // "Text" and "Text box" in the add list: the item lands on the canvas
  // with its text editor open.
