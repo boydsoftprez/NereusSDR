@@ -31,7 +31,8 @@
 // co-hosted slice's shared noise blanker) is withheld from A's view, as
 // the one shared mirror withheld it before, and reaches every other view.
 // A's own write is answered by property.result and the readback of its
-// side effects on the written object (StationServer::handlePropertyWrite).
+// side effects on the written object (StationServer::handlePropertyWrite),
+// and what it changed on other objects by releaseSideEffects() after it.
 //
 // A view starts collecting changes when it first attaches, and a delta
 // is decided only when it flushes: each pending (object, property) is read
@@ -51,6 +52,8 @@
 //               its first object.create after the burst. J.J. Boyd
 //               (KG4VCF), with AI-assisted implementation via Anthropic
 //               Claude Code.
+//   2026-12-27: releaseSideEffects(). J.J. Boyd (KG4VCF), with
+//               AI-assisted implementation via Anthropic Claude Code.
 // =================================================================
 
 #include <QByteArray>
@@ -96,6 +99,13 @@ public:
     /// the live object, and returns how many it sent.
     int flush();
 
+    /// Ends one write by this view's device: what it changed on objects
+    /// other than the one written to was kept aside while it was applied,
+    /// and joins what the next flush() sends. The device wrote none of it,
+    /// so it is no echo, and nothing else tells the device (the RF power of
+    /// the band a tune reached, the other slice's transmit antenna).
+    void releaseSideEffects();
+
     /// Sends `message` (an object.create or object.destroy from the slice
     /// lifecycle, or a settings.value) through the sink, once this view has
     /// attached. False, sending nothing, before then or after close().
@@ -121,11 +131,16 @@ private:
     /// StateMirror's call for every change this view is not the writer of.
     void noteChange(const QByteArray& objectKey, const QList<MirrorUpdate>& updates);
 
+    /// StateMirror's call for a change this view's own write makes on
+    /// another object; kept until releaseSideEffects().
+    void noteSideEffect(const QByteArray& objectKey, const QList<MirrorUpdate>& updates);
+
     void send(const SessionMessage& message);
 
     QPointer<StateMirror> m_mirror;
     Sink m_sink;
     MirrorCoalescer m_coalescer;
+    MirrorCoalescer m_sideEffects;
     /// The classes whose schema this view has sent since its last attach.
     QSet<QByteArray> m_announced;
     bool m_attached = false;

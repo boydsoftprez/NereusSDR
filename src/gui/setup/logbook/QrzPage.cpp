@@ -45,7 +45,7 @@ QrzPage::QrzPage(RadioModel* model, QWidget* parent)
     line->setSpacing(6);
     m_retry = button(line, QStringLiteral("qrzRetry"), tr("Try again now"));
     m_check = button(line, QStringLiteral("qrzCheck"), tr("Check for confirmations"));
-    QPushButton* const panel = button(line, QStringLiteral("qrzPanel"), tr("Compare the two logs…"));
+    m_compare = button(line, QStringLiteral("qrzPanel"), tr("Compare the two logs…"));
     line->addStretch(1);
     column->addLayout(line);
     m_checked = words(column, QStringLiteral("qrzChecked"));
@@ -65,7 +65,7 @@ QrzPage::QrzPage(RadioModel* model, QWidget* parent)
     connect(m_nightly, &ServiceSwitch::pressed, this, [change](bool on) { change(QStringLiteral("set"), {{"confirmations", on}}); });
     connect(m_retry, &QPushButton::clicked, this, [change] { change(QStringLiteral("retry"), {}); });
     connect(m_check, &QPushButton::clicked, this, [change] { change(QStringLiteral("checkConfirmations"), {}); });
-    connect(panel, &QPushButton::clicked, this, [this] { emit panelWanted(kLogbook); });
+    connect(m_compare, &QPushButton::clicked, this, [this] { emit panelWanted(kLogbook); });
     refresh();
 }
 
@@ -93,6 +93,8 @@ void QrzPage::refresh()
     m_nightly->setBlocked(why);
     disable(m_retry, why);
     disable(m_check, why);
+    // The panel asks about another callsign's logbook itself.
+    disable(m_compare, other ? blocked(kLogbook) : why);
     const QString last = when(json.value("confirmationsAt").toString());
     setWords(m_checked, last.isEmpty() ? QString() : tr("Confirmations were last read %1.").arg(last));
     m_checked->setVisible(!last.isEmpty());

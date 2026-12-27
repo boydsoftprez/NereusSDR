@@ -20,6 +20,15 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - After a slice closes, the receive antenna is the first
+//                receiver's again (followFirstReceiverAntenna).
+//                J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
+//   2026-12-27 - A tune, XIT or filter past a band edge, or a band change,
+//                 during a RADE end-of-over tail ends the tail and waits for
+//                 receive; the radio's keyer goes off ahead of a frequency
+//                 it may not send on (pushTxFrequencyFromTxSlice).
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-27 - A tune that was refused and put back moves no antenna.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-27 - The transmit slice closed under a key: nothing of the next
@@ -9682,17 +9691,28 @@ void RadioModel::holdTransmitInsideRange()
     //           return;
     // Thetis checks as it tunes; here XIT, the filter and the mode are checked
     // too. From one allowed band to another the key stays on, as there. A key
-    // already being released is left alone, as `_mox` leaves it there.
+    // already being released is left alone, as `_mox` leaves it there, but
+    // for an end-of-over tail (ours, RADE): it sends for up to a second more.
+    const bool tail = endOfOverTailActive();
     if (m_role != Role::Local || m_moxController == nullptr || txBoundSlice() == nullptr
-        || !isTransmitting() || !m_moxController->isMox() || m_transmitHeldForUnkey) {
+        || !isTransmitting() || (!m_moxController->isMox() && !tail) || m_transmitHeldForUnkey) {
         return;
     }
     const safety::BandPlanGuard::MoxCheckResult check =
         bandPlanCheckForTxSlice(/*ignoreFilter=*/m_isTuning, /*onAir=*/true);
-    if (check.ok) {
+    // The over is finished, so its tail does not follow the operator to
+    // another band on this one's drive and antenna either.
+    const bool tailLeavesBand =
+        tail && m_alexRoutingTx && m_alexRoutingTxBand != transmitSliceBand();
+    if (check.ok && !tailLeavesBand) {
         return;
     }
     m_transmitHeldForUnkey = true;
+    if (tail) {
+        // The operator has already released the key: nothing to tell.
+        m_moxController->abortEndOfOverTail();
+        return;
+    }
     const QPointer<RadioModel> self(this);
     // No end-of-over tail: the transmitter goes off now.
     const bool refusedTail = std::exchange(m_refuseEndOfOverTail, true);
@@ -19634,10 +19654,6 @@ int RadioModel::addSliceImpl(int requestedId, const QString& initialPanId,
         if (slice == txBoundSlice()) {
             // Before anything of the new frequency goes to the transmitter.
             holdTransmitInsideRange();
-            // The radio's keyer goes off ahead of the new frequency.
-            if (transmitDriveWaits() && m_cwKeyerController) {
-                m_cwKeyerController->reevaluate();
-            }
             pushTxFrequencyFromTxSlice();
             // R-R3-49 (parity Task 2): the transmit band's tune power.
             // Slice control plan Task 11 fix: the band holds while the
@@ -20181,6 +20197,8 @@ void RadioModel::removeSliceImpl(int sliceId, bool persist, bool mayCloseLast, b
         if (!currentVictim()) { return; }
         closeRemarkSequence();
         applyActiveSlices();
+        if (!currentVictim()) { return; }
+        followFirstReceiverAntenna();
         if (!currentVictim()) { return; }
     } else if (m_activeSlice == slice) {
         // Clear the active flag before reassigning. The deleted slice's flag
@@ -28652,6 +28670,12 @@ double RadioModel::composedShiftHz(const SliceModel* slice,
 
 void RadioModel::pushTxFrequencyFromTxSlice()
 {
+    // The radio's own keyer keys without asking, so one that may not send on
+    // the new frequency goes off ahead of it. One that is off stays off
+    // here; it goes on after the frequency (CwKeyerController::wireSlice).
+    if (m_cwKeyerController && m_cwKeyerController->keyerAllowed()) {
+        m_cwKeyerController->reevaluate();
+    }
     if (transmitHeldForUnkey()) {
         return;   // sent at the unkey
     }
@@ -28830,6 +28854,44 @@ void RadioModel::crossBandForSlice(SliceModel* slice, Band newBand)
         const SkuUiProfile sku = skuUiProfileFor(m_hardwareProfile.model);
         slice->refreshAntennasFromAlex(m_alexController, newBand, &sku);
     }
+}
+
+// A closed slice may be the one that last took the station to its band. The
+// relays then go back to the first receiver's band, as Thetis always routes
+// RX1's:
+// From Thetis console.cs:31713-31717 [v2.10.3.15] txtVFOAFreq_LostFocus
+//   undoXVTRantennaModify(0);
+//   Alex.getAlex().UpdateAlexAntSelection(RX1Band, _mox, alex_ant_ctrl_enabled, false);
+void RadioModel::followFirstReceiverAntenna()
+{
+    SliceModel* first = nullptr;
+    for (SliceModel* const slice : std::as_const(m_slices)) {
+        if (first == nullptr
+            || (slice->streamIndex() >= 0
+                && (first->streamIndex() < 0 || slice->streamIndex() < first->streamIndex()))) {
+            first = slice;
+        }
+    }
+    if (first == nullptr) {
+        return;
+    }
+    const Band band = bandFromFrequency(first->frequency());
+    const Band before = std::exchange(m_lastBand, band);
+    if (m_keptRxAntennaBand
+        && first->rxAntenna() == receiveAntennaLabel(*m_keptRxAntennaBand)) {
+        // It listens through the antenna kept on the relay: that stays.
+        return;
+    }
+    const bool wasKept = m_keptRxAntennaBand.has_value();
+    m_keptRxAntennaBand.reset();
+    // Keyed, the receive routing goes out when the radio returns to receive
+    // (onMoxHardwareFlipped).
+    if (!m_alexRoutingTx && (wasKept || band != before)) {
+        applyAlexAntennaForBand(band);
+    }
+    // Another slice may have chosen this band's antenna since.
+    const SkuUiProfile sku = skuUiProfileFor(m_hardwareProfile.model);
+    first->setRxAntenna(SliceModel::rxAntennaLabelFor(m_alexController, band, &sku));
 }
 
 void RadioModel::followKeyedTransmitSlice(const SliceModel* slice, Band band)

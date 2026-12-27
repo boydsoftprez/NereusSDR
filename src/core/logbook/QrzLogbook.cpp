@@ -11,6 +11,7 @@
 //             a duplicate look like, and the kinds of refused contacts.
 //   QLog      service/qrzcom/QRZ.cpp: one contact in one form post.
 #include "QrzLogbook.h"
+#include "AnswerFile.h"
 #include "Confirmations.h"
 #include "ContactFields.h"
 #include "LogFiles.h"
@@ -43,6 +44,8 @@ constexpr int kReadRetrySec = 15 * 60;       // When confirmations could not be 
 constexpr int kMostPages = 2000;             // Half a million contacts.
 constexpr int kAgainMs = 100;
 constexpr int kLongestWait = 5000;
+constexpr int kTooLargeSec = 24 * 60 * 60;   // It will be as large in an hour.
+constexpr qsizetype kLongestAnswer = 1024 * 1024; // To what has a short one, which is read here.
 constexpr int kLongestReason = 200;
 constexpr int kLongestKey = 200;
 constexpr int kLongestValue = 100;           // In a row for a device.
@@ -61,7 +64,14 @@ ServiceProblem problemWith(const ServiceReply& reply)
 {
     if (reply.failure == ServiceReply::Failure::NoAnswer || reply.status == 408 || reply.status == 429
         || reply.status >= 500) { return ServiceProblem::NoAnswer; }
+    if (reply.failure == ServiceReply::Failure::TooLarge) { return ServiceProblem::AnswerTooLarge; }
+    if (reply.failure == ServiceReply::Failure::NoRoom) { return ServiceProblem::StorageFull; }
     return reply.status == 200 ? ServiceProblem::None : ServiceProblem::BadAnswer;
+}
+ServiceProblem problemWithShort(const ServiceReply& reply)
+{
+    const ServiceProblem problem = problemWith(reply);
+    return problem == ServiceProblem::None && reply.body.size() > kLongestAnswer ? ServiceProblem::BadAnswer : problem;
 }
 
 QString timeIn(const QDateTime& at) { return at.isValid() ? at.toUTC().toString(Qt::ISODate) : QString(); }
@@ -130,7 +140,7 @@ struct QrzLogbook::Compare {
     int pages{0};
     qint64 after{0};
     QSet<QString> seen; // Numbers of records.
-    QVector<LogEntry> records;
+    QVector<LogEntry> records; // This and `seen` are the log's thread's while a page is read.
     int read{0};
     std::shared_ptr<QrzComparison> result;
 };
@@ -142,12 +152,11 @@ struct QrzLogbook::Bring {
         bool confirmed{false};
         QString date;
     };
-    explicit Bring(const QByteArray& adif) : planner(adif) {}
     enum class Phase { Running, Done, Failed } phase{Phase::Running};
     QUuid group{QUuid::createUuid()};
     LogDevice device;
     // On the log's thread, until the changes are made.
-    LogFiles::Planner planner;
+    std::optional<LogFiles::Planner> planner;
     bool planned{false};
     QVector<Edit> edits;
     qsizetype nextEdit{0};
@@ -158,6 +167,27 @@ struct QrzLogbook::Bring {
     int added{0}, confirmed{0}, changed{0}, left{0};
     QVector<QUuid> uids; // Of those added.
     QString problem;
+};
+
+// The confirmations as they came, in a file. For the log's thread.
+struct QrzLogbook::Fetched {
+    explicit Fetched(const ServiceReply& reply) : from(reply) {}
+    // Looks through all of it, a part at a time, without using anything yet.
+    // False when `said` and `records` are there.
+    bool next();
+
+    ServiceReply from;
+    Reply said;
+    std::optional<AnswerRecords> records;
+
+private:
+    static constexpr int kPieces = 4; // At a time.
+    QByteArray m_head;                // What it says before the records.
+    QByteArray m_rest;                // After the last one.
+    qint64 m_start{0};
+    AnswerFile::Written m_written{AnswerFile::Written::Plain};
+    std::optional<AnswerFile> m_file;
+    int m_count{0};
 };
 
 QrzLogbook::QrzLogbook(LogbookService* logbook, std::unique_ptr<SignInStore> signIns, QObject* parent)
@@ -208,6 +238,22 @@ ServiceLog QrzLogbook::logIn(LogbookStore& store)
                        QStringLiteral("<APP_QRZLOG_STATUS:")});
 }
 
+// A comparison can have half a million contacts, and only to free them takes
+// a while. The log's thread does that.
+template <class T> void QrzLogbook::letGo(std::shared_ptr<T>& thing)
+{
+    if (!thing || !m_logbook) {
+        thing.reset();
+        return;
+    }
+    const auto last = std::make_shared<std::shared_ptr<T>>(std::move(thing));
+    thing.reset();
+    m_logbook->worker()->ask<bool>(this, [last](LogbookStore&) {
+        last->reset();
+        return true;
+    }, {});
+}
+
 void QrzLogbook::cancel()
 {
     ++m_turn;
@@ -228,7 +274,7 @@ void QrzLogbook::use(const std::optional<SignIn>& signIn, bool replaced)
     m_notRead.clear();
     m_readAfter = {};
     m_checkNow = false;
-    m_compare.reset(); // It was another logbook's.
+    letGo(m_compare); // It was another logbook's.
     work();
 }
 
@@ -349,6 +395,57 @@ QrzLogbook::Reply QrzLogbook::read(const QByteArray& body)
     return out;
 }
 
+bool QrzLogbook::Fetched::next()
+{
+    constexpr qsizetype kEnd = 5; // <EOR>
+    if (!m_file) {
+        static const QRegularExpression start(QStringLiteral("(?:^\\s*|&)ADIF="), QRegularExpression::CaseInsensitiveOption);
+        const QRegularExpressionMatch match = start.match(QString::fromLatin1(from.head)); // So that a letter is a byte.
+        if (!match.hasMatch()) {
+            said = read(from.head);
+            return false;
+        }
+        m_head = from.head.first(match.capturedStart());
+        m_start = match.capturedEnd();
+        const QByteArray first = from.head.mid(m_start);
+        if (!first.contains('<')) {
+            m_written = first.toUpper().contains("%3C") ? AnswerFile::Written::Percent
+                : first.contains("&lt;")                ? AnswerFile::Written::Html
+                                                        : AnswerFile::Written::Plain;
+        }
+        m_file.emplace(from.file, m_start, m_written);
+    }
+    for (int i = 0; i < kPieces; ++i) {
+        const QByteArray piece = m_file->piece();
+        if (!piece.isEmpty()) {
+            // From just before it, where an <EOR> may begin.
+            const QByteArray text = m_rest.right(kEnd - 1) + piece;
+            const QByteArray upper = text.toUpper();
+            if (const qsizetype last = upper.lastIndexOf("<EOR>"); last >= 0) {
+                m_count += int(upper.count("<EOR>"));
+                m_rest = text.mid(last + kEnd);
+            } else {
+                m_rest += piece;
+            }
+            // Only a little can come after the records.
+            if (m_rest.size() > 2 * ServiceHttp::kHeadBytes) { m_rest = m_rest.right(ServiceHttp::kHeadBytes); }
+            continue;
+        }
+        const QByteArray rest = m_rest.trimmed();
+        const bool ends = rest.isEmpty() || rest.startsWith('&');
+        said = read(m_head + (ends ? rest : QByteArray()));
+        if (m_file->failed()) {
+            said = {};
+        } else if (said.kind == Reply::Kind::Ok) {
+            if (said.count == 0) { said.count = m_count; }
+            said.whole = m_count > 0 ? ends && m_count >= std::min(said.count, kPage) : rest.isEmpty() && said.count == 0;
+        }
+        records.emplace(AnswerFile(from.file, m_start, m_written));
+        return false;
+    }
+    return true;
+}
+
 QByteArray QrzLogbook::recordFor(const QByteArray& adif)
 {
     static const QSet<QString> kKept{QStringLiteral("NOTES"), QStringLiteral("NOTES_INTL"), QStringLiteral("EMAIL"),
@@ -360,7 +457,7 @@ QByteArray QrzLogbook::recordFor(const QByteArray& adif)
     return LogbookStore::recordFrom(fields);
 }
 
-void QrzLogbook::ask(const QString& secret, const char* action, const QList<QPair<QByteArray, QByteArray>>& more,
+void QrzLogbook::ask(const QString& secret, const char* action, const QList<QPair<QByteArray, QByteArray>>& more, bool toFile,
                      std::function<void(const ServiceReply&)> done)
 {
     // A form has "+" for a space, so every value is written out in full.
@@ -369,7 +466,11 @@ void QrzLogbook::ask(const QString& secret, const char* action, const QList<QPai
     QNetworkRequest request(m_endpoint);
     request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("NereusSDR"));
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/x-www-form-urlencoded");
-    m_http.send(request, "POST", form, this, std::move(done));
+    if (toFile && m_logbook) {
+        m_http.fetch(request, "POST", form, m_logbook->places().stateFolder, this, std::move(done));
+    } else {
+        m_http.send(request, "POST", form, this, std::move(done));
+    }
 }
 
 // ---- what is due -----------------------------------------------------------
@@ -533,10 +634,10 @@ void QrzLogbook::keyRefused()
 void QrzLogbook::send(const ServiceQueue::Contact& contact, qint64 rev)
 {
     m_busy = true;
-    ask(m_signIn->secret, "INSERT", {{"ADIF", recordFor(contact.adif)}}, [this, contact, rev, key = key()](const ServiceReply& reply) {
+    ask(m_signIn->secret, "INSERT", {{"ADIF", recordFor(contact.adif)}}, false, [this, contact, rev, key = key()](const ServiceReply& reply) {
         using Kind = Reply::Kind;
         const QDateTime now = m_now();
-        ServiceProblem problem = problemWith(reply);
+        ServiceProblem problem = problemWithShort(reply);
         const Reply said = problem == ServiceProblem::None ? read(reply.body) : Reply();
         if (problem == ServiceProblem::None) { problem = said.problem; }
         if (problem == ServiceProblem::KeyRefused) {
@@ -573,38 +674,52 @@ void QrzLogbook::readConfirmations(const QString& since)
 {
     m_busy = true;
     const QByteArray what = "MODSINCE:" + since.toLatin1() + ";STATUS:CONFIRMED;TYPE:ADIF";
-    ask(m_signIn->secret, "FETCH", {{"OPTION", what}}, [this, began = m_now()](const ServiceReply& reply) {
-        using Kind = Reply::Kind;
-        ServiceProblem problem = problemWith(reply);
-        const Reply said = problem == ServiceProblem::None ? read(reply.body) : Reply();
-        if (problem == ServiceProblem::None) { problem = said.problem; }
-        if (problem == ServiceProblem::KeyRefused) {
-            keyRefused();
-        } else if (said.kind == Kind::Nothing) {
-            confirmationsDone(began, {});
-        } else if (problem != ServiceProblem::None || said.kind != Kind::Ok || !said.whole) {
-            confirmationsFailed(problem == ServiceProblem::None ? ServiceProblem::BadAnswer : problem, reply.retryAfterSec);
+    ask(m_signIn->secret, "FETCH", {{"OPTION", what}}, true, [this, began = m_now()](const ServiceReply& reply) {
+        if (const ServiceProblem problem = problemWith(reply); problem != ServiceProblem::None) {
+            confirmationsFailed(problem, problem == ServiceProblem::AnswerTooLarge ? kTooLargeSec : reply.retryAfterSec);
         } else if (m_logbook) {
             // Not on this thread: the first answer can hold years of them.
-            m_logbook->worker()->ask<QVector<LogEntry>>(this, [adif = said.adif](LogbookStore&) { return AdifLog::parse(adif); },
-                                                        [this, began, count = said.count, turn = m_turn](const QVector<LogEntry>& records) {
-                if (turn != m_turn) { return; }
-                if (records.isEmpty() && count > 0) {
-                    confirmationsFailed(ServiceProblem::BadAnswer);
-                    return;
-                }
-                applyConfirmations(m_logbook, LogSource::QrzLogbook, records, this, [this, began, turn](const ConfirmationReport& report) {
-                    if (turn != m_turn) { return; }
-                    if (report.problem.isEmpty()) {
-                        confirmationsDone(began, report);
-                        return;
-                    }
-                    // The same ones are asked for again, and what is marked stays so.
-                    m_notRead = tr("The confirmations from QRZ could not be saved. They are asked for again later. %1").arg(report.problem);
-                    m_readAfter = m_now().addSecs(kReadRetrySec);
-                    rest(m_pauseMs);
-                });
+            const auto fetched = std::make_shared<Fetched>(reply);
+            m_logbook->worker()->inBatches(this, [fetched](LogbookStore&) { return fetched->next(); }, [this, fetched, began, turn = m_turn] {
+                if (turn == m_turn) { takeConfirmations(fetched, began); }
             });
+        }
+    });
+}
+
+void QrzLogbook::takeConfirmations(const std::shared_ptr<Fetched>& fetched, const QDateTime& began)
+{
+    using Kind = Reply::Kind;
+    const Reply& said = fetched->said;
+    if (said.problem == ServiceProblem::KeyRefused) {
+        keyRefused();
+        return;
+    }
+    if (said.kind == Kind::Nothing) {
+        confirmationsDone(began, {});
+        return;
+    }
+    if (said.problem != ServiceProblem::None || said.kind != Kind::Ok || !said.whole) {
+        confirmationsFailed(said.problem == ServiceProblem::None ? ServiceProblem::BadAnswer : said.problem, fetched->from.retryAfterSec);
+        return;
+    }
+    const NextConfirmations next = [fetched](QVector<LogEntry>& out, int most, QString& problem) {
+        if (!fetched->records) { return false; }
+        const bool more = fetched->records->next(out, most);
+        if (fetched->records->failed()) { problem = QStringLiteral("The answer could not be read from the disk."); }
+        return more;
+    };
+    applyConfirmations(m_logbook, LogSource::QrzLogbook, next, this, [this, began, count = said.count, turn = m_turn](const ConfirmationReport& report) {
+        if (turn != m_turn) { return; }
+        if (!report.problem.isEmpty()) {
+            // The same ones are asked for again, and what is marked stays so.
+            m_notRead = tr("The confirmations from QRZ could not be saved. They are asked for again later. %1").arg(report.problem);
+            m_readAfter = m_now().addSecs(kReadRetrySec);
+            rest(m_pauseMs);
+        } else if (count > 0 && report.confirmed + report.already + report.others + report.unmatched == 0) {
+            confirmationsFailed(ServiceProblem::BadAnswer);
+        } else {
+            confirmationsDone(began, report);
         }
     });
 }
@@ -621,7 +736,7 @@ void QrzLogbook::confirmationsDone(const QDateTime& began, const ConfirmationRep
     m_notRead.clear();
     m_readAfter = {};
     m_confirmed = report.confirmed;
-    m_notInLog = int(report.noMatch.size() + report.twoMatches.size());
+    m_notInLog = report.unmatched;
     // QRZ does not say in which time zone its days are.
     const QString since = began.toUTC().date().addDays(-1).toString(QStringLiteral("yyyy-MM-dd"));
     note([since, key = key(), now = m_now()](LogbookStore& store) {
@@ -640,6 +755,7 @@ void QrzLogbook::startCompare(std::function<void(QJsonObject)> answer)
         return;
     }
     if (!m_compare || m_compare->phase == Phase::Done || m_compare->phase == Phase::Failed) {
+        letGo(m_compare);
         m_compare = std::make_shared<Compare>();
         m_bring.reset();
         work();
@@ -652,22 +768,54 @@ void QrzLogbook::readPage()
     m_busy = true;
     QByteArray what = "MAX:" + QByteArray::number(kPage);
     if (m_compare->after > 0) { what += ",AFTERLOGID:" + QByteArray::number(m_compare->after); }
-    ask(m_signIn->secret, "FETCH", {{"OPTION", what}}, [this, id = m_compare->id](const ServiceReply& reply) {
+    ask(m_signIn->secret, "FETCH", {{"OPTION", what}}, false, [this, id = m_compare->id](const ServiceReply& reply) {
         if (m_compare && m_compare->id == id) {
-            pageRead(reply);
+            pageArrived(reply);
         } else {
             rest(m_pauseMs); // It was given up.
         }
     });
 }
 
-void QrzLogbook::pageRead(const ServiceReply& reply)
+void QrzLogbook::pageArrived(const ServiceReply& reply)
+{
+    if (const ServiceProblem problem = problemWith(reply); problem != ServiceProblem::None) {
+        pageRead(problem, {}, 0, false);
+        return;
+    }
+    struct Page {
+        Reply said;
+        int fresh{0};
+        bool any{false};
+    };
+    // Not on this thread: 250 contacts can be long ones.
+    m_logbook->worker()->ask<Page>(this, [body = reply.body, compare = m_compare](LogbookStore&) {
+        Page page{read(body), 0, false};
+        if (page.said.kind != Reply::Kind::Ok || !page.said.whole) { return page; }
+        for (const LogEntry& record : AdifLog::parse(std::exchange(page.said.adif, {}))) {
+            page.any = true;
+            const QString number = logIdOf(record);
+            if (!number.isEmpty() && compare->seen.contains(number)) { continue; }
+            if (!number.isEmpty()) { compare->seen.insert(number); }
+            compare->records.append(record);
+            ++page.fresh;
+        }
+        return page;
+    }, [this, compare = m_compare, turn = m_turn](const Page& page) {
+        if (turn != m_turn) { return; }
+        if (compare != m_compare) {
+            rest(m_pauseMs); // It was given up.
+            return;
+        }
+        const bool half = page.said.problem == ServiceProblem::None && page.said.kind == Reply::Kind::Ok && !page.said.whole;
+        pageRead(half ? ServiceProblem::BadAnswer : page.said.problem, page.said, page.fresh, page.any);
+    });
+}
+
+// `any` record was in it, and `fresh` ones were not in a page before.
+void QrzLogbook::pageRead(ServiceProblem problem, const Reply& said, int fresh, bool any)
 {
     using Kind = Reply::Kind;
-    ServiceProblem problem = problemWith(reply);
-    const Reply said = problem == ServiceProblem::None ? read(reply.body) : Reply();
-    if (problem == ServiceProblem::None) { problem = said.problem; }
-    if (problem == ServiceProblem::None && said.kind == Kind::Ok && !said.whole) { problem = ServiceProblem::BadAnswer; }
     if (problem != ServiceProblem::None) {
         // Half of a logbook would make contacts look missing.
         m_logbook->worker()->ask<int>(this, [key = key(), now = m_now()](LogbookStore& store) {
@@ -693,49 +841,35 @@ void QrzLogbook::pageRead(const ServiceReply& reply)
         rest(m_pauseMs);
         return;
     }
-    m_logbook->worker()->ask<QVector<LogEntry>>(this, [adif = said.adif](LogbookStore&) { return AdifLog::parse(adif); },
-                                                [this, said, compare = m_compare, turn = m_turn](const QVector<LogEntry>& records) {
-        if (turn != m_turn) { return; }
-        if (compare != m_compare) {
-            rest(m_pauseMs);
-            return;
-        }
-        int fresh = 0;
-        for (const LogEntry& record : records) {
-            const QString number = logIdOf(record);
-            if (!number.isEmpty() && compare->seen.contains(number)) { continue; }
-            if (!number.isEmpty()) { compare->seen.insert(number); }
-            compare->records.append(record);
-            ++fresh;
-        }
-        ++compare->pages;
-        compare->read = int(compare->records.size());
-        const bool more = said.count >= kPage && said.lastId > compare->after && fresh > 0;
-        if (records.isEmpty() && said.count > 0) {
-            compareFailed(problemText(id(), ServiceProblem::BadAnswer, 0));
-        } else if (more && compare->pages >= kMostPages) {
-            compareFailed(tr("Your QRZ logbook is too large to compare."));
-        } else if (more) {
-            compare->after = said.lastId;
-        } else {
-            compareLogs();
-        }
-        rest(m_pauseMs);
-    });
+    ++m_compare->pages;
+    m_compare->read = int(m_compare->records.size());
+    const bool more = said.count >= kPage && said.lastId > m_compare->after && fresh > 0;
+    if (!any && said.count > 0) {
+        compareFailed(problemText(id(), ServiceProblem::BadAnswer, 0));
+    } else if (more && m_compare->pages >= kMostPages) {
+        compareFailed(tr("Your QRZ logbook is too large to compare."));
+    } else if (more) {
+        m_compare->after = said.lastId;
+    } else {
+        compareLogs();
+    }
+    rest(m_pauseMs);
 }
 
 void QrzLogbook::compareFailed(const QString& problem)
 {
     m_compare->phase = Compare::Phase::Failed;
     m_compare->problem = problem;
-    m_compare->records.clear();
+    auto records = std::make_shared<QVector<LogEntry>>(std::exchange(m_compare->records, {}));
+    letGo(records);
 }
 
 void QrzLogbook::compareLogs()
 {
     const std::shared_ptr<Compare> compare = m_compare;
     compare->phase = Compare::Phase::Comparing;
-    compare->seen.clear();
+    auto seen = std::make_shared<QSet<QString>>(std::exchange(compare->seen, {}));
+    letGo(seen);
     const auto result = std::make_shared<QrzComparison>(std::exchange(compare->records, {}));
     const auto problem = std::make_shared<QString>();
     m_logbook->worker()->inBatches(this, [result, problem](LogbookStore& store) {
@@ -847,57 +981,68 @@ void QrzLogbook::bringIn(const QJsonObject& request, const LogDevice& device, st
         answer(refusal(tr("This comparison is over. Compare again.")));
         return;
     }
-    const QrzComparison& result = *m_compare->result;
-    const QJsonObject contacts = request.value("contacts").toObject();
-    const bool all = contacts.value("all").toBool();
-    QSet<qint64> named;
-    for (const QJsonValue& row : contacts.value(QLatin1StringView(all ? "except" : "only")).toArray()) { named.insert(row.toInteger(-1)); }
-    QByteArray adif = LogFiles::adifHeader();
-    int asked = 0;
-    for (qsizetype row = 0; row < result.onlyThere.size(); ++row) {
-        if (named.contains(row) == all) { continue; }
-        adif += result.onlyThere.at(row).toAdifRecord().toUtf8() + '\n';
-        ++asked;
-    }
-    const auto bring = std::make_shared<Bring>(adif);
+    // It is all put together on the log's thread: every contact may be picked.
+    const auto bring = std::make_shared<Bring>();
+    const std::shared_ptr<Bring> before = std::exchange(m_bring, bring); // Another one is refused from now on.
     bring->device = device;
-    bring->asked = asked;
-    QMap<QUuid, Bring::Edit> edits;
-    if (request.value("confirmations").toBool()) {
-        for (const QrzComparison::Confirmed& one : result.confirmed) { edits.insert(one.uid, {one.uid, {}, true, one.date}); }
-    }
-    for (const QJsonValue& use : request.value("use").toArray()) {
-        const qint64 row = use["row"].toInteger(-1);
-        if (row < 0 || row >= result.different.size()) { continue; }
-        const QrzComparison::Difference& one = result.different.at(row);
-        const QJsonArray names = use["fields"].toArray();
-        for (const auto& field : one.fields) {
-            if (!names.contains(field.name)) { continue; }
-            Bring::Edit& edit = edits[one.uid];
-            edit.uid = one.uid;
-            edit.fields.append(field);
+    m_logbook->worker()->ask<bool>(this, [bring, result = m_compare->result, request](LogbookStore&) {
+        const QJsonObject contacts = request.value("contacts").toObject();
+        const bool all = contacts.value("all").toBool();
+        QSet<qint64> named;
+        for (const QJsonValue& row : contacts.value(QLatin1StringView(all ? "except" : "only")).toArray()) { named.insert(row.toInteger(-1)); }
+        QByteArray adif = LogFiles::adifHeader();
+        for (qsizetype row = 0; row < result->onlyThere.size(); ++row) {
+            if (named.contains(row) == all) { continue; }
+            adif += result->onlyThere.at(row).toAdifRecord().toUtf8() + '\n';
+            ++bring->asked;
         }
-    }
-    bring->edits = edits.values();
-    if (asked == 0 && bring->edits.isEmpty()) {
-        answer(refusal(tr("Nothing is picked.")));
-        return;
-    }
-    m_bring = bring;
-    m_compare.reset(); // What is in the log is different after this.
-    answer({{"ok", true}});
+        bring->planner.emplace(adif);
+        QMap<QUuid, Bring::Edit> edits;
+        if (request.value("confirmations").toBool()) {
+            for (const QrzComparison::Confirmed& one : result->confirmed) { edits.insert(one.uid, {one.uid, {}, true, one.date}); }
+        }
+        for (const QJsonValue& use : request.value("use").toArray()) {
+            const qint64 row = use["row"].toInteger(-1);
+            if (row < 0 || row >= result->different.size()) { continue; }
+            const QrzComparison::Difference& one = result->different.at(row);
+            const QJsonArray names = use["fields"].toArray();
+            for (const auto& field : one.fields) {
+                if (!names.contains(field.name)) { continue; }
+                Bring::Edit& edit = edits[one.uid];
+                edit.uid = one.uid;
+                edit.fields.append(field);
+            }
+        }
+        bring->edits = edits.values();
+        return bring->asked > 0 || !bring->edits.isEmpty();
+    }, [this, bring, before, answer](bool any) {
+        if (!any) {
+            if (m_bring == bring) { m_bring = before; }
+            answer(refusal(tr("Nothing is picked.")));
+            return;
+        }
+        letGo(m_compare); // What is in the log is different after this.
+        answer({{"ok", true}});
+        planBring(bring);
+    });
+}
+
+void QrzLogbook::planBring(const std::shared_ptr<Bring>& bring)
+{
+    if (!m_logbook) { return; }
     m_logbook->worker()->inBatches(this, [bring, backups = m_logbook->backups(), now = m_now()](LogbookStore& store) {
         if (bring->device.isRemoved()) {
             bring->problem = gone();
             return false;
         }
         if (!bring->planned) {
-            if (bring->planner.next(store)) { return true; }
-            const ImportPlan& plan = bring->planner.plan();
+            if (bring->planner->next(store)) { return true; }
+            const ImportPlan& plan = bring->planner->plan();
             bring->planned = true;
             bring->problem = plan.problem;
             bring->changes = plan.toAdd;
             bring->left = plan.duplicate + plan.similar + plan.unreadable;
+            bring->planner.reset();
             return bring->problem.isEmpty();
         }
         for (int done = 0; done < LogbookStore::kBatch && bring->nextEdit < bring->edits.size(); ++done, ++bring->nextEdit) {
@@ -941,9 +1086,13 @@ void QrzLogbook::bringIn(const QJsonObject& request, const LogDevice& device, st
 
 void QrzLogbook::bringNext(const std::shared_ptr<Bring>& bring)
 {
+    const auto over = [this, bring](Bring::Phase phase) {
+        bring->phase = phase;
+        auto changes = std::make_shared<QVector<ContactChange>>(std::exchange(bring->changes, {}));
+        letGo(changes);
+    };
     if (bring->next >= bring->changes.size() || !m_logbook) {
-        bring->phase = Bring::Phase::Done;
-        bring->changes.clear();
+        over(Bring::Phase::Done);
         return;
     }
     ChangeSet set;
@@ -966,11 +1115,10 @@ void QrzLogbook::bringNext(const std::shared_ptr<Bring>& bring)
         // for one that lacks the number.
         if (result.status == ApplyResult::Status::Applied && !there.isEmpty()) { logIn(store).sent(there, now); }
         return result;
-    }, [this, bring, set](const ApplyResult& result) {
+    }, [this, bring, set, over](const ApplyResult& result) {
         if (result.status != ApplyResult::Status::Applied) {
-            bring->phase = Bring::Phase::Failed;
             bring->problem = result.reason.isEmpty() ? tr("The logbook did not take these contacts.") : result.reason;
-            bring->changes.clear();
+            over(Bring::Phase::Failed);
             return;
         }
         for (const ContactChange& change : set.changes) {
@@ -1006,7 +1154,7 @@ void QrzLogbook::request(const QJsonObject& request, const LogDevice& device, st
     } else if (what == "compared") {
         tellCompared(request, std::move(answer));
     } else if (what == "stop") {
-        m_compare.reset();
+        letGo(m_compare);
         answer({{"ok", true}});
     } else if (what == "bringIn") {
         bringIn(request, device, std::move(answer));
@@ -1249,13 +1397,13 @@ void QrzLogbook::trySignIn(const QJsonObject& request, bool keep, const LogDevic
     m_timer.stop();
     m_busy = true;
     m_trial = std::make_unique<Trial>(Trial{{{}, secret, {}}, keep, device, std::move(answer)});
-    ask(secret, "STATUS", {}, [this](const ServiceReply& reply) { tried(reply); });
+    ask(secret, "STATUS", {}, false, [this](const ServiceReply& reply) { tried(reply); });
 }
 
 void QrzLogbook::tried(const ServiceReply& reply)
 {
     const std::shared_ptr<Trial> trial = std::move(m_trial);
-    ServiceProblem problem = problemWith(reply);
+    ServiceProblem problem = problemWithShort(reply);
     const Reply said = problem == ServiceProblem::None ? read(reply.body) : Reply();
     if (problem == ServiceProblem::None) { problem = said.problem; }
     if (problem == ServiceProblem::None && said.kind != Reply::Kind::Ok) { problem = ServiceProblem::BadAnswer; }

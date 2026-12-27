@@ -33,6 +33,7 @@ struct NEREUS_CORE_EXPORT RadioNow {
     double watts{0}; // 0 when not known.
     bool known{false};
     qint64 rxHz{0}; // Where it listens, when that is somewhere else. 0 when not.
+    double lowHz{0}, highHz{0}; // The edges of its slice's filter, on the air. Equal when not known.
     bool operator==(const RadioNow&) const = default;
     static RadioNow from(const std::optional<WavelogRadio>& radio);
 };

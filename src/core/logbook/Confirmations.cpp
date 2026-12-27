@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // no-port-check: NereusSDR-original confirmations of logged contacts.
 #include "Confirmations.h"
+#include "AnswerFile.h"
 #include "Awards.h"
 #include "ContactFields.h"
 #include "LogbookService.h"
@@ -89,6 +90,7 @@ void finish(Run& run, const QString& problem)
 {
     ConfirmationReport& report = run.matching->report;
     report.problem = problem;
+    report.unmatched = int(report.noMatch.size() + report.twoMatches.size());
     if (report.confirmed > 0) { report.group = run.group; }
     if (run.context && run.done) { run.done(report); }
 }
@@ -115,6 +117,121 @@ void saveNext(const std::shared_ptr<Run>& run)
         }
         run->matching->report.confirmed += count;
         saveNext(run);
+    });
+}
+
+void applyAs(const QUuid& group, LogbookWorker* log, const ApplyChanges& apply, LogSource source, const QVector<LogEntry>& records,
+             QObject* context, std::function<void(ConfirmationReport)> done)
+{
+    const auto run = std::make_shared<Run>();
+    run->group = group;
+    run->apply = apply;
+    run->context = context;
+    run->done = std::move(done);
+    run->matching = std::make_shared<Confirmations::Matching>();
+    run->matching->source = source;
+    run->matching->records = records;
+    const Service* const service = serviceOf(source);
+    if (service) { run->title = QStringLiteral("Confirmed by %1").arg(serviceName(QString::fromLatin1(service->name))); }
+    if (!log) {
+        QTimer::singleShot(0, context, [run] { finish(*run, QStringLiteral("There is no logbook here.")); });
+        return;
+    }
+    const auto problem = std::make_shared<QString>();
+    log->inBatches(context, [matching = run->matching, problem](LogbookStore& store) {
+        const bool more = Confirmations::match(store, *matching);
+        if (!store.error().isEmpty()) { *problem = store.error(); }
+        return more && problem->isEmpty();
+    }, [run, problem] {
+        if (!problem->isEmpty()) {
+            finish(*run, *problem);
+        } else {
+            saveNext(run);
+        }
+    });
+}
+
+void applyAndKeep(const QUuid& group, LogbookService* service, LogSource source, const QVector<LogEntry>& records, QObject* context,
+                  std::function<void(ConfirmationReport)> done)
+{
+    const ApplyChanges apply = [service = QPointer<LogbookService>(service), context = QPointer<QObject>(context)]
+        (const ChangeSet& set, std::function<void(ApplyResult)> answer) {
+        // An empty destination: these are no new contacts.
+        if (service && context) { service->apply(set, {}, context, std::move(answer)); }
+    };
+    const auto keep = [service = QPointer<LogbookService>(service), source, records, context, done = std::move(done)]
+        (const ConfirmationReport& report) {
+        if (!service || !report.problem.isEmpty()) {
+            if (done) { done(report); }
+            return;
+        }
+        struct Keeping {
+            ConfirmationReport report;
+            qsizetype next{0};
+        };
+        const auto keeping = std::make_shared<Keeping>(Keeping{report, 0});
+        service->worker()->inBatches(context, [keeping, source, records](LogbookStore& store) {
+            const bool more = Confirmations::keepUnmatched(store, source, records, keeping->report, keeping->next);
+            keeping->report.problem = store.error();
+            return more;
+        }, [keeping, done] {
+            if (done) { done(keeping->report); }
+        });
+    };
+    applyAs(group, service ? service->worker() : nullptr, apply, source, records, context, keep);
+}
+
+// Confirmations that come in parts.
+struct Parts {
+    QPointer<LogbookService> service;
+    LogSource source;
+    NextConfirmations next;
+    QPointer<QObject> context;
+    std::function<void(ConfirmationReport)> done;
+    QUuid group{QUuid::createUuid()};
+    ConfirmationReport all;
+};
+constexpr int kInPart = 2000;
+
+void nextPart(const std::shared_ptr<Parts>& parts)
+{
+    struct Part {
+        QVector<LogEntry> records;
+        QString problem;
+        bool more{false};
+    };
+    if (!parts->service || !parts->context) { return; }
+    parts->service->worker()->ask<std::shared_ptr<Part>>(parts->context, [next = parts->next](LogbookStore&) {
+        auto part = std::make_shared<Part>();
+        part->more = next(part->records, kInPart, part->problem);
+        return part;
+    }, [parts](const std::shared_ptr<Part>& part) {
+        const auto finish = [parts](const QString& problem) {
+            parts->all.problem = problem;
+            if (parts->all.confirmed > 0) { parts->all.group = parts->group; }
+            if (parts->done) { parts->done(parts->all); }
+        };
+        if (!part->problem.isEmpty() || part->records.isEmpty()) {
+            if (part->problem.isEmpty() && part->more) {
+                nextPart(parts);
+            } else {
+                finish(part->problem);
+            }
+            return;
+        }
+        applyAndKeep(parts->group, parts->service, parts->source, part->records, parts->context,
+                     [parts, finish, more = part->more](const ConfirmationReport& report) {
+            parts->all.confirmed += report.confirmed;
+            parts->all.already += report.already;
+            parts->all.others += report.others;
+            parts->all.unmatched += report.unmatched;
+            parts->all.seq = report.seq;
+            if (more && report.problem.isEmpty()) {
+                nextPart(parts);
+            } else {
+                finish(report.problem);
+            }
+        });
     });
 }
 
@@ -200,61 +317,34 @@ bool Confirmations::match(LogbookStore& store, Matching& matching)
 void applyConfirmations(LogbookWorker* log, const ApplyChanges& apply, LogSource source, const QVector<LogEntry>& records,
                         QObject* context, std::function<void(ConfirmationReport)> done)
 {
-    const auto run = std::make_shared<Run>();
-    run->apply = apply;
-    run->context = context;
-    run->done = std::move(done);
-    run->matching = std::make_shared<Confirmations::Matching>();
-    run->matching->source = source;
-    run->matching->records = records;
-    const Service* const service = serviceOf(source);
-    if (service) { run->title = QStringLiteral("Confirmed by %1").arg(serviceName(QString::fromLatin1(service->name))); }
-    if (!log) {
-        QTimer::singleShot(0, context, [run] { finish(*run, QStringLiteral("There is no logbook here.")); });
-        return;
-    }
-    const auto problem = std::make_shared<QString>();
-    log->inBatches(context, [matching = run->matching, problem](LogbookStore& store) {
-        const bool more = Confirmations::match(store, *matching);
-        if (!store.error().isEmpty()) { *problem = store.error(); }
-        return more && problem->isEmpty();
-    }, [run, problem] {
-        if (!problem->isEmpty()) {
-            finish(*run, *problem);
-        } else {
-            saveNext(run);
-        }
-    });
+    applyAs(QUuid::createUuid(), log, apply, source, records, context, std::move(done));
 }
 
 void applyConfirmations(LogbookService* service, LogSource source, const QVector<LogEntry>& records, QObject* context,
                         std::function<void(ConfirmationReport)> done)
 {
-    const ApplyChanges apply = [service = QPointer<LogbookService>(service), context = QPointer<QObject>(context)]
-        (const ChangeSet& set, std::function<void(ApplyResult)> answer) {
-        // An empty destination: these are no new contacts.
-        if (service && context) { service->apply(set, {}, context, std::move(answer)); }
+    applyAndKeep(QUuid::createUuid(), service, source, records, context, std::move(done));
+}
+
+void applyConfirmations(LogbookService* service, LogSource source, const NextConfirmations& next, QObject* context,
+                        std::function<void(ConfirmationReport)> done)
+{
+    const auto parts = std::make_shared<Parts>();
+    parts->service = service;
+    parts->source = source;
+    parts->next = next;
+    parts->context = context;
+    parts->done = std::move(done);
+    nextPart(parts);
+}
+
+NextConfirmations recordsIn(AnswerFile file)
+{
+    return [records = std::make_shared<AnswerRecords>(std::move(file))](QVector<LogEntry>& out, int most, QString& problem) {
+        const bool more = records->next(out, most);
+        if (records->failed()) { problem = QStringLiteral("The answer could not be read from the disk."); }
+        return more;
     };
-    const auto keep = [service = QPointer<LogbookService>(service), source, records, context, done = std::move(done)]
-        (const ConfirmationReport& report) {
-        if (!service || !report.problem.isEmpty()) {
-            if (done) { done(report); }
-            return;
-        }
-        struct Keeping {
-            ConfirmationReport report;
-            qsizetype next{0};
-        };
-        const auto keeping = std::make_shared<Keeping>(Keeping{report, 0});
-        service->worker()->inBatches(context, [keeping, source, records](LogbookStore& store) {
-            const bool more = Confirmations::keepUnmatched(store, source, records, keeping->report, keeping->next);
-            keeping->report.problem = store.error();
-            return more;
-        }, [keeping, done] {
-            if (done) { done(keeping->report); }
-        });
-    };
-    applyConfirmations(service ? service->worker() : nullptr, apply, source, records, context, keep);
 }
 
 bool Confirmations::keepUnmatched(LogbookStore& store, LogSource source, const QVector<LogEntry>& records,

@@ -76,6 +76,7 @@ void MirrorView::close()
         m_mirror->removeView(this);
     }
     m_coalescer.clear();
+    m_sideEffects.clear();
     m_sink = nullptr;
 }
 
@@ -122,6 +123,24 @@ void MirrorView::noteChange(const QByteArray& objectKey, const QList<MirrorUpdat
     }
 }
 
+void MirrorView::noteSideEffect(const QByteArray& objectKey, const QList<MirrorUpdate>& updates)
+{
+    if (!m_attached || m_closed) {
+        return;
+    }
+    for (const MirrorUpdate& update : updates) {
+        m_sideEffects.update(objectKey, update);
+    }
+}
+
+void MirrorView::releaseSideEffects()
+{
+    const QList<QPair<QByteArray, QList<MirrorUpdate>>> kept = m_sideEffects.flush();
+    for (const auto& batch : kept) {
+        noteChange(batch.first, batch.second);
+    }
+}
+
 void MirrorView::attach()
 {
     if (m_closed || m_mirror.isNull()) {
@@ -136,6 +155,7 @@ void MirrorView::attach()
     // since the burst reads every watched object's CURRENT state. Other
     // views keep theirs.
     m_coalescer.clear();
+    m_sideEffects.clear();
 
     // The keys are copied before anything is sent (a receiver may watch or
     // unwatch in response), and each object is looked up again by key as

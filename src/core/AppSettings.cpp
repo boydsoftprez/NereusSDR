@@ -8,6 +8,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - profileFilePath(): a log or data file of the running
+//                profile. J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-12-25 - A typed-in radio remembers the MAC that
 //                 answered (reportedMac). Idea by Joe Torrey (WD5Y). J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -210,6 +213,14 @@ QString AppSettings::resolveConfigDir(const QString& profile)
         return root;
     }
     return root + QStringLiteral("/profiles/") + profile;
+}
+
+QString AppSettings::profileFilePath(const QString& fileName)
+{
+    const QString dir = isValidProfileName(s_profileOverride)
+        ? resolveConfigDir(s_profileOverride)
+        : QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
+    return dir + QLatin1Char('/') + fileName;
 }
 
 QString AppSettings::resolveSettingsPath(const QString& profile)

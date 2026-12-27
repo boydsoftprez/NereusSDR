@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // no-port-check: NereusSDR-original tests of what the Core does with a QRZ logbook.
+#include "MainThreadHold.h"
 #include "core/AdifLog.h"
 #include "core/LogbookStore.h"
 #include "core/SupportBundle.h"
@@ -174,7 +175,12 @@ struct Bench {
     {
         return QTest::qWaitFor([this] { return !state().value("confirmationsAt").toString().isEmpty(); }, 30000);
     }
-    bool sending(bool older) { return does("set", {{"enabled", true}, {"older", older}}).value("ok").toBool(); }
+    bool sending(bool older)
+    {
+        const QJsonObject answer = does("set", {{"enabled", true}, {"older", older}});
+        if (!answer.value("ok").toBool()) { qWarning() << answer; }
+        return answer.value("ok").toBool();
+    }
     QList<QUrlQuery> asked(const char* action) const
     {
         QList<QUrlQuery> out;
@@ -330,6 +336,7 @@ private slots:
         QVERIFY(!bench.state().value("lastOk").toString().isEmpty());
         // It is not sent a second time.
         bench.start();
+        QTRY_VERIFY_WITH_TIMEOUT(bench.state().value("signedIn").toBool(), 30000); // The key is read beside this thread.
         QVERIFY(bench.sending(false));
         QTRY_COMPARE_WITH_TIMEOUT(bench.waiting(), 0, 30000);
         QCOMPARE(bench.asked("INSERT").size(), 1);
@@ -438,6 +445,57 @@ private slots:
             QCOMPARE(bench.asked("FETCH").at(at).queryItemValue("OPTION", QUrl::FullyDecoded), "MODSINCE:2026-12-21;STATUS:CONFIRMED;TYPE:ADIF");
         }
         QCOMPARE(bench.state().value("problem").toString(), "");
+    }
+
+    // The first one can hold twenty years. It is read beside the Core's main
+    // thread, and the day to ask from moves on once it is all in.
+    void aVeryLongAnswerIsTakenIn()
+    {
+        Bench bench;
+        QVERIFY(bench.settled());
+        const ContactChange first = contact("JA9QXD", "20261222"), last = contact("DL9QXC", "20261222");
+        bench.change({first, last});
+        bench.now = bench.now.addDays(3);
+        const Fields yes{{"APP_QRZLOG_STATUS", "C"}};
+        const QByteArray filler = theirs("K9QXB", "20200101", 6, {{"APP_QRZLOG_STATUS", "N"}, {"COMMENT", QString("<EOR> & ADIF=").repeated(2300)}});
+        QByteArray body = "RESULT=OK&ADIF=" + theirs("JA9QXD", "20261222", 5, yes) + filler.repeated(1300) + theirs("DL9QXC", "20261222", 7, yes);
+        QVERIFY(body.size() > 36 * 1024 * 1024);
+        const double reading = NereusSDR::Test::MainThreadHold::msOf([&body] { QCOMPARE(QrzLogbook::read(body).lastId, 7); });
+        bench.qrz.answer(200, body);
+        body.clear();
+        NereusSDR::Test::MainThreadHold hold;
+        bench.service->work();
+        const auto in = [&bench] {
+            const QJsonObject state = bench.state();
+            return state.value("confirmed").toInt() == 2 || !state.value("problem").toString().isEmpty();
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(in(), 60000);
+        const double worst = hold.worstMs();
+        QCOMPARE(bench.state().value("problem").toString(), "");
+        QVERIFY2(worst < reading / 2, qPrintable(QStringLiteral("%1 ms, and reading it takes %2 ms").arg(worst).arg(reading)));
+        QCOMPARE(bench.in(first.uid).field("APP_QRZLOG_STATUS"), "C");
+        QCOMPARE(bench.in(last.uid).field("APP_QRZLOG_STATUS"), "C");
+        QTRY_COMPARE_WITH_TIMEOUT(bench.state().value("confirmationsAt").toString(), "2026-12-25T12:00:00Z", 30000);
+        QCOMPARE(QDir(bench.dir.path()).entryList({"service-answer*"}, QDir::Files), QStringList());
+        bench.now = bench.now.addDays(1);
+        bench.service->work();
+        QTRY_COMPARE_WITH_TIMEOUT(bench.asked("FETCH").size(), 3, 30000);
+        QCOMPARE(bench.asked("FETCH").last().queryItemValue("OPTION", QUrl::FullyDecoded), "MODSINCE:2026-12-24;STATUS:CONFIRMED;TYPE:ADIF");
+    }
+
+    void whatIsTooLargeIsSaidSo()
+    {
+        Bench bench;
+        QVERIFY(bench.settled());
+        bench.now = bench.now.addDays(3);
+        bench.qrz.answerRaw("HTTP/1.1 200 Invented\r\nContent-Length: 999999999999\r\n\r\nRESULT=OK&ADIF=<CALL:6>JA9QXD");
+        bench.service->work();
+        QTRY_VERIFY_WITH_TIMEOUT(!bench.state().value("problem").toString().isEmpty(), 30000);
+        const QString said = bench.state().value("problem").toString();
+        QVERIFY2(said.contains("too large") && !said.contains("address"), qPrintable(said));
+        QVERIFY(bench.does("retry").value("ok").toBool());
+        QTRY_COMPARE_WITH_TIMEOUT(bench.asked("FETCH").size(), 3, 30000);
+        QCOMPARE(bench.asked("FETCH").last().queryItemValue("OPTION", QUrl::FullyDecoded), "MODSINCE:2026-12-21;STATUS:CONFIRMED;TYPE:ADIF");
     }
 
     void comparingChangesNothing()

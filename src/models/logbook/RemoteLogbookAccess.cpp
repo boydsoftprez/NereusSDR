@@ -21,10 +21,23 @@ namespace {
 constexpr auto kOldVerb = "logbook.exchange.v1";
 constexpr auto kVerb = "logbook.exchange.v2";
 constexpr qint64 kAnswerMs = 60 * 1000;
+// For what goes through all of a large log, and a copy of it or Wavelog's.
+constexpr qint64 kLongAnswerMs = 15 * 60 * 1000;
 constexpr qint64 kFirstPauseMs = 2 * 1000;
 constexpr qint64 kLongestPauseMs = 5 * 60 * 1000;
 // The Core has room for four from one device, and one is for the exchange.
 constexpr int kMostAsked = 3;
+
+bool takesLong(const QJsonObject& request)
+{
+    const QString type = request.value("type").toString();
+    const QString action = request.value(type == u"backup" ? "action" : "do").toString();
+    const auto isOne = [&action](std::initializer_list<const char*> names) {
+        return std::any_of(names.begin(), names.end(), [&action](const char* name) { return action == QLatin1StringView(name); });
+    };
+    return type == u"answer" || (type == u"backup" && isOne({"make", "preview", "restore", "useInstead", "startNew"}))
+        || (type == u"service" && request.value("service").toString() == u"wavelog" && isOne({"firstLook", "match", "checkNow"}));
+}
 
 QString textOf(const QJsonObject& json) { return QString::fromUtf8(QJsonDocument(json).toJson(QJsonDocument::Compact)); }
 QJsonObject refused(const QString& reason) { return {{"ok", false}, {"reason", reason}}; }
@@ -175,7 +188,9 @@ void RemoteLogbookAccess::sessionOver()
     const QList<Question> unsent = std::exchange(m_toAsk, {});
     m_asked.clear();
     const QString lost = QStringLiteral("The connection to the Core was lost before it answered.");
-    for (const Question& question : asked) { finish(question, unanswered(lost)); }
+    for (const Question& question : asked) {
+        finish(question, unanswered(takesLong(question.request) ? lost + QStringLiteral(" It may still be working on it.") : lost));
+    }
     for (const Question& question : unsent) { finish(question, refused(lost)); }
 }
 
@@ -482,7 +497,9 @@ void RemoteLogbookAccess::checkTime()
         }
         const Question question = *it;
         it = m_asked.erase(it);
-        finish(question, unanswered(QStringLiteral("The Core did not answer.")));
+        finish(question, unanswered(takesLong(question.request)
+                                        ? QStringLiteral("The Core has not answered so far. It may still be working on it.")
+                                        : QStringLiteral("The Core did not answer.")));
     }
     sendQuestions();
     if (m_answerBy && time >= *m_answerBy) {
@@ -533,7 +550,7 @@ void RemoteLogbookAccess::sendQuestions()
             finish(question, refused(QStringLiteral("Connect to the Core to do this.")));
             continue;
         }
-        question.answerBy = now() + kAnswerMs;
+        question.answerBy = now() + (takesLong(question.request) ? kLongAnswerMs : kAnswerMs);
         m_asked.insert(id, question);
     }
     setTimer();

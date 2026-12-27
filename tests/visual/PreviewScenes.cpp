@@ -11,6 +11,11 @@
 // transmit scene refuses to run if one exists).
 //
 // Modification history (NereusSDR):
+//   2026-12-27: Scenes for receive plugins, RADE2, the PA readings and the
+//               longest logbook words. Every callsign in the scenes is made up.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-27: The QRZ panel beside the QSO Log and alone. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-05: The rotor Setup page's scrolled scene (look-dialog-setup-
 //               rotor--scrolled) shows the new "Other programs" group.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -517,6 +522,7 @@
 #include "models/logbook/LotwSigner.h"
 #include "models/logbook/SecondCopy.h"
 #include "models/logbook/StationPlaces.h"
+#include "core/logbook/ContactFields.h"
 #include "core/logbook/LogbookSchema.h"
 #include "core/logbook/ServiceQueue.h"
 #include "gui/logbook/panels/ConfirmationsPanel.h"
@@ -576,6 +582,15 @@
 #include "gui/widgets/TxBoundConfirmDialog.h"
 #include "models/Band.h"
 #include "core/WdspTypes.h"
+#include "core/WdspEngine.h"
+#include "core/RxChannel.h"
+#include "core/plugins/AudioPlugin.h"
+#include "core/plugins/PluginHost.h"
+#include "core/plugins/PluginListSource.h"
+#include "core/session/RxPluginsFacade.h"
+#include "gui/plugins/PluginChooserDialog.h"
+#include "gui/plugins/PluginLoadingOverlay.h"
+#include "models/RxPluginController.h"
 #include "core/meters/SliceMeterPump.h"
 #include "gui/DiversityDialog.h"
 #include "gui/MainWindow.h"
@@ -4878,7 +4893,7 @@ void sceneCwTransmit(SceneContext& ctx, CwTransmitPose pose, bool look)
         }
         phcw->showPage(1);
         if (auto* text = cwx->findChild<QTextEdit*>(QStringLiteral("cwxText"))) {
-            text->setPlainText(QStringLiteral("CQ CQ DE KG4VCF KG4VCF K"));
+            text->setPlainText(QStringLiteral("CQ CQ DE KG4QRV KG4QRV K"));
         }
         CwKeyerController* keyer = c.model->cwKeyerController();
         c.notes.append(QStringLiteral("%1; radio posed as %2 (RadioModel::setLastRadioInfoForTest%3); "
@@ -4945,7 +4960,7 @@ QList<ConnectionTargetRow> sampleConnectionRows()
                  QStringLiteral("Hermes Lite 2"), QStringLiteral("This computer's Core"),
                  QStringLiteral("192.168.1.31"), QStringLiteral("Saved / not seen"), true, true, true});
     rows.append({QStringLiteral("saved:hilltop"), ConnectionTargetKind::SavedCore,
-                 QStringLiteral("K1ABC Hilltop Core"), QStringLiteral("ANAN-7000DLE"),
+                 QStringLiteral("K1QSK Hilltop Core"), QStringLiteral("ANAN-7000DLE"),
                  QStringLiteral("192.168.1.40:4433"), QStringLiteral("Saved, ready to connect"),
                  true, true, true});
     ConnectionTargetRow lan{QStringLiteral("lan:shack"), ConnectionTargetKind::LanCore,
@@ -4962,7 +4977,7 @@ SavedCoreTarget sampleSavedCore()
 {
     SavedCoreTarget target;
     target.id = QStringLiteral("hilltop");
-    target.label = QStringLiteral("K1ABC Hilltop Core");
+    target.label = QStringLiteral("K1QSK Hilltop Core");
     target.connection.url = QStringLiteral("wss://192.168.1.40:4433");
     target.connection.token = QStringLiteral("q7Lw2Rk9Tz4Hn8Vb");
     target.connection.fingerprint =
@@ -6681,18 +6696,18 @@ void placeSampleSpots(SceneContext& ctx, SpectrumWidget* s)
     const double single2 = std::round((c - bw * 0.22) / 100.0) * 100.0;
     const double single3 = std::round((c + bw * 0.14) / 100.0) * 100.0;
     const double cluster = std::round((c + bw * 0.30) / 100.0) * 100.0;
-    add(1, QStringLiteral("K1AAA"), single1, QStringLiteral("SSB"), QStringLiteral("Cluster"),
-        QStringLiteral("W2BBB"), QStringLiteral("59 in NH"), 12);
-    add(2, QStringLiteral("VE3CCC"), single2, QStringLiteral("SSB"), QStringLiteral("RBN"),
-        QStringLiteral("N4DDD"), QString(), 18);
-    add(3, QStringLiteral("G4EEE"), single3, QStringLiteral("SSB"), QStringLiteral("POTA"),
-        QStringLiteral("KG4FFF"), QStringLiteral("K-1234"), 25);
-    const QStringList calls = {QStringLiteral("DL1GGG"), QStringLiteral("F5HHH"), QStringLiteral("EA3III"),
-                               QStringLiteral("I2JJJ"), QStringLiteral("OH1KKK"), QStringLiteral("SP5LLL"),
-                               QStringLiteral("JA1MMM")};
+    add(1, QStringLiteral("K1QTU"), single1, QStringLiteral("SSB"), QStringLiteral("Cluster"),
+        QStringLiteral("W2QUM"), QStringLiteral("59 in NH"), 12);
+    add(2, QStringLiteral("VE3QRA"), single2, QStringLiteral("SSB"), QStringLiteral("RBN"),
+        QStringLiteral("N4QSW"), QString(), 18);
+    add(3, QStringLiteral("G4QTD"), single3, QStringLiteral("SSB"), QStringLiteral("POTA"),
+        QStringLiteral("KG4QUQ"), QStringLiteral("K-1234"), 25);
+    const QStringList calls = {QStringLiteral("DL1QRS"), QStringLiteral("F5QSL"), QStringLiteral("EA3QTH"),
+                               QStringLiteral("I2QUZ"), QStringLiteral("OH1QRE"), QStringLiteral("SP5QSP"),
+                               QStringLiteral("JA1QTJ")};
     for (int i = 0; i < calls.size(); ++i) {
         add(10 + i, calls.at(i), cluster + i * 50.0, QStringLiteral("SSB"), QStringLiteral("Cluster"),
-            QStringLiteral("W1NNN"), QString(), 20 + i);
+            QStringLiteral("W1QUT"), QString(), 20 + i);
     }
     s->setSpotMarkers(spots);
     pump(kFinalSettleMs);
@@ -6920,9 +6935,9 @@ struct PosedRoundtable {
         // The station's identity and mute list, put back afterwards.
         auto& settings = AppSettings::instance();
         const QList<std::pair<QString, QString>> posed{
-            {QStringLiteral("User/Callsign"), QStringLiteral("KG4VCF")},
+            {QStringLiteral("User/Callsign"), QStringLiteral("KG4QRV")},
             {QStringLiteral("User/GridSquare"), QStringLiteral("EM73tu")},
-            {QStringLiteral("Roundtable/MuteList"), QStringLiteral("N9JNK,KD9QRT,W2LOUD")}};
+            {QStringLiteral("Roundtable/MuteList"), QStringLiteral("N9QRF,KD9QRT,W2QSCX")}};
         for (const auto& [key, value] : posed) {
             saved.insert(key, settings.value(key));
             settings.setValue(key, value);
@@ -7035,15 +7050,15 @@ void poseRoundtableRooms(RoundtableModel& model)
     QJsonArray rooms{
         room(QStringLiteral("lsb-3873000"), QStringLiteral("80m"), 3873000, 6, QStringLiteral("quiet"), {}, 540000),
         room(kRoundtableRoom, QStringLiteral("40m"), 7185000, 6, QStringLiteral("talking"),
-             {QStringLiteral("W1TLK")}, 0),
+             {QStringLiteral("W1QTO")}, 0),
         room(QStringLiteral("lsb-7200000"), QStringLiteral("40m"), 7200000, 4, QStringLiteral("unknown"), {}, 0),
         room(QStringLiteral("lsb-7249000"), QStringLiteral("40m"), 7249000, 3, QStringLiteral("doubled"),
-             {QStringLiteral("K4QQ"), QStringLiteral("N4RRR")}, 0),
+             {QStringLiteral("K4QUX"), QStringLiteral("N4QRY")}, 0),
         room(QStringLiteral("usb-14212000"), QStringLiteral("20m"), 14212000, 12, QStringLiteral("talking"),
-             {QStringLiteral("VE3XYZ")}, 0),
+             {QStringLiteral("VE3QSG")}, 0),
         room(QStringLiteral("usb-14313000"), QStringLiteral("20m"), 14313000, 5, QStringLiteral("quiet"), {}, 180000),
         room(QStringLiteral("cw-14040000"), QStringLiteral("20m"), 14040000, 2, QStringLiteral("talking"),
-             {QStringLiteral("DL1ABC")}, 0)};
+             {QStringLiteral("DL1QTR")}, 0)};
     model.applyRooms(QJsonObject{{QStringLiteral("rooms"), rooms}});
 }
 
@@ -7051,17 +7066,17 @@ QJsonArray roundtableMembers()
 {
     return QJsonArray{
         // Your own reading of the talker: the box's hint carries it.
-        roundtableMember(QStringLiteral("me"), QStringLiteral("KG4VCF"), QStringLiteral("EM73"), -1,
+        roundtableMember(QStringLiteral("me"), QStringLiteral("KG4QRV"), QStringLiteral("EM73"), -1,
                          roundtableReading(-73, 600), true),
-        roundtableMember(QStringLiteral("t"), QStringLiteral("W1TLK"), QStringLiteral("FN42"), 1290,
+        roundtableMember(QStringLiteral("t"), QStringLiteral("W1QTO"), QStringLiteral("FN42"), 1290,
                          roundtableReading(-71, 800)),
-        roundtableMember(QStringLiteral("a"), QStringLiteral("W4ABC"), QStringLiteral("EM85"), 210,
+        roundtableMember(QStringLiteral("a"), QStringLiteral("W4QUB"), QStringLiteral("EM85"), 210,
                          roundtableReading(-64, 1500)),
-        roundtableMember(QStringLiteral("b"), QStringLiteral("N3XYZ"), QStringLiteral("FM19"), 880,
+        roundtableMember(QStringLiteral("b"), QStringLiteral("N3QRN"), QStringLiteral("FM19"), 880,
                          roundtableReading(-88, 2500)),
-        roundtableMember(QStringLiteral("c"), QStringLiteral("K9AWY"), QStringLiteral("EN52"), 940,
+        roundtableMember(QStringLiteral("c"), QStringLiteral("K9QSI"), QStringLiteral("EN52"), 940,
                          roundtableReading(-93, 1200), false, true),
-        roundtableMember(QStringLiteral("d"), QStringLiteral("VE3OLD"), QStringLiteral("FN03"), 1210,
+        roundtableMember(QStringLiteral("d"), QStringLiteral("VE3QTV"), QStringLiteral("FN03"), 1210,
                          roundtableReading(-97, 46000))};
 }
 
@@ -7081,27 +7096,27 @@ void poseRoundtableRoomOn(RoundtableModel& model, bool keyed)
     poseRoundtableRooms(model);
     const QJsonArray now = keyed
         ? QJsonArray{roundtableTurn(40, QStringLiteral("talking"),
-                                    QJsonArray{roundtableTalker(QStringLiteral("me"), QStringLiteral("KG4VCF"))},
+                                    QJsonArray{roundtableTalker(QStringLiteral("me"), QStringLiteral("KG4QRV"))},
                                     65000, QJsonValue::Null, true)}
         : QJsonArray{roundtableTurn(30, QStringLiteral("talking"),
-                                    QJsonArray{roundtableTalker(QStringLiteral("t"), QStringLiteral("W1TLK"))},
+                                    QJsonArray{roundtableTalker(QStringLiteral("t"), QStringLiteral("W1QTO"))},
                                     42000, QJsonValue::Null)};
     const QJsonArray earlier{
         roundtableTurn(22, QStringLiteral("unknown"), QJsonArray{}, 300000, 240000),
         roundtableTurn(21, QStringLiteral("talking"),
-                       QJsonArray{roundtableTalker(QStringLiteral("a"), QStringLiteral("W4ABC"))}, 520000, 330000),
+                       QJsonArray{roundtableTalker(QStringLiteral("a"), QStringLiteral("W4QUB"))}, 520000, 330000),
         roundtableTurn(20, QStringLiteral("talking"),
-                       QJsonArray{roundtableTalker(QStringLiteral("me"), QStringLiteral("KG4VCF"))}, 760000, 540000,
+                       QJsonArray{roundtableTalker(QStringLiteral("me"), QStringLiteral("KG4QRV"))}, 760000, 540000,
                        true)};
     const QJsonArray messages{
-        roundtableMessage(1, QStringLiteral("a"), QStringLiteral("W4ABC"), 600000,
+        roundtableMessage(1, QStringLiteral("a"), QStringLiteral("W4QUB"), 600000,
                           QStringLiteral("Good evening all, 40 is in fine shape tonight.")),
-        roundtableMessage(2, QStringLiteral("j"), QStringLiteral("N9JNK"), 420000, QStringLiteral("ignore me")),
-        roundtableMessage(3, QStringLiteral("b"), QStringLiteral("N3XYZ"), 300000,
+        roundtableMessage(2, QStringLiteral("j"), QStringLiteral("N9QRF"), 420000, QStringLiteral("ignore me")),
+        roundtableMessage(3, QStringLiteral("b"), QStringLiteral("N3QRN"), 300000,
                           QStringLiteral("Who was that on at the top of the hour? Strong but no ID.")),
-        roundtableMessage(4, QStringLiteral("t"), QStringLiteral("W1TLK"), 120000,
-                          QStringLiteral("KG4VCF you are S9 here in Boston, nice audio.")),
-        roundtableMessage(5, QStringLiteral("a"), QStringLiteral("W4ABC"), 30000,
+        roundtableMessage(4, QStringLiteral("t"), QStringLiteral("W1QTO"), 120000,
+                          QStringLiteral("KG4QRV you are S9 here in Boston, nice audio.")),
+        roundtableMessage(5, QStringLiteral("a"), QStringLiteral("W4QUB"), 30000,
                           QStringLiteral("Net check-ins at 0100Z, same frequency."))};
     model.applyRoom(QJsonObject{{QStringLiteral("type"), QStringLiteral("room")},
                                    {QStringLiteral("id"), kRoundtableRoom},
@@ -7196,10 +7211,10 @@ struct WindowRoundtable {
                                {QStringLiteral("talkers"), QJsonArray::fromStringList(talkers)},
                                {QStringLiteral("last"), kRoundtableNow}};
         };
-        rooms.append(room(7170000, QStringLiteral("talking"), {QStringLiteral("K4ABC")}, 9));
+        rooms.append(room(7170000, QStringLiteral("talking"), {QStringLiteral("K4QUK")}, 9));
         rooms.append(room(7170050, QStringLiteral("unknown"), {}, 4));
-        rooms.append(room(7170100, QStringLiteral("talking"), {QStringLiteral("N3XYZ")}, 5));
-        rooms.append(room(7170150, QStringLiteral("doubled"), {QStringLiteral("W2AB"), QStringLiteral("K2CD")}, 3));
+        rooms.append(room(7170100, QStringLiteral("talking"), {QStringLiteral("N3QRN")}, 5));
+        rooms.append(room(7170150, QStringLiteral("doubled"), {QStringLiteral("W2QRU"), QStringLiteral("K2QSM")}, 3));
         rooms.append(room(7170200, QStringLiteral("quiet"), {}, 2));
         rooms.append(room(7176000, QStringLiteral("talking"), {QStringLiteral("VE3QRP")}, 7));
         rooms.append(room(7176050, QStringLiteral("quiet"), {}, 2));
@@ -7244,9 +7259,9 @@ struct WindowRoundtable {
         };
 
         const bool doubled = talk == StripTalk::Double;
-        QJsonArray talkers{station(home, QStringLiteral("t"), QStringLiteral("W1TLK"), kDial, true)};
+        QJsonArray talkers{station(home, QStringLiteral("t"), QStringLiteral("W1QTO"), kDial, true)};
         if (doubled) {
-            talkers.append(station(home, QStringLiteral("u"), QStringLiteral("K4QQ"), kDial + 40, true));
+            talkers.append(station(home, QStringLiteral("u"), QStringLiteral("K4QUX"), kDial + 40, true));
         }
         struct Listener {
             const char* ref;
@@ -7256,10 +7271,10 @@ struct WindowRoundtable {
             double km;
         };
         static constexpr Listener kListeners[]{
-            {"me", "KG4VCF", -76, 600, -1},   {"r1", "N4RDR", -68, 400, 610},
-            {"r2", "KD8LMN", -80, 1200, 880}, {"r3", "W4ABC", -64, 1500, 210},
-            {"r4", "N3XYZ", -88, 2500, 1040}, {"r5", "K9AWY", -93, 3200, 940},
-            {"r6", "VE3OLD", -97, 4100, 1210}};
+            {"me", "KG4QRV", -76, 600, -1},   {"r1", "N4QTA", -68, 400, 610},
+            {"r2", "KD8QUW", -80, 1200, 880}, {"r3", "W4QUB", -64, 1500, 210},
+            {"r4", "N3QRN", -88, 2500, 1040}, {"r5", "K9QSI", -93, 3200, 940},
+            {"r6", "VE3QTV", -97, 4100, 1210}};
         QJsonArray homeStations = talkers;
         QJsonArray members = talkers;
         const int count = std::clamp(listeners, 0, static_cast<int>(std::size(kListeners)));
@@ -7285,19 +7300,19 @@ struct WindowRoundtable {
         const QString pair = QStringLiteral("lsb-7160000");
         const QJsonArray rooms{
             summary(home, doubled ? QStringLiteral("doubled") : QStringLiteral("talking"),
-                    doubled ? QStringList{QStringLiteral("W1TLK"), QStringLiteral("K4QQ")}
-                            : QStringList{QStringLiteral("W1TLK")},
+                    doubled ? QStringList{QStringLiteral("W1QTO"), QStringLiteral("K4QUX")}
+                            : QStringList{QStringLiteral("W1QTO")},
                     homeStations),
-            summary(talker, QStringLiteral("talking"), {QStringLiteral("K4ABC")},
-                    QJsonArray{station(talker, QStringLiteral("a"), QStringLiteral("K4ABC"), 7172000, true),
-                               station(talker, QStringLiteral("b"), QStringLiteral("W6ABC"), 7172000, false),
-                               station(talker, QStringLiteral("c"), QStringLiteral("G0ABC"), 7172000, false)}),
+            summary(talker, QStringLiteral("talking"), {QStringLiteral("K4QUK")},
+                    QJsonArray{station(talker, QStringLiteral("a"), QStringLiteral("K4QUK"), 7172000, true),
+                               station(talker, QStringLiteral("b"), QStringLiteral("W6QRD"), 7172000, false),
+                               station(talker, QStringLiteral("c"), QStringLiteral("G0QSQ"), 7172000, false)}),
             summary(quiet, QStringLiteral("quiet"), {},
                     QJsonArray{station(quiet, QStringLiteral("q"), QStringLiteral("W2QQQ"), 7178000, false),
-                               station(quiet, QStringLiteral("r"), QStringLiteral("N4RRR"), 7178000, false)}),
-            summary(pair, QStringLiteral("doubled"), {QStringLiteral("AA5ABC"), QStringLiteral("K0ABC")},
-                    QJsonArray{station(pair, QStringLiteral("d"), QStringLiteral("AA5ABC"), 7160000, true),
-                               station(pair, QStringLiteral("e"), QStringLiteral("K0ABC"), 7160040, true)})};
+                               station(quiet, QStringLiteral("r"), QStringLiteral("N4QRY"), 7178000, false)}),
+            summary(pair, QStringLiteral("doubled"), {QStringLiteral("AA5QTS"), QStringLiteral("K0QUL")},
+                    QJsonArray{station(pair, QStringLiteral("d"), QStringLiteral("AA5QTS"), 7160000, true),
+                               station(pair, QStringLiteral("e"), QStringLiteral("K0QUL"), 7160040, true)})};
         model->applyRooms(QJsonObject{{QStringLiteral("frequencyVersion"), 1}, {QStringLiteral("rooms"), rooms}});
 
         const QJsonObject turn{{QStringLiteral("id"), kTurn},
@@ -7335,8 +7350,8 @@ struct WindowRoundtable {
                                {QStringLiteral("family"), QStringLiteral("lsb")},
                                {QStringLiteral("keyed"), false}};
         };
-        const QJsonArray stations{station(QStringLiteral("w4"), QStringLiteral("W4ECN")),
-                                  station(QStringLiteral("me"), QStringLiteral("KG4VCF"))};
+        const QJsonArray stations{station(QStringLiteral("w4"), QStringLiteral("W4QRH")),
+                                  station(QStringLiteral("me"), QStringLiteral("KG4QRV"))};
         model->applyRooms(QJsonObject{
             {QStringLiteral("frequencyVersion"), 1},
             {QStringLiteral("rooms"), QJsonArray{QJsonObject{{QStringLiteral("id"), home},
@@ -7701,7 +7716,7 @@ void appendRoundtableScenes(QVector<Scene>& scenes)
         }});
     };
     panelScene(QStringLiteral("roundtable-panel-room"), [](PosedRoundtable&, RoundtablePanel&) {},
-               QStringLiteral("slice A in 7.185 LSB with W1TLK talking, five readings (one away, one "
+               QStringLiteral("slice A in 7.185 LSB with W1QTO talking, five readings (one away, one "
                               "stale), three earlier turns and a muted message"));
     panelScene(QStringLiteral("roundtable-panel-reading"),
                [](PosedRoundtable& rt, RoundtablePanel& panel) {
@@ -7711,11 +7726,11 @@ void appendRoundtableScenes(QVector<Scene>& scenes)
                        {QStringLiteral("members"), roundtableMembers()},
                        {QStringLiteral("now"), QJsonArray{roundtableTurn(
                             50, QStringLiteral("talking"),
-                            QJsonArray{roundtableTalker(QStringLiteral("b"), QStringLiteral("N3XYZ"))}, 15000,
+                            QJsonArray{roundtableTalker(QStringLiteral("b"), QStringLiteral("N3QRN"))}, 15000,
                             QJsonValue::Null)}},
                        {QStringLiteral("earlier"), QJsonArray{}},
                        {QStringLiteral("messages"),
-                        QJsonArray{roundtableMessage(9, QStringLiteral("b"), QStringLiteral("N3XYZ"), 90000,
+                        QJsonArray{roundtableMessage(9, QStringLiteral("b"), QStringLiteral("N3QRN"), 90000,
                                                      QStringLiteral("Anyone up for a contact on 20?"))}}});
                    panel.readRoom(QStringLiteral("usb-14212000"));
                },
@@ -7729,11 +7744,11 @@ void appendRoundtableScenes(QVector<Scene>& scenes)
                        {QStringLiteral("members"), roundtableMembers()},
                        {QStringLiteral("now"), QJsonArray{roundtableTurn(
                             50, QStringLiteral("talking"),
-                            QJsonArray{roundtableTalker(QStringLiteral("b"), QStringLiteral("N3XYZ"))}, 15000,
+                            QJsonArray{roundtableTalker(QStringLiteral("b"), QStringLiteral("N3QRN"))}, 15000,
                             QJsonValue::Null)}},
                        {QStringLiteral("earlier"), QJsonArray{}},
                        {QStringLiteral("messages"),
-                        QJsonArray{roundtableMessage(9, QStringLiteral("b"), QStringLiteral("N3XYZ"), 90000,
+                        QJsonArray{roundtableMessage(9, QStringLiteral("b"), QStringLiteral("N3QRN"), 90000,
                                                      QStringLiteral("Anyone up for a contact on 20?"))}}});
                    panel.setSliceFrequency(14212000);
                    panel.followSlice(0);
@@ -7778,7 +7793,7 @@ void appendRoundtableScenes(QVector<Scene>& scenes)
             captureRoundtableColumnWidths(ctx, &panel, QStringLiteral("roundtable-keyed"));
             panel.close();
         });
-        ctx.notes.append(QStringLiteral("KG4VCF transmitting for 1:05 in 7.185 LSB"));
+        ctx.notes.append(QStringLiteral("KG4QRV transmitting for 1:05 in 7.185 LSB"));
     }});
 
     // The pop-out window at the mockup's three sizes: one column, two, and
@@ -7963,10 +7978,11 @@ void appendRoundtableScenes(QVector<Scene>& scenes)
     // default split leaves pan 1 enough waterfall for the details below);
     // `details`: 0 none, 1 open downward, 2 open upward.
     using StripTalk = WindowRoundtable::StripTalk;
+    // `drag` pulls the details' bottom edge that far before the picture.
     const auto stripScene = [&scenes](const QString& name, StripTalk talk, int listeners, float spectrumFrac,
-                                      int details, const QString& note) {
+                                      int details, const QString& note, int drag = 0) {
         scenes.append({name, QStringLiteral("2v"), false,
-                       [name, talk, listeners, spectrumFrac, details, note](SceneContext& ctx) {
+                       [name, talk, listeners, spectrumFrac, details, note, drag](SceneContext& ctx) {
             onRoundtableClock([&] {
                 WindowRoundtable rt(ctx.model, true);
                 if (rt.model == nullptr) {
@@ -7988,6 +8004,7 @@ void appendRoundtableScenes(QVector<Scene>& scenes)
                         return;
                     }
                     if (auto* open = s->findChild<RoundtableFrequencyPeek*>(); open != nullptr && open->isOpen()) {
+                        if (drag != 0) { open->setChosenHeight(std::nullopt); }
                         open->closePeek();
                     }
                     if (savedFrac > 0.0f) {
@@ -8020,6 +8037,18 @@ void appendRoundtableScenes(QVector<Scene>& scenes)
                     sendMouse(s, QEvent::MouseButtonRelease, line.center(), Qt::LeftButton, Qt::NoButton);
                     pump(kFinalSettleMs);
                 }
+                auto* const open = s->findChild<RoundtableFrequencyPeek*>();
+                if (drag != 0 && open != nullptr && open->isOpen()) {
+                    // As the operator does: its bottom edge, pulled.
+                    QWidget* const edge = open->bottomEdgeForTest();
+                    const QPoint at = middleOf(edge);
+                    sendMouse(edge, QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::LeftButton);
+                    sendMouse(edge, QEvent::MouseMove, at + QPoint(0, drag), Qt::NoButton, Qt::LeftButton);
+                    sendMouse(edge, QEvent::MouseButtonRelease, middleOf(edge), Qt::LeftButton, Qt::NoButton);
+                    pump(kFinalSettleMs);
+                    ctx.notes.append(QStringLiteral("%1: bottom edge pulled %2 px, now %3 px tall")
+                                         .arg(name).arg(drag).arg(open->inspectorRect().height()));
+                }
                 captureWindow(ctx, name);
                 if (details > 0) {
                     checkRoundtableDetails(ctx, name, details == 2);
@@ -8035,12 +8064,12 @@ void appendRoundtableScenes(QVector<Scene>& scenes)
         }});
     };
     stripScene(QStringLiteral("roundtable-strip-talking"), StripTalk::Talking, 5, 0.0f, 0,
-               QStringLiteral("W1TLK talking on 7.185 LSB with 5 listeners (you among them); other frequencies: "
-                              "K4ABC talking on 7.172, a quiet 7.178 and a double on 7.160"));
+               QStringLiteral("W1QTO talking on 7.185 LSB with 5 listeners (you among them); other frequencies: "
+                              "K4QUK talking on 7.172, a quiet 7.178 and a double on 7.160"));
     stripScene(QStringLiteral("roundtable-strip-more"), StripTalk::Talking, 7, 0.0f, 0,
-               QStringLiteral("W1TLK talking on 7.185 LSB with 7 listeners: the line ends in +N more"));
+               QStringLiteral("W1QTO talking on 7.185 LSB with 7 listeners: the line ends in +N more"));
     stripScene(QStringLiteral("roundtable-strip-double"), StripTalk::Double, 5, 0.0f, 0,
-               QStringLiteral("W1TLK and K4QQ on top of each other on your 7.185 LSB, 5 listening"));
+               QStringLiteral("W1QTO and K4QUX on top of each other on your 7.185 LSB, 5 listening"));
     stripScene(QStringLiteral("roundtable-strip-quiet"), StripTalk::Nobody, 0, 0.0f, 0,
                QStringLiteral("Roundtable on with nobody on the band: the strip is empty"));
     stripScene(QStringLiteral("roundtable-strip-details"), StripTalk::Talking, 5, 0.0f, 1,
@@ -8048,6 +8077,10 @@ void appendRoundtableScenes(QVector<Scene>& scenes)
     stripScene(QStringLiteral("roundtable-strip-details-short"), StripTalk::Talking, 5, 0.80f, 2,
                QStringLiteral("the details opened from your line with under 140 px of waterfall: they open "
                               "upward over the spectrum"));
+    stripScene(QStringLiteral("roundtable-strip-details-smallest"), StripTalk::Talking, 5, 0.0f, 1,
+               QStringLiteral("the details pulled as small as they go"), -3000);
+    stripScene(QStringLiteral("roundtable-strip-details-largest"), StripTalk::Talking, 5, 0.0f, 1,
+               QStringLiteral("the details pulled as tall as they go"), 3000);
 
     // JJ's capture, steady: his frequency with 0, 1 and 2 reports, the dial near
     // pan 1's right end (as in his window) and near its left end, the details
@@ -8119,7 +8152,7 @@ void appendRoundtableScenes(QVector<Scene>& scenes)
                                                                 .arg(rect.width()).arg(rect.height()));
                 }
                 ctx.checks.append(check);
-                ctx.notes.append(QStringLiteral("an unknown signal on 7.185 LSB, W4ECN and you on it, %1 of 2 reporting; "
+                ctx.notes.append(QStringLiteral("an unknown signal on 7.185 LSB, W4QRH and you on it, %1 of 2 reporting; "
                                                 "dial near pan 1's %2 end; details %3")
                                      .arg(reports)
                                      .arg(rightEnd ? QStringLiteral("right") : QStringLiteral("left"))
@@ -8161,7 +8194,7 @@ void appendRoundtableScenes(QVector<Scene>& scenes)
             });
         }});
     };
-    const QString room = QStringLiteral("Roundtable") + dot + QStringLiteral("%1") + dot + QStringLiteral("W1TLK");
+    const QString room = QStringLiteral("Roundtable") + dot + QStringLiteral("%1") + dot + QStringLiteral("W1QTO");
     flagScene(QStringLiteral("roundtable-flag-live"), [](WindowRoundtable& rt) { rt.live(false); },
               room.arg(6), 0);
     flagScene(QStringLiteral("roundtable-flag-mention"),
@@ -8191,7 +8224,7 @@ void appendRoundtableScenes(QVector<Scene>& scenes)
                   rt.rt.state.applyStationValue("hidden", true);
                   rt.setLink(RoundtableModel::LinkState::Hidden, kRoundtableNow);
               },
-              QStringLiteral("Hidden") + dot + QStringLiteral("6") + dot + QStringLiteral("W1TLK"), 0);
+              QStringLiteral("Hidden") + dot + QStringLiteral("6") + dot + QStringLiteral("W1QTO"), 0);
 
     // Roundtable plan Task 15: the panel docked in a real MainWindow's
     // applet column, live in room 7.185 with W1TLK talking: the window, the
@@ -8540,7 +8573,7 @@ void appendMenuScenes(QVector<Scene>& scenes)
                 }
             }
             if (spot.x() < 0) {
-                c.failure = QStringLiteral("the K1AAA spot label was not placed");
+                c.failure = QStringLiteral("the K1QTU spot label was not placed");
                 return;
             }
             shootPopup(c, QStringLiteral("menu-spectrum-context--spot"), [s, spot] {
@@ -8810,7 +8843,7 @@ void appendMenuScenes(QVector<Scene>& scenes)
             FreeDVStationModel* stations = c.model->freeDvStationModel();
             FreeDVStation st;
             st.sid = QStringLiteral("preview-1");
-            st.callsign = QStringLiteral("K1AAA");
+            st.callsign = QStringLiteral("K1QTU");
             st.gridSquare = QStringLiteral("FN42");
             st.version = QStringLiteral("2.0.0");
             st.frequencyHz = 14236000;
@@ -8976,7 +9009,7 @@ void appendMenuScenes(QVector<Scene>& scenes)
             }
             shootToolTip(c, QStringLiteral("tooltip-spectrum--spot"), globalAt(s, spot), [s, spot] {
                 sendMouse(s, QEvent::MouseMove, spot, Qt::NoButton, Qt::NoButton);
-            }, QStringLiteral("K1AAA"));
+            }, QStringLiteral("K1QTU"));
             // Any point of the badge the hover path answers.
             QPoint clusterAt(-1, -1);
             const QRect badge = s->spotClustersForTest().constFirst().rect;
@@ -9183,11 +9216,11 @@ QList<RecordingEntry> recPlayEntries(int sliceId)
         qint64 agoSeconds;
         qint64 lengthMs;
     };
-    const Row rows[] = {{7236400, "K4ABC", 1800, 312000},  {7236400, "W1XYZ", 5400, 205000},
-                        {14250000, "", 9000, 64000},       {7200000, "N4QQ", 86400, 540000},
-                        {3880000, "", 90000, 1210000},     {14313000, "VE3ABC", 170000, 188000},
-                        {7188000, "", 200000, 95000},      {21300000, "EA8XX", 260000, 402000},
-                        {7191000, "KD4Z", 400000, 150000}};
+    const Row rows[] = {{7236400, "K4QUK", 1800, 312000},  {7236400, "W1QSZ", 5400, 205000},
+                        {14250000, "", 9000, 64000},       {7200000, "N4QTE", 86400, 540000},
+                        {3880000, "", 90000, 1210000},     {14313000, "VE3QUP", 170000, 188000},
+                        {7188000, "", 200000, 95000},      {21300000, "EA8QRJ", 260000, 402000},
+                        {7191000, "KD4QST", 400000, 150000}};
     const QDateTime now(QDate(2026, 11, 15), QTime(15, 2), QTimeZone::utc());
     QList<RecordingEntry> out;
     int n = 0;
@@ -9245,7 +9278,7 @@ FlagRecordPlay* poseRecPlay(SceneContext& ctx, RecPlayPose pose)
         emit access->kept(QJsonObject{{QStringLiteral("seq"), 1},
                                       {QStringLiteral("slice"), slice},
                                       {QStringLiteral("id"), QStringLiteral("rec-1")},
-                                      {QStringLiteral("name"), QStringLiteral("7.236.400 LSB K4ABC")},
+                                      {QStringLiteral("name"), QStringLiteral("7.236.400 LSB K4QUK")},
                                       {QStringLiteral("lengthMs"), 83000},
                                       {QStringLiteral("reason"), QStringLiteral("device")},
                                       {QStringLiteral("device"), QStringLiteral("iPhone")}});
@@ -9341,23 +9374,23 @@ QList<RecordingEntry> panelRecordings()
     const QDateTime n = kRecordingsNow;
     constexpr qint64 kMb = 1000 * 1000;
     return {recordingRow(QStringLiteral("p1"), RecordingKind::Contact, 0, n.addSecs(-1800), 312000, 9 * kMb, 7185000,
-                         QStringLiteral("LSB"), QStringLiteral("K4ABC")),
+                         QStringLiteral("LSB"), QStringLiteral("K4QUK")),
             recordingRow(QStringLiteral("p2"), RecordingKind::WholePan, -1, n.addSecs(-5400), 600000, 1650 * kMb,
                          7220000, QString(), QString(), QStringLiteral("40 m net, whole pan")),
             recordingRow(QStringLiteral("p3"), RecordingKind::Contact, 0, n.addSecs(-9000), 205000, 6 * kMb, 7236400,
-                         QStringLiteral("LSB"), QStringLiteral("W1XYZ")),
+                         QStringLiteral("LSB"), QStringLiteral("W1QSZ")),
             recordingRow(QStringLiteral("p4"), RecordingKind::Sound, -1, n.addSecs(-86400), 64000, 2 * kMb, 14250000,
                          QStringLiteral("USB"), QString()),
             recordingRow(QStringLiteral("p5"), RecordingKind::Contact, 1, n.addSecs(-90000), 540000, 15 * kMb, 7200000,
-                         QStringLiteral("LSB"), QStringLiteral("N4QQ")),
+                         QStringLiteral("LSB"), QStringLiteral("N4QTE")),
             recordingRow(QStringLiteral("p6"), RecordingKind::Contact, 0, n.addSecs(-170000), 1210000, 34 * kMb,
                          3880000, QStringLiteral("LSB"), QString()),
             recordingRow(QStringLiteral("p7"), RecordingKind::Contact, 1, n.addSecs(-200000), 188000, 5 * kMb,
-                         14313000, QStringLiteral("USB"), QStringLiteral("VE3ABC")),
+                         14313000, QStringLiteral("USB"), QStringLiteral("VE3QUP")),
             recordingRow(QStringLiteral("p8"), RecordingKind::Sound, -1, n.addSecs(-260000), 402000, 11 * kMb, 21300000,
-                         QStringLiteral("USB"), QStringLiteral("EA8XX")),
+                         QStringLiteral("USB"), QStringLiteral("EA8QRJ")),
             recordingRow(QStringLiteral("p9"), RecordingKind::Contact, 0, n.addSecs(-400000), 150000, 4 * kMb, 7191000,
-                         QStringLiteral("LSB"), QStringLiteral("KD4Z"))};
+                         QStringLiteral("LSB"), QStringLiteral("KD4QST"))};
 }
 
 // recordings-window/'s eight.
@@ -9367,21 +9400,21 @@ QList<RecordingEntry> windowRecordings()
     constexpr qint64 kMb = 1000 * 1000;
     QList<RecordingEntry> out{
         recordingRow(QStringLiteral("w1"), RecordingKind::Contact, 0, at(14, 15, 2), 312000, 15 * kMb, 7188000,
-                     QStringLiteral("LSB"), QStringLiteral("W4XYZ")),
+                     QStringLiteral("LSB"), QStringLiteral("W4QTF")),
         recordingRow(QStringLiteral("w3"), RecordingKind::Sound, -1, at(14, 13, 5), 390000, 6 * kMb, 7198500,
-                     QStringLiteral("LSB"), QStringLiteral("K4ABC")),
+                     QStringLiteral("LSB"), QStringLiteral("K4QUK")),
         recordingRow(QStringLiteral("w2"), RecordingKind::WholePan, -1, at(14, 13, 2), 600000, 460 * kMb, 7185000,
                      QString(), QString(), QStringLiteral("Sunday net")),
         recordingRow(QStringLiteral("w4"), RecordingKind::Contact, 1, at(13, 23, 11), 2410000, 116 * kMb, 3873000,
-                     QStringLiteral("LSB"), QStringLiteral("N4RDR")),
+                     QStringLiteral("LSB"), QStringLiteral("N4QTA")),
         recordingRow(QStringLiteral("w6"), RecordingKind::Contact, 0, at(13, 21, 5), 95000, 4600 * 1000, 14250000,
                      QStringLiteral("USB"), QString()),
         recordingRow(QStringLiteral("w5"), RecordingKind::WholePan, -1, at(13, 21, 0), 900000, 690 * kMb, 14250000,
                      QString(), QString(), QStringLiteral("20 m opening")),
         recordingRow(QStringLiteral("w8"), RecordingKind::Sound, -1, at(12, 18, 22), 640000, 10 * kMb, 7200000,
-                     QStringLiteral("LSB"), QStringLiteral("AA5ABC")),
+                     QStringLiteral("LSB"), QStringLiteral("AA5QTS")),
         recordingRow(QStringLiteral("w7"), RecordingKind::WholePan, -1, at(12, 18, 15), 1800000, 1380 * kMb, 7200000,
-                     QString(), QStringLiteral("AA5ABC"))};
+                     QString(), QStringLiteral("AA5QTS"))};
     return out;
 }
 
@@ -12348,8 +12381,8 @@ void hearInventedContacts(WsjtxClient& client, WsjtxLogging& logging)
     logging.setAutomatic(true);
     Test::WsjtxContact contact;
     int minute = 5;
-    for (const auto& [call, mode] : {std::pair{"K1ABCD", "FT8"}, {"VE3XYZA", "FT4"}, {"TF3ABCD", "FT8"}, {"K1ABCD", "FT8"},
-                                      {"G4ABCD", "FT8"}}) {
+    for (const auto& [call, mode] : {std::pair{"K1QUCX", "FT8"}, {"VE3QROX", "FT4"}, {"TF3QSXX", "FT8"}, {"K1QUCX", "FT8"},
+                                      {"G4QTYX", "FT8"}}) {
         if (minute == 17) { logging.setAutomatic(false); }
         contact.call = QString::fromLatin1(call);
         contact.mode = QString::fromLatin1(mode);
@@ -12469,10 +12502,10 @@ void serveSync(Test::FakeLogbookAccess& log)
         }
         if (type == u"backup" && action == u"preview") {
             return {{"ok", true}, {"bringsBack", 9}, {"movesToDeleted", 2}, {"changes", 1}, {"leftOut", 0},
-                    {"sampleWords", QJsonArray{"K1AAA, 2026-10-02, 20m SSB", "K2BBB, 2026-10-02, 20m SSB", "K3CCC, 2026-10-03, 40m CW",
-                                               "K4DDD, 2026-10-03, 40m CW", "K5EEE, 2026-10-05, 15m FT8", "K6FFF, 2026-10-05, 15m FT8",
-                                               "K7GGG, 2026-10-06, 10m SSB", "K8HHH, 2026-12-20, 20m SSB", "K9III, 2026-12-20, 20m SSB",
-                                               "K0JJJ, 2026-11-11, 17m CW"}}};
+                    {"sampleWords", QJsonArray{"K1QTU, 2026-10-02, 20m SSB", "K2QUG, 2026-10-02, 20m SSB", "K3QRR, 2026-10-03, 40m CW",
+                                               "K4QSB, 2026-10-03, 40m CW", "K5QTN, 2026-10-05, 15m FT8", "K6QUI, 2026-10-05, 15m FT8",
+                                               "K7QRV, 2026-10-06, 10m SSB", "K8QSK, 2026-12-20, 20m SSB", "K9QTU, 2026-12-20, 20m SSB",
+                                               "K0QUM, 2026-11-11, 17m CW"}}};
         }
         return log.answer; // A pose says there what everything else is answered.
     };
@@ -12587,8 +12620,8 @@ void appendSyncScenes(const Add& add)
                 store.undo(set(two.uid, LogAction::Delete, {}, QStringLiteral("Deleted %1").arg(two.entry.call), LogSource::Operator, QStringLiteral("Phone")),
                            QUuid::createUuid(), {});
                 set(one.uid, LogAction::Edit, {{"NAME", "Bo"}}, QStringLiteral("Corrected %1").arg(one.entry.call), LogSource::Wavelog, {});
-                set(QUuid::createUuid(), LogAction::Add, {{"CALL", "K1ZZZ"}, {"QSO_DATE", "20261219"}, {"TIME_ON", "140000"}, {"BAND", "20m"}, {"MODE", "SSB"}},
-                    QStringLiteral("Added K1ZZZ"), LogSource::Wavelog, {});
+                set(QUuid::createUuid(), LogAction::Add, {{"CALL", "K1QRA"}, {"QSO_DATE", "20261219"}, {"TIME_ON", "140000"}, {"BAND", "20m"}, {"MODE", "SSB"}},
+                    QStringLiteral("Added K1QRA"), LogSource::Wavelog, {});
                 return true;
             }, [&log](bool) { emit log.changed(); });
         }
@@ -12651,7 +12684,7 @@ void appendSyncScenes(const Add& add)
         pump(kDialogSettleMs);
         // This log is no device's copy, which is where they are read from.
         auto* const some = window.panels()->panel(QStringLiteral("backups"))->findChild<QLabel*>(QStringLiteral("onlyHereSome"));
-        some->setText(QStringLiteral("W1AW, K9ABC, VE3XYZ, DL1ABC, JA1XYZ, G4ABC and 3 more"));
+        some->setText(QStringLiteral("W1QSW, K9QTD, VE3QSG, DL1QTR, JA1QUQ, G4QRS and 3 more"));
         some->show();
         pump(kDialogSettleMs);
         captureDialog(ctx, &window, image + QStringLiteral("-filled"));
@@ -12719,6 +12752,54 @@ void appendSyncScenes(const Add& add)
     }
 }
 
+// The longest a contact is likely to say, in the log and being entered.
+QMap<QString, QString> longestContact()
+{
+    return {{"CALL", "VP2E/KG4QRV/P"}, {"NAME", "Maximiliana Featherstonehaugh-Montgomery"}, {"QTH", "Llanfairpwllgwyngyll-by-the-Sea"},
+            {"STATE", "NC"}, {"COUNTRY", "Saint Vincent and the Grenadines"}, {"GRIDSQUARE", "FK93JD17"}, {"RST_SENT", "59+20"},
+            {"RST_RCVD", "59+20"}, {"POTA_REF", "NZ-9001,NZ-9002,US-9004,BR-9003,GR-9005"},
+            {"COMMENT", "Portable on a windy hill with a wire in a tree, 5 W from a battery, thanks for the patience and the second report"}};
+}
+
+bool logLongestContact(Test::FakeLogbookAccess& log)
+{
+    QMap<QString, QString> fields = longestContact();
+    fields.insert({{"QSO_DATE", "20261220"}, {"TIME_ON", "143000"}, {"FREQ", "14.250300"}, {"BAND", "20m"}, {"MODE", "SSB"}, {"SUBMODE", "USB"},
+                   {"TX_PWR", "1500"}, {QString::fromLatin1(ContactFields::kLocation), "Grandmother's cabin on the far side of the lake"}});
+    bool saved = false;
+    bool done = false;
+    log.worker->ask<bool>(&log, [fields](LogbookStore& store) {
+        ContactChange change;
+        change.uid = QUuid::createUuid();
+        change.action = LogAction::Add;
+        change.fields = fields;
+        ChangeSet set;
+        set.opId = QUuid::createUuid();
+        set.changes = {change};
+        return store.apply(set).status == ApplyResult::Status::Applied;
+    }, [&](bool ok) {
+        saved = ok;
+        done = true;
+    });
+    for (int i = 0; i < 200 && !done; ++i) { pump(20); }
+    return saved;
+}
+
+void enterLongestContact(ContactInProgress& contact)
+{
+    const QMap<QString, QString> all = longestContact();
+    const QString call = all.value("CALL");
+    contact.setCall(call);
+    pump(kDialogSettleMs);
+    contact.answerLookup(call, true, {{"call", call}, {"name", all.value("NAME")}, {"city", all.value("QTH")}, {"country", all.value("COUNTRY")},
+        {"grid", all.value("GRIDSQUARE")}, {"class", "Extra"}, {"lotw", "yes"}, {"eqsl", "yes"}, {"mailQsl", "yes"},
+        {"email", "maximiliana.featherstonehaugh-montgomery@example.org"}}, {});
+    for (auto it = all.cbegin(); it != all.cend(); ++it) {
+        if (it.key() != u"CALL") { contact.type(it.key(), it.value()); }
+    }
+    pump(kDialogSettleMs);
+}
+
 // Two parks and a summit activated, in DIGU without a mode picked, and a spot
 // that took the place of what was typed.
 void askForInventedMode(ContactInProgress& contact)
@@ -12784,7 +12865,12 @@ void appendLogbookScenes(QVector<Scene>& scenes)
                         panel->setSpots(&live, [](int) { return QString(); });
                         return panel;
                     });
-                contact.setRadioReader([reader] { return RadioNow::from(reader()); });
+                contact.setRadioReader([reader] {
+                    RadioNow now = RadioNow::from(reader());
+                    now.lowHz = double(now.hz) + 200;
+                    now.highHz = double(now.hz) + 2900;
+                    return now;
+                });
                 const GoToSpot stay = [](int) { return QString(); };
                 live.lightLampOf(&contact);
                 const auto put = [&window](const char* id, const std::function<LogbookPanel*(QWidget*)>& make) {
@@ -12844,6 +12930,16 @@ void appendLogbookScenes(QVector<Scene>& scenes)
                 enterInventedContact(contact);
                 contact.setSpotted("NZ-9001,NZ-9002", {});
                 if (name == QStringLiteral("look-logbook-asks-mode")) { askForInventedMode(contact); }
+                if (name == QStringLiteral("look-logbook-longest-text")) {
+                    places.save({{"id", "far"}, {"name", "Grandmother's cabin on the far side of the lake"}, {"callsign", "VP2E/W1QRA/P"},
+                                 {"grid", "FK93JD17"}, {"watts", 1500}, {"antenna", "Three element beam on a telescoping mast"}, {"contacts", 1}}, {});
+                    places.use(QStringLiteral("far"));
+                    if (!logLongestContact(log)) {
+                        ctx.failure = QStringLiteral("%1: the contact could not be logged").arg(name);
+                        return;
+                    }
+                    enterLongestContact(contact);
+                }
             }
             AppSettings::instance().setValue(QStringLiteral("User/GridSquare"), radio ? QStringLiteral("EM85AA") : QString());
             window.setLocation(radio ? QStringLiteral("EM85AA") : QString());
@@ -12999,6 +13095,23 @@ void appendLogbookScenes(QVector<Scene>& scenes)
         pump(kDialogSettleMs);
         captureDialog(ctx, &window, image);
     });
+    // The longest words: entered and in the log, then chosen, then edited.
+    add(QStringLiteral("look-logbook-longest-text"), names.first(), true, true,
+        [](SceneContext& ctx, LogbookWindow& window, Test::FakeLogbookAccess&, const QString& image) {
+        auto* const panel = dynamic_cast<LogTablePanel*>(window.panels()->panel(QStringLiteral("log")));
+        auto* const table = panel->findChild<QTableView*>(QStringLiteral("logTable"));
+        table->clearSelection();
+        pump(2 * kDialogSettleMs);
+        captureDialog(ctx, &window, image);
+        table->selectRow(0);
+        pump(2 * kDialogSettleMs);
+        captureDialog(ctx, &window, image + QStringLiteral("-chosen"));
+        panel->editSelected();
+        pump(kDialogSettleMs);
+        captureDialog(ctx, panel->editor(), image + QStringLiteral("-edit"));
+        panel->editor()->reject();
+        pump(kDialogSettleMs);
+    });
     // Chosen in the Log panel, and so on the map and in the Station panel. Then
     // several, and one that was just deleted there.
     for (const auto& [scene, layout] : {std::pair{QStringLiteral("look-logbook-chosen"), names.first()},
@@ -13033,7 +13146,11 @@ void appendLogbookScenes(QVector<Scene>& scenes)
     });
     // The QSO Log and QRZ panels of the main window, with the same station.
     for (const QString& name : {QStringLiteral("look-logbook-main-window"), QStringLiteral("look-logbook-main-window-asks-mode"),
-                                QStringLiteral("look-logbook-main-window-rade")}) {
+                                QStringLiteral("look-logbook-main-window-rade"), QStringLiteral("look-logbook-main-window-no-call"),
+                                QStringLiteral("look-logbook-main-window-signed-out"),
+                                QStringLiteral("look-logbook-main-window-sign-in-form"),
+                                QStringLiteral("look-logbook-main-window-own-sign-in"),
+                                QStringLiteral("look-logbook-main-window-qrz-alone")}) {
     scenes.append({name, QStringLiteral("2v"), false, [name](SceneContext& ctx) {
         QTemporaryDir folder;
         Test::FakeLogbookAccess log;
@@ -13049,11 +13166,27 @@ void appendLogbookScenes(QVector<Scene>& scenes)
         contact->setLogbook(&log);
         auto* const qrz = ctx.window->findChild<QrzApplet*>();
         const auto qrzBack = qScopeGuard([&] { qrz->setLogbook(ctx.model->logbook()); });
-        log.answer.insert(QStringLiteral("signedIn"), true);
+        const bool own = name.endsWith(QStringLiteral("-own-sign-in"));
+        const bool form = name.endsWith(QStringLiteral("-sign-in-form"));
+        const bool signedOut = form || name.endsWith(QStringLiteral("-signed-out"));
+        log.answer.insert(QStringLiteral("signedIn"), !own && !signedOut);
+        log.answer.insert(QStringLiteral("canSignIn"), !own && !form);
+        if (signedOut) {
+            log.answer.insert(QStringLiteral("ok"), false);
+            log.answer.insert(QStringLiteral("reason"), QStringLiteral("QRZ is not set up on this Core."));
+        }
         log.answers = [&log](const QJsonObject& request) {
             return request.value("do").toString() == "places" ? answerInventedPlaces(request) : log.answer;
         };
-        qrz->setLogbook(&log); // Which is signed in to QRZ.
+        qrz->setLogbook(&log); // Which is signed in to QRZ, but for some of them.
+        if (own) {
+            qrz->client()->setTransportForTest([](const QUrl&, const QrzClient::ReplyHandler& deliver) {
+                deliver("<?xml version=\"1.0\"?><QRZDatabase><Session><Key>invented</Key></Session></QRZDatabase>", {});
+            });
+            qrz->findChild<QLineEdit*>(QStringLiteral("qrzUsername"))->setText(QStringLiteral("W1QRA"));
+            qrz->findChild<QLineEdit*>(QStringLiteral("qrzPassword"))->setText(QStringLiteral("invented"));
+            qrz->findChild<QPushButton*>(QStringLiteral("qrzSignIn"))->click();
+        }
         const bool asks = name.endsWith(QStringLiteral("asks-mode"));
         const QString mode = asks ? QStringLiteral("DIGU")
             : name.endsWith(QStringLiteral("-rade")) ? QStringLiteral("RADE2-U") : QStringLiteral("USB");
@@ -13064,8 +13197,16 @@ void appendLogbookScenes(QVector<Scene>& scenes)
         auto* const visibility = ctx.window->findChild<AppletVisibilityController*>();
         runWindowScene(ctx, twoBandPoses(), 0, [&](SceneContext&) {
             for (const QString& id : visibility->registeredIds()) { visibility->setVisible(id, false); }
-            visibility->setVisible(QStringLiteral("QsoLog"), true);
+            visibility->setVisible(QStringLiteral("QsoLog"), !name.endsWith(QStringLiteral("-qrz-alone")));
             visibility->setVisible(QStringLiteral("Qrz"), true);
+            if (name.endsWith(QStringLiteral("-no-call"))) { return; }
+            if (signedOut) {
+                contact->setCall(QStringLiteral("ZL2QRI"));
+                contact->lookUpNow();
+                pump(kDialogSettleMs);
+                if (form) { qrz->findChild<QPushButton*>(QStringLiteral("qrzSetUp"))->click(); }
+                return;
+            }
             enterInventedContact(*contact);
             contact->setSpotted("NZ-9001,NZ-9002", {});
             if (asks) { askForInventedMode(*contact); }
@@ -13096,7 +13237,7 @@ void appendLogbookScenes(QVector<Scene>& scenes)
             ways.places = &places;
             ways.openSpotHub = [] {};
             ways.openPage = [](const QUrl&) { return true; };
-            SendSpotDialog dialog(ways, {QStringLiteral("K1QRZA"), 14250000, QStringLiteral("USB"), reference}, nullptr);
+            SendSpotDialog dialog(ways, {QStringLiteral("K1QSLX"), 14250000, QStringLiteral("USB"), reference}, nullptr);
             dialog.show();
             pump(kDialogSettleMs);
             if (pose) { pose(dialog); }
@@ -13359,6 +13500,8 @@ void appendLogbookSetupScenes(QVector<Scene>& scenes)
     };
     const QJsonObject off{{"state", "off"}, {"signedIn", false}, {"enabled", false}, {"address", ""}, {"check", QJsonValue()}, {"confirmationsAt", ""},
                           {"inboxAt", ""}, {"confirmed", 0}, {"nightly", false}, {"locations", QJsonArray()}, {"callsign", ""}};
+    QJsonObject notRunning = off;
+    notRunning.insert("canSignIn", QJsonValue());
     const QMap<QString, QJsonObject> nothing{{"wavelog", off}, {"qrz", off}, {"qrzLogbook", off}, {"eqsl", off}, {"lotw", off}};
     QJsonObject lacks = problem("wavelog", ServiceProblem::KeyLacksPermission, 3, QStringLiteral("Delete QSOs"));
     lacks.insert("test", QJsonObject{{"ok", false}, {"reason", lacks.value("problem")},
@@ -13411,6 +13554,7 @@ void appendLogbookSetupScenes(QVector<Scene>& scenes)
         {"wavelog-too-old", "Wavelog", {{"wavelog", problem("wavelog", ServiceProblem::TooOld, 1204)}}, {}},
         {"wavelog-own-radio", "Wavelog", {}, {}, false, true},
         {"wavelog-older-core", "Wavelog", {}, {}, true},
+        {"wavelog-not-running", "Wavelog", {{"wavelog", notRunning}}, {}},
         {"qrz", "QRZ", {}, {}},
         {"qrz-new", "QRZ", nothing, {}},
         {"qrz-problems", "QRZ", {{"qrz", problem("qrz", ServiceProblem::PasswordRefused, 0)}, {"qrzLogbook", problem("qrzLogbook", ServiceProblem::SubscriptionEnded, 3)}}, {}},
@@ -16439,6 +16583,480 @@ void appendReleaseWindowScenes(QVector<Scene>& scenes)
     }
 }
 
+// ---- receive plugins (FX), RADE2, the PA readings: 2026.12.3's new screens ----
+
+using FxStatus = SliceModel::RxPluginStatus;
+
+constexpr const char* kFxId = "vst3:0011223344556677";
+constexpr const char* kFxName = "Quiet Harbor";
+constexpr const char* kFxVendor = "Example Audio";
+constexpr const char* kFxLongName = "Grandmaster Adaptive Broadband Noise Suppressor Professional Edition";
+constexpr const char* kFxLongVendor = "Northern Example Audio Research and Development Laboratories";
+
+// A made-up plugin's controls: sliders, one with steps, a switch.
+QVector<PluginControl> madeUpControls(int count)
+{
+    QVector<PluginControl> out;
+    const auto add = [&out](const QString& name, const QString& unit, float value, const QString& text, int steps = 0) {
+        PluginControl c;
+        c.parameter.id = quint32(out.size() + 1);
+        c.parameter.name = name;
+        c.parameter.unit = unit;
+        c.parameter.defaultValue = 0.5F;
+        c.parameter.stepCount = steps;
+        c.parameter.isSwitch = steps == 1;
+        c.value = value;
+        c.text = text;
+        out.append(c);
+    };
+    add(QStringLiteral("Strength"), QStringLiteral("%"), 0.62F, QStringLiteral("62"));
+    add(QStringLiteral("Release"), QStringLiteral("ms"), 0.3F, QStringLiteral("180"));
+    add(QStringLiteral("Voice"), {}, 0.5F, QStringLiteral("Bright"), 2);
+    add(QStringLiteral("Hear what is removed"), {}, 0.0F, QStringLiteral("Off"), 1);
+    while (out.size() < count) {
+        add(QStringLiteral("Band %1 threshold").arg(out.size() - 3), QStringLiteral("dB"), 0.4F, QStringLiteral("-24.0"));
+    }
+    out.resize(count);
+    return out;
+}
+
+class MadeUpPlugin final : public AudioPlugin {
+public:
+    explicit MadeUpPlugin(int controls) : m_controls(madeUpControls(controls)) {}
+    PluginDescriptor descriptor() const override
+    {
+        return {QString::fromLatin1(kFxId), QString::fromLatin1(kFxName), QString::fromLatin1(kFxVendor),
+                QStringLiteral("VST3"), {}};
+    }
+    bool prepare(double, int) override { return true; }
+    void processMono(float*, int) noexcept override {}
+    void reset() noexcept override {}
+    QVector<PluginParameter> parameters() const override
+    {
+        QVector<PluginParameter> out;
+        for (const PluginControl& c : m_controls) { out.append(c.parameter); }
+        return out;
+    }
+    float parameterValue(quint32 id) const override { return m_controls.at(int(id) - 1).value; }
+    void setParameterValue(quint32 id, float value) override { m_controls[int(id) - 1].value = value; }
+    QString parameterText(quint32 id, float) const override { return m_controls.at(int(id) - 1).text; }
+    bool hasEditor() const override { return true; }
+    int latencyFrames() const override { return 480; }
+
+private:
+    QVector<PluginControl> m_controls;
+};
+
+// A Core another window controls, and what it said about its plugins.
+struct FxCore {
+    Test::FakeStationLink link;
+    RadioModel model{RadioModel::Role::Remote};
+
+    FxCore()
+    {
+        model.setHpsdrModelForTest(HPSDRModel::ANVELINAPRO3);
+        link.pluginsOffered = true;
+        model.attachStation(&link);
+        model.setConnectionStateForTest(ConnectionState::Connected);
+        model.addSliceWithStationId(0);
+        say("catalog", {{"available", true}, {"scanning", false}, {"plugins", QJsonArray{}}, {"failures", QJsonArray{}}});
+    }
+    ~FxCore() { model.detachStation(); }
+    void say(const char* what, const QJsonObject& document)
+    {
+        model.rxPluginsFacade()->applyStationValue(
+            what, QString::fromUtf8(QJsonDocument(document).toJson(QJsonDocument::Compact)));
+        model.rxPluginsFacade()->noteAvailabilityChanged();
+    }
+    // One plugin on slice A. `count` is how many controls it has.
+    void slice(const QString& status, int count, const QString& name, const QString& vendor)
+    {
+        QJsonArray controls;
+        for (const PluginControl& c : madeUpControls(std::min(count, kMaxPluginControls))) {
+            controls.append(QJsonObject{{"id", qint64(c.parameter.id)}, {"name", c.parameter.name}, {"unit", c.parameter.unit},
+                                        {"value", c.value}, {"default", c.parameter.defaultValue},
+                                        {"steps", c.parameter.stepCount}, {"text", c.text}});
+        }
+        say("slices", {{"slices", QJsonArray{QJsonObject{{"slice", 0}, {"id", QString::fromLatin1(kFxId)}, {"name", name},
+                                                         {"vendor", vendor}, {"on", true}, {"status", status},
+                                                         {"delayMs", 10.0}, {"controlCount", count}, {"controls", controls}}}}});
+    }
+};
+
+// The window's own flag with FX in view. `pose` says how it stands; with a
+// Core the flag is that of a remote window on it.
+void fxScene(SceneContext& ctx, const std::function<void(SceneContext&, VfoWidget*, QPushButton*)>& pose, FxCore* core = nullptr)
+{
+    runWindowScene(ctx, defaultPoses(), 0, {}, [&](SceneContext& c) {
+        VfoWidget* const flag = flagA(c);
+        QPushButton* const fx = flag != nullptr ? flag->fxButtonForTest() : nullptr;
+        if (fx == nullptr) {
+            c.failure = QStringLiteral("no FX button on slice A's flag");
+            return;
+        }
+        SliceModel* const slice = flag->sliceForTest();
+        const auto putBack = qScopeGuard([&] {
+            if (core != nullptr) { flag->setRadioModel(c.model); }
+            slice->setRxPluginId({});
+            slice->setRxPluginOn(false);
+            slice->setRxPluginStatus(FxStatus::None, {}, {}, {});
+        });
+        if (core != nullptr) {
+            const SliceModel* const said = core->model.sliceById(0);
+            slice->setRxPluginId(said->rxPluginId());
+            slice->setRxPluginOn(said->rxPluginOn());
+            slice->setRxPluginStatus(said->rxPluginStatus(), said->rxPluginStatusText(), said->rxPluginName(), said->rxPluginVendor());
+            flag->setRadioModel(&core->model);
+            // As the main window says while this window may transmit.
+            flag->setTransmitPermitted(true);
+            flag->setRxBypassPermitted(true, QString());
+        }
+        if (!openFlagTabFor(c, flag, fx)) {
+            if (c.failure.isEmpty()) { c.failure = QStringLiteral("FX is not shown on the DSP tab"); }
+            return;
+        }
+        pose(c, flag, fx);
+    });
+}
+
+void poseFx(VfoWidget* flag, FxStatus status, const QString& text = {}, const QString& name = QString::fromLatin1(kFxName),
+            const QString& vendor = QString::fromLatin1(kFxVendor))
+{
+    SliceModel* const slice = flag->sliceForTest();
+    if (status != FxStatus::None) { slice->setRxPluginId(QString::fromLatin1(kFxId)); }
+    slice->setRxPluginOn(status != FxStatus::None && status != FxStatus::Off);
+    slice->setRxPluginStatus(status, text, status == FxStatus::None ? QString() : name, status == FxStatus::None ? QString() : vendor);
+    pump(kFinalSettleMs);
+}
+
+void shootFxTip(SceneContext& c, QPushButton* fx, const QString& name)
+{
+    const QPoint local = middleOf(fx);
+    const QPoint global = globalAt(fx, local);
+    shootToolTip(c, name, global, [fx, local, global] {
+        QHelpEvent help(QEvent::ToolTip, local, global);
+        QCoreApplication::sendEvent(fx, &help);
+    });
+}
+
+void shootFxWindow(SceneContext& c, QPushButton* fx, const QString& name)
+{
+    shootPopup(c, name, [fx] { emit fx->customContextMenuRequested(middleOf(fx)); },
+               {.anchor = globalAt(fx, middleOf(fx))});
+}
+
+class MadeUpPluginList final : public PluginListSource {
+public:
+    MadeUpPluginList(int count, bool here, QVector<Failure> failures = {}, bool looking = false)
+        : m_failures(std::move(failures)), m_looking(looking)
+    {
+        setScannedForChooser(true);
+        const char* const words[][2] = {{kFxName, kFxVendor}, {"Clean Signal", "Example Audio"}, {kFxLongName, kFxLongVendor},
+                                        {"Even Keel", ""}, {"Notch Garden", "Sample Sound"}};
+        for (int i = 0; i < count; ++i) {
+            const auto& [name, vendor] = words[i % 5];
+            PluginDescriptor d;
+            d.identifier = QStringLiteral("vst3:%1").arg(i);
+            d.name = QString::fromLatin1(name) + (i < 5 ? QString() : QStringLiteral(" %1").arg(i / 5 + 1));
+            d.vendor = QString::fromLatin1(vendor);
+            if (here) { d.path = QStringLiteral("C:/Program Files/Common Files/VST3/%1.vst3").arg(d.name); }
+            m_plugins.append(d);
+        }
+        std::sort(m_plugins.begin(), m_plugins.end(), [](const auto& a, const auto& b) { return a.name < b.name; });
+    }
+    bool isScanning() const override { return m_looking; }
+    void startScan(bool) override {}
+    QVector<PluginDescriptor> plugins() const override { return m_plugins; }
+    QVector<Failure> failures() const override { return m_failures; }
+
+private:
+    QVector<PluginDescriptor> m_plugins;
+    QVector<Failure> m_failures;
+    bool m_looking;
+};
+
+#if defined(HAVE_PLUGIN_HOST) && defined(NEREUS_PLUGIN_SCAN_HELPER)
+// Looks for plugins with the real helper, in the test's folder only.
+void useTestPluginFolder(const QString& folder)
+{
+    PluginCatalog& catalog = PluginCatalog::instance();
+    catalog.setHelperPathForTest(QStringLiteral(NEREUS_PLUGIN_SCAN_HELPER));
+    catalog.setIncludeStandardFolders(false);
+    catalog.setExtraFolder(folder);
+    catalog.forgetForTest();
+}
+
+// This computer's own plugin, running: a real receiver holds it, and what it
+// says of itself is made up.
+bool runMadeUpPlugin(SceneContext& c, SliceModel* slice, int controls)
+{
+    WdspEngine* const engine = c.model->wdspEngine();
+    if (!engine->isInitialized()) {
+        engine->setSynchronousInitForTest(true);
+        engine->initialize(QDir::tempPath() + QLatin1Char('/'));
+    }
+    RxChannel* const channel = engine->rxChannel(slice->sliceIndex()) != nullptr ? engine->rxChannel(slice->sliceIndex())
+                                                                                  : engine->createRxChannel(slice->sliceIndex());
+    useTestPluginFolder(QStringLiteral(NEREUS_TEST_VST3_DIR));
+    PluginCatalog& catalog = PluginCatalog::instance();
+    catalog.scanBlocking(true);
+    const QVector<PluginDescriptor> found = catalog.plugins();
+    if (channel == nullptr || found.isEmpty()) {
+        c.failure = QStringLiteral("no receiver or no plugin to run in it");
+        return false;
+    }
+    c.model->rxPlugins()->choose(slice, found.first());
+    QElapsedTimer t;
+    t.start();
+    while (c.model->rxPlugins()->plugin(slice) == nullptr && t.elapsed() < 15000) { pump(20); }
+    if (c.model->rxPlugins()->plugin(slice) == nullptr) {
+        c.failure = QStringLiteral("the plugin did not start");
+        return false;
+    }
+    channel->pluginSlot().publish(std::make_unique<MadeUpPlugin>(controls));
+    return true;
+}
+
+void stopMadeUpPlugin(SceneContext& c, SliceModel* slice)
+{
+    c.model->rxPlugins()->clear(slice);
+    c.model->wdspEngine()->destroyRxChannel(slice->sliceIndex());
+    useTestPluginFolder(QString());
+}
+#endif
+
+// The filter buttons of the mode before, gone as the program's own event loop
+// has them go. pump() leaves them.
+void dropOldButtons()
+{
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    pump(kFinalSettleMs);
+}
+
+void appendFxScenes(QVector<Scene>& scenes)
+{
+    const auto add = [&scenes](const QString& name, const std::function<void(SceneContext&, const QString&)>& run) {
+        scenes.append({name, QStringLiteral("1"), false, [name, run](SceneContext& ctx) { run(ctx, name); }, true});
+    };
+    // The button on the flag, each with its tooltip.
+    const struct { const char* name; FxStatus status; const char* text; } buttons[] = {
+        {"fx-button--none", FxStatus::None, ""},
+        {"fx-button--off", FxStatus::Off, ""},
+        {"fx-button--on", FxStatus::On, ""},
+        {"fx-button--loading", FxStatus::Loading, ""},
+        {"fx-button--bypassed", FxStatus::Bypassed, "Bypassed: the plugin was too slow. Turn FX off and on to try again."},
+        {"fx-button--not-installed", FxStatus::NotInstalled, "This plugin is not installed on this computer."}};
+    for (const auto& b : buttons) {
+        add(QString::fromLatin1(b.name), [b](SceneContext& ctx, const QString& name) {
+            fxScene(ctx, [&](SceneContext& c, VfoWidget* flag, QPushButton* fx) {
+                poseFx(flag, b.status, QString::fromLatin1(b.text));
+                shootFxTip(c, fx, name);
+            });
+        });
+    }
+    // In a remote window: on, a Core that cannot, and no Core.
+    for (const char* const state : {"on", "older-core", "no-core"}) {
+        add(QStringLiteral("fx-button-remote--%1").arg(QLatin1String(state)), [state = QString::fromLatin1(state)](SceneContext& ctx, const QString& name) {
+            FxCore core;
+            if (state == u"on") { core.slice(QStringLiteral("on"), 4, QString::fromLatin1(kFxName), QString::fromLatin1(kFxVendor)); }
+            core.link.pluginsOffered = state != u"older-core";
+            core.link.ready = state != u"no-core";
+            fxScene(ctx, [&](SceneContext& c, VfoWidget*, QPushButton* fx) { shootFxTip(c, fx, name); }, &core);
+        });
+    }
+    // Its window: nothing chosen, and a plugin that did not start.
+    const struct { const char* name; FxStatus status; const char* text; bool longNames; } windows[] = {
+        {"fx-window--empty", FxStatus::None, "", false},
+        {"fx-window--not-installed", FxStatus::NotInstalled, "This plugin is not installed on this computer.", false},
+        {"fx-window--did-not-load", FxStatus::Unavailable, "This plugin does not run on receive audio.", false},
+        {"fx-window--did-not-load-long", FxStatus::Skipped,
+         "Skipped: NereusSDR stopped while this plugin was starting. Choose it again to try it once more.", true}};
+    for (const auto& w : windows) {
+        add(QString::fromLatin1(w.name), [w](SceneContext& ctx, const QString& name) {
+            fxScene(ctx, [&](SceneContext& c, VfoWidget* flag, QPushButton* fx) {
+                poseFx(flag, w.status, QString::fromLatin1(w.text), QString::fromLatin1(w.longNames ? kFxLongName : kFxName),
+                       QString::fromLatin1(w.longNames ? kFxLongVendor : kFxVendor));
+                shootFxWindow(c, fx, name);
+            });
+        });
+    }
+    // And with one running: a few controls, more than are shown, long names.
+    const struct { const char* name; int controls; bool longNames; } running[] = {
+        {"one", 4, false}, {"many-controls", 31, false}, {"long-names", 4, true}};
+    for (const auto& r : running) {
+#if defined(HAVE_PLUGIN_HOST) && defined(NEREUS_PLUGIN_SCAN_HELPER)
+        add(QStringLiteral("fx-window--%1").arg(QLatin1String(r.name)), [r](SceneContext& ctx, const QString& name) {
+            fxScene(ctx, [&](SceneContext& c, VfoWidget* flag, QPushButton* fx) {
+                SliceModel* const slice = flag->sliceForTest();
+                if (runMadeUpPlugin(c, slice, r.controls)) {
+                    slice->setRxPluginStatus(FxStatus::On, {}, QString::fromLatin1(r.longNames ? kFxLongName : kFxName),
+                                             QString::fromLatin1(r.longNames ? kFxLongVendor : kFxVendor));
+                    shootFxWindow(c, fx, name);
+                }
+                stopMadeUpPlugin(c, slice);
+            });
+        });
+#endif
+        add(QStringLiteral("fx-window-remote--%1").arg(QLatin1String(r.name)), [r](SceneContext& ctx, const QString& name) {
+            FxCore core;
+            core.slice(QStringLiteral("on"), r.controls, QString::fromLatin1(r.longNames ? kFxLongName : kFxName),
+                       QString::fromLatin1(r.longNames ? kFxLongVendor : kFxVendor));
+            fxScene(ctx, [&](SceneContext& c, VfoWidget*, QPushButton* fx) { shootFxWindow(c, fx, name); }, &core);
+        });
+    }
+    for (const char* const state : {"bypassed", "notInstalled", "loading"}) {
+        add(QStringLiteral("fx-window-remote--%1").arg(QString::fromLatin1(state).toLower()),
+            [state = QString::fromLatin1(state)](SceneContext& ctx, const QString& name) {
+            FxCore core;
+            core.slice(state, state == u"bypassed" ? 4 : 0, QString::fromLatin1(kFxName), QString::fromLatin1(kFxVendor));
+            fxScene(ctx, [&](SceneContext& c, VfoWidget*, QPushButton* fx) { shootFxWindow(c, fx, name); }, &core);
+        });
+    }
+    // Choosing one. A Core's plugins have no place on this computer.
+    using List = std::function<std::unique_ptr<MadeUpPluginList>()>;
+    const QVector<PluginListSource::Failure> two = {{QStringLiteral("C:/Plugins/Torn Sail.vst3"), QStringLiteral("This plugin stopped while it was being read.")},
+                                                    {QStringLiteral("C:/Plugins/Old Rope.vst3"), QStringLiteral("not a plugin")}};
+    const std::pair<const char*, List> choosers[] = {
+        {"none", [] { return std::make_unique<MadeUpPluginList>(0, true); }},
+        {"looking", [] { return std::make_unique<MadeUpPluginList>(0, true, QVector<PluginListSource::Failure>{}, true); }},
+        {"few", [] { return std::make_unique<MadeUpPluginList>(3, true); }},
+        {"many", [two] { return std::make_unique<MadeUpPluginList>(60, true, two); }},
+        {"remote-older-app", [] { auto out = std::make_unique<MadeUpPluginList>(4, false); out->setOlderAppConnected(true); return out; }}};
+    for (const auto& [state, make] : choosers) {
+        const QString named = QStringLiteral("fx-chooser--%1").arg(QLatin1String(state));
+        scenes.append({named, QStringLiteral("2v"), true, [make, name = named](SceneContext& ctx) {
+            prepareForDialog(ctx);
+            const auto list = make();
+            PluginChooserDialog dialog(QStringLiteral("Slice A"), list.get(), ctx.window);
+            dialog.show();
+            pump(kDialogSettleMs);
+            if (dialog.listForTest()->count() > 0) {
+                // The longest name, or the first.
+                const int row = std::min(1, dialog.listForTest()->count() - 1);
+                dialog.listForTest()->setCurrentRow(row);
+                pump(kFinalSettleMs);
+            }
+            captureDialog(ctx, &dialog, name);
+        }, true});
+    }
+    add(QStringLiteral("fx-loading-overlay"), [](SceneContext& ctx, const QString& name) {
+        fxScene(ctx, [&](SceneContext& c, VfoWidget* flag, QPushButton*) {
+            poseFx(flag, FxStatus::Loading);
+            auto* const cover = c.window->findChild<PluginLoadingOverlay*>();
+            if (cover == nullptr) {
+                c.failure = QStringLiteral("the window has no loading cover");
+                return;
+            }
+            cover->showLoading();
+            captureWindow(c, name);
+            cover->hideLoading();
+        });
+    });
+    // Setup > DSP > NR/ANF > Plugins.
+    const auto addSetup = [&scenes](const QString& name, const std::function<void(SceneContext&, const QString&)>& run) {
+        scenes.append({name, QStringLiteral("2v"), true, [name, run](SceneContext& ctx) { run(ctx, name); }, true});
+    };
+#if defined(HAVE_PLUGIN_HOST) && defined(NEREUS_PLUGIN_SCAN_HELPER)
+    for (const char* const state : {"no-folder", "folder", "missing-folder"}) {
+        addSetup(QStringLiteral("dialog-setup-nr-anf--plugins--%1").arg(QLatin1String(state)),
+                 [state = QString::fromLatin1(state)](SceneContext& ctx, const QString& name) {
+            const auto radio = releaseRadio(HPSDRModel::ANVELINAPRO3);
+            PluginCatalog& catalog = PluginCatalog::instance();
+            const auto putBack = qScopeGuard([&catalog] {
+                AppSettings::instance().remove(QString::fromLatin1(PluginCatalog::kCacheKey));
+                useTestPluginFolder({});
+                catalog.forgetForTest();
+            });
+            if (state == u"folder") {
+                // As a scan leaves it in the settings: made-up plugins.
+                QJsonArray modules;
+                for (const PluginDescriptor& d : MadeUpPluginList(5, true).plugins()) {
+                    modules.append(QJsonObject{{"module", d.path}, {"stamp", 1},
+                                               {"plugins", QJsonArray{QJsonObject{{"identifier", d.identifier}, {"name", d.name}, {"vendor", d.vendor}}}}});
+                }
+                AppSettings::instance().setValue(QString::fromLatin1(PluginCatalog::kCacheKey),
+                                                 QString::fromUtf8(QJsonDocument(modules).toJson(QJsonDocument::Compact)));
+                useTestPluginFolder(QStringLiteral("D:/Audio/Receive plugins"));
+            } else {
+                AppSettings::instance().remove(QString::fromLatin1(PluginCatalog::kCacheKey));
+                useTestPluginFolder(state == u"no-folder" ? QString() : QStringLiteral("D:/Audio/A folder that is not there any more"));
+                catalog.scanBlocking(true);
+            }
+            const auto dialog = releaseSetup(ctx, radio.get(), QStringLiteral("NR/ANF"), {QStringLiteral("Plugins")});
+            if (dialog) { captureDialog(ctx, dialog.get(), name); }
+        });
+    }
+#endif
+    for (const char* const state : {"list", "empty", "older-core"}) {
+        addSetup(QStringLiteral("dialog-remote-setup-nr-anf--plugins--%1").arg(QLatin1String(state)),
+                 [state = QString::fromLatin1(state)](SceneContext& ctx, const QString& name) {
+            FxCore core;
+            core.link.pluginsOffered = state != u"older-core";
+            if (state == u"list") {
+                QJsonArray plugins;
+                for (const PluginDescriptor& d : MadeUpPluginList(5, false).plugins()) {
+                    plugins.append(QJsonObject{{"id", d.identifier}, {"name", d.name}, {"vendor", d.vendor}});
+                }
+                core.say("catalog", {{"available", true}, {"scanning", false}, {"plugins", plugins}, {"failures", QJsonArray{"Torn Sail.vst3"}}});
+            }
+            const auto dialog = releaseSetup(ctx, &core.model, QStringLiteral("NR/ANF"), {QStringLiteral("Plugins")});
+            if (dialog) { captureDialog(ctx, dialog.get(), name); }
+        });
+    }
+    // RADE on the flag, with FX and the note that NR is off.
+    add(QStringLiteral("fx-rade"), [](SceneContext& ctx, const QString& name) {
+        fxScene(ctx, [&](SceneContext& c, VfoWidget* flag, QPushButton*) {
+            SliceModel* const slice = flag->sliceForTest();
+            const DSPMode before = slice->dspMode();
+            slice->setDspMode(DSPMode::RADE_U);
+            // As RxPluginController says it.
+            poseFx(flag, FxStatus::Bypassed,
+                   QStringLiteral("Bypassed during RADE to protect the modem signal. Your settings are saved."));
+            dropOldButtons();
+            captureWindow(c, name);
+            slice->setDspMode(before);
+        });
+    });
+    // RADE2's filter, on the flag's Mode tab and in the RX panel.
+    add(QStringLiteral("rade2-filter"), [](SceneContext& ctx, const QString& name) {
+        QVector<PanPose> poses = defaultPoses();
+        poses[0].mode = DSPMode::RADE2_U;
+        std::tie(poses[0].filterLo, poses[0].filterHi) = radeSlicePassband(DSPMode::RADE2_U);
+        runWindowScene(ctx, poses, 0, {}, [&](SceneContext& c) {
+            if (VfoWidget* const flag = flagA(c)) { flag->showTab(VfoWidget::Tab::Mode); }
+            dropOldButtons();
+        });
+        if (ctx.failure.isEmpty()) { captureWindow(ctx, name); }
+    });
+    // The PA readings over the CPU's: receive, on the air, a radio without them.
+    const struct { const char* state; double volts; double amps; } readings[] = {
+        {"receive", 50.1, 0.38}, {"on-the-air", 47.6, 12.94}, {"no-sensors", 0.0, 0.0}};
+    for (const auto& r : readings) {
+        add(QStringLiteral("pa-readings--%1").arg(QLatin1String(r.state)), [r](SceneContext& ctx, const QString& name) {
+            ctx.extraCrops = [](SceneContext& c, QVector<CropRect>& crops, double dpr) {
+                addCrop(crops, QStringLiteral("pa-tile"), c.window, c.window->findChild<SystemTile*>(), dpr);
+            };
+            runWindowScene(ctx, defaultPoses(), 0, {}, [&](SceneContext& c) {
+                auto* const tile = c.window->findChild<SystemTile*>();
+                if (tile == nullptr) {
+                    c.failure = QStringLiteral("no PA and CPU tile");
+                    return;
+                }
+                if (r.volts > 0) {
+                    tile->setPaVolts(r.volts);
+                    tile->setPaCurrent(r.amps);
+                }
+                pump(kFinalSettleMs);
+            });
+            if (ctx.failure.isEmpty()) { captureWindow(ctx, name); }
+            if (auto* const tile = ctx.window->findChild<SystemTile*>()) {
+                tile->clearPaVolts();
+                tile->clearPaCurrent();
+            }
+        });
+    }
+}
+
 } // namespace
 
 void appendReleaseScenes(QVector<Scene>& scenes, bool setupPages)
@@ -16448,6 +17066,7 @@ void appendReleaseScenes(QVector<Scene>& scenes, bool setupPages)
     appendReleaseTransmitScenes(added);
     appendReleaseAccessoryScenes(added);
     appendReleaseWindowScenes(added);
+    appendFxScenes(added);
     for (const Scene& scene : std::as_const(added)) {
         if (scene.name.startsWith(QLatin1String("dialog-setup-")) == setupPages) { scenes.append(scene); }
     }

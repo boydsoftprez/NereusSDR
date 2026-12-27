@@ -8,6 +8,13 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - Roundtable's details opened upward stand clear of the
+//                 flag's buttons on the dial's other side too.
+//                 J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-27 - A slice tuned while keyed moves the receive view kept for
+//                 the unkey, not the transmit view. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-26 - J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code:
 //                 no drawing on a lost graphics device (GraphicsDeviceLoss.h).
 //   2026-12-26 - The flags are placed again when transmit takes or gives back
@@ -11583,6 +11590,9 @@ void SpectrumWidget::setDisplayWindowClamped(double centreHz,
         span = ceiling;
     }
     if (span > 0.0) {
+        if (moveParkedReceiveView(centreHz, span)) {
+            return;
+        }
         if (m_remoteSpectrum) {
             setDisplayWindowPreservingHistory(centreHz, span);
         } else {
@@ -13926,6 +13936,22 @@ void SpectrumWidget::restoreReceiveSpan()
     emit viewSpanChanged(m_bandwidthHz);
 }
 
+bool SpectrumWidget::moveParkedReceiveView(double centerHz, double bandwidthHz)
+{
+    if (!m_txSpanLoaded) {
+        return false;
+    }
+    if (bandwidthHz > 0.0) {
+        m_rxViewBandwidthHz = bandwidthHz;
+    }
+    if (!qFuzzyCompare(m_rxViewCenterHz, centerHz)) {
+        m_rxViewCenterHz = centerHz;
+        // The pan's band follows its receive center, as in applyViewWindow.
+        emit centerFrequencyChanged(centerHz);
+    }
+    return true;
+}
+
 void SpectrumWidget::resetPeaksForDuplexChange()
 {
     // From Thetis display.cs:514-521 [v2.10.3.15] (Display.DisplayDuplex):
@@ -15425,15 +15451,19 @@ SpectrumWidget::RoundtableInspectorSpot SpectrumWidget::roundtableInspectorSpot(
     const int upHigh = spot.above.left() + spot.above.width() - upWidth;
     const auto fitsUp = [upLow, upHigh](int left) { return left >= upLow && left <= upHigh; };
     std::optional<int> pastFlag;
+    // On the dial's other side, past the flag's own column of buttons there.
+    int otherSide = spot.flagFlipped ? spot.dialX + kRoundtableDetailsDialGap
+                                     : spot.dialX - kRoundtableDetailsDialGap - upWidth;
     if (flag != nullptr) {
         const QRect flagRect = flag->occupiedRegion().boundingRect();
         if (!flagRect.isEmpty()) {
             pastFlag = spot.flagFlipped ? flagRect.left() - kRoundtableDetailsDialGap - upWidth
                                         : flagRect.right() + 1 + kRoundtableDetailsDialGap;
+            otherSide = spot.flagFlipped
+                ? std::max(otherSide, flagRect.right() + 1 + kRoundtableDetailsDialGap)
+                : std::min(otherSide, flagRect.left() - kRoundtableDetailsDialGap - upWidth);
         }
     }
-    const int otherSide = spot.flagFlipped ? spot.dialX + kRoundtableDetailsDialGap
-                                           : spot.dialX - kRoundtableDetailsDialGap - upWidth;
     if (pastFlag.has_value() && fitsUp(*pastFlag)) {
         spot.upwardAnchorLeft = *pastFlag;
         spot.upwardPinRight = spot.flagFlipped;
@@ -15444,8 +15474,18 @@ SpectrumWidget::RoundtableInspectorSpot SpectrumWidget::roundtableInspectorSpot(
     return spot;
 }
 
+void SpectrumWidget::setRoundtableInspectorCover(const QRect& rect)
+{
+    if (rect == m_roundtableInspectorCover) {
+        return;
+    }
+    m_roundtableInspectorCover = rect;
+    emit roundtableInspectorCoverChanged();
+}
+
 void SpectrumWidget::setRoundtableInspectorRect(const QRect& rect)
 {
+    setRoundtableInspectorCover(rect);
     if (rect == m_roundtableInspectorRect) {
         return;
     }
@@ -20712,7 +20752,8 @@ void SpectrumWidget::setVfoFrequency(double hz)
 {
     m_vfoHz = hz;
 
-    if (!m_ctunEnabled && m_zoomPreset != ZoomPreset::Band) {
+    // The transmit view stays on the carrier and never scrolls after the VFO.
+    if (!m_ctunEnabled && !m_txSpanLoaded && m_zoomPreset != ZoomPreset::Band) {
         // Traditional mode: auto-scroll pan center to keep VFO visible
         // From Thetis console.cs:31371-31385
         // Upstream inline attribution preserved verbatim (console.cs:31381):

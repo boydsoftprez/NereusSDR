@@ -64,6 +64,8 @@ public:
     class SystemKeys {
     public:
         virtual ~SystemKeys() = default;
+        // False on a computer without one.
+        virtual bool available() const { return true; }
         virtual bool read(const QString& label, const QUuid& id, QByteArray& data) = 0;
         virtual bool write(const QString& label, const QUuid& id, const QByteArray& data) = 0;
         virtual bool remove(const QString& label, const QUuid& id) = 0;

@@ -372,6 +372,49 @@ private slots:
         QCOMPARE(bench.log.asked.first().value("id").toString(), "b1");
     }
 
+    // Restoring a large log takes the Core longer than this waits.
+    void aRestoreThatIsStillGoingOnIsNotCalledFailed()
+    {
+        Bench bench;
+        const QString late = "The Core has not answered so far. It may still be working on it.";
+        QJsonObject restored;
+        bench.other = [&](const QJsonObject& asked) {
+            const QString action = asked.value("action").toString();
+            if (action == "list") {
+                return QJsonObject{{"ok", true}, {"backups", QJsonArray{QJsonObject{
+                    {"id", "b1"}, {"at", "2026-12-20T07:00:00Z"}, {"why", "Nightly"}, {"contacts", 40}}}}};
+            }
+            if (action == "preview") { return QJsonObject{{"ok", true}, {"bringsBack", 1}, {"movesToDeleted", 0}, {"changes", 0}}; }
+            restored = asked;
+            return QJsonObject{{"ok", false}, {"unanswered", true}, {"reason", late}};
+        };
+        BackupsPanel panel(&bench.log, nullptr, nullptr);
+        panel.resize(560, 500);
+        panel.show();
+        QTRY_VERIFY(button(panel, "backupLookAt"));
+        button(panel, "backupLookAt")->click();
+        QTRY_VERIFY(button(panel, "backupRestore"));
+        button(panel, "backupRestore")->click();
+        QTRY_VERIFY(!restored.isEmpty());
+        QTRY_COMPARE(texts(panel, "backupsSaidWords"), QStringList(late));
+        const auto restores = [&bench] {
+            return std::count_if(bench.log.asked.cbegin(), bench.log.asked.cend(), [](const QJsonObject& one) { return one.value("action") == "restore"; });
+        };
+        QCOMPARE(restores(), 1);
+        bench.apply(setOf({add("W9QRA")}, "Logged"));
+        QTest::qWait(100);
+        QCOMPARE(texts(panel, "backupsSaidWords"), QStringList(late));
+        // It was done after all, and this copy of the log hears of it.
+        ChangeSet set = setOf({add("W1QRA")}, "Restored", LogSource::Backup);
+        set.opId = QUuid(restored.value("opId").toString());
+        bench.apply(set);
+        QTRY_COMPARE(texts(panel, "backupsSaidWords"), QStringList("The log is as it was on 2026-12-20 07:00 UTC."));
+        QCOMPARE(restores(), 1);
+        QVERIFY(button(panel, "backupsSaidUndo"));
+        button(panel, "backupsSaidUndo")->click();
+        QTRY_COMPARE(bench.log.undone, QList<QUuid>{set.opId});
+    }
+
     // An older Core does not know the request.
     void saysWhenTheCoreCannotSaveABackup()
     {

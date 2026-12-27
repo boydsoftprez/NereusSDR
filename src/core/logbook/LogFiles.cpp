@@ -214,7 +214,9 @@ void Planner::take(LogbookStore& store, const QByteArray& record)
     const auto parsed = AdifLog::parse(record);
     const LogEntry entry = parsed.isEmpty() ? LogEntry() : parsed.first();
     const QMap<QString, QString> fields = LogbookStore::fieldsIn(record);
-    if (!entry.isValid() || !entry.timeOn.isValid()
+    // Midnight stands in for a time that is missing or none, such as "2500".
+    static const QRegularExpression time(QStringLiteral("\\A(?:[0-9]{4}|[0-9]{6})\\z"));
+    if (!entry.isValid() || !entry.timeOn.isValid() || !time.match(fields.value(QStringLiteral("TIME_ON")).trimmed()).hasMatch()
         || std::max(record.size(), LogbookStore::recordFrom(fields).size()) > LogbookStore::kLargestContact) {
         ++m_plan.unreadable;
         show(ImportPlan::Kind::Unreadable, entry);

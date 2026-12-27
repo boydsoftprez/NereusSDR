@@ -7,6 +7,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - dragMoved, while it is dragged.
+//                 J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-22: Its bottom and top edges set its height (HeightEdge,
 //               heightMoved, withChosenHeight), saved in
 //               Roundtable/InspectorHeight, under the workspace's id when there
@@ -1393,6 +1396,7 @@ void RoundtableFrequencyPeek::dragTo(const QPoint& global)
         return;
     }
     update();
+    emit dragMoved();
 }
 
 void RoundtableFrequencyPeek::endDrag()

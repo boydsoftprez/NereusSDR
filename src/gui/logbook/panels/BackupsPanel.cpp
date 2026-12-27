@@ -43,11 +43,12 @@ constexpr int kWhenWide = 124;
 constexpr int kCountWide = 74;
 constexpr int kQuietMs = 1500;
 constexpr int kMostCalls = 6;
+constexpr int kLatestGroups = 20;
 
 QString onlyHereTitle(const LogbookAccess* logbook)
 {
     const int count = logbook && logbook->log() ? logbook->document().value("onlyHere").toInt() : 0;
-    return count > 0 ? BackupsPanel::tr("%1 only on this computer. The Core has another log now, without %2.")
+    return count > 0 ? BackupsPanel::tr("%1 only on this computer. The log on the Core does not have %2.")
                            .arg(contactsAreInWords(count), count == 1 ? BackupsPanel::tr("it") : BackupsPanel::tr("them"))
                      : QString();
 }
@@ -226,6 +227,7 @@ BackupsPanel::BackupsPanel(LogbookAccess* logbook, SecondCopy* second, QWidget* 
         // An import changes it many times, and each comparison reads all of it.
         m_compareAgain.setSingleShot(true);
         connect(&m_compareAgain, &QTimer::timeout, this, &BackupsPanel::compare);
+        connect(logbook, &LogbookAccess::changed, this, &BackupsPanel::lookForRestore);
         connect(logbook, &LogbookAccess::changed, this, [this] {
             if (!isVisible() || m_open.isEmpty() || m_busy || m_replace) { return; }
             if (!std::exchange(m_preview, {}).isEmpty()) { refresh(); }
@@ -295,10 +297,12 @@ void BackupsPanel::ask(const QString& action, const QString& id, const QString& 
     m_busy = true;
     m_said->say(busy);
     refresh();
+    const QUuid restore = action == "restore" ? QUuid::createUuid() : QUuid();
+    if (!restore.isNull()) { m_lateRestore = QUuid(); }
     QJsonObject request{{"type", "backup"}, {"action", action}};
     if (!id.isEmpty()) { request.insert("id", id); }
-    if (action == "restore") { request.insert("opId", QUuid::createUuid().toString(QUuid::WithoutBraces)); }
-    m_logbook->ask(request, [self = QPointer<BackupsPanel>(this), done = std::move(done)](const QJsonObject& answer) {
+    if (!restore.isNull()) { request.insert("opId", restore.toString(QUuid::WithoutBraces)); }
+    m_logbook->ask(request, [self = QPointer<BackupsPanel>(this), restore, done = std::move(done)](const QJsonObject& answer) {
         if (!self) { return; }
         self->m_busy = false;
         if (answer.value("ok").toBool()) {
@@ -306,8 +310,31 @@ void BackupsPanel::ask(const QString& action, const QString& id, const QString& 
             done(answer);
         } else {
             self->m_said->say(answer.value("reason").toString(tr("That did not work. Nothing was changed.")));
+            if (answer.value("unanswered").toBool()) {
+                self->m_open.clear(); // The log may be another one soon.
+                if (!restore.isNull()) {
+                    self->m_lateRestore = restore;
+                    self->m_lateDone = done;
+                    self->lookForRestore();
+                }
+            }
         }
         self->read();
+    });
+}
+
+// The log says it when the Core has done it after all.
+void BackupsPanel::lookForRestore()
+{
+    if (m_lateRestore.isNull() || !m_logbook || !m_logbook->log()) { return; }
+    m_logbook->log()->ask<bool>(this, [group = m_lateRestore](LogbookStore& store) {
+        const auto groups = store.groups(0, kLatestGroups);
+        return std::any_of(groups.cbegin(), groups.cend(), [&group](const auto& one) { return one.groupId == group; });
+    }, [this, group = m_lateRestore](bool there) {
+        if (!there || group != m_lateRestore) { return; }
+        m_lateRestore = QUuid();
+        std::exchange(m_lateDone, {})({{"groupId", group.toString(QUuid::WithoutBraces)}});
+        read();
     });
 }
 

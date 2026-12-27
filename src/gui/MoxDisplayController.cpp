@@ -4,6 +4,11 @@
 // no-port-check: NereusSDR-original. See MoxDisplayController.h.
 //
 // Modification history (NereusSDR):
+//   2026-12-27 - J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//                 The fall leaves the pan's sample rate and DDC center as
+//                 they are: a band change while keyed moves both. On a Core
+//                 that sends no transmit display the view follows the
+//                 slice's own frequency.
 //   2026-10-13 — J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //                 Mirror current local/remote IMD presentation gates to
 //                 existing/new pans and disconnect replaced coordinators.
@@ -60,6 +65,7 @@
 #include <QtGlobal>
 
 #include <cmath>
+#include <utility>
 
 namespace NereusSDR {
 
@@ -480,17 +486,12 @@ void MoxDisplayController::beginTransmitView(SpectrumWidget* sw)
 {
     m_transmitView = true;
 
-    // Save just the two settings the TX path actually needs to flip:
-    //   sampleRate  -- RX is at the wire DDC rate (768k Saturn / 192k HL2);
-    //                  TX is the transmit window (WdspEngine::
-    //                  kTxDspSampleRate = cmaster.c:182 [v2.10.3.13]).
-    //   ddcCenterHz -- RX DDC may be off-VFO under CTUN; TX FFT is centered
-    //                  on the carrier.
-    // The receive centre and span come back through setMoxOverlay(false)'s
+    // The pan's sample rate and DDC center are the receiver's all through
+    // the key: the transmit bins have their own (setTxSampleRate,
+    // setTxCenterFrequency), so nothing is saved here. A slice tuned while
+    // keyed moves them, and the fall must not put the old ones back. The
+    // receive centre and span come back through setMoxOverlay(false)'s
     // swap, same as the grid.
-    m_savedSampleRate = sw->sampleRate();
-    m_savedDdcHz = sw->ddcCenterFrequency();
-    note(QStringLiteral("save sampleRate and ddcCenterFrequency"));
 
     // The TRANSMITTING slice, not the active one, and its TRANSMIT
     // frequency, not its dial frequency. Centring on activeSlice puts the
@@ -583,6 +584,34 @@ void MoxDisplayController::beginTransmitView(SpectrumWidget* sw)
         onViewWindowChanged(centreHz, bandwidthHz);
     });
     note(QStringLiteral("connect txViewWindowChanged"));
+    followTransmitSlice();
+}
+
+void MoxDisplayController::followTransmitSlice()
+{
+    // A source with a transmit display reports the carrier itself. Without
+    // one (an older Core) the slice's own frequency and XIT are all there is.
+    if (m_slice.isNull() || (m_source != nullptr && m_source->available())) {
+        return;
+    }
+    const auto follow = [this] {
+        if (!m_slice.isNull() && !m_model.isNull()) {
+            carrierChanged(static_cast<double>(m_model->txFrequencyForSlice(m_slice.data())));
+        }
+    };
+    SliceModel* slice = m_slice.data();
+    m_sliceConnections = {connect(slice, &SliceModel::frequencyChanged, this, follow),
+                          connect(slice, &SliceModel::xitEnabledChanged, this, follow),
+                          connect(slice, &SliceModel::xitHzChanged, this, follow)};
+}
+
+void MoxDisplayController::dropViewConnections()
+{
+    QObject::disconnect(m_viewConnection);
+    for (const QMetaObject::Connection& connection : std::as_const(m_sliceConnections)) {
+        QObject::disconnect(connection);
+    }
+    m_sliceConnections.clear();
 }
 
 void MoxDisplayController::fall()
@@ -611,7 +640,7 @@ void MoxDisplayController::fall()
     m_pan.clear();
     m_slice.clear();
     if (sw == nullptr) {
-        QObject::disconnect(m_viewConnection);
+        dropViewConnections();
         m_transmitView = false;
         if (hadPan && hadTransmitView && m_source != nullptr) {
             m_source->endTransmitView(nullptr);
@@ -640,16 +669,10 @@ void MoxDisplayController::endTransmitView(SpectrumWidget* sw)
         m_source->endTransmitView(sw);
     }
 
-    // Restore the RX-side bin-frequency mapping (sample rate + DDC centre).
-    if (m_savedSampleRate > 0.0) {
-        sw->setSampleRate(m_savedSampleRate);
-        sw->setDdcCenterFrequency(m_savedDdcHz);
-        note(QStringLiteral("restore sampleRate and ddcCenterFrequency"));
-    }
     // Leave TX context behind, so visibleBinRange goes back to the RX rate
     // and DDC centre. Its useTx test requires a non-zero centre, so zeroing
     // that is what disarms it.
-    QObject::disconnect(m_viewConnection);
+    dropViewConnections();
     note(QStringLiteral("disconnect txViewWindowChanged"));
     sw->setTxCenterFrequency(0.0);
     note(QStringLiteral("setTxCenterFrequency(0)"));

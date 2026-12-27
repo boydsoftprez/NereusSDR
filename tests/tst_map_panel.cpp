@@ -10,6 +10,7 @@
 #include "gui/logbook/LogbookWindow.h"
 #include "gui/logbook/PanelArea.h"
 #include "gui/logbook/panels/BeamMap.h"
+#include "gui/logbook/panels/MapCanvas.h"
 #include "gui/logbook/panels/MapPanel.h"
 #include "models/SpotModel.h"
 #include "models/logbook/LiveSpots.h"
@@ -293,6 +294,98 @@ private slots:
         QCOMPARE(asked.size(), 3);
         spots.removeSpot(7);
         QTRY_VERIFY(!panel->canvas()->spotAt(at));
+    }
+
+    // Chosen on the map: no dot, no edge and no key over a callsign, on either map.
+    void aChosenCallsignIsNeverCovered()
+    {
+        for (const QSize size : {QSize(900, 500), QSize(420, 420), QSize(420, 190)}) {
+            for (const bool beam : {true, false}) {
+                MapCanvas canvas;
+                canvas.resize(size);
+                canvas.setHome(GreatCircle::fromMaidenhead("FN31"));
+                MapCanvas::Options options;
+                options.beam = beam;
+                options.night = false;
+                canvas.setOptions(options);
+                LogPlaces places;
+                LogPlace one;
+                one.at = "JN58";
+                one.band = "20m";
+                one.contacts = 1;
+                one.position = {48.5, 11};
+                places.rows = {one};
+                places.total = 1;
+                canvas.setPlaces(places);
+                for (int lon = -180; lon < 180; lon += 15) {
+                    for (const int lat : {-80, -45, -10, 20, 41, 60, 85}) {
+                        // The second is close by, on the side the first one's name takes.
+                        canvas.setChosen({{"W1QRA/MM", {double(lat), double(lon)}, true, {}}, {"I2QUJ", {double(lat), lon + 6.0}, true, {}}});
+                        canvas.grab();
+                        const QString where = QStringLiteral("%1x%2 beam %3 at %4 %5").arg(size.width()).arg(size.height()).arg(beam).arg(lat).arg(lon);
+                        const QVector<QRectF> names = canvas.nameRooms();
+                        QVector<QPointF> dots{canvas.screen({41.5, -73})};
+                        int seen = 0;
+                        for (const MapCanvas::Chosen& contact : canvas.chosen()) {
+                            dots.append(canvas.screen(contact.position));
+                            seen += canvas.rect().toRectF().contains(dots.last());
+                        }
+                        QVERIFY2(names.size() >= seen, qPrintable(where));
+                        for (const QRectF& name : names) {
+                            if (!canvas.rect().toRectF().intersects(name)) { continue; } // Of a dot out of view.
+                            QVERIFY2(canvas.rect().toRectF().contains(name), qPrintable(where));
+                            QVERIFY2(!name.intersects(canvas.keyRoom()), qPrintable(where));
+                            for (const QPointF& dot : dots) {
+                                QVERIFY2(!name.intersects(QRectF(dot.x() - 6, dot.y() - 6, 12, 12)), qPrintable(where));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // The key reads the same whatever is on the map under it.
+    void nothingCrossesTheKey()
+    {
+        MapCanvas canvas;
+        canvas.resize(620, 190);
+        canvas.setHome(GreatCircle::fromMaidenhead("FN31"));
+        MapCanvas::Options options;
+        options.night = false;
+        canvas.setOptions(options);
+        LogPlaces places;
+        for (const char* const band : {"80m", "40m", "20m", "15m", "10m"}) {
+            LogPlace one;
+            one.at = "JN58";
+            one.band = band;
+            one.contacts = 1;
+            one.position = {48.5, 11};
+            places.rows.append(one);
+        }
+        canvas.setPlaces(places);
+        const auto key = [&canvas] {
+            const QImage all = canvas.grab().toImage();
+            const double k = all.devicePixelRatio();
+            const QRectF room = canvas.keyRoom();
+            return all.copy(QRectF(room.topLeft() * k, room.size() * k).toRect());
+        };
+        const QImage before = key();
+        QVERIFY(!before.isNull());
+        // A ring and a path to every place along the bottom, on both sides.
+        QVector<MapCanvas::Spot> spots;
+        QVector<MapCanvas::Chosen> chosen;
+        for (int lon = -175; lon < 180; lon += 10) {
+            for (int lat = -70; lat <= -30; lat += 10) {
+                if (canvas.screen({double(lat), double(lon)}).y() < canvas.keyRoom().top()) { continue; }
+                spots.append({int(spots.size()), {double(lat), double(lon)}, "ZL2QRK", SpotNeed::Worked});
+                chosen.append({"ZL2QRK", {double(lat), double(lon)}, true, {}});
+            }
+        }
+        QVERIFY(chosen.size() > 9);
+        canvas.setSpots(spots);
+        canvas.setChosen(chosen);
+        QCOMPARE(key(), before);
     }
 
     // A wide panel shows part of the world twice. Both can be pointed at.

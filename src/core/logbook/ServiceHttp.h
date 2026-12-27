@@ -6,9 +6,14 @@
 #include <QByteArray>
 #include <QNetworkAccessManager>
 #include <QNetworkRequest>
+#include <QObject>
 #include <QString>
+#include <QThreadPool>
 
 #include <functional>
+#include <memory>
+
+class QTemporaryFile;
 
 namespace NereusSDR {
 
@@ -17,7 +22,12 @@ struct ServiceReply {
     QByteArray body;
     QString contentType;
     int retryAfterSec{0};
-    enum class Failure { None, NoAnswer, Insecure, Redirect, TooLarge } failure{Failure::None};
+    enum class Failure { None, NoAnswer, Insecure, Redirect, TooLarge, NoRoom } failure{Failure::None};
+    // From fetch() only. `body` is empty then: the answer is in the file, which
+    // goes when nobody uses it any more, and its two ends are here.
+    std::shared_ptr<QTemporaryFile> file;
+    qint64 size{0};
+    QByteArray head, tail;
 };
 
 // Every request that carries a sign-in goes through here. It is sent over
@@ -28,6 +38,11 @@ public:
     static constexpr int kTimeoutMs = 30 * 1000;
     static constexpr int kWholeMs = 120 * 1000;
     static constexpr qint64 kMaxBytes = 32LL * 1024 * 1024;
+    // For an answer that goes to a file.
+    static constexpr int kFileWholeMs = 30 * 60 * 1000;
+    static constexpr qint64 kMaxFileBytes = 512LL * 1024 * 1024;
+    static constexpr qsizetype kHeadBytes = 64 * 1024;
+    static constexpr qsizetype kTailBytes = 4 * 1024;
     explicit ServiceHttp(int timeoutMs = kTimeoutMs, qint64 maxBytes = kMaxBytes, int wholeMs = kWholeMs);
     ~ServiceHttp();
     Q_DISABLE_COPY_MOVE(ServiceHttp)
@@ -44,13 +59,26 @@ public:
     // answers can only be told apart by their words.
     void send(const QNetworkRequest& request, const QByteArray& verb, const QByteArray& body, QObject* context,
               std::function<void(ServiceReply)> done);
+    // The same for an answer that can be long, which goes to a file in
+    // `folder`. It is written beside this thread, a piece at a time, and what
+    // the service still has waits meanwhile. NoRoom when the disk is nearly full.
+    void fetch(const QNetworkRequest& request, const QByteArray& verb, const QByteArray& body, const QString& folder,
+               QObject* context, std::function<void(ServiceReply)> done);
     void cancel();
 
 private:
+    struct Saving;
+    QNetworkReply* start(const QNetworkRequest& request, const QByteArray& verb, const QByteArray& body, int wholeMs, QObject* context,
+                         const std::function<void(ServiceReply)>& done);
+    void saveNext(const std::shared_ptr<Saving>& saving);
+    static ServiceReply answerOf(QNetworkReply* reply);
     const int m_timeoutMs;
     const qint64 m_maxBytes;
     const int m_wholeMs;
     QNetworkAccessManager m_network;
+    int m_turn{0}; // Moves on when what was asked is given up.
+    QObject m_here;
+    QThreadPool m_writer; // Of one thread. It goes first, and waits.
 };
 
 } // namespace NereusSDR

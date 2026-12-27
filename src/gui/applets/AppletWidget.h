@@ -62,6 +62,8 @@ class RadioModel;
 class NEREUS_GUI_EXPORT AppletWidget : public QWidget {
     Q_OBJECT
 public:
+    static constexpr int kTextPx = 11; // Of a label that sets no size itself.
+
     explicit AppletWidget(RadioModel* model, QWidget* parent = nullptr);
     ~AppletWidget() override = default;
 

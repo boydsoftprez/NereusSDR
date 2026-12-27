@@ -41,6 +41,7 @@ constexpr double kLeastLatitudes = 130;
 constexpr double kUsualMiddle = 15; // North, where most stations are.
 constexpr int kMostPaths = 900;
 constexpr double kDot = 2.6;
+constexpr int kMostNames = 9; // As many chosen dots, or more, have no names.
 constexpr double kReach = 9;    // Of the pointer, in pixels.
 constexpr double kSameSpot = 3; // Dots this close cannot be told apart.
 constexpr double kSpotRing = 7;
@@ -385,8 +386,9 @@ void MapCanvas::paintEvent(QPaintEvent*)
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
     p.drawPixmap(0, 0, m_drawn);
-    drawKey(p); // Under the rings, which must all be seen.
     drawOver(p);
+    m_keyRoom = drawKey(p); // Over the rings and paths, so that it can be read.
+    drawNames(p);
     if (hasFocus()) {
         p.setBrush(Qt::NoBrush);
         p.setPen(faint(MapColours::kHome, 0.6));
@@ -591,8 +593,9 @@ void MapCanvas::drawPath(QPainter& p, const GeoPosition& to, int steps) const
     }
 }
 
-void MapCanvas::drawOver(QPainter& p) const
+void MapCanvas::drawOver(QPainter& p)
 {
+    m_wordRooms.clear();
     const QVector<double> around = copies(kSpotRing + 2);
     if (m_options.spots && !m_until) {
         p.setBrush(Qt::NoBrush);
@@ -608,18 +611,6 @@ void MapCanvas::drawOver(QPainter& p) const
         p.setBrush(contact.fromGrid ? QBrush(MapColours::kChosen) : QBrush(kAround));
         const QPointF first = place(contact.position);
         for (const double right : around) { p.drawEllipse(first + QPointF(right, 0), 5, 5); }
-        if (m_chosen.size() >= 9) { continue; }
-        p.setFont(sized(font(), 13, true));
-        const QRectF words = p.fontMetrics().boundingRect(contact.callsign).toRectF();
-        for (const double right : around) {
-            const QPointF at = first + QPointF(right, 0);
-            const bool left = at.x() + 12 + words.width() > width();
-            const QPointF from(left ? at.x() - 10 - words.width() : at.x() + 10, at.y() + 5);
-            p.setPen(kAround);
-            p.drawText(from + QPointF(1, 1), contact.callsign);
-            p.setPen(MapColours::kChosen);
-            p.drawText(from, contact.callsign);
-        }
     }
     if (m_home) {
         p.setPen(QPen(MapColours::kHome, 2));
@@ -634,7 +625,9 @@ void MapCanvas::drawOver(QPainter& p) const
         for (int heading = 0; heading < 360; heading += isSmall() ? 90 : 30) {
             const double angle = qDegreesToRadians(static_cast<double>(heading));
             const QPointF at = zero + QPointF(std::sin(angle), -std::cos(angle)) * k;
-            p.drawText(QRectF(at.x() - 20, at.y() - 9, 40, 18), Qt::AlignCenter, tr("%1°").arg(heading));
+            const QRectF room(at.x() - 20, at.y() - 9, 40, 18);
+            p.drawText(room, Qt::AlignCenter, tr("%1°").arg(heading));
+            m_wordRooms.append(room.adjusted(6, 1, -6, -1));
         }
     }
     QString corner = m_untilWords;
@@ -648,10 +641,70 @@ void MapCanvas::drawOver(QPainter& p) const
         p.drawText(room.translated(1, 1), Qt::AlignLeft | Qt::AlignVCenter, corner);
         p.setPen(m_until ? MapColours::kChosen : MapColours::kWords);
         p.drawText(room, Qt::AlignLeft | Qt::AlignVCenter, corner);
+        m_wordRooms.append(p.boundingRect(room, Qt::AlignLeft | Qt::AlignVCenter, corner));
     }
 }
 
-void MapCanvas::drawKey(QPainter& p) const
+void MapCanvas::drawNames(QPainter& p)
+{
+    m_nameRooms.clear();
+    if (m_chosen.size() >= kMostNames) { return; }
+    constexpr double kDotRoom = 7;
+    constexpr double kPadding = 3;
+    constexpr double kFarthest = 120;
+    const QRectF all = rect().toRectF();
+    const QVector<double> around = copies(kDotRoom);
+    QVector<QRectF> taken{m_keyRoom, m_larger->geometry().toRectF(), m_smaller->geometry().toRectF()};
+    const auto takeDot = [&](const GeoPosition& at) {
+        for (const double right : around) {
+            const QPointF here = place(at) + QPointF(right, 0);
+            taken.append({here.x() - kDotRoom, here.y() - kDotRoom, 2 * kDotRoom, 2 * kDotRoom});
+        }
+    };
+    if (m_home) { takeDot(*m_home); }
+    for (const Chosen& contact : m_chosen) { takeDot(contact.position); }
+    p.setFont(sized(font(), 13, true));
+    for (const Chosen& contact : m_chosen) {
+        const QSizeF size(p.fontMetrics().horizontalAdvance(contact.callsign) + 2 * kPadding, p.fontMetrics().height());
+        for (const double right : around) {
+            const QPointF at = place(contact.position) + QPointF(right, 0);
+            if (!all.contains(at)) { continue; }
+            // Right of its dot where there is room, else the nearest free place.
+            const auto beside = [&](double away, int x, int y) {
+                const QPointF middle = at + QPointF(x * (away + size.width() / 2), y * (away + size.height() / 2));
+                return QRectF(std::clamp(middle.x() - size.width() / 2, 0.0, std::max(0.0, all.width() - size.width())),
+                              std::clamp(middle.y() - size.height() / 2, 0.0, std::max(0.0, all.height() - size.height())),
+                              size.width(), size.height());
+            };
+            const auto free = [&](const QRectF& room, bool offWords) {
+                const auto hit = [&room](const QRectF& other) { return room.intersects(other); };
+                return std::none_of(taken.cbegin(), taken.cend(), hit)
+                    && (!offWords || std::none_of(m_wordRooms.cbegin(), m_wordRooms.cend(), hit));
+            };
+            constexpr int kSides[][2] = {{1, 0}, {-1, 0}, {0, -1}, {0, 1}, {1, -1}, {1, 1}, {-1, -1}, {-1, 1}};
+            QRectF room;
+            for (const bool offWords : {true, false}) {
+                for (double away = kDotRoom + 1; room.isNull() && away < kFarthest; away += 6) {
+                    for (const auto& side : kSides) {
+                        const QRectF one = beside(away, side[0], side[1]);
+                        if (free(one, offWords)) {
+                            room = one;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (room.isNull()) { room = beside(kDotRoom + 1, 1, 0); }
+            taken.append(room);
+            m_nameRooms.append(room);
+            p.fillRect(room, faint(kAround, 0.72)); // As the key has.
+            p.setPen(MapColours::kChosen);
+            p.drawText(room, Qt::AlignCenter | Qt::TextSingleLine, contact.callsign);
+        }
+    }
+}
+
+QRectF MapCanvas::drawKey(QPainter& p) const
 {
     struct Part {
         QString words;
@@ -659,7 +712,7 @@ void MapCanvas::drawKey(QPainter& p) const
         bool ring;
     };
     QVector<Part> parts;
-    if (isSmall() && isBeam()) { return; } // It would cover the map. Pointing at a dot says the same.
+    if (isSmall() && isBeam()) { return {}; } // It would cover the map. Pointing at a dot says the same.
     if (m_options.spots && !m_until && !isSmall()) {
         for (const NeedWords& row : kNeeds) {
             if (std::any_of(m_spots.cbegin(), m_spots.cend(), [&](const Spot& spot) { return spot.need == row.need; })) {
@@ -709,23 +762,32 @@ void MapCanvas::drawKey(QPainter& p) const
         for (const Part& part : line) { total += wide(part) + kGap; }
         return total;
     };
-    // On the right, or on the left where that leaves the spots free.
+    // On the right, or on the left where that covers less.
     int widest = 0;
     for (const QVector<Part>& line : std::as_const(lines)) { widest = std::max(widest, lengthOf(line)); }
-    const auto covers = [&](double left) {
+    const auto covered = [&](double left) {
         const QRectF box = QRectF(left, top, widest + 16, height() - top).adjusted(-kSpotRing, -kSpotRing, kSpotRing, kSpotRing);
         const QVector<double> around = copies(kSpotRing);
-        return m_options.spots && !m_until && std::any_of(m_spots.cbegin(), m_spots.cend(), [&](const Spot& spot) {
+        const auto under = [&](const GeoPosition& at) {
             return std::any_of(around.cbegin(), around.cend(),
-                               [&](double right) { return box.contains(place(spot.position) + QPointF(right, 0)); });
-        });
+                               [&](double right) { return box.contains(place(at) + QPointF(right, 0)); });
+        };
+        qsizetype out = m_home && under(*m_home) ? 1 : 0;
+        out += std::count_if(m_chosen.cbegin(), m_chosen.cend(), [&](const Chosen& contact) { return under(contact.position); });
+        if (m_options.spots && !m_until) {
+            out += std::count_if(m_spots.cbegin(), m_spots.cend(), [&](const Spot& spot) { return under(spot.position); });
+        }
+        return out;
     };
-    const bool onLeft = covers(width() - 16 - widest) && !covers(0);
+    const bool onLeft = covered(width() - 16 - widest) > covered(0);
     double y = top;
+    QRectF room;
     for (const QVector<Part>& line : std::as_const(lines)) {
         const int total = lengthOf(line);
         double x = onLeft ? 8 : width() - 8 - total;
-        p.fillRect(QRectF(x - 4, y, total + 8, high), faint(kAround, 0.72));
+        const QRectF plate(x - 4, y, total + 8, high);
+        room |= plate;
+        p.fillRect(plate, kAround);
         for (const Part& part : line) {
             if (part.ring) {
                 p.setBrush(Qt::NoBrush);
@@ -738,6 +800,7 @@ void MapCanvas::drawKey(QPainter& p) const
         }
         y += high;
     }
+    return room;
 }
 
 // ---- the pointer and the keys ----------------------------------------------

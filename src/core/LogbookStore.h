@@ -418,6 +418,7 @@ private:
     bool changeAgain(Writing& writing, const QSet<QUuid>& uids);
     bool putInPlace(const Writing& writing, const QUuid& uid, qint64& id);
     bool startReceiving(Writing& writing);
+    bool keepOnlyHere(const QString& which, const QVariantList& values);
     bool settle(Writing& writing, const QJsonArray& results, bool complete, QSet<QUuid>& touched, Received& out);
     bool finishReceiving(Writing& writing);
     bool useOnlyCoreIdentities(const QJsonArray& rows);

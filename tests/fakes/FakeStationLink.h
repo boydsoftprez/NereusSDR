@@ -12,6 +12,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27  J.J. Boyd / KG4VCF  pluginsOffered, for the FX scenes.
+//                                    AI-assisted via Anthropic Claude Code.
 //   2026-09-24  J.J. Boyd / KG4VCF  Written in tst_station_tci_server.cpp.
 //                                    AI-assisted via Anthropic Claude Code.
 //   2026-10-15  J.J. Boyd / KG4VCF  Moved here unchanged so the visual
@@ -37,6 +39,7 @@ public:
     bool tciAvailable{true};
     bool coreHere{false};
     bool ready{true};
+    bool pluginsOffered{false}; // rxPluginsVersion 1.
     bool serverVersion2{true};
     int stored{1};   // the Core has a stored station switch (-1: not known yet)
     int requests{0};
@@ -50,6 +53,7 @@ public:
     CommandOutcome requestActiveSlice(int) override { return {}; }
     CommandOutcome requestSliceSampleRate(int, int) override { return {}; }
     bool stationLinkReady() const override { return ready; }
+    bool rxPluginsAvailable() const override { return pluginsOffered; }
     bool stationTciAvailable() const override { return ready && tciAvailable; }
     bool stationTciServerAvailable() const override
     { return stationTciAvailable() && serverVersion2; }

@@ -14,6 +14,11 @@
 //   No string the operator sees says "VST" (A10 for these surfaces).
 //
 // Modification history (NereusSDR):
+//   2026-12-27 - The chooser's long names, and its words for a plugin that
+//                 could not be read. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
+//   2026-12-27 - FX does not cover the "NR off" note in RADE. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-19 - Created for the receive plugins plan (Tasks 8, 9). Brian
 //                 Sutton (W4KZO), AI-assisted via Anthropic Claude Code.
 //   2026-12-20 - FX while a plugin is loading. Brian Sutton (W4KZO),
@@ -21,8 +26,10 @@
 // =================================================================
 #include <QtTest/QtTest>
 
+#include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QScrollBar>
 #include <QPushButton>
 #include <QSignalSpy>
 #include <QTabWidget>
@@ -56,6 +63,30 @@ int popupsOf(const QWidget& widget)
 
 } // namespace
 
+// What a chooser is told.
+class ToldList final : public PluginListSource {
+public:
+    ToldList(const QStringList& names, int failed)
+    {
+        setScannedForChooser(true);
+        for (const QString& name : names) {
+            PluginDescriptor d;
+            d.identifier = name;
+            d.name = name;
+            m_plugins.append(d);
+        }
+        m_failures.resize(failed);
+    }
+    bool isScanning() const override { return false; }
+    void startScan(bool) override {}
+    QVector<PluginDescriptor> plugins() const override { return m_plugins; }
+    QVector<Failure> failures() const override { return m_failures; }
+
+private:
+    QVector<PluginDescriptor> m_plugins;
+    QVector<Failure> m_failures;
+};
+
 class TestVfoFxButton : public QObject {
     Q_OBJECT
 
@@ -63,6 +94,58 @@ private slots:
     void initTestCase()
     {
         AppSettings::instance().clear();
+    }
+
+    void theNoiseNoteInRadeHasItsOwnPlace()
+    {
+        RadioModel model;
+        model.addSlice();
+        SliceModel* slice = model.activeSlice();
+        QVERIFY(slice);
+        VfoWidget vfo;
+        vfo.setRadioModel(&model);
+        vfo.setSlice(slice);
+        vfo.setMode(DSPMode::USB);
+        vfo.showTab(VfoWidget::Tab::Dsp);
+        vfo.show();
+        QCoreApplication::processEvents();
+        QPushButton* fx = vfo.fxButtonForTest();
+        auto* note = vfo.findChild<QLabel*>(QStringLiteral("radeNoiseBypass"));
+        QVERIFY(fx && note);
+        QVERIFY(fx->isVisible());
+        QVERIFY(!note->isVisible());
+        const int without = vfo.height();
+        const QRect fxWithout(fx->mapTo(&vfo, QPoint()), fx->size());
+
+        vfo.setMode(DSPMode::RADE_U);
+        QCoreApplication::processEvents();
+        QVERIFY(note->isVisible());
+        const QWidget* const page = fx->parentWidget();
+        const auto overlaps = [note](const QWidget* w) {
+            return w->geometry().intersects(note->geometry());
+        };
+        QCOMPARE(note->parentWidget(), page);
+        QVERIFY(note->height() >= note->fontMetrics().height());
+        QVERIFY(page->rect().contains(note->geometry()));
+        QVERIFY(!overlaps(fx));
+        for (const QPushButton* b : page->findChildren<QPushButton*>()) {
+            if (b->isVisible()) {
+                QVERIFY2(!overlaps(b), qPrintable(b->text()));
+            }
+        }
+        const QString folder = qEnvironmentVariable("NEREUS_FX_CAPTURE_DIR");
+        if (!folder.isEmpty()) {
+            QVERIFY(vfo.grab().save(folder + QStringLiteral("/fx-rade.png")));
+        }
+
+        vfo.setMode(DSPMode::USB);
+        QCoreApplication::processEvents();
+        QVERIFY(!note->isVisible());
+        QCOMPARE(vfo.height(), without);
+        QCOMPARE(QRect(fx->mapTo(&vfo, QPoint()), fx->size()), fxWithout);
+        if (!folder.isEmpty()) {
+            QVERIFY(vfo.grab().save(folder + QStringLiteral("/fx-usb.png")));
+        }
     }
 
     void followsTheSlice()
@@ -155,6 +238,37 @@ private slots:
     }
 #endif
 
+    void chooserCountsWhatItCouldNotRead()
+    {
+        const auto says = [](int failed) {
+            ToldList list({QStringLiteral("One")}, failed);
+            PluginChooserDialog dialog(QStringLiteral("Slice A"), &list);
+            QString out;
+            for (QLabel* label : dialog.findChildren<QLabel*>()) { out += label->text() + QLatin1Char('\n'); }
+            return out;
+        };
+        QVERIFY2(says(1).contains(QStringLiteral("1 plugin could not be read")), qPrintable(says(1)));
+        QVERIFY2(says(2).contains(QStringLiteral("2 plugins could not be read")), qPrintable(says(2)));
+        QVERIFY(!says(0).contains(QStringLiteral("could not be read")));
+    }
+
+    void aLongPluginNameEndsInDots()
+    {
+        const QString name = QStringLiteral("Grandmaster Adaptive Broadband <Noise> Suppressor Professional Edition, for Studios and Other Quiet Rooms of Every Size");
+        ToldList list({QStringLiteral("Short"), name}, 0);
+        PluginChooserDialog dialog(QStringLiteral("Slice A"), &list);
+        dialog.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+        QListWidget* const shown = dialog.listForTest();
+        QListWidgetItem* const item = shown->item(1);
+        QVERIFY(shown->fontMetrics().horizontalAdvance(name) > shown->viewport()->width());
+        QVERIFY(shown->visualItemRect(item).right() <= shown->viewport()->rect().right());
+        QCOMPARE(shown->textElideMode(), Qt::ElideRight);
+        QVERIFY(!shown->horizontalScrollBar()->isVisible());
+        QCOMPARE(shown->horizontalScrollBar()->maximum(), 0);
+        QVERIFY(item->toolTip().contains(name.toHtmlEscaped()));
+    }
+
     void remoteWindowDisablesFxWithTheReason()
     {
         RadioModel remote(RadioModel::Role::Remote);
@@ -196,6 +310,36 @@ private slots:
         QCOMPARE(list->count(), 0);
         dialog.searchForTest()->setText(QStringLiteral("adel"));
         QCOMPARE(list->count(), 1);
+    }
+
+    void aPluginFolderThatIsNotThereIsNamed()
+    {
+        const auto restore = qScopeGuard([] { PluginCatalog::instance().setExtraFolder(QString()); });
+        const QString gone = QDir::tempPath() + QStringLiteral("/no-such-plugin-folder");
+        const QString says = QStringLiteral("The plugin folder %1 does not exist.")
+                                 .arg(QDir::toNativeSeparators(gone));
+        PluginCatalog catalog;
+        catalog.setHelperPathForTest(QStringLiteral(NEREUS_PLUGIN_SCAN_HELPER));
+        catalog.setIncludeStandardFolders(false);
+        catalog.setExtraFolder(gone);
+        catalog.setScannedForChooser(true);
+        PluginChooserDialog dialog(QStringLiteral("Slice A"), &catalog);
+        const auto readable = [](QWidget& in) {
+            QString out;
+            for (QLabel* label : in.findChildren<QLabel*>()) { out += label->text() + QLatin1Char('\n'); }
+            return out;
+        };
+        QVERIFY2(readable(dialog).contains(says), qPrintable(readable(dialog)));
+
+        RadioModel model;
+        model.addSlice();
+        NrAnfSetupPage page(&model);
+        auto* found = page.findChild<QLabel*>(QStringLiteral("pluginFoundList"));
+        QVERIFY(found);
+        QVERIFY2(found->text().contains(says), qPrintable(readable(page)));
+        PluginCatalog::instance().setExtraFolder(QDir::tempPath());
+        NrAnfSetupPage there(&model);
+        QVERIFY(!readable(there).contains(QStringLiteral("does not exist")));
     }
 #endif
 

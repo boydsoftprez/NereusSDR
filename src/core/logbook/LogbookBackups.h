@@ -130,7 +130,7 @@ private:
     QString pathOf(const QString& id) const; // Empty when there is none.
     // The reason it was not made, or empty. `keep` is never removed.
     QString makeNow(LogbookStore& store, Kind kind, const QDateTime& now, const QString& keep = {});
-    void removeOld(const QStringList& keep);
+    void removeOld(const QStringList& keep, const QDateTime& now);
     void say(const QString& problem);
 
     LogbookWorker& m_worker;

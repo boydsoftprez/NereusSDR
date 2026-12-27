@@ -43,6 +43,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - dragMoved, while it is dragged.
+//                 J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-22: Its bottom and top edges set its height (setChosenHeight,
 //               heightPressed, Roundtable/InspectorHeight), each workspace its
 //               own. The corner grip is unchanged. Brian Sutton (W4KZO),
@@ -242,6 +245,8 @@ signals:
     void foldRowClicked(QString roomId);
     /// The user dragged it somewhere else, or put it back under the strip.
     void moved();
+    /// It is being dragged and stands somewhere else now; moved() ends it.
+    void dragMoved();
     /// The grip zoomed it: its width changed, so where it lines up may too.
     void resized();
     /// On a canvas only: its pan, or a widget between the pan and the canvas,

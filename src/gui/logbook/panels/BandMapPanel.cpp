@@ -52,10 +52,12 @@ public:
         RankedSpot spot;
         double y{0}, line{0}; // Where the station is, and where its name is.
     };
-    void put(const QVector<RankedSpot>& spots, qint64 hz, int span)
+    void put(const QVector<RankedSpot>& spots, const RadioNow& radio, int span)
     {
         m_all = spots;
-        m_hz = hz;
+        m_hz = radio.known ? radio.hz : 0;
+        m_lowHz = radio.lowHz;
+        m_highHz = radio.highHz;
         m_span = span;
         place();
     }
@@ -88,24 +90,40 @@ protected:
             step = each;
             if (height() * each / (2.0 * m_span) >= 20) { break; }
         }
+        const double here = yOf(static_cast<double>(m_hz));
+        // The line of the tuned frequency goes on between the words, through none.
+        QRegion clear(rect());
+        const auto keepOff = [&clear, here](double left, double y, double wide) {
+            if (std::abs(y - here) < kLine / 2.0 + 2) {
+                clear -= QRectF(left - 4, y - kLine / 2.0, wide + 8, kLine).toAlignedRect();
+            }
+        };
         for (double at = std::ceil((kHz - m_span) / step) * step; at < kHz + m_span; at += step) {
             const double y = yOf(at * 1e3);
             p.fillRect(QRectF(0, y, 10, 1), colour(Style::kBorder, "border"));
             p.setPen(quiet);
-            p.drawText(QRectF(14, y - 8, 54, 16), Qt::AlignLeft | Qt::AlignVCenter, QString::number(at / 1e3, 'f', 3));
+            const QString mhz = QString::number(at / 1e3, 'f', 3);
+            p.drawText(QRectF(14, y - 8, 54, 16), Qt::AlignLeft | Qt::AlignVCenter, mhz);
+            keepOff(14, y, p.fontMetrics().horizontalAdvance(mhz));
         }
-        const double here = yOf(static_cast<double>(m_hz));
+        for (const Row& row : std::as_const(m_rows)) {
+            const RowWords words = wordsOf(row);
+            keepOff(kNames, row.line, (words.rest.isEmpty() ? QFontMetrics(nameFont()).horizontalAdvance(words.name)
+                                                            : kDetails - kNames + QFontMetrics(detailFont()).horizontalAdvance(words.rest)));
+        }
+        p.setClipRegion(clear);
         QColor band = QColor::fromString(QLatin1String(kCallColour));
         p.fillRect(QRectF(0, here - 0.5, width(), 1), band);
         band.setAlpha(45);
-        p.fillRect(QRectF(0, here, width(), std::max(3.0, height() * 2.9 / (2 * m_span))), band);
+        if (m_highHz > m_lowHz) {
+            // The slice's filter, and never too thin to see.
+            const double middle = yOf((m_lowHz + m_highHz) / 2);
+            const double tall = std::max(3.0, yOf(m_highHz) - yOf(m_lowHz));
+            p.fillRect(QRectF(0, middle - tall / 2, width(), tall), band);
+        }
+        p.setClipping(false);
 
         p.setRenderHint(QPainter::Antialiasing);
-        QFont names = font();
-        names.setPixelSize(13);
-        names.setWeight(QFont::DemiBold);
-        QFont details = font();
-        details.setPixelSize(11);
         for (int i = 0; i < m_rows.size(); ++i) {
             const Row& row = m_rows.at(i);
             if (i == m_over || (hasFocus() && lineOf(row.spot) == m_chosen)) {
@@ -115,20 +133,14 @@ protected:
             }
             p.setPen(QPen(colour(Style::kBorder, "border"), 1));
             p.drawLine(QPointF(70, row.y), QPointF(kNames - 5, row.line));
-            p.setFont(names);
+            const RowWords words = wordsOf(row);
+            const QRectF name(kNames, row.line - kLine / 2.0, width() - kNames, kLine);
+            p.setFont(nameFont());
             p.setPen(needColour(row.spot.need));
-            const bool roomy = width() > kDetails + 30;
-            const int end = roomy ? kDetails - 6 : width() - 4;
-            const QRectF name(kNames, row.line - kLine / 2.0, end - kNames, kLine);
-            p.drawText(name, Qt::AlignLeft | Qt::AlignVCenter,
-                       QFontMetrics(names).elidedText(row.spot.call, Qt::ElideRight, static_cast<int>(name.width())));
-            if (!roomy) { continue; }
-            const QRectF rest(kDetails, name.top(), width() - kDetails - 4, kLine);
-            p.setFont(details);
+            p.drawText(name, Qt::AlignLeft | Qt::AlignVCenter, words.name);
+            p.setFont(detailFont());
             p.setPen(quiet);
-            p.drawText(rest, Qt::AlignLeft | Qt::AlignVCenter,
-                       QFontMetrics(details).elidedText(width() > 250 ? row.spot.mode + QStringLiteral("  ") + row.spot.country : row.spot.mode,
-                                                        Qt::ElideRight, static_cast<int>(rest.width())));
+            p.drawText(name.adjusted(kDetails - kNames, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter, words.rest);
         }
     }
     void mouseMoveEvent(QMouseEvent* event) override
@@ -211,6 +223,33 @@ protected:
 
 private:
     double yOf(double hz) const { return height() / 2.0 * (1 + (hz - static_cast<double>(m_hz)) / (m_span * 1e3)); }
+    QFont nameFont() const
+    {
+        QFont out = font();
+        out.setPixelSize(13);
+        out.setWeight(QFont::DemiBold);
+        return out;
+    }
+    QFont detailFont() const
+    {
+        QFont out = font();
+        out.setPixelSize(11);
+        return out;
+    }
+    // As they fit: the callsign, and the mode and country when there is room.
+    struct RowWords {
+        QString name;
+        QString rest;
+    };
+    RowWords wordsOf(const Row& row) const
+    {
+        const bool roomy = width() > kDetails + 30;
+        const QString rest = !roomy ? QString()
+            : width() > 250         ? row.spot.mode + QStringLiteral("  ") + row.spot.country
+                                    : row.spot.mode;
+        return {QFontMetrics(nameFont()).elidedText(row.spot.call, Qt::ElideRight, (roomy ? kDetails - 6 : width() - 4) - kNames),
+                QFontMetrics(detailFont()).elidedText(rest, Qt::ElideRight, width() - kDetails - 4)};
+    }
     void place()
     {
         m_rows.clear();
@@ -264,6 +303,7 @@ private:
     QVector<RankedSpot> m_all;
     QVector<Row> m_rows;
     qint64 m_hz{0};
+    double m_lowHz{0}, m_highHz{0}; // The filter's edges.
     int m_span{kUsualSpan};
     int m_leftOut{0};
     int m_over{-1};
@@ -329,8 +369,7 @@ void BandMapPanel::refresh()
 {
     const int span = std::clamp(AppSettings::instance().value(QLatin1String(kSpanKey), kUsualSpan).toInt(),
                                 kSpans[0], kSpans[std::size(kSpans) - 1]);
-    const RadioNow radio = m_contact->radio();
-    m_scale->put(m_spots->spots(), radio.known ? radio.hz : 0, span);
+    m_scale->put(m_spots->spots(), m_contact->radio(), span);
     m_closer->setEnabled(span > kSpans[0]);
     m_wider->setEnabled(span < kSpans[std::size(kSpans) - 1]);
     sayCount();

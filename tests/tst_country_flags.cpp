@@ -151,12 +151,17 @@ private slots:
         cell.fontMetrics = metrics;
         cell.text = "Japan";
         const int margins = 2 * (table.style()->pixelMetric(QStyle::PM_FocusFrameHMargin, &cell, &table) + 1);
-        cell.rect = {0, 0, name + 2 * margins + CountryFlags::kWide - 1, 23};
+        // In the log every row has its flag. A name without room for both is shortened.
+        for (int wide = CountryFlags::kWide + margins; wide <= name + 2 * margins + CountryFlags::kWide + 4; ++wide) {
+            cell.rect = {0, 0, wide, 23};
+            cell.icon = {};
+            CountryFlags::putInCell(&cell);
+            QVERIFY2(!cell.icon.isNull(), qPrintable(QString::number(wide)));
+        }
+        cell.text = "Market Reef";
+        cell.icon = {};
         CountryFlags::putInCell(&cell);
         QVERIFY(cell.icon.isNull());
-        cell.rect.setWidth(cell.rect.width() + 1);
-        CountryFlags::putInCell(&cell);
-        QVERIFY(!cell.icon.isNull());
     }
 
     void aLabelSaysItsNameAlone()

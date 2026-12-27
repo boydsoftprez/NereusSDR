@@ -162,7 +162,7 @@ void putInCell(QStyleOptionViewItem* cell)
     // As the style sets the picture and the words apart from what is around.
     const int margin = style->pixelMetric(QStyle::PM_FocusFrameHMargin, cell, cell->widget) + 1;
     const QPixmap picture = flag(numberOf(cell->text), cell->widget ? cell->widget->devicePixelRatioF() : qApp->devicePixelRatio());
-    if (picture.isNull() || !canGive(cell->fontMetrics.horizontalAdvance(cell->text), cell->rect.width() - 2 * margin, kWide + 2 * margin)) {
+    if (picture.isNull() || cell->rect.width() < kWide + 2 * margin) {
         return;
     }
     QIcon icon(picture);

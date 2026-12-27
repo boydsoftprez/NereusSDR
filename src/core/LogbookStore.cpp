@@ -712,7 +712,11 @@ QString LogbookStore::corePath(const QString& settingsPath)
 
 QString LogbookStore::replicaPath(const QByteArray& identity)
 {
-    const QString root = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
+    // A window with a profile keeps its files in the profile.
+    const QString profile = AppSettings::profileOverride();
+    const QString root = AppSettings::isValidProfileName(profile)
+        ? AppSettings::resolveConfigDir(profile)
+        : QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
     if (identity.size() != 32 || root.isEmpty()) { return {}; }
     return QDir(root).filePath("logbook-replicas/" + QString::fromLatin1(identity.toHex()) + ".sqlite");
 }
@@ -844,6 +848,9 @@ bool LogbookStore::openFile(const QString& path)
     m_groupsAt.clear();
     m_db.setConnectOptions(QStringLiteral("QSQLITE_BUSY_TIMEOUT=%1").arg(LogbookSchema::kBusyWaitMs));
     if (!m_db.open()) { return failDatabase(m_db.lastError(), false); }
+    // On a Mac only this puts a saved contact on the disk itself, and not in the
+    // drive's own memory, which is lost with the power. Elsewhere it does nothing.
+    if (!runs("PRAGMA fullfsync=ON")) { return false; }
     m_schema = LogbookSchema::version(m_db);
     if (m_schema == 0) {
         // Another window may be making the same new log, so look again inside.
@@ -2695,6 +2702,18 @@ bool LogbookStore::changeAgain(Writing& writing, const QSet<QUuid>& uids)
     return true;
 }
 
+// Keeps these contacts for Backups, which offers to add them to the log.
+bool LogbookStore::keepOnlyHere(const QString& which, const QVariantList& values)
+{
+    QSqlQuery query(m_db);
+    return ask(query, "CREATE TABLE IF NOT EXISTS only_here(uid TEXT PRIMARY KEY,callsign TEXT NOT NULL,utc INTEGER NOT NULL,"
+                      "band TEXT,mode TEXT,adif BLOB NOT NULL,left_out INTEGER NOT NULL DEFAULT 0)")
+        && ask(query, "INSERT INTO only_here(uid,callsign,utc,band,mode,adif) "
+                      "SELECT c.uid,c.callsign,c.utc,c.band,c.mode,c.adif FROM contacts c WHERE " + which
+                          + " ON CONFLICT(uid) DO UPDATE SET callsign=excluded.callsign,utc=excluded.utc,band=excluded.band,"
+                            "mode=excluded.mode,adif=excluded.adif,left_out=0", values);
+}
+
 // What the Core said of each change that was sent. `touched` are the contacts
 // that no longer have it waiting.
 bool LogbookStore::settle(Writing& writing, const QJsonArray& results, bool complete, QSet<QUuid>& touched, Received& out)
@@ -2742,6 +2761,12 @@ bool LogbookStore::settle(Writing& writing, const QJsonArray& results, bool comp
         if (import && !isUndone(group, undone)) { return false; }
         if (!undone) {
             out.notices << QStringLiteral("%1: %2").arg(words, reason);
+            // What the Core will not have is only on this computer then.
+            if (!ask(query, "SELECT count(*) FROM outbox_contacts o JOIN outbox_base b ON b.uid=o.uid JOIN contacts c ON c.uid=o.uid "
+                            "WHERE o.outbox_id=? AND b.adif IS NULL AND c.deleted_at IS NULL", {row}) || !query.next()) { return false; }
+            if (query.value(0).toInt() > 0
+                && !keepOnlyHere("c.uid IN (SELECT o.uid FROM outbox_contacts o JOIN outbox_base b ON b.uid=o.uid "
+                                 "WHERE o.outbox_id=? AND b.adif IS NULL) AND c.deleted_at IS NULL", {row})) { return false; }
             continue;
         }
         // Someone undid the import while it was still being sent. None of the
@@ -2983,13 +3008,7 @@ bool LogbookStore::useCopy(QStringList& notices)
         waiting.insert(uid);
         if (query.value(1).toLongLong() > 0) { writing.ids.insert(uid, query.value(1).toLongLong()); }
     }
-    if (!kept.isEmpty()
-        && (!ask(query, "CREATE TABLE IF NOT EXISTS only_here(uid TEXT PRIMARY KEY,callsign TEXT NOT NULL,utc INTEGER NOT NULL,"
-                        "band TEXT,mode TEXT,adif BLOB NOT NULL,left_out INTEGER NOT NULL DEFAULT 0)")
-            || !ask(query, "INSERT INTO only_here(uid,callsign,utc,band,mode,adif) "
-                           "SELECT c.uid,c.callsign,c.utc,c.band,c.mode,c.adif FROM contacts c WHERE " + lost
-                               + " ON CONFLICT(uid) DO UPDATE SET callsign=excluded.callsign,utc=excluded.utc,band=excluded.band,"
-                                 "mode=excluded.mode,adif=excluded.adif,left_out=0"))) { return false; }
+    if (!kept.isEmpty() && !keepOnlyHere(lost, {})) { return false; }
     if (!ask(query, "DELETE FROM contacts WHERE uid NOT IN (SELECT uid FROM fresh.incoming)")
         || !ask(query, "DELETE FROM changes") || !ask(query, "DELETE FROM outbox_base") || !ask(query, "DELETE FROM questions")
         || !ask(query, "SELECT i.n FROM fresh.incoming i LEFT JOIN contacts c ON c.uid=i.uid WHERE c.id IS NULL OR c.rev<>i.rev "

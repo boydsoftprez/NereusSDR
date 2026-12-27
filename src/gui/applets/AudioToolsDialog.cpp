@@ -133,6 +133,7 @@ void inspector(QWidget* parent, RadioModel* model, AudioTools* tools, const Audi
                             || (i == 3 && rx->activeNr() == NrSlot::Off));
                     const double db = data.at(i);
                     rows[i]->setText(off ? Q::tr("Bypassed") : !std::isfinite(db) ? Q::tr("Unavailable") :
+                        db <= kAudioChainNoReadingDb ? QStringLiteral("--") :
                         Q::tr("%1 dBFS%2").arg(db, 0, 'f', 1).arg(db >= kAudioChainOverDb ? Q::tr("  OVER") : QString()));
                 }
             });
