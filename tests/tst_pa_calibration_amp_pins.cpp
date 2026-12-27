@@ -644,17 +644,19 @@ private slots:
     }
 
     // TUNE takes longer to end than the calibration waits before it puts the
-    // radio back: the pins wait for TUNE all the same.
+    // radio back: the pins wait for TUNE all the same. That wait is 100
+    // steps of 20 ms, 2 s on an idle machine and longer on a busy one, so
+    // TUNE takes four times as long here.
     void aRadioSlowToUnkeyKeepsThemOff()
     {
         Rig r(true, true);
-        r.model.setTuneOffSettleMsForTest(2800);
+        r.model.setTuneOffSettleMsForTest(8000);
         QVERIFY(r.start());
         QTRY_COMPARE(r.pins(), kPlain);
         r.forget();
         QVERIFY(r.go());
         r.model.requestPaGainCalibrationStop();
-        QTRY_VERIFY_WITH_TIMEOUT(!r.service()->holdsTuneSettings(), 6000);
+        QTRY_VERIFY_WITH_TIMEOUT(!r.service()->holdsTuneSettings(), 8000);
         QVERIFY(r.model.isTune());
         QVERIFY(r.model.ocMatrix().ampHeldOff());
         while (r.model.isTune()) {
