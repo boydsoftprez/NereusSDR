@@ -43,6 +43,25 @@ final class IPadLogbookUITests: XCTestCase {
         try card(.portrait, name: "card-upright")
     }
 
+    /// Turned with the card open, the transmit meters keep beside it.
+    @MainActor
+    func testTheMetersKeepOffTheCardAsTheIPadIsTurned() throws {
+        let app = try launch(.landscapeLeft, column: false, keyed: true)
+        element(app, "ptt").tap()
+        let gauges = element(app, "keyedGauges"), card = element(app, "logCard")
+        XCTAssertTrue(gauges.waitForExistence(timeout: 10), "PTT did not key")
+        log(app).tap()
+        XCTAssertTrue(card.waitForExistence(timeout: 10), "LOG did not open the card")
+        for (way, name) in [(UIDeviceOrientation.portrait, "upright"), (.landscapeLeft, "sideways")] {
+            XCUIDevice.shared.orientation = way
+            waitUntil("the iPad did not turn") { (app.frame.height > app.frame.width) == (way == .portrait) }
+            Thread.sleep(forTimeInterval: 2)
+            try save("card-keyed-turned-\(name)")
+            XCTAssertTrue(card.exists && gauges.exists, name)
+            XCTAssertFalse(card.frame.intersects(gauges.frame), "\(name): the card \(card.frame) is on the meters \(gauges.frame)")
+        }
+    }
+
     /// With no field in typing the app has no keys of its own, PTT's among them: as it was.
     @MainActor
     func testWithNoFieldInTypingTheKeysDoWhatTheyDidBefore() throws {
@@ -209,12 +228,12 @@ final class IPadLogbookUITests: XCTestCase {
     }
 
     @MainActor
-    private func launch(_ way: UIDeviceOrientation, column: Bool) throws -> XCUIApplication {
+    private func launch(_ way: UIDeviceOrientation, column: Bool, keyed: Bool = false) throws -> XCUIApplication {
         try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .pad, "The Log panel and the card are the iPad's")
         XCUIDevice.shared.orientation = way
         let app = XCUIApplication()
         app.launchArguments = ["-NereusShowBand", "-NereusFlagsOnBand", "-NereusRoundtableFixture", "-NereusLogFixture",
-                               "-NereusCalmDrawing"]
+                               "-NereusCalmDrawing"] + (keyed ? ["-NereusKeyedFixture"] : [])
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent()

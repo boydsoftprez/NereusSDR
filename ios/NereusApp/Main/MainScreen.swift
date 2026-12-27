@@ -153,6 +153,8 @@ struct MainScreen: View {
     @State private var logOpen = false
     /// Where the iPad's entry card is on the band.
     @State private var logCard = CGRect.null
+    /// The card's layer that said so: only that one takes it back.
+    @State private var logCardLayer: UUID?
     /// This phone shows LOG (Logbook settings).
     @State private var logShown: Bool
     /// This iPad shows the Log panel (Logbook settings).
@@ -726,7 +728,13 @@ struct MainScreen: View {
                                  rather: DialLayer.controlFrames(kind: app.phoneSettings.dialKind, waterfall: logWaterfall,
                                                                  sideways: sideways, uprightWidth: uprightBandWidth),
                                  meters: logMeters(boxes, movedPtt: placed != pttHome ? placed : nil, sideways: sideways),
-                                 keyed: keyed, linkUp: pttLinkUp, holdObserver: holdObserver, placed: { logCard = $0 }) {
+                                 keyed: keyed, linkUp: pttLinkUp, holdObserver: holdObserver,
+                                 placed: { layer, frame in
+                                     if !frame.isNull || layer == logCardLayer {
+                                         logCard = frame
+                                         logCardLayer = layer
+                                     }
+                                 }) {
                         logOpen = false
                     }
                 }

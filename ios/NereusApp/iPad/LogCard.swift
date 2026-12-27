@@ -174,8 +174,10 @@ struct LogCardLayer: View {
     let keyed: Bool
     let linkUp: Bool
     var holdObserver: ((PttHold.Action) -> Void)?
-    /// Told where the card is, and null once it is gone: the transmit meters keep beside it.
-    var placed: (CGRect) -> Void = { _ in }
+    /// Told where the card is, and null once it is gone: the transmit meters
+    /// keep beside it. The number is this layer's own: turning the iPad makes
+    /// a new layer, and the old one goes only after the new one has said.
+    var placed: (UUID, CGRect) -> Void = { _, _ in }
     let close: () -> Void
 
     @Environment(\.keyboardTop) private var keyboardTop
@@ -185,6 +187,7 @@ struct LogCardLayer: View {
     @State private var tick = 0
     @State private var held = CGRect.null
     @State private var heldFor: CGSize?
+    @State private var layer = UUID()
 
     var body: some View {
         let _ = tick
@@ -230,8 +233,8 @@ struct LogCardLayer: View {
                     .accessibilityIdentifier("logCard.noRoom")
             }
         }
-        .onChange(of: place, initial: true) { held = place; heldFor = room; placed(place) }
-        .onDisappear { placed(.null) }
+        .onChange(of: place, initial: true) { held = place; heldFor = room; placed(layer, place) }
+        .onDisappear { placed(layer, .null) }
         .onChange(of: room) { heldFor = room }
         .onReceive(changes) { tick &+= 1 }
     }
