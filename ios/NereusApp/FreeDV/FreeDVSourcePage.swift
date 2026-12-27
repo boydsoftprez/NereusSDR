@@ -48,7 +48,7 @@ struct FreeDVSourcePage: View {
                     }
                 }
                 SpotHubPage.Line()
-                SpotHubPage.SettingRow(title: "Distances in miles", detail: "Off: kilometres") {
+                SpotHubPage.SettingRow(title: "Distances in miles", detail: "Off: kilometers") {
                     SpotHubPage.OnOff(isOn: freedv.miles, identifier: "freedv.miles") {
                         freedv.setMiles(!freedv.miles)
                     }

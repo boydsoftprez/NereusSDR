@@ -561,7 +561,7 @@ struct RoundtablePathSettings: View {
                     Task { await roundtable.setDistanceUnits(units) }
                 })) {
                     Text("Miles (mi)").tag("mi")
-                    Text("Kilometres (km)").tag("km")
+                    Text("Kilometers (km)").tag("km")
                 }
                 .accessibilityIdentifier("roundtableDistanceUnits")
                 Toggle("Show true bearing (°T)", isOn: Binding(get: { roundtable.showBearing }, set: { show in
