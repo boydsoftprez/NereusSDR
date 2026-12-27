@@ -20,6 +20,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - A slice that changes band while the receive antenna is kept
+//                 for another device takes the new band's transmit antenna.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-27 - The transmit antenna is always the transmit slice's band's:
 //                 a new slice takes it once it is on its band, a receive
 //                 message carries it, and an Antenna Control edit reaches
@@ -28455,9 +28458,13 @@ void RadioModel::crossBandForSlice(SliceModel* slice, Band newBand)
         const QList<QByteArray> listeners = devicesListeningThroughRelay(slice);
         if (!listeners.isEmpty()) {
             m_keptRxAntennaBand = applied;
-            // The slice's labels are left as they are: they name the antenna
-            // on the relay, and writing them would store the kept antenna
+            // The slice's receive label is left as it is: it names the antenna
+            // on the relay, and writing it would store the kept antenna
             // as the new band's own (rxAntennaChanged -> AlexController).
+            // Only the receive antenna is kept. The transmit label is the new
+            // band's: key-down writes it into that band's row
+            // (applyTxAntennaFromBoundSlice) and transmits on it.
+            slice->setTxAntenna(QStringLiteral("ANT%1").arg(m_alexController.txAnt(newBand)));
             // The receive antenna is as it was; the transmit slice's new band
             // may have another transmit antenna.
             refreshReceiveTxAntenna();

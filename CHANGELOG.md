@@ -259,6 +259,9 @@ the time of writing nobody had tried them on the equipment they are meant for:
   slices on that band, and the others could put the old antenna back. If your
   bands use different transmit antennas, check that table once: a wrong one
   saved by an earlier version is still there.
+- **Fixed:** when the receive antenna stayed as it was because another device
+  was listening on it, a slice changed to another band kept its old band's
+  transmit antenna too, transmitted on it and saved it for the new band.
 
 ### Radio control
 
