@@ -9,8 +9,8 @@
 // fake connection records the wire states it is handed.
 //
 // Modification history (NereusSDR):
-//   2026-12-27: a tune with the keyer on is checked before it is sent and
-//               again after, so evaluations are counted as at least one.
+//   2026-12-27: with the keyer on, a tune or an XIT change is evaluated
+//               twice: before the frequency is sent and again after.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-11-01: CW tester-feedback regression coverage. J.J. Boyd (KG4VCF),
 //               AI-assisted via OpenAI Codex.
@@ -204,12 +204,13 @@ private slots:
         QVERIFY(rig.conn.states.last().enable);
         const int pushes = rig.conn.states.size();
 
-        // In band and still CW: re-evaluated, the same state, nothing sent.
+        // In band and still CW: re-evaluated before the frequency is sent
+        // and again after, the same state, nothing sent.
         const int evaluations = rig.keyer()->evaluationCountForTest();
         QSignalSpy wire(rig.keyer(), &CwKeyerController::wireStateChanged);
         slice->setFrequency(14'060'000.0);
         pump();
-        QVERIFY(rig.keyer()->evaluationCountForTest() >= evaluations + 1);
+        QCOMPARE(rig.keyer()->evaluationCountForTest(), evaluations + 2);
         QCOMPARE(wire.count(), 0);
         QCOMPARE(rig.conn.states.size(), pushes);
 
@@ -219,7 +220,8 @@ private slots:
         QCOMPARE(rig.conn.states.last(), rig.keyer()->wireState());
     }
 
-    // ── R-CW-06: each input re-evaluates and emits only on a change ──
+    // ── R-CW-06: each input re-evaluates once, a transmit frequency with the
+    // keyer on twice (before it is sent and after), and emits only on a change ──
     void eachInputReevaluatesAndEmitsOnlyWhenTheStateChanges()
     {
         Rig rig;
@@ -284,18 +286,19 @@ private slots:
         }
 
         // XIT: the carrier (dial plus XIT) moved past the band edge refuses;
-        // the offset and its switch are each an input.
+        // the offset and its switch are each an input, evaluated before the
+        // frequency is sent and again after.
         s->setFrequency(14'345'000.0);
         pump();
         int before = k->evaluationCountForTest();
         s->setXitHz(9'000);
         pump();
-        QVERIFY(k->evaluationCountForTest() >= before + 1);
+        QCOMPARE(k->evaluationCountForTest(), before + 2);
         QVERIFY(k->keyerAllowed());
         before = k->evaluationCountForTest();
         s->setXitEnabled(true);
         pump();
-        QVERIFY(k->evaluationCountForTest() >= before + 1);
+        QCOMPARE(k->evaluationCountForTest(), before + 2);
         QVERIFY2(!k->keyerAllowed(), qPrintable(QString::number(rig.model.txFrequencyForSlice(s))));
         QCOMPARE(k->refusal().code, QByteArray(TxRefusals::kBandPlan));
         s->setXitEnabled(false);
