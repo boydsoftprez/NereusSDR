@@ -13,6 +13,8 @@
 namespace NereusSDR::LogbookLook {
 
 constexpr auto kCallColour = "#00e5ff"; // As the VFO flag's digits.
+constexpr int kNameStepPx = 1;      // An operator's name over the text by it, and bold.
+constexpr int kStationPhotoPx = 86; // Each side of the photo on the station's card.
 
 inline QColor colour(const char* classic, const char* role)
 {
@@ -48,14 +50,19 @@ inline void setWords(QLabel* label, const QString& words)
     if (label->text() != words) { label->setText(words); }
 }
 
+inline void dressButton(QPushButton* button)
+{
+    button->setStyleSheet(WorkspacePreview::lookQss(QString::fromLatin1(Style::kButtonStyle), button)
+                          + Style::blueCheckedStyle()
+                          + WorkspacePreview::lookQss(Style::darkPageDisabledRules(), button));
+}
+
 // `main` is for the one that does what a panel or window is for.
 inline QPushButton* makeButton(const QString& name, const QString& words, QWidget* parent, bool main = false)
 {
     auto* button = new QPushButton(words, parent);
     button->setObjectName(name);
-    button->setStyleSheet(WorkspacePreview::lookQss(QString::fromLatin1(Style::kButtonStyle), button)
-                          + Style::blueCheckedStyle()
-                          + WorkspacePreview::lookQss(Style::darkPageDisabledRules(), button));
+    dressButton(button);
     if (main) {
         button->setStyleSheet(button->styleSheet() + WorkspacePreview::lookQss(
             QStringLiteral("QPushButton:enabled { background: %1; color: %2; border: 1px solid %3; }")

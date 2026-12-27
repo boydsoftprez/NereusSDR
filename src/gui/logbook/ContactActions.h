@@ -13,6 +13,8 @@
 
 #include <functional>
 
+class QMessageBox;
+
 namespace NereusSDR {
 
 class ContactEditor;
@@ -24,12 +26,13 @@ class LogChanger;
 class NEREUS_GUI_EXPORT ContactActions final : public QObject {
     Q_OBJECT
 public:
-    // For `panel`, which owns the editor's window.
-    ContactActions(LogbookAccess* logbook, QWidget* panel, std::function<QDateTime()> now);
+    // For `panel`, which owns the editor's window. Without a `now` the editor
+    // goes by this computer's clock.
+    ContactActions(LogbookAccess* logbook, QWidget* panel, std::function<QDateTime()> now = {});
 
     ContactEditor* editor(); // Made when it is first asked for.
     void edit(const QVector<QUuid>& contacts);
-    void remove(const QVector<QUuid>& contacts); // To Deleted.
+    void remove(const QVector<QUuid>& contacts); // To Deleted. Many only after a question.
     void restore(const QVector<QUuid>& contacts);
     void undo(const QUuid& group);
 
@@ -38,6 +41,7 @@ signals:
     void said(const QString& words, const QUuid& undoGroup);
 
 private:
+    void askToRemove(const QVector<QUuid>& contacts);
     void change(const QVector<QUuid>& contacts, LogAction action, const QString& title, const QString& did);
 
     const QPointer<LogbookAccess> m_logbook;
@@ -45,6 +49,7 @@ private:
     const std::function<QDateTime()> m_now;
     LogChanger* m_changer;
     QPointer<ContactEditor> m_editor;
+    QPointer<QMessageBox> m_question;
 };
 
 } // namespace NereusSDR

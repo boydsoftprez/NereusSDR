@@ -1004,6 +1004,69 @@ private slots:
         h.client.disconnectFromStation(QStringLiteral("test complete"));
     }
 
+    // The window tunes its own keyed slice past the band edge: the Core ends
+    // the key, the button goes dark, and the window shows the words a window
+    // at the radio shows.
+    void aBandEdgeDropDarkensTheButtonAndSaysWhy_data()
+    {
+        QTest::addColumn<bool>("tune");
+        QTest::newRow("TUNE") << true;
+        QTest::newRow("MOX") << false;
+    }
+    void aBandEdgeDropDarkensTheButtonAndSaysWhy()
+    {
+        QFETCH(bool, tune);
+        Test::RemoteAudioSessionHarness h;
+        h.pairWindow = true;
+        h.makeTransmitReady();
+        h.openFakeMicrophoneLine();
+        h.connectSession();
+        QTRY_VERIFY(h.client.capabilities().txPermitted);
+        WindowControls window(h);
+        window.follow(h.client);
+        h.station.installBandPlanMoxCheckForTest();
+        SliceModel* const core = h.station.sliceById(h.sliceA);
+        core->setDspMode(DSPMode::USB);
+        core->setFrequency(14340000.0);
+        SliceModel* const slice = h.remote.sliceById(h.sliceA);
+        QVERIFY(slice);
+        QTRY_COMPARE(slice->frequency(), 14340000.0);
+        QTRY_COMPARE(slice->dspMode(), DSPMode::USB);
+        QSignalSpy local(h.station.moxController(), &MoxController::moxRejected);
+        QSignalSpy shown(&h.remote, &RadioModel::remoteTransmitRefused);
+        QPushButton* const button = tune ? window.tune : window.mox;
+
+        for (int i = 1; i <= 2; ++i) {
+            button->click();
+            QTRY_VERIFY(h.station.moxController()->isMox());
+            QTRY_VERIFY(h.remote.isTransmitting());
+            QTRY_VERIFY(button->isChecked());
+            slice->setFrequency(14351000.0);
+            QTRY_VERIFY(!h.station.moxController()->isMox());
+            QTRY_VERIFY(!button->isChecked());
+            QVERIFY(!h.remote.transmitModel().isTune());
+            QCOMPARE(window.tune->text(), QStringLiteral("TUNE"));
+            QCOMPARE(local.count(), i);
+            QTRY_COMPARE(shown.count(), i);
+            QCOMPARE(shown.last().first().toString(), local.last().first().toString());
+            slice->setFrequency(14340000.0);
+            QTRY_COMPARE(core->frequency(), 14340000.0);
+            QTRY_COMPARE(h.station.moxController()->state(), MoxState::Rx);
+            QTRY_VERIFY(!h.remote.isTransmitting());
+        }
+
+        // The window's own release, and a stop from an earlier session,
+        // say nothing.
+        button->click();
+        QTRY_VERIFY(button->isChecked());
+        button->click();
+        QTRY_VERIFY(!h.station.moxController()->isMox());
+        QTRY_VERIFY(!button->isChecked());
+        QCOMPARE(shown.count(), 2);
+        h.client.disconnectFromStation(QStringLiteral("test complete"));
+        QCOMPARE(shown.count(), 2);
+    }
+
     // A key the Core refuses shows the Core's reason where a local refusal
     // shows, and the button follows the Core. Another device holding
     // transmit (here the radio's own position): the Core's sentence and fix.

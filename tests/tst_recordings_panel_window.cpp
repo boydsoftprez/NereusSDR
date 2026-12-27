@@ -32,6 +32,7 @@
 #include <QTableWidget>
 #include <QTest>
 #include <QTimeZone>
+#include <QToolButton>
 
 #include <memory>
 
@@ -352,6 +353,20 @@ private slots:
     {
         Fixture f;
         RecordingsWindow window(&f.access);
+        // A screen reader is told what each row's button does.
+        const auto names = [&window] {
+            QHash<QString, QString> out;
+            for (QToolButton* b : window.findChildren<QToolButton*>(QStringLiteral("RecordingsRowPlay"))) {
+                out.insert(b->property("recordingId").toString(), b->accessibleName());
+            }
+            return out;
+        };
+        QCOMPARE(names().value(QStringLiteral("c1")), QStringLiteral("Play"));
+        QCOMPARE(names().value(QStringLiteral("w1")), QStringLiteral("Open on the pan"));
+        f.access.setPlayback(PlaybackState{QStringLiteral("local"), QStringLiteral("c1"), 1000, 312000, true, false});
+        QCOMPARE(names().value(QStringLiteral("c1")), QStringLiteral("Stop"));
+        f.access.setPlayback(std::nullopt);
+        QCOMPARE(names().value(QStringLiteral("c1")), QStringLiteral("Play"));
         QCOMPARE(window.windowTitle(), QStringLiteral("Recordings"));
         QCOMPARE(window.entries().size(), 9);
         QCOMPARE(window.visibleIds().first(), QStringLiteral("c1"));

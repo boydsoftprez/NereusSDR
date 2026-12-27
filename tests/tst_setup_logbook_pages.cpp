@@ -388,6 +388,35 @@ private slots:
         QVERIFY(writes().isEmpty());
     }
 
+    // Matching two large logs takes the Core longer than this waits.
+    void aMatchThatIsStillGoingOnIsNotCalledFailed()
+    {
+        const QString late = "The Core has not answered so far. It may still be working on it.";
+        FakeLogbookAccess log;
+        QJsonObject state{{"ok", true}, {"state", "ok"}, {"problem", ""}, {"waiting", 0}, {"enabled", true}, {"signedIn", true}, {"canSignIn", true},
+                          {"address", "log.example"}, {"station", 3}, {"check", QJsonObject{{"compared", false}}}};
+        log.answers = [&](const QJsonObject& asked) {
+            const QString what = asked.value("do").toString();
+            if (what == "state") { return state; }
+            if (what == "firstLook") { return QJsonObject{{"ok", true}, {"here", 2}, {"wavelog", 2}, {"same", 1}, {"onlyHere", 1}, {"onlyWavelog", 1}}; }
+            if (what == "match") { return QJsonObject{{"ok", false}, {"unanswered", true}, {"reason", late}}; }
+            return QJsonObject{{"ok", true}};
+        };
+        RadioModel radio(RadioModel::Role::Remote);
+        radio.setLogbook(&log);
+        WavelogLogPage page(&radio, nullptr);
+        show(page);
+        QTRY_VERIFY(button(page, "wavelogLook")->isEnabled());
+        button(page, "wavelogLook")->click();
+        QTRY_VERIFY(button(page, "wavelogMatch")->isEnabled());
+        log.asked.clear();
+        button(page, "wavelogMatch")->click();
+        QTRY_COMPARE(words(page, "wavelogLookSaid"), late);
+        // It asks how things are, and the counts from before are not to be matched again.
+        QVERIFY(std::any_of(log.asked.cbegin(), log.asked.cend(), [](const QJsonObject& one) { return one.value("do") == "state"; }));
+        QVERIFY(!button(page, "wavelogMatch")->isEnabled());
+    }
+
     // The older kind of key keeps to the table, so the table is there with it.
     void theOlderKindOfKeyHasTheTableOfLocations()
     {
@@ -559,11 +588,23 @@ private slots:
         QTRY_VERIFY(readable(eqsl).contains("This service is not ready in this version."));
         QVERIFY(!button(eqsl, "eqslTest")->isEnabled());
         log.answer = {{"ok", true}, {"state", "off"}, {"problem", ""}, {"waiting", 0}, {"signedIn", false}, {"canSignIn", false}};
-        EqslPage noStore(&radio);
-        show(noStore);
-        QTRY_VERIFY(readable(noStore).contains("no safe place to keep a sign-in"));
-        QVERIFY(!readable(noStore).contains("This service is not ready"));
-        QVERIFY(!button(noStore, "eqslTest")->isEnabled());
+        const auto noStore = pages();
+        for (qsizetype i = 0; i < tests.size(); ++i) {
+            QWidget& page = *noStore.at(i);
+            show(page);
+            QTRY_VERIFY2(readable(page).contains("no safe place to keep a sign-in"), qPrintable(tests.at(i)));
+            QVERIFY2(!readable(page).contains("This service is not ready"), qPrintable(tests.at(i)));
+            QVERIFY2(!button(page, tests.at(i))->isEnabled(), qPrintable(tests.at(i)));
+        }
+        QVERIFY(!button(*noStore.at(1), "qrzLogbookTest")->isEnabled());
+        // Nothing to compare before there is a key.
+        QPushButton* const compare = button(*noStore.at(1), "qrzPanel");
+        QVERIFY(!compare->isEnabled());
+        QCOMPARE(compare->toolTip(), "Enter the logbook key first.");
+        log.answer.insert("signedIn", true);
+        QrzPage withKey(&radio);
+        show(withKey);
+        QTRY_VERIFY(button(withKey, "qrzPanel")->isEnabled());
     }
 
     void setsUpWsjtx()

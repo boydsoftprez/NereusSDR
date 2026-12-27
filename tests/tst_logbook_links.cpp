@@ -9,6 +9,7 @@
 #include "gui/logbook/LogbookLinks.h"
 #include "gui/logbook/LogbookWindow.h"
 #include "gui/logbook/PanelArea.h"
+#include "gui/logbook/panels/ContactEditor.h"
 #include "gui/logbook/panels/LogTablePanel.h"
 #include "gui/logbook/panels/MapPanel.h"
 #include "gui/logbook/panels/NewContactPanel.h"
@@ -16,6 +17,7 @@
 #include "models/logbook/ContactInProgress.h"
 
 #include <QLabel>
+#include <QLineEdit>
 #include <QPushButton>
 #include <QTableView>
 #include <QTemporaryDir>
@@ -230,6 +232,29 @@ private slots:
         QTRY_COMPARE(desk.map()->canvas()->dots(), 2);
         QTRY_COMPARE(said->text(), "Undone.");
         QVERIFY(!undo->isVisible());
+    }
+
+    void aContactIsEditedFromTheStationPanel()
+    {
+        Desk desk;
+        QTRY_VERIFY(desk.table()->model()->contactAt(1));
+        desk.rows()->selectRow(1);
+        auto* const station = desk.panel<StationPanel>("station");
+        QTRY_VERIFY(station->isShowingChosen());
+        auto* const edit = station->findChild<QPushButton*>("chosenEdit");
+        QTRY_VERIFY(edit->isEnabled());
+        edit->click();
+        auto* const editor = station->findChild<ContactEditor*>();
+        QVERIFY(editor);
+        QTRY_VERIFY(!editor->isLoading());
+        auto* const grid = qobject_cast<QLineEdit*>(editor->field("GRIDSQUARE"));
+        QVERIFY(grid);
+        grid->clear();
+        QTest::keyClicks(grid, "JN59");
+        editor->save();
+        QTRY_VERIFY(!editor->isVisible());
+        QTRY_COMPARE(desk.marked(), QStringList{"DL9QXC"});
+        QTRY_VERIFY(desk.table()->model()->contactAt(1) && desk.table()->model()->contactAt(1)->adif.contains("JN59"));
     }
 
     void showOnMapOpensTheMap()

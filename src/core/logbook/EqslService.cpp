@@ -11,10 +11,10 @@
 //             inbox asked with a form post.
 //   CQRLOG    fImportProgress.pas: the refused password of the inbox.
 #include "EqslService.h"
+#include "AnswerFile.h"
 #include "Confirmations.h"
 #include "LogbookService.h"
 #include "LogbookWorker.h"
-#include "core/AdifLog.h"
 #include "core/LogbookStore.h"
 
 #include <QJsonArray>
@@ -34,6 +34,8 @@ constexpr int kBetweenMs = 500;               // From one request to the next.
 constexpr int kLogRetryMs = 30 * 1000;        // When the log could not be used.
 constexpr int kMostSleepMs = 10 * 60 * 1000;  // The clock may be set meanwhile.
 constexpr int kReadRetrySec = 15 * 60;        // When confirmations could not be saved.
+constexpr int kTooLargeSec = 24 * 60 * 60;    // It will be as large in an hour.
+constexpr qsizetype kLongestPage = 1024 * 1024; // A page is read here, and none is as long.
 constexpr int kLongestReason = 200;
 constexpr int kLongestSignIn = 200;
 constexpr int kLongestNickname = 100;
@@ -57,13 +59,15 @@ ServiceProblem problemWith(const ServiceReply& reply)
 {
     if (reply.failure == ServiceReply::Failure::NoAnswer || reply.status == 408 || reply.status == 429
         || reply.status >= 500) { return ServiceProblem::NoAnswer; }
-    return reply.status == 200 ? ServiceProblem::None : ServiceProblem::BadAnswer;
+    if (reply.failure == ServiceReply::Failure::TooLarge) { return ServiceProblem::AnswerTooLarge; }
+    if (reply.failure == ServiceReply::Failure::NoRoom) { return ServiceProblem::StorageFull; }
+    return reply.status == 200 && reply.body.size() <= kLongestPage ? ServiceProblem::None : ServiceProblem::BadAnswer;
 }
 
-bool isWhole(const QByteArray& file)
+bool isWhole(const ServiceReply& file)
 {
-    const QByteArray text = file.trimmed().toUpper();
-    return text.contains("<EOH>") && (text.endsWith("<EOH>") || text.endsWith("<EOR>"));
+    const QByteArray end = file.tail.trimmed().toUpper();
+    return file.head.toUpper().contains("<EOH>") && (end.endsWith("<EOH>") || end.endsWith("<EOR>"));
 }
 
 QString countOf(int count)
@@ -580,36 +584,34 @@ void EqslService::checkInbox(const QString& nickname, const QString& since)
             inboxFailed(nickname, ServiceProblem::BadAnswer);
             return;
         }
-        m_http.send(requestFor(file), "GET", {}, this, [this, nickname, began](const ServiceReply& reply) {
+        if (!m_logbook) { return; }
+        m_http.fetch(requestFor(file), "GET", {}, m_logbook->places().stateFolder, this, [this, nickname, began](const ServiceReply& reply) {
             const ServiceProblem problem = problemWith(reply);
-            if (problem != ServiceProblem::None || !isWhole(reply.body)) {
-                inboxFailed(nickname, problem == ServiceProblem::None ? ServiceProblem::BadAnswer : problem, reply.retryAfterSec);
+            if (problem != ServiceProblem::None || !isWhole(reply)) {
+                inboxFailed(nickname, problem == ServiceProblem::None ? ServiceProblem::BadAnswer : problem,
+                            problem == ServiceProblem::AnswerTooLarge ? kTooLargeSec : reply.retryAfterSec);
                 return;
             }
-            readFile(nickname, began, reply.body);
+            readFile(nickname, began, reply);
         });
     });
 }
 
-void EqslService::readFile(const QString& nickname, const QDateTime& began, const QByteArray& file)
+void EqslService::readFile(const QString& nickname, const QDateTime& began, const ServiceReply& file)
 {
     if (!m_logbook) { return; }
-    // Not on this thread: the first file can hold years of them.
-    m_logbook->worker()->ask<QVector<LogEntry>>(this, [file](LogbookStore&) { return AdifLog::parse(file); },
-                                                [this, nickname, began, turn = m_turn](const QVector<LogEntry>& records) {
+    // On the log's thread and in parts: the first file can hold years of them.
+    applyConfirmations(m_logbook, LogSource::Eqsl, recordsIn(AnswerFile(file.file)), this,
+                       [this, nickname, began, turn = m_turn](const ConfirmationReport& report) {
         if (turn != m_turn) { return; }
-        applyConfirmations(m_logbook, LogSource::Eqsl, records, this,
-                           [this, nickname, began, turn](const ConfirmationReport& report) {
-            if (turn != m_turn) { return; }
-            if (report.problem.isEmpty()) {
-                inboxDone(nickname, began, report);
-                return;
-            }
-            // The same file is asked for again, and what is marked stays so.
-            m_notRead = tr("The confirmations from eQSL could not be saved. They are asked for again later. %1").arg(report.problem);
-            m_readAfter = m_now().addSecs(kReadRetrySec);
-            note([nickname, since = m_since](LogbookStore& store) { return EqslLog(store).setSince(nickname, since); });
-        });
+        if (report.problem.isEmpty()) {
+            inboxDone(nickname, began, report);
+            return;
+        }
+        // The same file is asked for again, and what is marked stays so.
+        m_notRead = tr("The confirmations from eQSL could not be saved. They are asked for again later. %1").arg(report.problem);
+        m_readAfter = m_now().addSecs(kReadRetrySec);
+        note([nickname, since = m_since](LogbookStore& store) { return EqslLog(store).setSince(nickname, since); });
     });
 }
 
@@ -627,7 +629,7 @@ void EqslService::inboxDone(const QString& nickname, const QDateTime& began, con
     m_notRead.clear();
     m_readAfter = {};
     m_confirmed = report.confirmed;
-    m_notInLog = int(report.noMatch.size() + report.twoMatches.size());
+    m_notInLog = report.unmatched;
     const QString since = began.toUTC().addSecs(-kOverlapSec).toString(QStringLiteral("yyyyMMddHHmm"));
     note([nickname, since, key = key(), now = m_now()](LogbookStore& store) {
         return EqslLog(store).setSince(nickname, since)

@@ -120,7 +120,7 @@ private slots:
 
         // Backups asks what is to be done with them.
         log.setDocument({{"onlyHere", 3}});
-        QCOMPARE(words(*strip), "3 contacts are only on this computer. The Core has another log now.");
+        QCOMPARE(words(*strip), "3 contacts are only on this computer. The log on the Core does not have them.");
         press(*strip, "logbookFix");
         QCOMPARE(fix.last().first().toString(), "backup");
         log.setDocument({});

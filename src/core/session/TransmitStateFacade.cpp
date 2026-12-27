@@ -71,6 +71,9 @@
 //   2026-10-26: Remote transmit hold then cut: setRfHold and the four hold
 //               properties, in a window's copy too. J.J. Boyd (KG4VCF),
 //               AI-assisted via Anthropic Claude Code.
+//   2026-12-27: A key a transmit check ended is a station stop with that
+//               check's reason. J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
 // =================================================================
 
 #include "core/session/TransmitStateFacade.h"
@@ -208,6 +211,13 @@ void TransmitState::bind(RadioModel* model)
                 const QByteArray which = m_model->lastTransmitStopReason().which;
                 recordStop(code, timeOutText(which, limitSeconds, m_lastKeyedByKind));
             });
+    // A key ended by the band edge or another transmit check: a station
+    // stop, in the words the window at the radio shows.
+    if (MoxController* mox = model->moxController()) {
+        connect(mox, &MoxController::keyDropped, this, [this](const QString& reason) {
+            recordStop(kStopStation, reason);
+        });
+    }
     // Task 33: StopAllTx stopped a transmission. A stop with a reason of its
     // own records that reason first (recorded before the stop, or raised
     // right after it, as the time-out's is); this one is decided once those

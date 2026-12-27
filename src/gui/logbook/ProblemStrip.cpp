@@ -86,8 +86,8 @@ QVector<LogbookProblem> logbookProblems(const LogbookAccess* logbook, const Serv
     }
     // Backups asks whether to add them.
     if (const int only = document.value("onlyHere").toInt(); log && only > 0) {
-        other.append({QStringLiteral("backup"), ProblemStrip::tr("%1 only on this computer. The Core has another log now.")
-                                                    .arg(contactsAreInWords(only)), false});
+        other.append({QStringLiteral("backup"), ProblemStrip::tr("%1 only on this computer. The log on the Core does not have %2.")
+                                                    .arg(contactsAreInWords(only), only == 1 ? ProblemStrip::tr("it") : ProblemStrip::tr("them")), false});
     }
     const QString backup = document.value("backup").toObject().value("problem").toString();
     if (!backup.isEmpty()) { other.append({QStringLiteral("backup"), backup, false}); }

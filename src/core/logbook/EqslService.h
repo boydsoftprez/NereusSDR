@@ -87,7 +87,7 @@ private:
 
     void send(const EqslLog::Batch& batch);
     void checkInbox(const QString& nickname, const QString& since);
-    void readFile(const QString& nickname, const QDateTime& began, const QByteArray& file);
+    void readFile(const QString& nickname, const QDateTime& began, const ServiceReply& file);
     void inboxFailed(const QString& nickname, ServiceProblem problem, int retryAfterSec = 0);
     void inboxDone(const QString& nickname, const QDateTime& began, const ConfirmationReport& report);
     QNetworkRequest requestFor(const QUrl& url) const;

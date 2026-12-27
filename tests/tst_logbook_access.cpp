@@ -11,6 +11,8 @@
 #include "models/logbook/LocalLogbookAccess.h"
 
 #include <QJsonArray>
+#include <QScopeGuard>
+#include <QSemaphore>
 
 using namespace NereusSDR;
 using namespace NereusSDR::Test;
@@ -402,6 +404,76 @@ private slots:
         QVERIFY(copied(device, core));
         QCOMPARE(contactsIn(dir.filePath("logbook-replicas/copy.sqlite")), contactsIn(dir.filePath("station-logbook.sqlite")));
         QCOMPARE(device.contact(y)->id, row);
+    }
+
+    // The Core will not have it, so this computer is the only place left.
+    void aContactThatTheCoreRefusesIsKept()
+    {
+        QTemporaryDir dir;
+        LogbookStore core, device;
+        QVERIFY(core.open(dir.filePath("station-logbook.sqlite")));
+        QVERIFY(device.open(dir.filePath("logbook-replicas/copy.sqlite")));
+        QVERIFY(copied(device, core));
+        const QUuid uid = QUuid::createUuid();
+        ContactChange lost = added("W1LOST", 0, uid);
+        lost.fields.insert("COMMENT", "A long one");
+        const ChangeSet set = logbookSet({lost, added("W2LOST", 3600)});
+        QCOMPARE(device.apply(set).status, Status::Applied);
+        const LogbookStore::Received got = device.refuse(set.opId.toString(QUuid::WithoutBraces), "It is too large.");
+        QVERIFY(got.ok);
+        QCOMPARE(device.waitingForCore(), 0);
+        QVERIFY(!device.contact(uid));
+        const QVector<ContactChange> kept = device.onlyHere();
+        QCOMPARE(kept.size(), 2);
+        QCOMPARE(device.onlyHereCount(), 2);
+        QCOMPARE(kept.first().uid, uid);
+        QCOMPARE(kept.first().fields.value("COMMENT"), "A long one");
+        // Added again it goes to the Core as any other, and is there once.
+        QCOMPARE(device.apply(logbookSet(kept)).status, Status::Applied);
+        QCOMPARE(device.onlyHereCount(), 0);
+        QVERIFY(exchanged(device, core).ok && exchanged(device, core).ok);
+        QVERIFY(core.contact(uid).has_value());
+        QCOMPARE(core.counts({}).contacts, 2);
+        QCOMPARE(device.onlyHereCount(), 0);
+        // An edit that is refused leaves the contact that the Core has.
+        const ChangeSet edit = logbookSet({{uid, LogAction::Edit, 1, {{"NAME", "Alma"}}}});
+        QCOMPARE(device.apply(edit).status, Status::Applied);
+        QVERIFY(device.refuse(edit.opId.toString(QUuid::WithoutBraces), "It is too large.").ok);
+        QVERIFY(device.contact(uid) && device.contact(uid)->entry.name.isEmpty());
+        QCOMPARE(device.onlyHereCount(), 0);
+    }
+
+    // Comparing two large logs takes the Core longer than a minute.
+    void aLongAnswerIsWaitedFor()
+    {
+        LogbookCore core;
+        qint64 clock = 1000;
+        LogbookDevice device(core, "Laptop", &clock);
+        device.open();
+        QVERIFY(device.connect());
+        QVERIFY(device.inStep());
+        QSemaphore started, go;
+        core.logbook.worker()->ask<int>(&core.logbook, [&](LogbookStore&) {
+            started.release();
+            return go.tryAcquire(1, kLogbookWaitMs) ? 1 : 0;
+        }, {});
+        const auto free = qScopeGuard([&go] { go.release(); });
+        started.acquire();
+        QList<QJsonObject> looked, listed;
+        device.log->ask({{"type", "service"}, {"service", "wavelog"}, {"do", "firstLook"}},
+                        [&looked](const QJsonObject& answer) { looked << answer; });
+        device.log->ask({{"type", "backup"}, {"action", "list"}}, [&listed](const QJsonObject& answer) { listed << answer; });
+        clock += 59 * 1000;
+        device.log->checkTime();
+        QCOMPARE(listed.size(), 0);
+        clock += 35 * 1000;
+        device.log->checkTime();
+        QCOMPARE(listed.size(), 1); // Any other is given up after a minute, as before.
+        QVERIFY(listed.first().value("unanswered").toBool());
+        QCOMPARE(looked.size(), 0);
+        go.release();
+        QTRY_COMPARE_WITH_TIMEOUT(looked.size(), 1, kLogbookWaitMs);
+        QVERIFY2(!looked.first().contains("unanswered"), qPrintable(looked.first().value("reason").toString()));
     }
 
     void anImportThatIsUndoneOnTheWayStops()

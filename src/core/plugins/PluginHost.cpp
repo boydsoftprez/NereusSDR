@@ -4,6 +4,9 @@
 // no-port-check: NereusSDR-original. See PluginHost.h.
 //
 // Modification history (NereusSDR):
+//   2026-12-27 - missingFolder.
+//                 J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-27 - The folder search has a time limit too. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
 //   2026-12-23 - See PluginHost.h. J.J. Boyd (KG4VCF),
@@ -90,6 +93,12 @@ PluginCatalog& PluginCatalog::instance()
 QString PluginCatalog::extraFolder() const
 {
     return AppSettings::instance().value(QString::fromLatin1(kExtraFolderKey)).toString();
+}
+
+QString PluginCatalog::missingFolder() const
+{
+    const QString folder = extraFolder();
+    return folder.isEmpty() || QFileInfo(folder).isDir() ? QString() : folder;
 }
 
 void PluginCatalog::setExtraFolder(const QString& folder)

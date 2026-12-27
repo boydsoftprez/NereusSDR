@@ -11,6 +11,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - The QRZ panel is told whether the QSO Log is showing. J.J.
+//                Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-27 - The pan's badges keep off Roundtable's details while they are
 //                 dragged.
 //                 J.J. Boyd (KG4VCF),
@@ -15560,6 +15562,7 @@ void MainWindow::populateDefaultMeter()
     m_radioModel->contactInProgress()->setRadioReader([this] { return RadioNow::from(logbookRadio()); });
     m_qsoLog = new QsoLogApplet(m_radioModel, m_radioModel->contactInProgress());
     panel->addApplet(m_qsoLog);
+    m_qsoLog->installEventFilter(this); // Showing or not, the QRZ panel follows.
     m_qsoLog->startHistory(m_radioModel->dxccColorProvider());
     // Nothing is asked for what nobody sees.
     m_radioModel->contactInProgress()->setLookupShown([self = QPointer<MainWindow>(this)] {
@@ -21933,6 +21936,13 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event)
         && (event->type() == QEvent::Show || event->type() == QEvent::Hide
             || event->type() == QEvent::ParentChange)) {
         QTimer::singleShot(0, this, &MainWindow::reconcileMiniDisplays);
+    }
+    // The callsign is typed in the QSO Log while that shows. Once the change is
+    // done: a panel that is moved is hidden and shown on the way.
+    if (watched == m_qsoLog && !m_shuttingDown && (event->type() == QEvent::Show || event->type() == QEvent::Hide)) {
+        QTimer::singleShot(0, this, [this] {
+            if (!m_shuttingDown) { m_qrzApplet->setCardOnly(m_qsoLog->isVisible()); }
+        });
     }
     // R-R3-38: the stop message sits over the content area, which moves
     // and resizes on its own when a dock opens or closes; follow it so the

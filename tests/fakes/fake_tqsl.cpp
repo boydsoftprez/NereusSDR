@@ -22,8 +22,8 @@
 #include <cstdio>
 #include <string>
 
-// Who else than this user may do anything with the file, or why that is not
-// known. Empty when nobody may.
+// Who else than this user may read, change or take over the file, or why that
+// is not known. Empty when nobody may.
 static QString othersWithAccess(const QString& path)
 {
 #ifdef Q_OS_WIN
@@ -47,6 +47,9 @@ static QString othersWithAccess(const QString& path)
     const DWORD error = GetNamedSecurityInfoW(name.data(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, &list,
                                               nullptr, &descriptor);
     if (error != ERROR_SUCCESS) { return QStringLiteral("error %1").arg(error); }
+    // Qt lets others see the date and size of a file that is only for its owner.
+    constexpr DWORD kReach = FILE_READ_DATA | FILE_WRITE_DATA | FILE_APPEND_DATA | DELETE | WRITE_DAC | WRITE_OWNER
+        | GENERIC_READ | GENERIC_WRITE | GENERIC_ALL;
     QStringList out;
     if (!list) { out << QStringLiteral("everybody"); }
     for (DWORD i = 0; list && i < list->AceCount; ++i) {
@@ -56,7 +59,7 @@ static QString othersWithAccess(const QString& path)
             continue;
         }
         auto* const allowed = static_cast<ACCESS_ALLOWED_ACE*>(entry);
-        if (allowed->Header.AceType == ACCESS_DENIED_ACE_TYPE || allowed->Mask == 0 || EqualSid(&allowed->SidStart, user)) { continue; }
+        if (allowed->Header.AceType == ACCESS_DENIED_ACE_TYPE || !(allowed->Mask & kReach) || EqualSid(&allowed->SidStart, user)) { continue; }
         wchar_t who[256] = L"?";
         wchar_t domain[256];
         DWORD whoSize = 256;

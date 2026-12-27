@@ -90,7 +90,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
   change it for that contact. RADE is logged as **Digital voice (FreeDV)**.
 - Correct, delete and undo, with the history of each contact. The Core backs
   the log up every night and before big changes, and **Look** shows what a
-  restore would do first.
+  restore would do first. The desktop asks before it deletes 20 or more
+  contacts at once.
 - Wavelog is kept in step both ways after a first look that only counts. QRZ,
   eQSL and LoTW get new contacts and bring back confirmations. Corrections and
   deletions are not sent to QRZ, eQSL or LoTW.
@@ -126,6 +127,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
 
 ### Recordings and transmit monitor
 
+- **Fixed:** the **Play** buttons in the rows of the Recordings window had no
+  name for a screen reader.
 - Your voice in contact recordings and in MON no longer carries the
   PureSignal correction, which made it sound distorted. In AM and FM you
   now hear and record your audio itself.
@@ -353,9 +356,16 @@ the time of writing nobody had tried them on the equipment they are meant for:
   transmission now ends before the change reaches the radio, with the same
   message as a key pressed there. Extended transmit still passes the edges it
   passed before, and tuning straight into another band keeps you on the air.
+  A remote window also says why, and its **MOX** or **TUNE** button goes dark
+  at once. This needs the Core updated too.
   The second of RADE that is still sent after you let go ends the same way,
   on another band too. With CW sent from the radio's own key, the key goes off
   before the radio moves outside the band.
+- **Fixed:** **Audio Chain** showed -400.0 dBFS for a stage with nothing to
+  read, such as the leveler while a recording is sent without it. It now shows
+  a dash.
+- **Fixed:** the title of the **RX Equalizer** showed the slice's number, not
+  its letter.
 - **Fixed:** closing the transmit slice while transmitting could move the radio
   to the next slice's frequency before the transmitter was off.
 - **Fixed:** a tune that was refused, because no receiver was free for it,

@@ -14,6 +14,8 @@
 //   2026-12-27: Scenes for receive plugins, RADE2, the PA readings and the
 //               longest logbook words. Every callsign in the scenes is made up.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-27: The QRZ panel beside the QSO Log and alone. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-05: The rotor Setup page's scrolled scene (look-dialog-setup-
 //               rotor--scrolled) shows the new "Other programs" group.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -13139,7 +13141,11 @@ void appendLogbookScenes(QVector<Scene>& scenes)
     });
     // The QSO Log and QRZ panels of the main window, with the same station.
     for (const QString& name : {QStringLiteral("look-logbook-main-window"), QStringLiteral("look-logbook-main-window-asks-mode"),
-                                QStringLiteral("look-logbook-main-window-rade")}) {
+                                QStringLiteral("look-logbook-main-window-rade"), QStringLiteral("look-logbook-main-window-no-call"),
+                                QStringLiteral("look-logbook-main-window-signed-out"),
+                                QStringLiteral("look-logbook-main-window-sign-in-form"),
+                                QStringLiteral("look-logbook-main-window-own-sign-in"),
+                                QStringLiteral("look-logbook-main-window-qrz-alone")}) {
     scenes.append({name, QStringLiteral("2v"), false, [name](SceneContext& ctx) {
         QTemporaryDir folder;
         Test::FakeLogbookAccess log;
@@ -13155,11 +13161,27 @@ void appendLogbookScenes(QVector<Scene>& scenes)
         contact->setLogbook(&log);
         auto* const qrz = ctx.window->findChild<QrzApplet*>();
         const auto qrzBack = qScopeGuard([&] { qrz->setLogbook(ctx.model->logbook()); });
-        log.answer.insert(QStringLiteral("signedIn"), true);
+        const bool own = name.endsWith(QStringLiteral("-own-sign-in"));
+        const bool form = name.endsWith(QStringLiteral("-sign-in-form"));
+        const bool signedOut = form || name.endsWith(QStringLiteral("-signed-out"));
+        log.answer.insert(QStringLiteral("signedIn"), !own && !signedOut);
+        log.answer.insert(QStringLiteral("canSignIn"), !own && !form);
+        if (signedOut) {
+            log.answer.insert(QStringLiteral("ok"), false);
+            log.answer.insert(QStringLiteral("reason"), QStringLiteral("QRZ is not set up on this Core."));
+        }
         log.answers = [&log](const QJsonObject& request) {
             return request.value("do").toString() == "places" ? answerInventedPlaces(request) : log.answer;
         };
-        qrz->setLogbook(&log); // Which is signed in to QRZ.
+        qrz->setLogbook(&log); // Which is signed in to QRZ, but for some of them.
+        if (own) {
+            qrz->client()->setTransportForTest([](const QUrl&, const QrzClient::ReplyHandler& deliver) {
+                deliver("<?xml version=\"1.0\"?><QRZDatabase><Session><Key>invented</Key></Session></QRZDatabase>", {});
+            });
+            qrz->findChild<QLineEdit*>(QStringLiteral("qrzUsername"))->setText(QStringLiteral("W1QRA"));
+            qrz->findChild<QLineEdit*>(QStringLiteral("qrzPassword"))->setText(QStringLiteral("invented"));
+            qrz->findChild<QPushButton*>(QStringLiteral("qrzSignIn"))->click();
+        }
         const bool asks = name.endsWith(QStringLiteral("asks-mode"));
         const QString mode = asks ? QStringLiteral("DIGU")
             : name.endsWith(QStringLiteral("-rade")) ? QStringLiteral("RADE2-U") : QStringLiteral("USB");
@@ -13170,8 +13192,16 @@ void appendLogbookScenes(QVector<Scene>& scenes)
         auto* const visibility = ctx.window->findChild<AppletVisibilityController*>();
         runWindowScene(ctx, twoBandPoses(), 0, [&](SceneContext&) {
             for (const QString& id : visibility->registeredIds()) { visibility->setVisible(id, false); }
-            visibility->setVisible(QStringLiteral("QsoLog"), true);
+            visibility->setVisible(QStringLiteral("QsoLog"), !name.endsWith(QStringLiteral("-qrz-alone")));
             visibility->setVisible(QStringLiteral("Qrz"), true);
+            if (name.endsWith(QStringLiteral("-no-call"))) { return; }
+            if (signedOut) {
+                contact->setCall(QStringLiteral("ZL2QRI"));
+                contact->lookUpNow();
+                pump(kDialogSettleMs);
+                if (form) { qrz->findChild<QPushButton*>(QStringLiteral("qrzSetUp"))->click(); }
+                return;
+            }
             enterInventedContact(*contact);
             contact->setSpotted("NZ-9001,NZ-9002", {});
             if (asks) { askForInventedMode(*contact); }

@@ -45,6 +45,7 @@ each goes through all 100,000 contacts.
 | Search on the phone | the last letter is typed in the Logbook page's search box, at 150 ms a letter. The page does not wait for more letters | its first rows are laid out |
 | Save | Enter in the form | the contact is in the log and the form is empty |
 | Window open | the window is made, in each layout, with its real panels | the log has answered every panel. For Review, the contacts are in its table |
+| Window open: the longest its thread was held | the same | the longest time that thread did not get back to its other work, such as a radio that a Core in the same program runs |
 | Map, dragged | the pointer moves with the button down, in the Map layout at 1512 x 869 points | the map is drawn again |
 | Map, replayed | "Play my log" goes a step further | the same |
 | Review's check | the same | every contact has been checked, a few at a time behind the window |
@@ -104,6 +105,12 @@ figures are on the slow side. The map was measured at a load of about 10.5.
 | Upgrade of a version 1 log | none | 2.9 s | |
 | Raspberry Pi 5 | | pending Task 37 | pending Task 37 |
 | Oldest iPhone | | pending Task 37 | pending Task 37 |
+
+How long opening the window holds its thread was measured on Windows on
+2026-12-27: Windows 11, 24 processors, Qt 6.11.0. The window waits for the log
+without holding the thread. The middle figure of each layout was 10 to 50 ms,
+and the worst of nine layouts, five times each, was 81 ms. The windows took
+0.3 to 1.1 seconds to be complete. Other programs were being built meanwhile.
 
 Two worst cases are not inside their targets: "worked before" took 52 ms once in
 56 key presses, and the search on the phone took 527 ms once in 15. Every middle

@@ -38,6 +38,8 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-27: keyDropped. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//               Claude Code.
 //   2026-12-27: reportDropped: why a key already on was ended. J.J. Boyd
 //               (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-27: setBandDriveSettle: a key right after a band change has the
@@ -1455,6 +1457,10 @@ signals:
     // Emitted right after moxRejected, or alone when a held source's repeat
     // refusal is quiet.
     void moxRefused(const NereusSDR::TxRefusal& refusal);
+
+    // reportDropped ended a key that was on, just before moxRejected gives
+    // the same reason. TransmitState passes it to remote windows and phones.
+    void keyDropped(const QString& reason);
     /// TGXL tune lane (ruling 8.9 for the tuner's front-panel TUNE): the
     /// take a tunerPress key asked for has ended; `took` says whether the
     /// station now holds transmit.

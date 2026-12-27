@@ -81,6 +81,25 @@ private slots:
         uploader.reset(); // Inspect the queue synchronously, without making a request.
     }
 
+    // A window started with a profile keeps its copy of the Core's log there.
+    void theCopyIsInTheWindowsProfile()
+    {
+        const auto restore = qScopeGuard([] { AppSettings::setProfileOverride({}); });
+        const QByteArray identity(32, 'a');
+        AppSettings::setProfileOverride({});
+        const QString general = LogbookStore::replicaPath(identity);
+        QCOMPARE(general, QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation))
+                              .filePath("logbook-replicas/" + identity.toHex() + ".sqlite"));
+        AppSettings::setProfileOverride("hf");
+        const QString own = LogbookStore::replicaPath(identity);
+        QCOMPARE(own, QDir(AppSettings::resolveConfigDir("hf"))
+                          .filePath("logbook-replicas/" + identity.toHex() + ".sqlite"));
+        QVERIFY(LogbookStore::isReplica(own));
+        // Not a name a profile can have: the general one, as for the settings.
+        AppSettings::setProfileOverride("../x");
+        QCOMPARE(LogbookStore::replicaPath(identity), general);
+    }
+
     void pairedDesktop()
     {
         QVERIFY(QStandardPaths::isTestModeEnabled());
