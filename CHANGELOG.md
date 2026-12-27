@@ -262,6 +262,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - **Fixed:** when the receive antenna stayed as it was because another device
   was listening on it, a slice changed to another band kept its old band's
   transmit antenna too, transmitted on it and saved it for the new band.
+- **Fixed:** the transmit slice tuned, while transmitting, onto a band another
+  slice was already on kept transmitting on its old band's antenna.
 
 ### Radio control
 

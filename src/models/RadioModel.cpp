@@ -20,6 +20,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - A keyed transmit slice tuned onto the band the station is
+//                 already on moves to that band's transmit antenna.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-27 - A slice that changes band while the receive antenna is kept
 //                 for another device takes the new band's transmit antenna.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -28448,11 +28451,7 @@ void RadioModel::crossBandForSlice(SliceModel* slice, Band newBand)
     // its receive routing goes out when the radio returns to receive
     // (onMoxHardwareFlipped), as the antennaChanged handler does while keyed.
     const bool keyed = m_alexRoutingTx;
-    const bool txSliceCrossed = keyed && slice == txBoundSlice();
-    if (txSliceCrossed) {
-        m_alexRoutingTxBand = newBand;
-        applyAlexAntennaForBand(newBand, /*isTx=*/true);
-    }
+    followKeyedTransmitSlice(slice, newBand);
     const Band applied = m_keptRxAntennaBand.value_or(oldBand);
     if (receiveAntennaDiffers(applied, newBand)) {
         const QList<QByteArray> listeners = devicesListeningThroughRelay(slice);
@@ -28500,12 +28499,23 @@ void RadioModel::crossBandForSlice(SliceModel* slice, Band newBand)
     }
 }
 
+void RadioModel::followKeyedTransmitSlice(const SliceModel* slice, Band band)
+{
+    if (m_alexRoutingTx && slice == txBoundSlice()) {
+        m_alexRoutingTxBand = band;
+        applyAlexAntennaForBand(band, /*isTx=*/true);
+    }
+}
+
 // A slice tuned onto the band the station is already on changes band
 // without a crossing (crossBandForSlice runs only when the station's band
 // changes), so its labels still name its old band's row; as the transmit
 // slice it would write that TX label into this band's row at key-down.
 void RadioModel::refreshSliceLabelsOnStationBand(SliceModel* slice, Band band)
 {
+    // Keyed, the transmit slice's tune moves the relays to its new band's
+    // transmit antenna, as at a crossing (crossBandForSlice).
+    followKeyedTransmitSlice(slice, band);
     refreshReceiveTxAntenna();
     // While the receive antenna is kept, the receive label names the relay's
     // antenna and writing it would store the kept antenna as this band's

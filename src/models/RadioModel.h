@@ -7915,6 +7915,9 @@ private:
     /// back when it is handed transmit. Not for a row the transmit slice
     /// wrote itself: the other slices' own transmit picks stay theirs.
     void followTxAntennaRow(Band band);
+    /// The keyed transmit slice was tuned to `band`: its transmit antenna
+    /// goes on the relays at once. Nothing for any other slice, or unkeyed.
+    void followKeyedTransmitSlice(const SliceModel* slice, Band band);
     /// Send the receive routing again if the transmit slice's transmit
     /// antenna is not the one the last receive message carried.
     void refreshReceiveTxAntenna();

@@ -1,5 +1,8 @@
 // no-port-check: test fixture asserts RadioModel antenna pump (Phase 3P-I-a T14)
 // Modification history (NereusSDR):
+//   2026-12-27: a keyed transmit slice tuned onto the band the station is
+//               already on moves to that band's transmit antenna. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-27: the transmit antenna a new slice, a receive message, a loaded
 //               table and an Antenna Control edit give. J.J. Boyd (KG4VCF),
 //               AI-assisted via Anthropic Claude Code.
@@ -820,6 +823,47 @@ private slots:
 
         model.injectConnectionForTest(nullptr);
         delete mock;
+    }
+
+    // The same when another slice has already taken the station to that band,
+    // so the transmit slice's tune is no crossing of the station's band.
+    void keyedTuneOfTheTxSliceOntoTheStationsBandMovesTheTxRouting() {
+        RadioModel model;
+        model.setCapsForTest(/*hasAlex=*/true);
+        model.addSlice(QStringLiteral("pan-0"));
+        model.addSlice(QStringLiteral("pan-1"));
+        SliceModel* const tx = model.sliceById(0);
+        SliceModel* const other = model.sliceById(1);
+        QVERIFY(tx && other);
+        QCOMPARE(model.txBoundSlice(), tx);
+        MockConnection mock;
+        model.injectConnectionForTest(&mock);
+        const auto unplug = qScopeGuard([&model] { model.injectConnectionForTest(nullptr); });
+        AlexController& alex = model.alexControllerMutable();
+        alex.setTxAnt(Band::Band20m, 1);
+        alex.setTxAnt(Band::Band40m, 2);
+        model.enableBandTrackingForTest();
+        tx->setFrequency(14074000.0);
+        other->setFrequency(7074000.0);
+        QCOMPARE(model.lastBand(), Band::Band40m);
+
+        model.onMoxHardwareFlipped(true);
+        QCOMPARE(mock.calls.last().txAnt, 1);
+        mock.calls.clear();
+
+        tx->setFrequency(7100000.0);
+        QVERIFY(!mock.calls.isEmpty());
+        for (const AntennaRouting& r : std::as_const(mock.calls)) {
+            QVERIFY2(r.tx, "a receive routing went out while keyed");
+        }
+        QCOMPARE(mock.calls.last().txAnt, 2);
+        QCOMPARE(mock.calls.last().trxAnt, 2);
+        QCOMPARE(alex.txAnt(Band::Band40m), 2);
+
+        // An edit of that band's row while keyed now reaches the radio.
+        alex.setTxAnt(Band::Band40m, 3);
+        QVERIFY(mock.calls.last().tx);
+        QCOMPARE(mock.calls.last().txAnt, 3);
     }
 
     // ── The transmit antenna is the transmit slice's band's ──────────────
