@@ -8,7 +8,8 @@ import SwiftUI
 
 /// ``DrivingBand`` drawn: the spectrum in the top two fifths, the waterfall
 /// under it, the slice's passband shaded, and the slice's frequency on a line
-/// that stays in the middle, in the slice's color.
+/// that stays in the middle, in the slice's color. ``DrivingModel`` tells the
+/// band when the page comes and goes.
 struct DrivingBandView: View {
     @ObservedObject private var band: DrivingBand
     @ObservedObject private var station: DrivingStation
@@ -65,14 +66,6 @@ struct DrivingBandView: View {
         .accessibilityLabel("Band view")
         .accessibilityValue(empty ?? slice?.frequencyText ?? "No slice")
         .accessibilityIdentifier("drivingBand")
-        .onChange(of: onScreen, initial: true) { _, shown in
-            if shown {
-                band.appeared()
-            } else {
-                band.disappeared()
-            }
-        }
-        .onDisappear { band.disappeared() }
     }
 
     private static func draw(_ picture: DrivingBandPicture, slice: BandSlice?, scale: ClosedRange<Double>,

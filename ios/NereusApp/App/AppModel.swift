@@ -36,6 +36,8 @@
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-12-22: Station logbook plan Task 31, the station logbook, fed the session's events.
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-27: Driving Mode plan Task 6, the Driving page's state, made and kept only with its switch on.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Combine
 import Foundation
@@ -272,6 +274,9 @@ final class AppModel: ObservableObject {
         selectedSlice: { [weak slices = main.slices] in slices?.activeSliceId },
         selectionChanges: main.slices.$activeSliceId.eraseToAnyPublisher(),
         main: main, inner: phoneSetupKeys)
+    /// The Driving page's state, while Driving Mode is on (``drivingModel()``).
+    private(set) var driving: DrivingModel?
+    private var sceneActive = false
     /// The clock the mirror stamps the Core's telemetry with, for its age.
     let mirrorClock: any LinkClock
     /// This phone's settings behind the described controls' phone keys.
@@ -527,8 +532,66 @@ final class AppModel: ObservableObject {
         main.displayPillSource = displayPill
         wireTransmitAudio()
         wireDialHaptics()
+        wireDrivingMode()
         // PTT stops this phone's voice message (recording design 6.6); the voice keyer is made on first use.
         main.transmit.voiceMessageStop = { [weak self] in self?.voiceKeyer.pttTapped() ?? false }
+    }
+
+    // MARK: Driving Mode
+
+    /// The Driving page's state: made as the page first is, and the same one
+    /// until Driving Mode is turned off. Nil while it is off.
+    func drivingModel() -> DrivingModel? {
+        guard phoneSettings.drivingMode else {
+            return nil
+        }
+        if let driving {
+            return driving
+        }
+        let made = DrivingModel(main: main, settings: phoneSettings, haptics: DialHaptics(feel: .driving))
+        made.sceneChanged(active: sceneActive)
+        driving = made
+        #if DEBUG
+        drivingPagesMadeForTesting += 1
+        #endif
+        return made
+    }
+
+    /// The app became active, or stopped being so.
+    func sceneChanged(active: Bool) {
+        sceneActive = active
+        driving?.sceneChanged(active: active)
+    }
+
+    private func wireDrivingMode() {
+        phoneSettings.objectWillChange
+            .sink { [weak self] _ in
+                // Sent before the change: look once it has landed.
+                Task { @MainActor [weak self] in
+                    self?.endDrivingIfOff()
+                }
+            }
+            .store(in: &watches)
+    }
+
+    /// Lets the Driving page's state go once Driving Mode is off. One that
+    /// still owes the band its view, which waits for this phone to stop
+    /// transmitting, goes when it has given it back.
+    private func endDrivingIfOff() {
+        guard !phoneSettings.drivingMode, let ending = driving else {
+            return
+        }
+        ending.turnedOff()
+        guard ending.band.owesView else {
+            driving = nil
+            return
+        }
+        ending.band.viewsReturned = { [weak self] in
+            guard let self, !self.phoneSettings.drivingMode else {
+                return
+            }
+            self.driving = nil
+        }
     }
 
     /// The dial's haptics follow Setup, Navigation's two switches, now and

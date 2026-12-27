@@ -33,6 +33,8 @@ final class DrivingBand: ObservableObject {
     static let noPictureText = "No band picture from the Core."
 
     let station: DrivingStation
+    /// Called while the page is hidden, whenever no pan is owed its view.
+    var viewsReturned: (() -> Void)?
     /// The picture's size, set by the view that draws it.
     private(set) var columns = 201
     private(set) var rows = 60
@@ -92,6 +94,10 @@ final class DrivingBand: ObservableObject {
         sync()
     }
 
+    /// A pan still waits for its own view: this phone transmits, or the
+    /// recorder shows the past.
+    var owesView: Bool { !loans.isEmpty }
+
     // MARK: What the view draws
 
     private var band: BandModel { station.pan.band }
@@ -150,6 +156,9 @@ final class DrivingBand: ObservableObject {
             awaitFirstFrame()
         }
         watchBands()
+        if !shown, loans.isEmpty {
+            viewsReturned?()
+        }
     }
 
     /// Gives back every borrowed view but `kept`'s; a band that is keyed or

@@ -434,7 +434,9 @@ struct RootView: View {
             }
             #endif
         case .driving:
-            DrivingTab(app: model, main: model.main, flow: flow)
+            if let driving = model.drivingModel() {
+                DrivingTab(app: model, main: model.main, flow: flow, driving: driving)
+            }
         case .setup:
             SetupTab(app: model, flow: flow, router: setupRouter)
                 // Setup's buttons that open another page (V15), as the root installs them.

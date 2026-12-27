@@ -68,6 +68,8 @@ final class DrivingTuning: ObservableObject {
 
     private var dragging: Drag?
     private var turning: Turn?
+    /// A finger is on the wheel, moving or not.
+    private(set) var wheelHeld = false
 
     /// `clock` is the wheel's clock; tests give their own and call the
     /// spinner's ``DialSpinner/frame(at:)`` themselves (`drivesItself` false).
@@ -213,6 +215,7 @@ final class DrivingTuning: ObservableObject {
     /// A finger comes down on the wheel: a coast stops where it is.
     func wheelTouched() {
         dragEnded()
+        wheelHeld = true
         spinner.touchDown(tuning: self, reversed: settings.dialReversed)
     }
 
@@ -228,6 +231,7 @@ final class DrivingTuning: ObservableObject {
 
     /// The finger lifts: the wheel coasts on if it was moving.
     func wheelReleased() {
+        wheelHeld = false
         guard turning != nil else {
             spinner.halt()
             return
@@ -238,6 +242,7 @@ final class DrivingTuning: ObservableObject {
     /// Stops everything where it is: the wheel closes, or the page goes.
     func halt() {
         dragEnded()
+        wheelHeld = false
         spinner.halt()
         // A wheel that was never touched has no turn to end.
         endTurn()

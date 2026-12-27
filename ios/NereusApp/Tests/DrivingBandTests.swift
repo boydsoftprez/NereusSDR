@@ -276,6 +276,7 @@ struct DrivingBandTests {
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 382, height: 120)
         window.windowLevel = .alert + 1
+        rig.small.appeared()
         let host = ShotHosting.host(DrivingBandView(band: rig.small, station: rig.station).preferredColorScheme(.dark))
         host.view.frame = window.bounds
         window.rootViewController = host

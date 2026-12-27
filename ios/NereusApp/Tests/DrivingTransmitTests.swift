@@ -231,6 +231,31 @@ struct DrivingTransmitTests {
         await rig.end()
     }
 
+    @Test("a tap while this phone's CW is on the air stops the CW and unkeys, once each, and keys nothing")
+    func stopsCw() async throws {
+        let rig = try await Rig()
+        await rig.setCapabilities(["remoteCwVersion": .i64(2)])
+        #expect(await Eventually.holds { rig.model.mirror.capabilityVersion("remoteCwVersion") == 2 })
+        let lease = rig.transmit.remoteCwLease
+        let request = lease.begin()
+        await rig.fake.deliver(TransmitScreenTests.txStateDelta([
+            .init(ordinal: 0, name: "keyed", value: .bool(true)),
+            .init(ordinal: 54, name: "remoteCwDeviceId", value: .utf8(Self.phoneId)),
+            .init(ordinal: 55, name: "remoteCwEpoch", value: .i64(72)),
+            .init(ordinal: 56, name: "remoteCwActive", value: .bool(true)),
+        ]))
+        #expect(await Eventually.holds { rig.transmit.report.keyed && lease.epoch == 72 })
+        lease.complete(request, acceptedEpoch: 72, active: true)
+        try #require(rig.transmit.onAirHere && !rig.transmit.ptt.transmitting)
+        rig.driving.tap()
+        #expect(await rig.sent("cw.stop"))
+        #expect(await rig.sent("tx.unkey"))
+        await rig.expectKeys(0)
+        #expect(rig.count("cw.stop") == 1 && rig.unkeys == 1)
+        #expect(rig.order.isEmpty && lease.epoch == nil)
+        await rig.end()
+    }
+
     // MARK: The microphone
 
     enum Wait: CaseIterable, Sendable {
@@ -301,6 +326,62 @@ struct DrivingTransmitTests {
         #expect(await rig.keyed())
         await rig.expectKeys(1)
         #expect(rig.driving.note == nil)
+        await rig.end()
+    }
+
+    /// Nothing changes but the time, and the wait for the limit does not
+    /// hear it: only the PTT's own last look can see that it is late.
+    @Test("a key found late by the last look alone does not go")
+    func lastLookSeesTheTime() async throws {
+        let rig = try await Rig()
+        try await rig.nameInView()
+        let microphone = rig.holdMicrophone()
+        rig.driving.tap()
+        #expect(await Eventually.holds { microphone.waiting > 0 && rig.transmit.ptt.state == .keying })
+        await rig.settled()
+        rig.clock.passUnheard(DrivingTransmit.limit)
+        microphone.open()
+        await rig.settled()
+        await rig.settled()
+        try #require(rig.keys == 0)
+        #expect(await Eventually.holds { rig.transmit.ptt.state == .idle })
+        #expect(rig.driving.note == PttController.microphoneDidNotStartText)
+        await rig.expectKeys(0)
+        await rig.end()
+    }
+
+    // MARK: The page's lock
+
+    @Test("the lock turned on while transmit moves does not cancel it: one key, after the Core's answer")
+    func lockDuringAMove() async throws {
+        let rig = try await Rig(inView: 1)
+        rig.driving.tap()
+        #expect(!rig.page.enabled(.slice) && rig.page.enabled(.band))
+        #expect(await rig.sent(BandSlicesModel.setTxSliceVerb))
+        rig.page.lock()
+        await rig.settled()
+        #expect(rig.page.locked && rig.driving.moving?.sliceId == 1 && rig.keys == 0)
+        try await rig.answer(BandSlicesModel.setTxSliceVerb)
+        #expect(await rig.keyed())
+        await rig.expectKeys(1)
+        // Locked, the next tap still unkeys.
+        await rig.unkey()
+        await rig.expectKeys(1)
+        #expect(rig.page.locked)
+        await rig.end()
+    }
+
+    @Test("the page leaving the screen cancels a move of transmit, and its later answer keys nothing")
+    func pageGoneDuringAMove() async throws {
+        let rig = try await Rig(inView: 1)
+        rig.driving.tap()
+        #expect(await rig.sent(BandSlicesModel.setTxSliceVerb))
+        rig.page.disappeared()
+        #expect(rig.driving.moving == nil)
+        #expect(rig.page.enabled(.slice))
+        rig.page.appeared()
+        try await rig.answer(BandSlicesModel.setTxSliceVerb)
+        await rig.expectKeys(0)
         await rig.end()
     }
 
@@ -671,8 +752,8 @@ struct DrivingTransmitTests {
     private final class Rig {
         let model: AppModel
         let fake: FakeStation
-        let station: DrivingStation
-        let driving: DrivingTransmit
+        /// The page's own state, which tells the PTT that the page and the app are there.
+        let page: DrivingModel
         let clock = HandClock()
         let microphone = FakeMicrophone()
         private let suite: String
@@ -680,6 +761,8 @@ struct DrivingTransmitTests {
         private let remoteTxVersion: Int64
 
         var transmit: TransmitModel { model.main.transmit }
+        var station: DrivingStation { page.station }
+        var driving: DrivingTransmit { page.transmit }
 
         init(holder: String = DrivingTransmitTests.phoneId, inView: Int = 0, onAir: Int = 0, pans: Int = 1,
              remoteTxVersion: Int64 = 2) async throws {
@@ -693,10 +776,10 @@ struct DrivingTransmitTests {
             fake = try FakeStation(additions: FakeStation.Additions.all.union(.remoteTx))
             model.main.panStack.allowsMorePans = pans > 1
             model.main.transmit.thisDeviceId = DrivingTransmitTests.phoneId
-            station = DrivingStation(main: model.main)
-            driving = DrivingTransmit(station: station, transmit: model.main.transmit, take: model.main.take, clock: clock)
-            driving.pageChanged(onScreen: true)
-            driving.sceneChanged(active: true)
+            page = DrivingModel(main: model.main, settings: model.phoneSettings,
+                                haptics: DialHaptics(generator: DialTests.Recorder()), clock: clock)
+            page.sceneChanged(active: true)
+            page.appeared()
             await model.connect(to: fake.endpoint, trust: fake.trust, authenticator: fake.authenticator,
                                 transportFactory: fake.transportFactory)
             #expect(await fake.waitUntilLive())
@@ -874,7 +957,9 @@ struct DrivingTransmitTests {
         }
 
         /// Releases of a key.
-        var unkeys: Int { invokes.filter { $0.verb == "tx.unkey" }.count }
+        var unkeys: Int { count("tx.unkey") }
+
+        func count(_ verb: String) -> Int { invokes.filter { $0.verb == verb }.count }
 
         var keys: Int { order.filter { $0 == "tx.key" }.count }
 
@@ -967,7 +1052,7 @@ private final class MicrophoneGate: @unchecked Sendable {
 }
 
 /// A clock a test moves by hand.
-private final class HandClock: Clock, @unchecked Sendable {
+final class HandClock: Clock, @unchecked Sendable {
     struct Instant: InstantProtocol {
         var offset: Duration
         func advanced(by duration: Duration) -> Instant { Instant(offset: offset + duration) }
@@ -1015,6 +1100,11 @@ private final class HandClock: Clock, @unchecked Sendable {
             }
             wake?.resume(throwing: CancellationError())
         }
+    }
+
+    /// The time passes, and nothing that sleeps hears of it.
+    func passUnheard(_ duration: Duration) {
+        lock.withLock { current = current.advanced(by: duration) }
     }
 
     func advance(by duration: Duration) {

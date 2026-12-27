@@ -26,7 +26,7 @@ struct DrivingModeSwitchTests {
         await ShotWait.laidOut(window)
         #expect(tabIds(in: window) == ["panadapter", "modes", "tools", "radio", "setup"])
         #expect(selected(in: window) == ["panadapter"])
-        #expect(rig.app.drivingPagesMadeForTesting == 0)
+        #expect(rig.app.drivingPagesMadeForTesting == 0 && rig.app.driving == nil)
         await rig.app.disconnect()
     }
 
@@ -51,10 +51,23 @@ struct DrivingModeSwitchTests {
         #expect(await settle { rig.settings.navTab == .driving && rig.app.longSession.bandShowing })
         #expect(!rig.app.swipes.panadapterShown)
 
+        // Its state hears the tab go and come back, and is the same one after.
+        let page = try #require(rig.app.driving)
+        #expect(await settle { page.band.owesView })
+        page.open(.band)
+        let setup = try #require(IPadShotTests.element("tab.setup", in: window))
+        #expect(setup.accessibilityActivate())
+        #expect(await settle { page.page == .road && !page.band.owesView })
+        let back = try #require(IPadShotTests.element("tab.driving", in: window))
+        #expect(back.accessibilityActivate())
+        #expect(await settle { page.band.owesView })
+        #expect(rig.app.driving === page)
+
         rig.settings.drivingMode = false
         #expect(await settle { selected(in: window) == ["panadapter"] })
         #expect(tabIds(in: window) == ["panadapter", "modes", "tools", "radio", "setup"])
         #expect(rig.settings.navTab == .panadapter)
+        #expect(await settle { rig.app.driving == nil })
         #expect(rig.app.swipes.panadapterShown)
         await rig.app.disconnect()
     }

@@ -206,7 +206,9 @@ struct DrivingTabTests {
 
     private func connected() async throws -> (AppModel, FakeStation) {
         let defaults = try #require(UserDefaults(suiteName: "DrivingTabTests"))
-        let model = AppModel(displaySettings: BandDisplaySettingsStore(defaults: defaults))
+        let settings = PhoneSettings(defaults: defaults)
+        settings.drivingMode = true
+        let model = AppModel(phoneSettings: settings, displaySettings: BandDisplaySettingsStore(defaults: defaults))
         let station = try FakeStation(additions: [.remoteTx])
         await model.connect(to: station.endpoint, trust: station.trust, authenticator: station.authenticator,
                             transportFactory: station.transportFactory)
@@ -272,7 +274,10 @@ private struct DrivingShotRoot: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            DrivingTab(app: model, main: model.main, flow: ConnectionFlow.live(app: model, kind: .phone))
+            if let driving = model.drivingModel() {
+                DrivingTab(app: model, main: model.main, flow: ConnectionFlow.live(app: model, kind: .phone),
+                           driving: driving)
+            }
             TabBar(selection: .constant(.driving), sideways: sideways, iPad: iPad, drivingMode: true)
         }
         .background(ChromeColours.bar.ignoresSafeArea())

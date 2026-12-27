@@ -20,17 +20,21 @@ struct DrivingTab: View {
     @ObservedObject private var transmit: TransmitModel
     @ObservedObject private var model: ModesTabModel
     @ObservedObject private var rx: RxPanelModel
-    @StateObject private var page: DrivingPageModels
+    /// The page's own state, which the app keeps. Not observed here: only the
+    /// band's own view redraws with the band.
+    private let driving: DrivingModel
+    /// Whether this tab is the one showing (`tabShown`).
+    @Environment(\.bandOnScreen) private var onScreen
     @State private var nrListOpen = false
 
-    init(app: AppModel, main: MainScreenModel, flow: ConnectionFlow) {
+    init(app: AppModel, main: MainScreenModel, flow: ConnectionFlow, driving: DrivingModel) {
         self.app = app
         self.main = main
         self.flow = flow
         transmit = main.transmit
         model = main.modes
         rx = main.rx
-        _page = StateObject(wrappedValue: DrivingPageModels(app: app, main: main))
+        self.driving = driving
         #if DEBUG
         app.drivingPagesMadeForTesting += 1
         #endif
@@ -46,7 +50,7 @@ struct DrivingTab: View {
                               link: LinkState(connection: app.connection, roundTripMs: app.roundTripMs,
                                               offline: flow.offline, relayed: app.linkRelayed),
                               core: main.coreName ?? app.coreHost)
-                DrivingBandView(band: page.band, station: page.station)
+                DrivingBandView(band: driving.band, station: driving.station)
                     .frame(height: side ? DrivingLayout.bandSideHeight : DrivingLayout.bandHeight)
                     .padding(.horizontal, 10)
                     .padding(.top, 8)
@@ -95,22 +99,14 @@ struct DrivingTab: View {
         .environment(\.panelButtonHeight, DrivingLayout.rowHeight)
         .environment(\.panelTextScale, 1.25)
         .background(ChromeColours.panel.ignoresSafeArea(edges: [.top, .horizontal]))
-    }
-}
-
-/// The page's own models, kept with the tab. It publishes nothing: the band
-/// draws up to 20 times a second, and only its own view redraws with it.
-@MainActor
-private final class DrivingPageModels: ObservableObject {
-    let station: DrivingStation
-    let band: DrivingBand
-
-    init(app: AppModel, main: MainScreenModel) {
-        station = DrivingStation(main: main)
-        band = DrivingBand(station: station)
-        #if DEBUG
-        app.drivingPagesMadeForTesting += 1
-        #endif
+        .onChange(of: onScreen, initial: true) { _, shown in
+            if shown {
+                driving.appeared()
+            } else {
+                driving.disappeared()
+            }
+        }
+        .onDisappear { driving.disappeared() }
     }
 }
 
