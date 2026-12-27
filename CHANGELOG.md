@@ -61,9 +61,14 @@ the time of writing nobody had tried them on the equipment they are meant for:
   simulated radio, and not with a computer that sleeps or a pulled cable. The
   same goes for **transmit ending after a stop of 1 second or more**.
 - **The fix for a slow unkey on Windows** has not been tried on a radio.
+- **The drive fix** for the Core has not been tried in the app with a drive
+  that does not answer.
+- **Moving the window between monitors** was tried with a program doing the
+  move. Nobody has dragged it there by hand.
 - **The new controls on the iPhone and iPad** have not been tried on a real
   phone or radio.
-- **macOS and Linux:** the new screens had been tried only on Windows.
+- **macOS and Linux:** the new screens and the last fixes had been tried only
+  on Windows.
 
 ### WDSP 2.2.0
 
@@ -116,6 +121,10 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - **Fixed:** in CW, the **Filter passband** pane and **Filter Display** drew
   the passband one CW pitch away from the signal you heard. Both now draw it
   where the signal you hear is. Thanks to Simo (IU3QEZ).
+- **Fixed:** in CW, two or more filter buttons could light at once. Only the
+  closest one lights now.
+- **Fixed:** **Audio Chain** gave a slice a number, such as **Slice 4** for
+  slice D. It now uses the slice's letter.
 - **Fixed:** with Extended View on, when **B** switched to a narrower band the
   old display width could briefly bypass the Alex filter. Thanks to Sigi
   (DH1KLM).
@@ -329,10 +338,10 @@ the time of writing nobody had tried them on the equipment they are meant for:
   down no longer makes the radio key when the link comes back.
 - **Fixed:** after a connection try that timed out, the radio could be left
   running and then show as in use. NereusSDR now stops it.
-- The radio lists show the **model you chose**, or the one the radio
-  reports, instead of the name of its board. A radio you added by address
-  and the same radio found on the network are one row, with your name and
-  settings. Thanks to Joe Torrey (WD5Y).
+- The radio lists, and **Connections** in a remote window, show the **model
+  you chose**, or the one the radio reports, instead of the name of its board.
+  A radio you added by address and the same radio found on the network are one
+  row, with your name and settings. Thanks to Joe Torrey (WD5Y).
 - **Fixed:** the window no longer freezes for good after the computer was slow
   while the TCI server was on.
 - If the window freezes for more than a quarter of a second, or the whole
@@ -383,9 +392,9 @@ the time of writing nobody had tried them on the equipment they are meant for:
   container. To change the words, right-click the item and choose **Edit
   text**, or double-click it while arranging. The item that shows a reading
   as text is now called **Text readout**. Thanks to Joe Torrey (WD5Y).
-- **Sliders, drop-downs, check boxes, round choices and number boxes you cannot
-  use** are gray everywhere in the app, words and arrows too. Many looked the
-  same as live ones.
+- **Buttons, sliders, drop-downs, check boxes, round choices and number boxes
+  you cannot use** are gray everywhere in the app, words and arrows too. Many
+  looked the same as live ones. A button that is lit stays lit.
 - **The bottom bar no longer draws "You control" over the mode** in a small
   window. When everything does not fit, the lesser readings fold into the
   bar's **…** mark, as they were meant to. Point at it to see which.
@@ -404,6 +413,14 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - **Fixed:** in the container editor, turning the mouse wheel to scroll the
   **Properties** no longer changes the drop-down or number under the pointer.
   Click into a number first to change it with the wheel.
+- **Fixed:** after you transmitted, a slice flag could stay away from its
+  line. In a remote window a change of sideband could leave it on the wrong
+  side.
+- **Fixed:** in CW, keyed with nothing being sent, the panadapter and
+  **Filter passband** kept showing the last receive trace.
+- **Fixed:** many drop-downs had no arrow, the **Opacity** slider on **Setup >
+  Display > View** looked usable when it was off, and the container editor's
+  resize grip could open in the middle of the window.
 - **Fixed:** a signal just above S9 could read **S9+0**. It now reads **S9**.
   Thanks to Joe Torrey (WD5Y).
 - The waterfall takes less processor time to color each line. It looks the
@@ -425,11 +442,13 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - The bottom of a remote window says **No Core name** when the Core has none,
   and shows the name to a window signed in with a token too. Both said "Core
   name not reported".
-- **A Core no longer stands still while it looks at its drives.** With a
-  network drive that did not answer, the first device to sign in held up the
-  whole Core for seconds: receive controls, the end of a transmission and the
-  other devices. A recorder on a drive of its own did the same every few
-  seconds. The drive list now fills in when the answer comes.
+- **Fixed:** a transmission could stay keyed for seconds after you let go,
+  while the Core looked at its drives. Receive controls and other devices
+  waited too. This happened when the first device signed in, and every few
+  seconds with a recorder set to a drive of its own. It was seen with a
+  disconnected network drive on Windows. The fix is for every platform, and
+  only Windows has been tried. The drive list now fills in when the drives
+  answer.
 - **Fixed on Windows:** a remote window could damage its own memory when its
   microphone closed, which can crash it later.
 - **Fixed on Windows:** NereusSDR could crash while closing, after it had run
@@ -453,6 +472,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
   **The buttons have not been tried on a real tuner.** Check the tuner's own
   display.
 - The HF-Auto panel shows the tuner's frequency and antenna in bypass too.
+- **Fixed:** **Values received** in **Tools > Meter Data Sources (MMIO)** did
+  not change while the window was open. It now follows what arrives.
 - **Fixed:** with **AM Mod Monitor** open, the window stayed slow after a
   transmission. The panel now goes back to how it looked before, and no longer
   shows **CARRIER LOW** or a red peak light for a transmission that has ended.

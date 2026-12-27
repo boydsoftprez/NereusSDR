@@ -61,8 +61,8 @@ much more. To hear more of the signals around you, choose **Double Pole** as
 the **Type**, in **Setup > DSP > CW** or in the VFO flag's DSP tab. See
 [APF for CW reception](../manual/13-receiver-dsp.md#apf-for-cw-reception).
 
-In CWL and CWU, the filter passband pane and Filter Display are now drawn
-around your dial frequency, as the panadapter is.
+In CWL and CWU, the filter passband pane and Filter Display now draw the
+passband where the signal you hear is.
 
 ## Expect lower watts on an Anvelina's low bands
 
@@ -268,7 +268,12 @@ test.
 - **The fix for a slow unkey on Windows** has not been tried on a radio.
 - **The new controls on the iPhone and iPad** have not been tried on a real
   phone or radio.
-- **macOS and Linux:** the new screens had been tried only on Windows.
+- **Moving the window between monitors** was tried with a program doing the
+  move. Nobody has dragged it there by hand.
+- **The drive fix** for the Core has not been tried in the app with a drive
+  that does not answer.
+- **macOS and Linux:** the new screens and the last fixes had been tried only
+  on Windows.
 
 If transmit audio or power is not what you expect, see
 [troubleshooting](../manual/11-troubleshooting.md#transmit-audio-or-power-is-not-what-you-expect).
