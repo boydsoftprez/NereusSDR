@@ -28,6 +28,7 @@
 #include <QSplitter>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QSizeGrip>
 #include <QLineEdit>
 #include <QDoubleSpinBox>
 #include <QSpinBox>
@@ -241,6 +242,25 @@ private slots:
         }
     }
     dialog.reject();QCOMPARE(store.snapshot(),original);QCOMPARE(poller.targetCountForTest(),0);
+ }
+ // The resize grip is in the corner from the first show.
+ void theResizeGripOpensInTheCorner() {
+    QTemporaryDir dir;AppSettings settings(dir.filePath("settings"));ContainerWorkspaceStore store(settings);
+    ContainerContentRegistry registry;QWidget root;QSplitter splitter(&root);
+    ContainerManager manager(&root,&splitter);manager.setWorkspaceAdapter(&store,&registry);
+    WorkspaceDocument document;document.mainContainerId="A";ContainerDocument container;container.id="A";
+    container.layout=ContentLayout::VerticalStack;document.containers={container};
+    QCOMPARE(manager.commitWorkspace(document,0).status,CommitStatus::Saved);
+    ContainerSettingsDialog dialog(manager.container("A"),nullptr,&manager);
+    // Not made before the window is on its monitor: a monitor of another
+    // scale would leave it where the main monitor's scale put it.
+    QVERIFY(!dialog.findChild<QSizeGrip*>());
+    dialog.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+    QTRY_VERIFY(dialog.findChild<QSizeGrip*>());
+    auto* grip=dialog.findChild<QSizeGrip*>();QTRY_VERIFY(grip->isVisible());
+    QTRY_COMPARE(grip->geometry().bottomRight(),dialog.rect().bottomRight());
+    dialog.reject();
  }
  // "Text" and "Text box" in the add list: the item lands on the canvas
  // with its text editor open.

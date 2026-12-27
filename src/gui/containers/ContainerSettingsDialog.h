@@ -140,6 +140,12 @@ public:
     bool selectDraftEntry(const QString& entryId);
     void refreshDraftView();
     void reject() override;
+
+protected:
+    // Makes the resize grip once the window stands on its monitor.
+    void showEvent(QShowEvent* event) override;
+
+public:
     bool importPortableContainer(const QByteArray& bytes);
     bool importPortableEntries(const QString& text);
     QByteArray exportPortableContainer();

@@ -59,6 +59,9 @@
 //                 Panels, Panel sections, Longpath instruments); a heading
 //                 row cannot be selected and Add on it adds nothing.
 //                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-26 - The resize grip is made when the window shows, so it opens
+//                 in the corner on a monitor of any scale. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-26 - Paste settings onto an LED keeps the target's own guid,
 //                 so its 4-character ID (named by text overlay gates) does
 //                 not change. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
@@ -358,6 +361,9 @@ mw0lge@grange-lane.co.uk
 #include <QSpinBox>
 #include <QMessageBox>
 #include <QSet>
+#include <QShowEvent>
+#include <QSizeGrip>
+#include <QTimer>
 #include <optional>
 #include <QClipboard>
 #include <QApplication>
@@ -489,7 +495,6 @@ ContainerSettingsDialog::ContainerSettingsDialog(ContainerWidget* container,
     // the opening size shows the typical editor comfortably.
     setMinimumSize(960, 600);
     resize(1200, 900);
-    setSizeGripEnabled(true);
 
     if (m_manager && m_manager->workspaceStore()) {
         // Workspace preview: Apply commits through the manager, as the
@@ -536,6 +541,22 @@ ContainerSettingsDialog::ContainerSettingsDialog(ContainerWidget* container,
 ContainerSettingsDialog::~ContainerSettingsDialog()
 {
     qDeleteAll(m_workingItems);
+}
+
+void ContainerSettingsDialog::showEvent(QShowEvent* event)
+{
+    QDialog::showEvent(event);
+    if (isSizeGripEnabled()) { return; }
+    // The previews are native windows, so the grip beside them is one too.
+    // Made before the window is on its monitor, it keeps the place and size
+    // that the main monitor's scale gave it: partway across, until a resize.
+    QTimer::singleShot(0, this, [this] {
+        setSizeGripEnabled(true);
+        if (auto* grip = findChild<QSizeGrip*>(QString(), Qt::FindDirectChildrenOnly)) {
+            grip->show();
+            grip->raise();
+        }
+    });
 }
 
 // ---------------------------------------------------------------------------
