@@ -14,6 +14,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - The "NR off" note in RADE has a line of its own under the
+//                 DSP buttons; FX covered it. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-26 - Checked by software instead of a press, the TX badge acts
 //                 as clicked and shows only the Core's mark. J.J. Boyd
 //                 (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -2539,7 +2542,8 @@ void VfoWidget::buildDspTab()
     m_radeBypassLabel->setStyleSheet(QStringLiteral("color: %1; font-size: 11px;")
                                         .arg(QLatin1String(NereusSDR::Style::kAmberText)));
     m_radeBypassLabel->hide();
-    dspGrid->addWidget(m_radeBypassLabel, 2, 3);
+    // Under the buttons, on a line that takes no room while it is hidden.
+    dspGrid->addWidget(m_radeBypassLabel, 3, 0, 1, 4);
 
     // Receive plugins plan Task 8 (design 4.8, V14-V16): FX, the slice's
     // plugin slot, in the one free cell beside the NR buttons. Not in the
