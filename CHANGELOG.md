@@ -380,6 +380,12 @@ the time of writing nobody had tried them on the equipment they are meant for:
   down no longer makes the radio key when the link comes back.
 - **Fixed:** after a connection try that timed out, the radio could be left
   running and then show as in use. NereusSDR now stops it.
+- **Fixed:** a Hermes Lite 2 or another Protocol 1 radio that missed the first
+  start message did not connect, and you had to press **Connect** again.
+  NereusSDR now sends the message up to five times. It has not been tried on a
+  real radio.
+- **Fixed:** when you pressed **Connect** and the radio did not answer, nothing
+  said so. The window now tells you, and what to check.
 - The radio lists, and **Connections** in a remote window, show the **model
   you chose**, or the one the radio reports, instead of the name of its board.
   A radio you added by address and the same radio found on the network are one
@@ -450,6 +456,9 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - **Fixed:** on Windows, moving the window to a monitor with another display
   scale, for example from 100 % to 150 %, could close NereusSDR. The window now
   also gets its picture back by itself when Windows resets the graphics card.
+- **Fixed:** NereusSDR could crash when its window closed with **Setup** open,
+  for example when you switched from your radio to a Core. Thanks to Simo
+  (IU3QEZ).
 - **Fixed:** picking a slice in another mode left the **RX** panel's filter
   buttons on the old mode's widths, so a CW slice could be given an SSB
   filter. The buttons now follow the slice.

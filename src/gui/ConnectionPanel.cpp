@@ -1238,7 +1238,7 @@ void ConnectionPanel::connectTo(const RadioInfo& info)
     s.setLastConnected(macKey);
     s.save();
 
-    m_radioModel->connectToRadio(info);
+    m_radioModel->connectToRadioForOperator(info);
 }
 
 void ConnectionPanel::onDisconnectClicked()

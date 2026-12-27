@@ -1648,6 +1648,8 @@ target_compile_definitions(tst_p1_loopback_connection PRIVATE NEREUS_BUILD_TESTS
 # P1 reconnection state machine test — uses P1FakeRadio auto-streaming (Task 10)
 nereus_add_test(tst_reconnect_on_silence fakes/P1FakeRadio.cpp)
 target_compile_definitions(tst_reconnect_on_silence PRIVATE NEREUS_BUILD_TESTS)
+# The start is sent again until the radio answers (issue 936).
+nereus_add_test(tst_p1_start_repeat fakes/P1FakeRadio.cpp)
 
 # P1 transmit safety on a link loss: the reconnect comes back unkeyed, with
 # zero drive, the relay released and PureSignal off, and a key after the

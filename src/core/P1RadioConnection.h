@@ -10,6 +10,8 @@
 // Modification history (NereusSDR):
 //   2026-12-22: Account for queued EP2 speaker demand during sender catch-up.
 //               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+//   2026-12-27 - onStartRepeat: the start again until the first data.
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-02 - Test seams setDiscoveredRadioForTest and codecForTest, for
 //                the two-receiver PureSignal map tests. J.J. Boyd (KG4VCF),
 //                AI-assisted via Claude Code.
@@ -613,6 +615,8 @@ private slots:
     // Fires kConnectTimeoutMs after connectToRadio() if no first ep6 frame
     // arrives. Emits connectFailed(Timeout, ...) — Phase 3Q Task 3.
     void onConnectTimeout();
+    // Sends the start again while a connect waits for its first ep6 frame.
+    void onStartRepeat();
 
 private:
     // RadioConnection::setOcTxModes: a change forces bank 0 (the OC byte's
@@ -890,6 +894,9 @@ private:
     // no first ep6 frame arrives. Emits connectFailed(Timeout, ...). Cancelled
     // on first good ep6 in onReadyRead(). Created in init(), Qt-parent-owned.
     QTimer*       m_connectWatchdog{nullptr};
+    // Runs only while m_connectWatchdog does; both stop on the first data.
+    QTimer*       m_startRepeatTimer{nullptr};
+    int           m_startsSent{0};
 
     bool        m_running{false};
     bool        m_intentionalDisconnect{false};
@@ -987,6 +994,13 @@ private:
     // Connect watchdog: fires this many ms after connectToRadio() if no first
     // ep6 frame arrives → emits connectFailed(Timeout, ...). Design §4.1.
     static constexpr int kConnectTimeoutMs     = 2000;
+    // Five sends in all, as Thetis's SendStartToMetis (networkproto1.c:53
+    // [v2.10.3.15]). The spacing is ours: the last goes out 1.4 s after the
+    // first, which leaves it 600 ms, a little over the 500 ms Thetis waits
+    // for an answer to each (network.c:88 [v2.10.3.15]).
+    static constexpr int kMaxStartSends        = 5;
+    static constexpr int kStartRepeatMs        = 350;
+    static_assert((kMaxStartSends - 1) * kStartRepeatMs + 500 < kConnectTimeoutMs);
     // How long bindToRadioFacingAddress() waits for the OS to name the local
     // address that reaches the radio. A UDP connect sends nothing and is
     // normally answered at once. NereusSDR-original.

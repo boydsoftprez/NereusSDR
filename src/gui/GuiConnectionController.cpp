@@ -1096,7 +1096,7 @@ void GuiConnectionController::connectRadio(const RadioInfo& radio)
     if (!settings.save()) { m_selector->setNotice(tr("The local radio preference could not be saved.")); }
     if (radio.inUse) { m_selector->setNotice(tr("This radio reports in use; attempting the explicitly selected connection.")); }
     armSelectorDismissal(radio.macAddress);
-    m_sessions.window()->radioModel()->connectToRadio(radio);
+    m_sessions.window()->radioModel()->connectToRadioForOperator(radio);
 }
 
 void GuiConnectionController::askThenConnectRadio(const RadioInfo& radio)

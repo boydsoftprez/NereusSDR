@@ -20,6 +20,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - A Connect the operator pressed reports its failure
+//                (connectToRadioForOperator). J.J. Boyd (KG4VCF), AI-assisted
+//                via Anthropic Claude Code.
 //   2026-12-26 - A window keeps the transmit profiles it shows while the
 //                 Core's radio is gone. J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
@@ -23447,7 +23450,12 @@ void RadioModel::connectToRadio(const RadioInfo& info)
     connectToRadioImpl(info, false);
 }
 
-void RadioModel::connectToRadioImpl(const RadioInfo& info, bool preserveSlices)
+void RadioModel::connectToRadioForOperator(const RadioInfo& info)
+{
+    connectToRadioImpl(info, false, /*byOperator=*/true);
+}
+
+void RadioModel::connectToRadioImpl(const RadioInfo& info, bool preserveSlices, bool byOperator)
 {
     // Remote-daemon R2 Task 4: a Role::Remote model has no RadioConnection,
     // WdspEngine channel or AudioEngine to drive locally -- it exists so a
@@ -23476,6 +23484,7 @@ void RadioModel::connectToRadioImpl(const RadioInfo& info, bool preserveSlices)
     if (m_localConnectionSetupActive) { return; }
     const QPointer<RadioModel> self(this);
     m_localConnectionSetupActive = true;
+    m_operatorConnect = byOperator;
     const auto finishSetup = qScopeGuard([self] {
         if (self) { self->m_localConnectionSetupActive = false; }
     });
@@ -25495,6 +25504,7 @@ void RadioModel::disconnectFromRadio()
 void RadioModel::retireConnectionForRecovery()
 {
     m_intentionalDisconnect = true;
+    m_operatorConnect = false;
     emit radioDisconnectRequested();
     teardownConnection();
 }
@@ -25834,13 +25844,17 @@ void RadioModel::wireConnectionSignals(int wdspInSize)
     // The flag is cleared immediately so a later user-initiated Connect
     // does not re-trigger this path.
     connect(m_connection, &RadioConnection::connectFailed,
-            this, [this](NereusSDR::ConnectFailure reason, const QString& detail) {
+            this, [this, attempted = m_connection](NereusSDR::ConnectFailure reason,
+                                                   const QString& detail) {
         Q_UNUSED(detail);
         if (m_autoConnectInProgress) {
             const QString mac = m_autoConnectChosenMac;
             m_autoConnectInProgress = false;
             m_autoConnectChosenMac.clear();
             emit autoConnectFailed(mac, reason);
+        } else if (m_operatorConnect && attempted == m_connection) {
+            m_operatorConnect = false;   // once; a retry after it is automatic
+            emit operatorConnectFailed(reason);
         }
     });
 
@@ -33851,6 +33865,7 @@ void RadioModel::onConnectionStateChanged(ConnectionState state)
             m_autoConnectInProgress = false;
             m_autoConnectChosenMac.clear();
         }
+        m_operatorConnect = false;
         // ── 3M-1c Phase L.2: TwoToneController power-on gate ─────────────────
         // The controller's setActive(true) refuses to engage unless powerOn
         // is true (mirrors !console.PowerOn at setup.cs:11063 [v2.10.3.13]).

@@ -20,6 +20,8 @@
 // (tests/tools/nereus_stand_in_radio.cpp). None changes what a test that
 // does not call them gets. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 // Claude Code.
+// 2026-12-27: setStartsToIgnore. J.J. Boyd (KG4VCF), AI-assisted via
+// Anthropic Claude Code.
 
 #pragma once
 #include <QByteArray>
@@ -67,6 +69,9 @@ public:
     // as a radio that takes a while to answer one. 0 (the default) streams
     // from the next 10 ms tick.
     void setStartAnswerDelayMs(int ms);
+    // The next `count` metis-starts are logged and not obeyed, as a radio
+    // that missed them.
+    void setStartsToIgnore(int count);
 
     // Disable (or re-enable) the 10 ms auto-stream timer so a test has full
     // control over when ep6 frames arrive at the receiver.  Must be called
@@ -168,6 +173,7 @@ private:
     bool         m_silent{false};
     bool         m_autoStreamEnabled{true};
     int          m_startAnswerDelayMs{0};
+    int          m_startsToIgnore{0};
     QElapsedTimer m_sinceStart;
     int          m_ep2Count{0};
     QList<QByteArray> m_ep2Cc;
