@@ -321,6 +321,23 @@ final class ReleaseTourUITests: XCTestCase {
         for (from, to) in [(0.3, 0.7), (0.7, 0.4)] {
             run("lab.rotor", from, to, "NO MOVES")
         }
+        app.buttons["lab.drops"].tap()
+        app.buttons["lab.drops"].tap()
+        for id in ["lab.panel", "labVolumeB", "lab.setup"] {
+            run(id, 0.45, 0.25, "TAKEN AWAY", hold: true)
+        }
+        app.buttons["lab.drops"].tap()
+        for id in ["lab.setup", "lab.system"] {
+            run(id, 0.45, 0.25, "GRAYS OUT", hold: true)
+        }
+        for id in ["lab.setup", "lab.system", "lab.row"] {
+            app.buttons["lab.reset"].tap()
+            item(app, id).coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.5)).press(forDuration: 0.4)
+            app.buttons["lab.show"].tap()
+            wait(0.5)
+            print("SLIDERLAB == \(id) STILL")
+            for line in item(app, "lab.log").label.split(separator: "\n") { print("SLIDERLAB " + line) }
+        }
         app.terminate()
         app.launchArguments = ["-NereusShowBand", "-NereusFlagsOnBand", "-NereusRoundtableFixture", "-NereusRoundtableFrequency", "-NereusSliderLabDrops"]
         let root = URL(fileURLWithPath: #filePath)
@@ -342,6 +359,40 @@ final class ReleaseTourUITests: XCTestCase {
             print("SLIDERLAB == handle\(which) before \(before) after \(handle.frame.midY) \(handle.value ?? "none")")
         }
         shoot("slider-lab-brackets")
+    }
+
+    /// A busy phone hands the app the touch and the lift of a drag, and none
+    /// of its moves: RF Power and Setup's Max Power still end at the lift.
+    @MainActor
+    func testADragEndsAtTheLiftWithoutItsMoves() throws {
+        let app = launch("current", keyed: true, arguments: ["-NereusDropTouchMoves"])
+        setup(app, "Transmit", "Power")
+        let most = app.sliders["transmit.power.power"].firstMatch
+        XCTAssertTrue(most.waitForExistence(timeout: 10), "no Max Power slider")
+        let thumb: CGFloat = 22
+        func place(_ part: CGFloat) -> XCUICoordinate {
+            most.coordinate(withNormalizedOffset: CGVector(dx: (thumb / 2 + part * (most.frame.width - thumb)) / most.frame.width, dy: 0.5))
+        }
+        XCTAssertEqual(most.value as? String, "80%")
+        place(0.8).press(forDuration: 0.1, thenDragTo: place(0.5))
+        XCTAssertTrue(waitUntil { Self.number(most.value).map { abs($0 - 50) <= 3 } ?? false },
+                      "Max Power is \(most.value ?? "nothing"), not where the finger lifted")
+        shoot("drag-without-moves-setup")
+
+        txPanel(app)
+        let power = item(app, "txRfPower")
+        XCTAssertTrue(power.waitForExistence(timeout: 10) && power.isHittable, "RF Power is not in view")
+        let before = Self.number(power.value)
+        power.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: power.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5)))
+        XCTAssertTrue(waitUntil { Self.number(power.value).map { $0 > 3 && $0 < 30 } ?? false },
+                      "RF Power went from \(before ?? -1) to \(power.value ?? "nothing"), not to where the finger lifted")
+        shoot("drag-without-moves-tx-panel")
+    }
+
+    /// The number a control's value starts with.
+    private static func number(_ value: Any?) -> Double? {
+        (value as? String).flatMap { Double($0.prefix { $0.isNumber || $0 == "." }) }
     }
 
     @MainActor
@@ -460,11 +511,12 @@ final class ReleaseTourUITests: XCTestCase {
     // MARK: Going places
 
     @MainActor
-    private func launch(_ state: String, keyed: Bool = false, textSize: String? = nil) -> XCUIApplication {
+    private func launch(_ state: String, keyed: Bool = false, textSize: String? = nil,
+                        arguments: [String] = []) -> XCUIApplication {
         XCUIDevice.shared.orientation = pad ? .landscapeLeft : .portrait
         let app = XCUIApplication()
         app.launchArguments = ["-NereusShowBand", "-NereusFlagsOnBand"] + (keyed ? ["-NereusKeyedFixture"] : [])
-            + (textSize.map { ["-UIPreferredContentSizeCategoryName", $0] } ?? [])
+            + (textSize.map { ["-UIPreferredContentSizeCategoryName", $0] } ?? []) + arguments
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent()

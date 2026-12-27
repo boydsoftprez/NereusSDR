@@ -84,26 +84,63 @@ struct SliderLiftTests {
         #expect(slider.value == Float(45 + way))
     }
 
-    @Test("a tap keeps the value, and a slider grayed out under the finger sends nothing more", arguments: [false, true])
-    func setupTap(systemLook: Bool) throws {
+    @Test("a finger that rests on the thumb sends nothing, whatever the Core changes meanwhile", arguments: [false, true], [45, 45.3])
+    func stillPress(systemLook: Bool, value: Double) throws {
+        var log: [String] = []
+        let slider = Self.setup(systemLook: systemLook) { log.append($0) }
+        slider.show(value)
+        let window = Self.window(slider)
+        defer { window.isHidden = true }
+        for core in [value, 20] {
+            log = []
+            let finger = Self.finger(on: slider)
+            try #require(slider.beginTracking(finger, with: nil))
+            // UISlider tells of the value it has at the touch.
+            slider.sendActions(for: .valueChanged)
+            slider.show(core)
+            finger.now = .ended
+            slider.endTracking(nil, with: nil)
+            slider.sendActions(for: .valueChanged)
+            #expect(log == ["began", "ended"], "\(log)")
+            #expect(slider.value == Float(core))
+        }
+    }
+
+    @Test("after a move the Core's newer value is the thumb's once the finger lifts, and is not sent", arguments: [false, true])
+    func coreDuringADrag(systemLook: Bool) throws {
         var log: [String] = []
         let slider = Self.setup(systemLook: systemLook) { log.append($0) }
         let window = Self.window(slider)
         defer { window.isHidden = true }
         let finger = Self.finger(on: slider)
         try #require(slider.beginTracking(finger, with: nil))
+        slider.setValue(60, animated: false)
+        slider.sendActions(for: .valueChanged)
+        slider.show(60)
+        slider.show(70)
+        #expect(slider.value == 60, "the Core's value moved a thumb the finger holds")
         finger.now = .ended
         slider.endTracking(nil, with: nil)
-        #expect(log.filter { $0 != "45" } == ["began", "ended"], "\(log)")
-        #expect(slider.value == 45)
+        #expect(log == ["began", "60", "ended"], "\(log)")
+        #expect(slider.value == 70)
+    }
 
-        let second = Self.finger(on: slider)
-        try #require(slider.beginTracking(second, with: nil))
-        slider.isEnabled = false
-        second.x -= 60
-        second.now = .ended
+    @Test("a slider grayed out under the finger ends its edit, after the update that did it, and sends nothing more",
+          arguments: [false, true])
+    func grayedOut(systemLook: Bool) async throws {
+        var log: [String] = []
+        let slider = Self.setup(systemLook: systemLook) { log.append($0) }
+        let window = Self.window(slider)
+        defer { window.isHidden = true }
+        let finger = Self.finger(on: slider)
+        try #require(slider.beginTracking(finger, with: nil))
+        slider.update(enabled: false)
+        #expect(log == ["began"], "the edit ended inside the update: \(log)")
+        finger.x -= 60
+        finger.now = .ended
         slider.endTracking(nil, with: nil)
-        #expect(!log.contains { Int($0).map { $0 != 45 } ?? false }, "\(log)")
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(log == ["began", "ended"], "\(log)")
         #expect(slider.value == 45)
     }
 
@@ -155,10 +192,17 @@ struct SliderLiftTests {
             slider.value = 22
             finger.x = start - 40 * one
             #expect(abs((grip.missedValue(on: slider, followsAtOnce: false) ?? 0) - 5) < 0.01)
-            // Back the other way at the end: the glide is to the right of the finger.
+            // A little way back at the end is no reason to rest short of the finger.
             finger.x = start - 15 * one
             slider.value = 38
-            #expect(grip.missedValue(on: slider, followsAtOnce: false) == nil)
+            #expect(abs((grip.missedValue(on: slider, followsAtOnce: false) ?? 0) - 30) < 0.01)
+            finger.x = start - 20 * one + 1
+            slider.value = 45
+            #expect(abs((grip.missedValue(on: slider, followsAtOnce: false) ?? 0) - 25) < 1)
+            // Back to where it started.
+            finger.x = start
+            slider.value = 25
+            #expect(abs((grip.missedValue(on: slider, followsAtOnce: false) ?? 0) - 45) < 0.01)
         }
     }
 

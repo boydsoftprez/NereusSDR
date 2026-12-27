@@ -333,6 +333,10 @@ struct DescribedControl: View {
                     if !editing, let draft {
                         let chosen = options[min(max(Int(draft.rounded()), 0), options.count - 1)]
                         self.draft = nil
+                        // Grayed out under the finger: nothing goes.
+                        guard state.editable, state.value != nil else {
+                            return
+                        }
                         request(.integer(chosen.value))
                     }
                 }
@@ -352,6 +356,9 @@ struct DescribedControl: View {
                             identifier: control.id) { editing in
                     if !editing, let draft {
                         self.draft = nil
+                        guard state.editable else {
+                            return
+                        }
                         request(wholeRange ? .integer(Int64(draft.rounded())) : .decimal(draft))
                     }
                 }

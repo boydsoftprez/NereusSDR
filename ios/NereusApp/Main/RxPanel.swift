@@ -409,7 +409,12 @@ struct PanelSliderRow: View {
             gestureDraft.modelChanged(notConfirmed: notConfirmed)
         }
         .onChange(of: notConfirmed) { gestureDraft.modelChanged(notConfirmed: notConfirmed) }
-        .onChange(of: held) { _, now in onEditingChanged?(now) }
+        .onChange(of: held) { _, now in
+            if !now, gestureDraft.editing {
+                finger.cancel(model: value)
+            }
+            onEditingChanged?(now)
+        }
         .onChange(of: greyed) {
             if greyed {
                 pacer.retire()

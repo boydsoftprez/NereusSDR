@@ -23,7 +23,7 @@ import UIKit
 }
 
 extension UIWindow {
-    /// 0 none, 1 every move, 2 every move after the third.
+    /// 0 none, 1 every move, 2 every move after the third, 3 the touch is taken away at the fourth, 4 none but a slider grays out 0.6 s into its edit.
     static var labDrops = 0
     static var labMoves = 0
     static let labInstall: Void = {
@@ -41,6 +41,17 @@ extension UIWindow {
             let moves = touches.allSatisfy { $0.phase == .moved || $0.phase == .stationary }
             if touch.phase == .began { UIWindow.labMoves = 0 }
             if moves { UIWindow.labMoves += 1 }
+            if UIWindow.labDrops == 3, moves, UIWindow.labMoves == 4 {
+                SliderLabLog.shared.add("touch taken away")
+                var view = touch.view
+                while let at = view {
+                    for recognizer in at.gestureRecognizers ?? [] where recognizer.isEnabled {
+                        recognizer.isEnabled = false
+                        recognizer.isEnabled = true
+                    }
+                    view = at.superview
+                }
+            }
             let drops = moves && (UIWindow.labDrops == 1 || (UIWindow.labDrops == 2 && UIWindow.labMoves > 3))
             if !drops {
                 SliderLabLog.shared.add("touch phase \(touch.phase.rawValue) x \(touch.location(in: nil).x)")
@@ -108,6 +119,7 @@ private struct RawRow: UIViewRepresentable {
 struct SliderLab: View {
     @State private var reset = 0
     @State private var drops = 0
+    @State private var grayed = false
     @State private var system = 45.0
     @State private var rotor = 0.0
     @State private var few = 4.0
@@ -122,6 +134,11 @@ struct SliderLab: View {
 
     private func log(_ line: String) { SliderLabLog.shared.add(line) }
 
+    private func gray(_ began: Bool) {
+        guard began, UIWindow.labDrops == 4 else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { log("grays out"); grayed = true }
+    }
+
     /// Where the stock slider's own thumb stands.
     private static func native(_ steps: Int) -> String {
         func find(_ view: UIView) -> [UISlider] { (view as? UISlider).map { [$0] } ?? view.subviews.flatMap(find) }
@@ -133,13 +150,14 @@ struct SliderLab: View {
         VStack(spacing: 6) {
             HStack {
                 Button("drops \(drops)") {
-                    drops = (drops + 1) % 3
+                    drops = (drops + 1) % 5
                     UIWindow.labDrops = drops
                 }
                 .accessibilityIdentifier("lab.drops")
                 Button("reset") {
                     reset += 1
                     stock = 45; setup = 45; row = 45; panel = 45; volume = 0.45
+                    grayed = false
                     system = 45; few = 4; fewSystem = 4; diversity = -2
                     shown = ""
                     SliderLabLog.shared.clear()
@@ -158,7 +176,8 @@ struct SliderLab: View {
             }
             .accessibilityIdentifier("lab.stock")
             SetupSlider(value: Binding(get: { system }, set: { log("system set \($0)"); system = $0 }), range: 0...100,
-                        step: 1, identifier: "lab.system", systemTint: .blue) { log("system editing \($0)") }
+                        step: 1, identifier: "lab.system", systemTint: .blue) { log("system editing \($0)"); gray($0) }
+                .disabled(grayed)
             Slider(value: Binding(get: { few }, set: { log("few set \($0) native \(Self.native(9))"); few = $0 }), in: 0...9, step: 1) {
                 log("few editing \($0)")
             }
@@ -172,7 +191,8 @@ struct SliderLab: View {
                 diversity = $0
             }
             SetupSlider(value: Binding(get: { setup }, set: { log("setup set \($0)"); setup = $0 }), range: 0...100,
-                        step: 1, identifier: "lab.setup") { log("setup editing \($0)") }
+                        step: 1, identifier: "lab.setup") { log("setup editing \($0)"); gray($0) }
+                .disabled(grayed)
                 .frame(height: 44)
             ToolPageParts.SliderRow(title: "Row", value: row, range: 0...100, shown: { "\(Int($0))" },
                                     identifier: "lab.row", editingChanged: { log("row editing \($0)") }) {

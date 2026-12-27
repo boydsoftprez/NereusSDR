@@ -121,7 +121,7 @@ struct SliderFinger {
             return
         }
         draft.wrappedValue.move(to: next)
-        pacer.send = send
+        sendOn()
         pacer.move(to: next)
     }
 
@@ -129,8 +129,9 @@ struct SliderFinger {
     /// and then nothing goes. The mirror shows the value sent from now on,
     /// held until the Core answers.
     func lift(at last: Double?, model: Double?) {
-        if last != nil || true {
-            pacer.send = send
+        if let last {
+            move(to: last)
+            sendOn()
             pacer.release()
         } else {
             pacer.retire()
@@ -138,9 +139,20 @@ struct SliderFinger {
         draft.wrappedValue.release(model: model)
     }
 
-    private func send(_ value: Double) {
-        draft.wrappedValue.submitted(value)
-        onChange(value)
+    /// The touch was taken away (a scroll, a call, another app): nothing more
+    /// goes, and the slider shows the Core's value.
+    func cancel(model: Double?) {
+        pacer.retire()
+        draft.wrappedValue.release(model: model)
+    }
+
+    /// Paced values go to `onChange`. The pacer keeps this closure, so it
+    /// holds only what it needs, never the pacer.
+    private func sendOn() {
+        pacer.send = { [draft, onChange] value in
+            draft.wrappedValue.submitted(value)
+            onChange(value)
+        }
     }
 }
 
@@ -164,7 +176,6 @@ struct FingerPlace<Place: Equatable> {
     /// it yet. The next touch starts afresh.
     mutating func lift(at place: Place) -> Place? {
         defer { last = nil }
-        guard ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("-NereusSliderLab") }) else { return nil }
         return move(to: place)
     }
 }
