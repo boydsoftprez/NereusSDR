@@ -394,6 +394,35 @@ private slots:
         QVERIFY(writes().isEmpty());
     }
 
+    // Matching two large logs takes the Core longer than this waits.
+    void aMatchThatIsStillGoingOnIsNotCalledFailed()
+    {
+        const QString late = "The Core has not answered so far. It may still be working on it.";
+        FakeLogbookAccess log;
+        QJsonObject state{{"ok", true}, {"state", "ok"}, {"problem", ""}, {"waiting", 0}, {"enabled", true}, {"signedIn", true}, {"canSignIn", true},
+                          {"address", "log.example"}, {"station", 3}, {"check", QJsonObject{{"compared", false}}}};
+        log.answers = [&](const QJsonObject& asked) {
+            const QString what = asked.value("do").toString();
+            if (what == "state") { return state; }
+            if (what == "firstLook") { return QJsonObject{{"ok", true}, {"here", 2}, {"wavelog", 2}, {"same", 1}, {"onlyHere", 1}, {"onlyWavelog", 1}}; }
+            if (what == "match") { return QJsonObject{{"ok", false}, {"unanswered", true}, {"reason", late}}; }
+            return QJsonObject{{"ok", true}};
+        };
+        RadioModel radio(RadioModel::Role::Remote);
+        radio.setLogbook(&log);
+        WavelogLogPage page(&radio, nullptr);
+        show(page);
+        QTRY_VERIFY(button(page, "wavelogLook")->isEnabled());
+        button(page, "wavelogLook")->click();
+        QTRY_VERIFY(button(page, "wavelogMatch")->isEnabled());
+        log.asked.clear();
+        button(page, "wavelogMatch")->click();
+        QTRY_COMPARE(words(page, "wavelogLookSaid"), late);
+        // It asks how things are, and the counts from before are not to be matched again.
+        QVERIFY(std::any_of(log.asked.cbegin(), log.asked.cend(), [](const QJsonObject& one) { return one.value("do") == "state"; }));
+        QVERIFY(!button(page, "wavelogMatch")->isEnabled());
+    }
+
     // The older kind of key keeps to the table, so the table is there with it.
     void theOlderKindOfKeyHasTheTableOfLocations()
     {
