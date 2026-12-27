@@ -89,6 +89,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - Moving transmit to another slice sets the transmit filter for that slice's
   RADE version, and puts your own filter back when it is not in RADE.
 - The mode tab in the VFO flag shows all of RADE2-U and RADE2-L.
+- **Fixed:** going from RADE to another mode with the flag's mode tab open cut
+  off most of the new mode's filter buttons.
 
 ### Recordings and transmit monitor
 
