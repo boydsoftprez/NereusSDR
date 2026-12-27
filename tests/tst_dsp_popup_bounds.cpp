@@ -1,5 +1,6 @@
 // no-port-check: NereusSDR-original regression for an oversized DSP popup.
 // 2026-10-12: J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+// 2026-12-27: Long control names. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 #include <QtTest/QtTest>
 #include <QLabel>
 #include <QPushButton>
@@ -62,6 +63,22 @@ private slots:
         QSignalSpy clicked(footer, &QPushButton::clicked);
         QTest::mouseClick(footer, Qt::LeftButton);
         QCOMPARE(clicked.count(), 1);
+    }
+    // A plugin names its controls as it likes.
+    void aLongControlNameEndsInDots()
+    {
+        DspParamPopup popup;
+        const QString name = QStringLiteral("Upper band noise threshold (dB)");
+        popup.addSlider(QStringLiteral("AGC"), 0, 10, 5, {}, {});
+        popup.addSlider(name, 0, 10, 5, {}, {});
+        popup.showAt(QPoint(0, 0));
+        QStringList names;
+        for (QLabel* label : popup.findChildren<QLabel*>()) {
+            QVERIFY2(label->fontMetrics().horizontalAdvance(label->text()) <= label->width(), qPrintable(label->text()));
+            names << label->text() + QLatin1Char('|') + label->toolTip();
+        }
+        QVERIFY(names.contains(QStringLiteral("AGC|")));
+        QCOMPARE(names.filter(QRegularExpression(QStringLiteral("^Upper.*\u2026\\|") + QRegularExpression::escape(name) + QLatin1Char('$'))).size(), 1);
     }
     void expansionAfterOpeningRemainsContained()
     {

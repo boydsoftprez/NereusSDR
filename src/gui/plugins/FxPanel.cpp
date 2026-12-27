@@ -10,6 +10,8 @@
 //                 follow the Core's values.
 //                 Brian Sutton (W4KZO), AI-assisted via Anthropic
 //                 Claude Code.
+//   2026-12-27 - A remote window does not point at a window it cannot open.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "gui/plugins/FxPanel.h"
@@ -185,7 +187,9 @@ void populate(DspParamPopup* popup, RadioModel* model, SliceModel* slice,
     if (running) {
         const int more = plugins->controlCount(slice) - static_cast<int>(controls.size());
         if (more > 0) {
-            auto* rest = new QLabel(tr("%1 more controls are in the plugin's own window.").arg(more),
+            // A remote window cannot open the plugin's own window.
+            auto* rest = new QLabel((plugin != nullptr ? tr("%1 more controls are in the plugin's own window.")
+                                                       : tr("%1 more controls are not shown here.")).arg(more),
                                     popup);
             rest->setWordWrap(true);
             popup->addWidget(rest);
