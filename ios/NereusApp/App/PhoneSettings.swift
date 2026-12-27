@@ -17,6 +17,8 @@
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-12-22: Station logbook plan Task 32, the Logbook settings this phone keeps.
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-27: Driving Mode plan Task 3, the switch for the Driving tab, off by default.
+//   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
 import Combine
 import Foundation
@@ -93,6 +95,18 @@ final class PhoneSettings: ObservableObject {
     func setString(_ value: String, for key: String) {
         store(value, for: key)
     }
+
+    // MARK: Driving (Setup, General, Navigation; Driving Mode design, section 9)
+
+    /// Driving Mode: the Driving tab is on the tab bar. Off until someone
+    /// turns it on. Read with `bool(forKey:)`, which also takes the words a
+    /// UI test's launch argument carries (`-phone.driving.enabled YES`).
+    var drivingMode: Bool {
+        get { defaults.bool(forKey: Self.keyPrefix + Self.drivingModeKey) }
+        set { setBool(newValue, for: Self.drivingModeKey) }
+    }
+
+    static let drivingModeKey = "driving.enabled"
 
     // MARK: Touch (Setup, General, Navigation; spec section 5.1 item 9)
 

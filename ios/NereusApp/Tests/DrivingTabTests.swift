@@ -273,7 +273,7 @@ private struct DrivingShotRoot: View {
     var body: some View {
         VStack(spacing: 0) {
             DrivingTab(app: model, main: model.main, flow: ConnectionFlow.live(app: model, kind: .phone))
-            TabBar(selection: .constant(.driving), sideways: sideways, iPad: iPad)
+            TabBar(selection: .constant(.driving), sideways: sideways, iPad: iPad, drivingMode: true)
         }
         .background(ChromeColours.bar.ignoresSafeArea())
     }

@@ -1,7 +1,8 @@
-// NereusSDR for iOS: the app's six tabs, in their order on the tab bar
+// NereusSDR for iOS: the app's tabs in their order on the tab bar, five of them and Driving
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 
-/// The tab bar's tabs, left to right (spec section 5.1 item 2).
+/// The tab bar's tabs, left to right (spec section 5.1 item 2). Driving is
+/// there only with Driving Mode on (``shown(drivingMode:)``).
 enum AppTab: String, CaseIterable, Identifiable, Sendable {
     case panadapter
     case driving
@@ -28,5 +29,24 @@ enum AppTab: String, CaseIterable, Identifiable, Sendable {
         case .setup:
             return "Setup"
         }
+    }
+
+    /// The tabs to draw, in order: Driving only with Driving Mode on.
+    static func shown(drivingMode: Bool) -> [AppTab] {
+        drivingMode ? allCases : allCases.filter { $0 != .driving }
+    }
+
+    /// The tab to open for the one last shown: Panadapter when there is none,
+    /// or when it is not one of the tabs drawn.
+    static func restored(_ saved: AppTab?, drivingMode: Bool) -> AppTab {
+        guard let saved, shown(drivingMode: drivingMode).contains(saved) else {
+            return .panadapter
+        }
+        return saved
+    }
+
+    /// The tab shows the band, so Keep the screen on counts it.
+    var showsBand: Bool {
+        self == .panadapter || self == .driving
     }
 }

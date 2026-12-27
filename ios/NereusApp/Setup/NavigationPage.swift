@@ -7,6 +7,9 @@
 // 2026-10-25: Roundtable plan Task 19, Reset's line and the note name this
 // device's own defaults, Off on both edges on an iPad. J.J. Boyd (KG4VCF),
 // AI-assisted via Claude Code.
+// 2026-12-27: Driving Mode plan Task 3, the Driving Mode switch, and the dial's
+// haptics and direction live with it. J.J. Boyd (KG4VCF), AI-assisted via
+// Claude Code.
 
 import NereusBand
 import SwiftUI
@@ -19,12 +22,22 @@ import SwiftUI
 /// the step). Each choice is kept on this phone and applies at once.
 /// Between the dial and Touch, the swipes on the panadapter (spec 11.3,
 /// S1): what each edge and the tab bar open, and Reset to defaults, dimmed
-/// until a mapping has changed.
+/// until a mapping has changed. First of all, Driving Mode, which adds the
+/// Driving tab; its wheel follows the dial's haptics and direction, so with
+/// it on they are live whatever the dial (Driving Mode design, section 9).
 struct NavigationPage: View {
     @ObservedObject var settings: PhoneSettings
 
     var body: some View {
+        let dialRowsLive = Self.dialRowsLive(dial: settings.dialKind, drivingMode: settings.drivingMode)
         SetupPageContainer {
+            SetupPanelSection {
+                toggle(Self.drivingTitle, Self.drivingDetail, isOn: Binding(get: { settings.drivingMode },
+                                                                            set: { settings.drivingMode = $0 }),
+                       id: "drivingMode")
+            } header: {
+                Text("Driving")
+            }
             SetupPanelSection {
                 ForEach(DialKind.allCases, id: \.self) { kind in
                     row(kind)
@@ -35,18 +48,18 @@ struct NavigationPage: View {
             SetupPanelSection {
                 Toggle("Haptic tick on each detent", isOn: Binding(get: { settings.dialDetentTicks },
                                                                   set: { settings.dialDetentTicks = $0 }))
-                    .disabled(settings.dialKind == .off)
+                    .disabled(!dialRowsLive)
                     .accessibilityIdentifier("dialDetentTicks")
                 Toggle("Firmer bump on each whole kHz", isOn: Binding(get: { settings.dialKilohertzBumps },
                                                                      set: { settings.dialKilohertzBumps = $0 }))
-                    .disabled(settings.dialKind == .off)
+                    .disabled(!dialRowsLive)
                     .accessibilityIdentifier("dialKilohertzBumps")
                 Toggle("Reverse dial direction", isOn: Binding(get: { settings.dialReversed },
                                                                set: { settings.dialReversed = $0 }))
-                    .disabled(settings.dialKind == .off)
+                    .disabled(!dialRowsLive)
                     .accessibilityIdentifier("dialReversed")
             } footer: {
-                Text(settings.dialKind == .off ? Self.dialOffNote : Self.stepNote)
+                Text(Self.dialNote(dial: settings.dialKind, drivingMode: settings.drivingMode))
             }
             SetupPanelSection {
                 ForEach(SwipeOrigin.allCases, id: \.self) { origin in
@@ -113,6 +126,21 @@ struct NavigationPage: View {
         }
     }
 
+    static let drivingTitle = "Driving Mode"
+    static let drivingDetail = "Adds a Driving tab with a few large controls and PTT, for use on the road"
+
+    /// The haptics and direction rows work: a dial is picked, or the Driving
+    /// page's wheel uses them.
+    static func dialRowsLive(dial: DialKind, drivingMode: Bool) -> Bool {
+        dial != .off || drivingMode
+    }
+
+    /// The line under those rows.
+    static func dialNote(dial: DialKind, drivingMode: Bool) -> String {
+        let note = dial == .off ? dialOffNote : stepNote
+        return drivingMode ? note + " " + drivingBumpNote : note
+    }
+
     static let swipeResetTitle = "Reset swipes to defaults"
     static let swipeResetDetail = "RX panel, TX panel, Roundtable, my frequency"
     static let swipeNote = "Panadapter tab only. A swipe is another way in: the toolbar's RX and TX buttons stay "
@@ -152,6 +180,7 @@ struct NavigationPage: View {
 
     static let stepNote = "The step is set on the dial itself. Each slice keeps its own step on each band."
     static let dialOffNote = "Pick a dial above to use its haptics and direction."
+    static let drivingBumpNote = "On the Driving page the firmer bump is on every tenth step."
     static let dragTitle = "Drag a flag to tune"
     static let dragDetail = "A drag on a slice's flag or passband tunes it in its step. A drag on the band moves the band."
 

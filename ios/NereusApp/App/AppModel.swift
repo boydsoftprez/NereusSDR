@@ -349,6 +349,8 @@ final class AppModel: ObservableObject {
     var mediaOwnerForTesting: UInt64? { mediaOwner }
     var eventLanesForTesting: SessionEventLanes? { eventLanes }
     var eventIntakeForTesting: SessionEventIntake? { eventIntake }
+    /// Counts each Driving page and each set of its models made: none with Driving Mode off.
+    var drivingPagesMadeForTesting = 0
     var commandRouteForTesting: SessionRoute { route }
     var winnerAvailabilityCheckedForTesting: (@MainActor () async -> Void)?
     var beforeMediaEventForTesting: (@MainActor (MediaControlEvent) async -> Void)?

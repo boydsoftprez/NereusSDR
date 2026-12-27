@@ -30,7 +30,10 @@ struct DrivingTab: View {
         transmit = main.transmit
         model = main.modes
         rx = main.rx
-        _page = StateObject(wrappedValue: DrivingPageModels(main: main))
+        _page = StateObject(wrappedValue: DrivingPageModels(app: app, main: main))
+        #if DEBUG
+        app.drivingPagesMadeForTesting += 1
+        #endif
     }
 
     var body: some View {
@@ -102,9 +105,12 @@ private final class DrivingPageModels: ObservableObject {
     let station: DrivingStation
     let band: DrivingBand
 
-    init(main: MainScreenModel) {
+    init(app: AppModel, main: MainScreenModel) {
         station = DrivingStation(main: main)
         band = DrivingBand(station: station)
+        #if DEBUG
+        app.drivingPagesMadeForTesting += 1
+        #endif
     }
 }
 

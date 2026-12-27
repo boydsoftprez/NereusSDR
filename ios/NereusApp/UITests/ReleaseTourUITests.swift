@@ -315,7 +315,8 @@ final class ReleaseTourUITests: XCTestCase {
     /// limits, as the TX panel's sliders do.
     @MainActor
     func testDrivingTabKeepsThePowerLimits() {
-        let app = launch("current", keyed: true)
+        // Driving Mode on, as Setup would.
+        let app = launch("current", keyed: true, arguments: ["-phone.driving.enabled", "YES"])
         tab(app, "Driving")
         let drive = item(app, "drivingRfPower")
         XCTAssertTrue(drive.waitForExistence(timeout: 10))
