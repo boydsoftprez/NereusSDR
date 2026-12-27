@@ -131,6 +131,35 @@ final class KeyedPttUITests: XCTestCase {
         XCTAssertFalse(ptt.isSelected, "The PTT still reads keyed")
     }
 
+    /// The FX sheet covers PTT, and PTT stays keyed when it opens. The
+    /// sheet's own TX pill unkeys, with the sheet still open.
+    @MainActor
+    func testFxSheetUnkeysAKeyedPtt() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .phone, "The RX panel's drawer: run on an iPhone")
+        let app = launch(extra: ["-NereusFxFixture"])
+        let ptt = app.buttons["ptt"]
+        XCTAssertTrue(ptt.waitForExistence(timeout: 30), "The band has no PTT")
+        XCTAssertTrue(waitUntil { ptt.isEnabled }, "PTT is not usable: the fixture's link is not up")
+        ptt.tap()
+        XCTAssertTrue(waitUntil { ptt.isSelected }, "A tap at the PTT did not key")
+        app.buttons["rxPanel"].tap()
+        let line = app.buttons["fxLine"]
+        XCTAssertTrue(line.waitForExistence(timeout: 10), "The RX panel has no FX line")
+        for _ in 0..<6 where !line.isHittable {
+            app.descendants(matching: .any)["rxPanelDrawer"].firstMatch.swipeUp()
+        }
+        line.tap()
+        XCTAssertTrue(app.buttons["fxDone"].waitForExistence(timeout: 10), "The FX sheet did not open")
+
+        let pill = app.buttons["txPill"].firstMatch
+        XCTAssertTrue(pill.waitForExistence(timeout: 5), "Keyed, the FX sheet shows no way to unkey")
+        XCTAssertTrue(waitUntil { pill.isHittable }, "The sheet's TX pill cannot be tapped")
+        pill.tap()
+        XCTAssertTrue(pill.waitForNonExistence(timeout: 10), "Stop in the FX sheet did not unkey")
+        app.buttons["fxDone"].tap()
+        XCTAssertTrue(waitUntil { ptt.exists && !ptt.isSelected }, "The PTT still reads keyed")
+    }
+
     /// A tap at `point` in the app's own coordinates.
     @MainActor
     private func tap(_ app: XCUIApplication, at point: CGPoint) {
@@ -149,11 +178,11 @@ final class KeyedPttUITests: XCTestCase {
     }
 
     @MainActor
-    private func launch() -> XCUIApplication {
+    private func launch(extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         // The band with slice A and the Core's catalogue, and a Core that
         // lets this device key, with no Core (a debug build's launch arguments).
-        app.launchArguments = ["-NereusShowBand", "-NereusFlagsOnBand", "-NereusKeyedFixture"]
+        app.launchArguments = ["-NereusShowBand", "-NereusFlagsOnBand", "-NereusKeyedFixture"] + extra
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent()

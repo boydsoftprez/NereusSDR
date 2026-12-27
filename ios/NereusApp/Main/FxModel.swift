@@ -51,6 +51,10 @@ final class FxModel: ObservableObject {
         case rxPanel, modesTab, flag
     }
 
+    /// This device's transmit: the sheet covers PTT, so it carries the TX
+    /// pill, whose Stop unkeys. Set once, when the band's models are made.
+    weak var transmit: TransmitModel?
+
     private let store: MirrorStore
     private var slices: BandSlicesModel
     private let commands: CommandClient?

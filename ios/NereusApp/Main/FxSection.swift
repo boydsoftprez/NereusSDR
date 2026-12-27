@@ -116,6 +116,11 @@ struct FxSheet: View {
                 .foregroundStyle(ChromeColours.textBright)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 4)
+            // The sheet covers PTT: while this device transmits, Stop is here.
+            if let transmit = fx.transmit {
+                TxPill(transmit: transmit)
+                    .fixedSize()
+            }
             Button {
                 fx.sheet = nil
             } label: {

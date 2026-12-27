@@ -269,6 +269,7 @@ final class MainScreenModel: ObservableObject {
         transmit = TransmitModel(mirror: mirror, commands: commands, slices: slices, subscriber: subscriber, band: band,
                                  microphone: microphone, uplink: uplink, settings: settings,
                                  captureVoxSender: captureVoxSender, platform: platform)
+        rx.fx.transmit = transmit
         take = TransmitTakeModel(mirror: mirror, commands: commands, slices: slices, transmit: transmit,
                                  devices: devices, captureTakeSender: captureTakeSender)
         modes = ModesTabModel(store: mirror, slices: slices, catalogFeed: catalogFeed, commands: commands, rx: rx,
