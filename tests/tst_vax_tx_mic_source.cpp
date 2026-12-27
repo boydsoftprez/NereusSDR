@@ -38,11 +38,14 @@
 #include "core/audio/VaxTxMicSource.h"
 #include "core/IAudioBus.h"
 
+#include "ThreadEndFaults.h"
 #include "fakes/FakeAudioBus.h"
 
 #include <array>
 #include <cstring>
 #include <memory>
+#include <thread>
+#include <vector>
 
 using namespace NereusSDR;
 
@@ -223,6 +226,46 @@ private slots:
                     QVERIFY(dst[i] == plain[i] * gain);
                 }
             }
+        }
+    }
+
+    // ── 9. A plain thread may pull and end ────────────────────────────────
+    // As tst_audio_engine_pull_tx_mic's: the remote window reads the VAX TX
+    // device on a std::thread too.
+
+    void aPlainThreadPullsAndEnds()
+    {
+        const Test::ThreadEndFaults faults;
+        Harness h = makeHarness();
+        for (int i = 0; i < 8; ++i) {
+            h.bus->setPullData(makeFloat32StereoBytes({{0.25f, 0.75f}}));
+            std::array<float, 480> dst{};
+            int got = 0;
+            std::thread([&] {
+                got = h.engine->pullVaxTxMicKeepingBacklog(dst.data(), 480, 480);
+            }).join();
+            QCOMPARE(got, 1);
+            QCOMPARE(dst[0], 0.5f);
+        }
+        QCOMPARE(faults.count(), 0);
+    }
+
+    // ── 10. A pull larger than the engine's buffer comes whole ────────────
+
+    void aLargePullComesWholeAndInOrder()
+    {
+        constexpr int kFrames = 20000;
+        Harness h = makeHarness();
+        QByteArray bytes;
+        for (int i = 0; i < kFrames; ++i) {
+            const float frame[2] = {float(i), float(i)};
+            bytes.append(reinterpret_cast<const char*>(frame), sizeof(frame));
+        }
+        h.bus->setPullData(bytes);
+        std::vector<float> dst(kFrames, -1.0f);
+        QCOMPARE(h.engine->pullVaxTxMic(dst.data(), kFrames), kFrames);
+        for (int i = 0; i < kFrames; ++i) {
+            QCOMPARE(dst[size_t(i)], float(i));
         }
     }
 };

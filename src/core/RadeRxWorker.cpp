@@ -164,13 +164,10 @@ bool RadeRxBridge::popInput(Header& header, std::vector<float>& iq)
 
 bool RadeRxBridge::pushOutput(const Header& header, const float* speech, int frames)
 {
-    // Only the decoder thread writes the output ring, so a per-thread
-    // scratch is its alone.
-    thread_local std::vector<float> scratch;
     Header out = header;
     out.frames = frames;
     if (frames < 0 || frames > kMaxRecordFrames
-        || !pushRecord(m_output, scratch, out, speech, frames)) {
+        || !pushRecord(m_output, m_outputScratch, out, speech, frames)) {
         m_outputDrops.fetch_add(1, std::memory_order_relaxed);
         return false;
     }

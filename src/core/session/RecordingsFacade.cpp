@@ -31,6 +31,9 @@
 //                 Core can write MP3, so a device shows WAV before a save
 //                 and words the Kept notice right (JJ's phone run, PR 808).
 //                 AI-assisted implementation via Anthropic Claude Code.
+//   2026-12-26 - J.J. Boyd (KG4VCF): the disks and the free space as last
+//                 answered, asked for off this thread. AI-assisted
+//                 implementation via Anthropic Claude Code.
 // =================================================================
 
 #include "core/session/RecordingsFacade.h"
@@ -86,6 +89,7 @@ void RecordingsFacade::bind(RecordingService* service)
         connect(m_service, &RecordingService::sliceStateChanged, this, &RecordingsFacade::rebuild);
         connect(m_service, &RecordingService::kept, this, &RecordingsFacade::onKept);
         connect(m_service, &RecordingService::dsrChanged, this, &RecordingsFacade::rebuild);
+        connect(m_service, &RecordingService::disksAnswered, this, &RecordingsFacade::onDisksAnswered);
         if (VoiceKeyer* voice = m_service->voiceKeyer()) {
             connect(voice, &VoiceKeyer::changed, this, &RecordingsFacade::rebuild);
         }
@@ -114,8 +118,16 @@ void RecordingsFacade::refresh()
     if (!m_published || !m_service) {
         return;
     }
-    m_volumes = RecordingDisks::volumes();
+    m_service->refreshDisks();
     rebuild();
+}
+
+void RecordingsFacade::onDisksAnswered(bool disks)
+{
+    // While a slice records, the next tick carries the free space.
+    if (disks || !m_tick || !m_tick->isActive()) {
+        rebuild();
+    }
 }
 
 void RecordingsFacade::onKept(const KeptEvent& event)
@@ -134,6 +146,9 @@ void RecordingsFacade::onKept(const KeptEvent& event)
 void RecordingsFacade::onIndexChanged()
 {
     ++m_indexRevision;
+    if (m_published && m_service) {
+        m_service->refreshFreeBytes();
+    }
     rebuild();
 }
 
@@ -155,14 +170,14 @@ void RecordingsFacade::rebuild()
     QJsonObject index{{QStringLiteral("revision"), static_cast<qint64>(m_indexRevision)},
                       {QStringLiteral("count"), store ? store->entries().size() : 0},
                       {QStringLiteral("usedBytes"), store ? store->usedBytes() : 0},
-                      {QStringLiteral("freeBytes"), store ? store->freeBytes() : 0},
+                      {QStringLiteral("freeBytes"), m_service->recordingsFreeBytes().value_or(0)},
                       {QStringLiteral("folder"), store ? QDir::toNativeSeparators(store->folder())
                                                        : QString()}};
     QJsonObject settings = settingsJson(m_service->settings());
     // False on a Core built without LAME: every MP3 is kept as WAV.
     settings.insert(QStringLiteral("mp3"), m_service->mp3Available());
     QJsonArray disks;
-    for (const RecordingVolume& volume : m_volumes) {
+    for (const RecordingVolume& volume : m_service->recordingVolumes()) {
         disks.append(volumeJson(volume));
     }
     settings.insert(QStringLiteral("disks"), disks);
@@ -199,7 +214,12 @@ void RecordingsFacade::updateTick()
     if (recording && !m_tick) {
         m_tick = new QTimer(this);
         m_tick->setInterval(kElapsedRefreshMs);
-        connect(m_tick, &QTimer::timeout, this, &RecordingsFacade::rebuild);
+        connect(m_tick, &QTimer::timeout, this, [this] {
+            if (m_service) {
+                m_service->refreshFreeBytes();
+            }
+            rebuild();
+        });
     }
     if (m_tick) {
         if (recording && !m_tick->isActive()) {

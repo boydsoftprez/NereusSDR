@@ -1169,6 +1169,7 @@ set(CORE_SOURCES
     src/core/recordings/RecordingNames.cpp
     src/core/recordings/RecordingStore.cpp
     src/core/recordings/RecordingDisks.cpp
+    src/core/recordings/RecordingDiskWatch.cpp
     src/core/recordings/RecordingSettings.cpp
     # The contact recorder and the recording service.
     src/core/recordings/ContactRecorder.cpp

@@ -39,6 +39,10 @@
 //                                    message reaches the file before Qt
 //                                    aborts. AI-assisted via Anthropic
 //                                    Claude Code.
+//   2026-12-26  J.J. Boyd / KG4VCF  The writer is a Qt thread: opening the
+//                                    next file on a std::thread crashed as
+//                                    it ended (MinGW). AI-assisted via
+//                                    Anthropic Claude Code.
 // =================================================================
 
 #include <QList>
@@ -50,10 +54,10 @@
 #include <functional>
 #include <memory>
 #include <mutex>
-#include <thread>
 #include <vector>
 
 class QFile;
+class QThread;
 
 namespace NereusSDR {
 
@@ -155,7 +159,7 @@ private:
 
     std::atomic<bool> m_running{false};
     std::atomic<bool> m_stopRequested{false};
-    std::thread m_writer;
+    std::unique_ptr<QThread> m_writer;
 };
 
 } // namespace NereusSDR

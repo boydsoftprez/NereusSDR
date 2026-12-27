@@ -19,6 +19,8 @@
 //   2026-09-30  J.J. Boyd / KG4VCF  Fix wave: tryDrainNow for a fatal
 //                                    message. AI-assisted via Anthropic
 //                                    Claude Code.
+//   2026-12-26  J.J. Boyd / KG4VCF  The writer is a Qt thread. AI-assisted
+//                                    via Anthropic Claude Code.
 // =================================================================
 
 #include "LogSink.h"
@@ -30,6 +32,7 @@
 #include <QDateTime>
 #include <QLockFile>
 #include <QSaveFile>
+#include <QThread>
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
 #endif
@@ -38,6 +41,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <thread>
 
 namespace NereusSDR {
 
@@ -371,15 +375,26 @@ void LogSink::start()
         return;
     }
     m_stopRequested.store(false, std::memory_order_release);
-    m_writer = std::thread([this]() { writerLoop(); });
+    // Not std::thread. The writer opens the next file when one is full, a
+    // QFile is a QObject, and the first QObject on a thread gives it Qt's
+    // per-thread data. MinGW frees a std::thread's own storage before Qt's
+    // cleanup runs at the thread's end, so Qt 6.11.0 then reads a null
+    // pointer (Qt6Core.dll + 0x2664bc). Windows swallows that at best; the
+    // program has crashed there as well. A QThread ends in the right
+    // order. The same goes for any thread here that makes a QObject, a
+    // file included.
+    m_writer.reset(QThread::create([this]() { writerLoop(); }));
+    m_writer->setObjectName(QStringLiteral("NereusLog"));
+    m_writer->start();
 }
 
 void LogSink::stop()
 {
     if (m_running.load(std::memory_order_acquire)) {
         m_stopRequested.store(true, std::memory_order_release);
-        if (m_writer.joinable()) {
-            m_writer.join();
+        if (m_writer) {
+            m_writer->wait();
+            m_writer.reset();
         }
         m_running.store(false, std::memory_order_release);
     }
