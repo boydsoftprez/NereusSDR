@@ -494,7 +494,7 @@ struct DrivingTabTests {
         try await Self.press("drivingFrequency", window)
         #expect(rig.page.page == .wheel && window.element("drivingTuneUp") == nil)
         let step = try #require(window.element("drivingWheelStep"))
-        #expect(step.accessibilityValue == "1 kHz" && step.accessibilityTraits.contains(.notEnabled))
+        #expect(step.accessibilityValue == "1 kHz" && !step.accessibilityTraits.contains(.notEnabled))
         let wheel = try #require(window.element("drivingWheel"))
         #expect(wheel.accessibilityTraits.contains(.adjustable) && wheel.accessibilityValue == "7.236.400")
         wheel.accessibilityIncrement()
@@ -537,6 +537,279 @@ struct DrivingTabTests {
         try await Task.sleep(for: .milliseconds(300))
         await window.drawn()
         try window.write("wheel-nosteps-402-upright", folder: "wheel")
+        await window.close()
+        await rig.end()
+    }
+
+    // MARK: The band, slice and step pages
+
+    /// The commands of `verb` the Core received, each with its slice and band.
+    private static func asked(_ rig: Rig, _ verb: String) async -> [[String: LinkMessage.PropertyValue]] {
+        await rig.settled()
+        return rig.fake.messages.compactMap(TransmitScreenTests.invoke).filter { $0.verb == verb }
+            .map { Dictionary($0.args.map { ($0.name, $0.value) }) { one, _ in one } }
+    }
+
+    /// Slice `id` as the Core makes it: on `pan`, not active.
+    static func slice(_ id: Int, hz: Double = 14_250_000, band: Int64 = 5, mode: Int64 = 1, pan: String = "pan-0") -> LinkMessage {
+        .objectCreate(LinkMessage.ObjectCreate(key: "slice:\(id)", className: "SliceModel", properties: [
+            .init(ordinal: 1, name: "frequency", value: .f64(hz)), .init(ordinal: 2, name: "dspMode", value: .enumeration(mode)),
+            .init(ordinal: 3, name: "filterLow", value: .i64(100)), .init(ordinal: 4, name: "filterHigh", value: .i64(2_900)),
+            .init(ordinal: 6, name: "stepHz", value: .i64(100)), .init(ordinal: 11, name: "active", value: .bool(false)),
+            .init(ordinal: 12, name: "txSlice", value: .bool(false)), .init(ordinal: 13, name: "sliceIndex", value: .i64(Int64(id))),
+            .init(ordinal: 14, name: "band", value: .enumeration(band)), .init(ordinal: 27, name: "panKey", value: .utf8(pan)),
+        ]))
+    }
+
+    /// The Core makes `id` this phone's active slice.
+    private static func activate(_ rig: Rig, _ id: Int) async {
+        for entry in rig.station.controlled {
+            await rig.fake.deliver(.delta(LinkMessage.Delta(key: "slice:\(entry.id)", properties: [
+                .init(ordinal: 11, name: "active", value: .bool(entry.id == id)),
+            ])))
+        }
+        #expect(await Eventually.holds { rig.station.inView?.id == id })
+    }
+
+    private static func lit(_ id: String, _ window: DrivingWindow) throws -> Bool {
+        try #require(window.element(id), "\(id)").accessibilityTraits.contains(.selected)
+    }
+
+    @Test("the band page: the Core's bands in its order; another opens through the Core, the lit one only closes",
+          .timeLimit(.minutes(2)))
+    func bandPage() async throws {
+        let rig = try await Rig()
+        await Self.core(rig, [.init(ordinal: 14, name: "band", value: .enumeration(3))])
+        let window = try await DrivingWindow(rig, screen: Self.upright)
+        await window.drawn()
+        try await Self.press("drivingBandButton", window)
+        #expect(rig.page.page == .band && window.element("drivingPtt") == nil)
+        let bands = try #require(rig.station.slices.catalog?.bands)
+        try #require(bands.count == 12)
+        let frames = try bands.map { try #require(window.element("drivingBandPick.\($0.label)"), "\($0.label)").accessibilityFrame }
+        for (one, next) in zip(frames, frames.dropFirst()) {
+            #expect(next.minY > one.minY || (next.minY == one.minY && next.minX > one.minX), "out of the Core's order")
+        }
+        #expect(window.element("drivingBandPick.40")?.accessibilityLabel == "40 m")
+        #expect(window.element("drivingBandPick.WWV")?.accessibilityLabel == "WWV")
+        #expect(try bands.filter { try Self.lit("drivingBandPick.\($0.label)", window) }.map(\.label) == ["40"])
+        try await Self.press("drivingBandPick.20", window)
+        #expect(rig.page.page == .road)
+        #expect(await Self.asked(rig, PanSheetModel.selectBandVerb) == [["sliceId": .i64(0), "band": .i64(5)]])
+        #expect(await Eventually.holds { rig.station.inView?.band == 5 })
+        await window.drawn()
+        #expect(window.element("drivingBandButton")?.accessibilityValue == "20 m")
+
+        try await Self.press("drivingBandButton", window)
+        #expect(try Self.lit("drivingBandPick.20", window))
+        try await Self.press("drivingBandPick.20", window)
+        #expect(rig.page.page == .road)
+        #expect(await Self.asked(rig, PanSheetModel.selectBandVerb).count == 1, "the lit band sent something")
+
+        // Refused: the Core's words stand on the road page, until a tap.
+        rig.fake.refuseNext(PanSheetModel.selectBandVerb, reason: "This radio has no 160 m filter.")
+        try await Self.press("drivingBandButton", window)
+        #expect(window.element("drivingNote") == nil)
+        try await Self.press("drivingBandPick.160", window)
+        #expect(await Eventually.holds { rig.page.note != nil })
+        await window.drawn()
+        #expect(window.element("drivingNote")?.accessibilityLabel == "This radio has no 160 m filter.")
+        // It does not come back with the next page.
+        try await Self.press("drivingBandButton", window)
+        try await Self.press("drivingPageClose", window)
+        #expect(rig.page.page == .road && window.element("drivingNote") == nil)
+        #expect(rig.order.isEmpty)
+        await window.close()
+        await rig.end()
+    }
+
+    @Test("the slice page lists this phone's slices; a tap brings one into view and moves no transmit",
+          .timeLimit(.minutes(2)))
+    func slicePage() async throws {
+        let rig = try await Rig()
+        await Self.core(rig, [.init(ordinal: 14, name: "band", value: .enumeration(3))])
+        await rig.fake.deliver(Self.slice(2))
+        // Slice C is another device's; this phone listens to it.
+        await rig.fake.deliver(SeveralDevicesScreenTests.access(2, incarnation: 40, controller: "shack-desktop", revision: 12))
+        await rig.setCapabilities([SliceAccess.capability: .i64(2)])
+        rig.model.main.slices.thisDeviceId = "phone-id"
+        #expect(await Eventually.holds { rig.station.slices.entries.contains { $0.id == 2 && $0.listening } })
+        let window = try await DrivingWindow(rig, screen: Self.upright)
+        await window.drawn()
+        try await Self.press("drivingSlice", window)
+        #expect(rig.page.page == .slices)
+        #expect(window.element("drivingSlicePick.A")?.accessibilityLabel == "Slice A, 7.236.400, 40 m, LSB")
+        #expect(try Self.lit("drivingSlicePick.A", window) && !Self.lit("drivingSlicePick.B", window))
+        #expect(window.element("drivingSlicePick.C") == nil, "a slice this phone only listens to is listed")
+        try await Self.press("drivingSlicePick.B", window)
+        #expect(rig.page.page == .road)
+        #expect(await Self.asked(rig, BandSlicesModel.activateVerb) == [["sliceId": .i64(1)]])
+        await Self.activate(rig, 1)
+
+        // The one in view only closes the page.
+        await window.drawn()
+        try await Self.press("drivingSlice", window)
+        try await Self.press("drivingSlicePick.B", window)
+        #expect(rig.page.page == .road)
+        #expect(await Self.asked(rig, BandSlicesModel.activateVerb).count == 1)
+        #expect(rig.order.isEmpty, "a slice's button moved transmit or keyed")
+        await window.close()
+        await rig.end()
+    }
+
+    @Test("two pans: both pans' slices are listed, and a tap makes that slice's pan the one the toolbar acts on",
+          .timeLimit(.minutes(2)))
+    func slicesOnTwoPans() async throws {
+        let rig = try await Rig(inView: 1, pans: 2)
+        let screen = try #require(DrivingScreen.all.first { $0.description == "ipad-mini-sideways" })
+        let second = rig.model.main.toolbarPan
+        try #require(second != .first)
+        let window = try await DrivingWindow(rig, screen: screen)
+        await window.drawn()
+        for (id, pan) in [("A", PanIdentity.first), ("B", second)] {
+            try await Self.press("drivingSlice", window)
+            try await Self.press("drivingSlicePick.\(id)", window)
+            #expect(rig.page.page == .road)
+            #expect(await Eventually.holds { rig.model.main.toolbarPan == pan && rig.station.inView?.slice.letter == id })
+            await window.drawn()
+        }
+        await rig.settled()
+        #expect(rig.order.isEmpty)
+        await window.close()
+        await rig.end()
+    }
+
+    /// The fake's own answer to the press makes slice B again, which this
+    /// phone already has, so the new slice, C, comes when the test sends it.
+    @Test("New slice: the slice that appears comes into view, and then the band page opens on it", .timeLimit(.minutes(2)))
+    func newSlice() async throws {
+        let rig = try await Rig()
+        let window = try await DrivingWindow(rig, screen: Self.upright)
+        await window.drawn()
+        try await Self.press("drivingSlice", window)
+        try await Self.press("drivingNewSlice", window)
+        #expect(rig.page.addingSlice)
+        // A second press adds no second slice.
+        #expect(try !Self.usable("drivingNewSlice", window))
+        rig.page.addSlice()
+        #expect(await Self.asked(rig, PanSheetModel.addSliceVerb) == [["panId": .utf8("pan-0")]])
+        rig.clock.advance(by: .milliseconds(4_900))
+        await rig.fake.deliver(Self.slice(2))
+        #expect(await Eventually.holds { rig.station.controlled.count == 3 })
+        // Not the band page yet: a band picked now would open on slice A.
+        await rig.settled()
+        #expect(rig.page.page == .slices && rig.station.inView?.id == 0)
+        #expect(await Self.asked(rig, BandSlicesModel.activateVerb) == [["sliceId": .i64(2)]])
+        await Self.activate(rig, 2)
+        #expect(await Eventually.holds { rig.page.page == .band })
+        #expect(!rig.page.addingSlice)
+        await window.drawn()
+        #expect(try Self.lit("drivingBandPick.20", window))
+        #expect(rig.order.isEmpty)
+        await window.close()
+        await rig.end()
+    }
+
+    @Test("New slice: nothing for 5 seconds, or the page closed: a slice that comes later is only listed",
+          .timeLimit(.minutes(2)), arguments: [false, true])
+    func newSliceTooLate(closed: Bool) async throws {
+        let rig = try await Rig()
+        rig.page.open(.slices)
+        rig.page.addSlice()
+        #expect(rig.page.addingSlice)
+        await rig.settled()
+        if closed {
+            rig.page.close()
+            rig.page.open(.slices)
+        } else {
+            rig.clock.advance(by: .milliseconds(4_999))
+            await rig.settled()
+            #expect(rig.page.addingSlice)
+            rig.clock.advance(by: .milliseconds(1))
+        }
+        #expect(await Eventually.holds { !rig.page.addingSlice })
+        await rig.fake.deliver(Self.slice(2))
+        #expect(await Eventually.holds { rig.station.controlled.count == 3 })
+        #expect(await Self.asked(rig, BandSlicesModel.activateVerb).isEmpty)
+        #expect(rig.page.page == .slices && rig.station.inView?.id == 0)
+        await rig.end()
+    }
+
+    @Test("New slice: the Core's refusal shows and the page stays; at the radio's limit it is grayed with the app's words",
+          .timeLimit(.minutes(2)))
+    func newSliceRefused() async throws {
+        let rig = try await Rig()
+        let window = try await DrivingWindow(rig, screen: Self.upright)
+        await window.drawn()
+        try await Self.press("drivingSlice", window)
+        rig.fake.refuseNext(PanSheetModel.addSliceVerb, reason: "The radio has no more slices.")
+        try await Self.press("drivingNewSlice", window)
+        #expect(await Eventually.holds { rig.page.note != nil })
+        await window.drawn()
+        #expect(window.element("drivingNote")?.accessibilityLabel == "The radio has no more slices.")
+        #expect(try rig.page.page == .slices && !rig.page.addingSlice && Self.usable("drivingNewSlice", window))
+
+        await rig.setCapabilities(["effectiveMaxSlices": .i64(2)])
+        let main = rig.model.main
+        #expect(await Eventually.holds { main.pan.sliceLimitReached })
+        await window.drawn()
+        let words = try #require(main.pan.addSliceOnPanReason(radio: main.radioName))
+        #expect(words.hasSuffix("runs two slices."))
+        #expect(try !Self.usable("drivingNewSlice", window))
+        #expect(window.element("drivingNewSlice")?.accessibilityHint == words)
+        let before = await Self.asked(rig, PanSheetModel.addSliceVerb).count
+        rig.page.addSlice()
+        #expect(await Self.asked(rig, PanSheetModel.addSliceVerb).count == before)
+        #expect(rig.order.isEmpty)
+        await window.close()
+        await rig.end()
+    }
+
+    @Test("the step page: each of the Core's steps, the slice's lit; a tap sets it and goes back to the wheel",
+          .timeLimit(.minutes(2)))
+    func stepPage() async throws {
+        let rig = try await Rig()
+        await Self.core(rig, [.init(ordinal: 6, name: "stepHz", value: .i64(100))])
+        let window = try await DrivingWindow(rig, screen: Self.upright)
+        await window.drawn()
+        try await Self.press("drivingFrequency", window)
+        try await Self.press("drivingWheelStep", window)
+        #expect(rig.page.page == .steps)
+        let steps = try #require(rig.station.slices.catalog?.tuneSteps)
+        try #require(steps.count > 5)
+        for step in steps {
+            let id = "drivingStepPick.\(Int(step.hz))"
+            #expect(try #require(window.element(id), "\(id)").accessibilityLabel == step.label)
+            #expect(try Self.lit(id, window) == (step.hz == 100))
+        }
+        try await Self.press("drivingStepPick.1000", window)
+        #expect(rig.page.page == .wheel)
+        #expect(await Self.written(rig, "stepHz") == [1_000])
+        await Self.accept(rig)
+        await window.drawn()
+        #expect(window.element("drivingWheelStep")?.accessibilityValue == "1 kHz")
+        rig.page.close()
+        rig.page.open(.steps)
+        rig.page.pickStep(100)
+        #expect(rig.page.page == .road)
+        #expect(await Self.written(rig, "stepHz") == [1_000, 100])
+        await window.close()
+        await rig.end()
+    }
+
+    @Test("a lost link grays every button of the three pages, and Close still closes", .timeLimit(.minutes(2)))
+    func pagesWithNoLink() async throws {
+        let rig = try await Rig()
+        let window = try await DrivingWindow(rig, screen: Self.upright)
+        await rig.loseLink()
+        for (page, id) in [(DrivingModel.Page.band, "drivingBandPick.40"), (.steps, "drivingStepPick.100"),
+                           (.slices, "drivingNewSlice")] {
+            rig.page.open(page)
+            await window.drawn()
+            #expect(try !Self.usable(id, window) && #require(window.element(id)).accessibilityHint == "No link", "\(id)")
+            try await Self.press("drivingPageClose", window)
+            #expect(rig.page.page == .road)
+        }
         await window.close()
         await rig.end()
     }

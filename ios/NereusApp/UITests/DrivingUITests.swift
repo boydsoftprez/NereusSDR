@@ -124,6 +124,61 @@ final class DrivingUITests: XCTestCase {
         XCTAssertEqual(hertz(), up)
     }
 
+    /// The band, slice and step pages under a finger: each opens, takes a pick and goes back.
+    @MainActor
+    func testTheBandSliceAndStepPages() throws {
+        // The fixture's Core takes a slice and a step, and answers a band and a new slice with what was asked.
+        let app = launch("-NereusBandSelectFixture", "-NereusTwoPansFixture")
+        app.otherElements["Sections"].buttons["Driving"].tap()
+        let band = app.buttons["drivingBandButton"]
+        XCTAssertTrue(band.waitForExistence(timeout: 10))
+        XCTAssertTrue(waitUntil { band.isEnabled }, "Band is grayed")
+        let note = app.staticTexts["drivingNote"]
+        band.tap()
+        let twenty = app.buttons["drivingBandPick.20"]
+        XCTAssertTrue(twenty.waitForExistence(timeout: 5), "the band page did not open")
+        XCTAssertFalse(app.buttons["drivingPtt"].exists)
+        twenty.tap()
+        XCTAssertTrue(band.waitForExistence(timeout: 5), "a band did not close its page")
+        XCTAssertTrue(note.waitForExistence(timeout: 5), "the Core's answer does not show")
+        XCTAssertEqual(note.label, "UI fixture: slice.selectBand sliceId 0 band 5")
+        note.tap()
+        XCTAssertTrue(waitUntil { !note.exists }, "a tap did not close the words")
+
+        let slices = app.buttons["drivingSlice"]
+        let frequency = app.buttons["drivingFrequency"]
+        slices.tap()
+        let second = app.buttons["drivingSlicePick.B"]
+        XCTAssertTrue(second.waitForExistence(timeout: 5), "the slice page did not open")
+        XCTAssertTrue(app.buttons["drivingSlicePick.A"].isSelected && !second.isSelected)
+        second.tap()
+        XCTAssertTrue(frequency.waitForExistence(timeout: 5), "a slice did not close its page")
+        XCTAssertTrue(waitUntil { frequency.value as? String == "7.213.000" }, "slice B is not in view")
+        slices.tap()
+        let new = app.buttons["drivingNewSlice"]
+        XCTAssertTrue(new.waitForExistence(timeout: 5))
+        XCTAssertTrue(second.isSelected)
+        new.tap()
+        XCTAssertTrue(note.waitForExistence(timeout: 5), "the Core's answer does not show")
+        XCTAssertEqual(note.label, "UI fixture: addSliceOnPan panId pan-0")
+        XCTAssertTrue(new.isEnabled, "the page did not stay as it was")
+        app.buttons["drivingSlicePick.A"].tap()
+        XCTAssertTrue(waitUntil { frequency.exists && frequency.value as? String == "7.236.400" }, "slice A is not in view")
+
+        frequency.tap()
+        let step = app.buttons["drivingWheelStep"]
+        XCTAssertTrue(step.waitForExistence(timeout: 3), "the wheel did not open")
+        step.tap()
+        let kilohertz = app.buttons["drivingStepPick.1000"]
+        XCTAssertTrue(kilohertz.waitForExistence(timeout: 5), "the step page did not open")
+        kilohertz.tap()
+        XCTAssertTrue(step.waitForExistence(timeout: 3), "a step did not go back to the wheel")
+        XCTAssertTrue(waitUntil(timeout: 3) { step.value as? String == "1 kHz" }, "the step did not change")
+        app.buttons["drivingWheelDone"].tap()
+        XCTAssertTrue(app.buttons["drivingTuneUp"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["txPill"].exists, "something keyed")
+    }
+
     @MainActor
     private func launch(_ arguments: String...) -> XCUIApplication {
         let app = XCUIApplication()

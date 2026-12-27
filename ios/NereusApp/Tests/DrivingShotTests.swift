@@ -124,6 +124,82 @@ struct DrivingShotTests {
         await rig.end()
     }
 
+    enum Picker: String, CaseIterable, Sendable {
+        case bands, steps, one, four, eight
+    }
+
+    /// The band, step and slice pages: every button large enough, and what does not fit is reached by scrolling.
+    @Test("the band, slice and step pages on each screen", arguments: Picker.allCases, DrivingScreen.all)
+    func pickers(_ picker: Picker, _ screen: DrivingScreen) async throws {
+        let rig = try await DrivingTransmitTests.Rig()
+        await rig.fake.deliver(.delta(LinkMessage.Delta(key: "slice:0", properties: [
+            .init(ordinal: 6, name: "stepHz", value: .i64(1_000)), .init(ordinal: 14, name: "band", value: .enumeration(3)),
+        ])))
+        let more: [(hz: Double, band: Int64, mode: Int64)] = [
+            (14_250_000, 5, 1), (21_300_000, 7, 1), (3_850_000, 1, 0), (50_125_000, 10, 1), (28_400_000, 9, 1),
+            (10_120_000, 4, 3), (1_900_000, 0, 0),
+        ]
+        let count = switch picker {
+        case .one: 1
+        case .eight: 8
+        case .bands, .steps, .four: 4
+        }
+        if count == 1 {
+            await rig.fake.deliver(.objectDestroy(LinkMessage.ObjectDestroy(key: "slice:1", className: "SliceModel")))
+        }
+        for (index, slice) in more.prefix(count - 1).enumerated() {
+            await rig.fake.deliver(DrivingTabTests.slice(index + 1, hz: slice.hz, band: slice.band, mode: slice.mode))
+        }
+        if count == 8 {
+            await rig.setCapabilities(["effectiveMaxSlices": .i64(8)])
+        }
+        #expect(await Eventually.holds {
+            rig.station.controlled.count == count && rig.station.inView?.stepHz == 1_000 && rig.station.inView?.band == 3
+                && rig.model.main.pan.sliceLimitReached == (count == 8)
+        })
+        rig.page.open(picker == .bands ? .band : picker == .steps ? .steps : .slices)
+        let window = try await DrivingWindow(rig, screen: screen)
+        await window.drawn()
+        try window.write("\(picker.rawValue)-\(screen)", folder: "pickers")
+
+        let safe = window.safeFrame
+        let scroll = try #require(window.scrollViews.first)
+        var ids: [String]
+        switch picker {
+        case .bands:
+            ids = try #require(rig.station.slices.catalog?.bands).map { "drivingBandPick.\($0.label)" }
+        case .steps:
+            ids = try #require(rig.station.slices.catalog?.tuneSteps).map { "drivingStepPick.\(Int($0.hz))" }
+        case .one, .four, .eight:
+            ids = rig.station.controlled.map { "drivingSlicePick.\($0.slice.letter)" } + ["drivingNewSlice"]
+        }
+        for id in ids {
+            let frame = try #require(window.element(id), "\(id) is not on the page").accessibilityFrame
+            #expect(frame.height >= (screen.sideways ? 50 : 60) - 0.5 && frame.width >= 60, "\(id) is \(frame.size)")
+            #expect(frame.minX >= safe.minX && frame.maxX <= safe.maxX + 0.5, "\(id) at \(frame) leaves \(safe)")
+        }
+        let close = try #require(window.element("drivingPageClose")).accessibilityFrame
+        #expect(safe.contains(close) && close.height >= 44)
+        // The bands and a few slices need no scrolling.
+        let scrolls = scroll.contentSize.height > scroll.bounds.height + 1
+        if picker == .bands || picker == .one || (picker == .four && !screen.sideways) {
+            #expect(!scrolls, "\(picker) scrolls")
+        }
+        if screen.description == "small-upright-default", picker == .eight {
+            #expect(scrolls)
+        }
+        // The last button can be brought onto the page.
+        scroll.setContentOffset(CGPoint(x: 0, y: max(scroll.contentSize.height - scroll.bounds.height, 0)), animated: false)
+        await window.drawn()
+        let last = try #require(window.element(ids.last ?? "")).accessibilityFrame
+        #expect(safe.insetBy(dx: -0.5, dy: -0.5).contains(last), "the last button at \(last) cannot be reached")
+        if scrolls {
+            try window.write("\(picker.rawValue)-end-\(screen)", folder: "pickers")
+        }
+        await window.close()
+        await rig.end()
+    }
+
     @Test("the digits halfway from 7.239 to 7.240, as wide as at rest")
     func rollingDigits() throws {
         func image(_ rolled: Double) throws -> UIImage {

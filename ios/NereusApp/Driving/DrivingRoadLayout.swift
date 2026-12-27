@@ -28,6 +28,8 @@ enum DrivingRoadLayout {
         let sideways: Bool
         /// An iPad's: everything larger.
         let large: Bool
+        /// An upright phone less than 400 points wide.
+        let narrow: Bool
         let gap: CGFloat
         /// Between the page and PTT, sideways.
         let columnGap: CGFloat
@@ -48,7 +50,7 @@ enum DrivingRoadLayout {
         init(_ size: CGSize) {
             sideways = size.width > size.height
             large = min(size.width, size.height) >= DrivingRoadLayout.largeFrom
-            let narrow = size.width < 400 && !sideways
+            narrow = size.width < 400 && !sideways
             gap = large ? 16 : sideways ? 8 : narrow ? 7 : 10
             columnGap = large ? 16 : 12
             buttonGap = large ? 16 : sideways ? 8 : narrow ? 7 : 10

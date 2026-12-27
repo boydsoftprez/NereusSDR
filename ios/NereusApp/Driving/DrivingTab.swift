@@ -33,11 +33,11 @@ struct DrivingTab: View {
             switch driving.page {
             case .settings:
                 DrivingSettingsPage(app: app, main: main, flow: flow, driving: driving)
-            case .road, .wheel, .band, .slices, .steps:
-                // The wheel stands on the road page, in place of its six
-                // buttons. The last three have no page of their own yet, and
-                // nothing opens them (``DrivingRoadPage/built``).
+            case .road, .wheel:
+                // The wheel stands on the road page, in place of its six buttons.
                 DrivingRoadPage(app: app, main: main, flow: flow, model: driving)
+            case .band, .slices, .steps:
+                DrivingPicker(app: app, main: main, model: driving)
             }
         }
         .background(ChromeColours.panel.ignoresSafeArea(edges: [.top, .horizontal]))
@@ -49,6 +49,23 @@ struct DrivingTab: View {
             }
         }
         .onDisappear { driving.disappeared() }
+    }
+}
+
+/// The page of large buttons that is open: the bands, the slices or the steps.
+private struct DrivingPicker: View {
+    @ObservedObject var app: AppModel
+    let main: MainScreenModel
+    @ObservedObject var model: DrivingModel
+
+    var body: some View {
+        let linkUp = app.connection == .connected
+        switch model.page {
+        case .band: DrivingBandPage(main: main, model: model, linkUp: linkUp)
+        case .slices: DrivingSlicePage(main: main, model: model, linkUp: linkUp)
+        case .steps: DrivingStepPage(main: main, model: model, linkUp: linkUp)
+        case .road, .wheel, .settings: EmptyView()
+        }
     }
 }
 

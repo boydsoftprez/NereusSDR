@@ -30,11 +30,17 @@ final class DrivingModel: ObservableObject {
     static let wheelIdle: Duration = .seconds(4)
     /// How long "Hold to unlock" is held; the view times it.
     static let unlockHold: Duration = .milliseconds(800)
+    /// "New slice" waits this long for its slice to appear, and as long again for it to come into view.
+    static let newSliceLimit: Duration = .seconds(5)
 
     @Published private(set) var page = Page.road
     @Published private(set) var locked = false
     /// Counts the taps on something the lock blocks: each shakes "Hold to unlock".
     @Published private(set) var shakes = 0
+    /// The Core's words for a band or a new slice it refused, until closed or the next page or press.
+    @Published private(set) var note: String?
+    /// "New slice" was pressed, and its slice is not in view yet.
+    @Published private var newSlice: DrivingNewSlice?
     /// The app is active, as it last said.
     private(set) var appActive = false
 
@@ -52,9 +58,12 @@ final class DrivingModel: ObservableObject {
     private var wheelUnderSteps = false
     private var idle: DrivingIdle?
     private var idleTimer: Task<Void, Never>?
+    private var newSliceTimer: Task<Void, Never>?
+    /// The models whose words for the last press are heard.
+    private var hearing: Set<AnyCancellable> = []
     private var watches: Set<AnyCancellable> = []
 
-    /// `clock` times the wheel's closing and a move of transmit. `wheelClock`
+    /// `clock` times the wheel's closing, a move of transmit and the wait for a new slice. `wheelClock`
     /// is the wheel's motion; tests give their own and turn it by hand
     /// (`wheelDrivesItself` false).
     init(main: MainScreenModel, settings: PhoneSettings, haptics: DialHaptics,
@@ -72,13 +81,14 @@ final class DrivingModel: ObservableObject {
         radio.$transmittingHere.removeDuplicates().dropFirst().sink { [weak self] transmitting in
             self?.objectWillChange.send()
             if transmitting {
-                self?.closeWheel()
+                self?.closeForPtt()
             }
         }.store(in: &watches)
         transmit.$moving.removeDuplicates().dropFirst()
             .sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &watches)
         // Every turn of the wheel, the finger's or a coast's.
         tuning.spinner.$angle.dropFirst().sink { [weak self] _ in self?.touchedWheel() }.store(in: &watches)
+        station.looked.sink { [weak self] in self?.lookForNewSlice() }.store(in: &watches)
     }
 
     // MARK: What a control may do
@@ -114,6 +124,7 @@ final class DrivingModel: ObservableObject {
         if next == .band || next == .slices || next == .steps {
             transmit.cancel()
         }
+        note = nil
         show(next, overWheel: next == .steps && page == .wheel)
     }
 
@@ -136,11 +147,144 @@ final class DrivingModel: ObservableObject {
 
     private func show(_ next: Page, overWheel: Bool = false) {
         tuning.halt()
+        // A slice still on its way is only listed when it comes.
+        stopWaitingForSlice()
         wheelUnderSteps = overWheel
         if next != page {
             page = next
         }
         startIdleTimer()
+    }
+
+    /// This phone is on the air: PTT and Stop must be on the screen, and the
+    /// wheel may not tune. Settings has PTT of its own.
+    private func closeForPtt() {
+        if page != .road && page != .settings {
+            show(.road)
+        }
+    }
+
+    // MARK: Picking a band, a slice or a step
+
+    // None of these moves transmit: a slice only comes into view, and PTT
+    // alone names it to the Core (``DrivingTransmit``).
+
+    /// The controls of the pan the toolbar acts on.
+    private var controls: PanControls { station.main.controls(for: station.main.toolbarPan) }
+
+    /// A band's button: the band opens on the slice in view as from the
+    /// Panadapter's band grid. The lit one only closes the page.
+    func pickBand(_ id: Int) {
+        guard page == .band, station.inView?.listening == false else {
+            return
+        }
+        let controls = controls
+        guard case .buttons(let bands, true) = controls.sheet.bandGrid, let band = bands.first(where: { $0.id == id }) else {
+            return
+        }
+        if !band.lit {
+            hear(controls.sheet.$note.eraseToAnyPublisher(), controls.bandStack.$note.eraseToAnyPublisher())
+            _ = controls.sheet.pressBand(id, stack: controls.bandStack)
+        }
+        close()
+    }
+
+    /// A slice's button: it comes into view, on its own pan.
+    func pickSlice(_ id: Int) {
+        guard page == .slices else {
+            return
+        }
+        if id != station.inView?.id {
+            station.show(id)
+        }
+        close()
+    }
+
+    /// A step's button: the slice in view's step, and back to where the page was opened.
+    func pickStep(_ hz: Double) {
+        guard page == .steps, let entry = station.inView, !entry.listening else {
+            return
+        }
+        if entry.stepHz != hz {
+            station.slices.setStep(hz, sliceId: entry.id)
+        }
+        close()
+    }
+
+    /// Whether a slice "New slice" asked for is still on its way.
+    var addingSlice: Bool { newSlice != nil }
+
+    /// "New slice": a slice on the pan in view. Once it appears it comes
+    /// into view, and once it is in view the band page opens on it.
+    func addSlice() {
+        let main = station.main
+        let sheet = controls.sheet
+        guard page == .slices, newSlice == nil, sheet.addSliceOnPanReason(radio: main.radioName) == nil else {
+            return
+        }
+        station.refresh()
+        hear(sheet.$note.eraseToAnyPublisher(), station.slices.$refusal.map { $0?.text }.eraseToAnyPublisher())
+        wait(for: DrivingNewSlice(before: Set(station.controlled.map(\.id)), wait: clock.drivingIdle(Self.newSliceLimit)))
+        sheet.addSlice(on: main.toolbarPan)
+    }
+
+    /// The operator closed ``note``.
+    func dismissNote() {
+        note = nil
+    }
+
+    private func wait(for asked: DrivingNewSlice) {
+        newSlice = asked
+        newSliceTimer?.cancel()
+        newSliceTimer = Task { [weak self] in
+            await asked.wait.over()
+            guard !Task.isCancelled else {
+                return
+            }
+            self?.stopWaitingForSlice()
+        }
+    }
+
+    private func stopWaitingForSlice() {
+        newSliceTimer?.cancel()
+        newSliceTimer = nil
+        if newSlice != nil {
+            newSlice = nil
+        }
+    }
+
+    /// The slices changed: whether the one "New slice" asked for is there, and then in view.
+    private func lookForNewSlice() {
+        guard let asked = newSlice, !asked.wait.isOver() else {
+            return
+        }
+        if asked.arrived == nil {
+            guard let new = station.controlled.first(where: { !asked.before.contains($0.id) }) else {
+                return
+            }
+            wait(for: DrivingNewSlice(before: asked.before, arrived: new.id, wait: clock.drivingIdle(Self.newSliceLimit)))
+            // This looks again itself, before it returns.
+            station.show(new.id)
+        }
+        // The Core makes it active first, so a band never opens on the slice before it.
+        if let arrived = newSlice?.arrived, station.inView?.id == arrived {
+            show(.band)
+        }
+    }
+
+    /// Hears what the Core says to the press about to go: its words show on
+    /// the page, and end a wait for a new slice.
+    private func hear(_ words: AnyPublisher<String?, Never>...) {
+        note = nil
+        hearing = Set(words.map { words in
+            words.dropFirst().sink { [weak self] text in
+                guard let self else { return }
+                note = text
+                if text != nil {
+                    stopWaitingForSlice()
+                }
+            }
+        })
     }
 
     // MARK: The lock
@@ -237,6 +381,8 @@ final class DrivingModel: ObservableObject {
     /// The Driving tab left the screen. The lock stays, and so do the Settings.
     func disappeared() {
         transmit.pageChanged(onScreen: false)
+        hearing = []
+        note = nil
         show(page == .settings ? .settings : .road)
         band.disappeared()
     }
@@ -255,7 +401,16 @@ final class DrivingModel: ObservableObject {
     }
 }
 
-/// The wheel's wait, from its last touch: whether it has passed, and the wait for it.
+/// A slice "New slice" asked for.
+private struct DrivingNewSlice {
+    /// The slices this phone controlled before the press.
+    let before: Set<Int>
+    /// The new one, once it is there.
+    var arrived: Int?
+    let wait: DrivingIdle
+}
+
+/// A wait, as the wheel's from its last touch: whether it has passed, and the wait for it.
 private struct DrivingIdle {
     let isOver: () -> Bool
     let over: @Sendable () async -> Void

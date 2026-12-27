@@ -7,6 +7,7 @@ import NereusLink
 import NereusMirror
 @testable import NereusSDR
 import Testing
+import UIKit
 
 /// R-IOS-64: arrows, drag, tap and wheel move the slice in view by whole steps.
 @Suite("Driving tuning", .serialized)
@@ -173,7 +174,7 @@ struct DrivingTuningTests {
         }
         // 7.236.400 under the mark: 7.236 stands 0.4 of 24 points left of it, 7.237 0.6 right.
         #expect(try abs(x(7_236_000) - (200 - 9.6)) < 1e-6 && abs(x(7_237_000) - (200 + 14.4)) < 1e-6)
-        #expect(try marks().compactMap(\.label) == ["7.230", "7.240"])
+        #expect(try marks().compactMap(\.label) == ["7.225", "7.230", "7.235", "7.240", "7.245"])
         #expect(try marks().filter { $0.kind == .fifth }.map(\.hz) == [7_225_000, 7_235_000, 7_245_000])
 
         rig.tuning.wheelTouched()
@@ -228,9 +229,9 @@ struct DrivingTuningTests {
         #expect(!rig.tuning.spinner.isCoasting && position > 7_244)
     }
 
-    @Test("the marks' labels keep the places every tenth step needs", arguments: [
-        (1_000.0, 7_240_000.0, "7.240"), (10_000, 14_300_000, "14.300"), (100, 7_236_000, "7.236"),
-        (10, 7_236_400, "7.2364"), (1, 7_236_410, "7.23641"), (2_500, 7_225_000, "7.225"),
+    @Test("the marks' labels keep the places every fifth step needs", arguments: [
+        (1_000.0, 7_240_000.0, "7.240"), (10_000, 14_300_000, "14.300"), (100, 7_236_000, "7.2360"),
+        (10, 7_236_400, "7.23640"), (1, 7_236_410, "7.236410"), (2_500, 7_225_000, "7.2250"),
     ])
     func markLabels(step: Double, hz: Double, text: String) {
         #expect(DrivingWheelMarks.label(hz: hz, stepHz: step) == text)
@@ -238,6 +239,33 @@ struct DrivingTuningTests {
         #expect(marks.first { $0.x == 150 }?.label == text)
         // Nothing below zero is marked.
         #expect(DrivingWheelMarks.marks(width: 300, position: 2, stepHz: step, reversed: false).first?.hz == 0)
+    }
+
+    @Test("every fifth mark is labeled: one shows whole on the narrowest wheel, and no two touch at any step or size",
+          arguments: [1.0, 2, 10, 25, 50, 100, 250, 500, 1_000, 2_500, 6_250, 10_000, 12_500, 100_000, 1_000_000])
+    func labelsNeverTouch(step: Double) throws {
+        // The sizes the wheel draws in, small phone to iPad, on the longest frequencies a radio has.
+        for points in [12.0, 15, 22] {
+            for hz in [7_236_400.0, 52_123_456, 144_236_125] {
+                let marks = DrivingWheelMarks.marks(width: 1_000, position: hz / step, stepHz: step, reversed: false)
+                #expect(marks.allSatisfy { ($0.label != nil) == ($0.kind != .step) })
+                let labels = marks.compactMap { mark in mark.label.map { (x: mark.x, text: $0) } }
+                try #require(labels.count > 2)
+                #expect(Set(labels.map(\.text)).count == labels.count, "two marks read the same")
+                let size = DrivingWheelMarks.labelPoints(points, marks)
+                let font = UIFont.monospacedDigitSystemFont(ofSize: size, weight: .bold)
+                let width = labels.map { ($0.text as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
+                #expect(size >= 12, "\(size) points")
+                for (one, next) in zip(labels, labels.dropFirst()) {
+                    #expect(next.x - one.x >= width + 8, "\(one.text) and \(next.text) at \(size) points")
+                }
+            }
+        }
+        // A small phone's wheel, wherever it stands.
+        for part in stride(from: 0.0, to: 10, by: 0.5) {
+            let marks = DrivingWheelMarks.marks(width: 200, position: 7_000 + part, stepHz: 1_000, reversed: false)
+            #expect(marks.contains { $0.label != nil && (20...180).contains($0.x) }, "no label at \(part)")
+        }
     }
 
     // MARK: The rolling digits

@@ -20,9 +20,8 @@ struct DrivingRoadPage: View {
 
     /// The page's own pages that are made. The frequency opens the wheel,
     /// Band the band page, the slice button the slice page and the wheel's
-    /// Step the step page; those controls are grayed until their page is
-    /// built, and each page adds itself here.
-    static let built: Set<DrivingModel.Page> = [.settings, .wheel]
+    /// Step the step page; a control whose page is not here is grayed.
+    static let built: Set<DrivingModel.Page> = [.settings, .wheel, .band, .slices, .steps]
 
     init(app: AppModel, main: MainScreenModel, flow: ConnectionFlow, model: DrivingModel) {
         self.app = app
@@ -78,7 +77,7 @@ struct DrivingRoadPage: View {
                 // Over the band view and never over PTT.
                 place(.bandView, frames, alignment: .bottom) {
                     DrivingNotices(main: main, driving: model.transmit, transmit: transmit, slices: station.slices,
-                                   rx: main.rx)
+                                   rx: main.rx, rowNote: model.note)
                         .padding(6)
                 }
             }
@@ -102,6 +101,11 @@ struct DrivingRoadPage: View {
     /// Whether a control that opens `page` may act, the page's rules apart.
     static func opens(_ page: DrivingModel.Page) -> Bool {
         built.contains(page)
+    }
+
+    /// "40 m"; a band with a name of its own as it is.
+    static func bandText(_ label: String) -> String {
+        Int(label) == nil ? label : label + " m"
     }
 }
 
@@ -531,7 +535,7 @@ private struct DrivingDeck: View {
         let bands = slices.catalog?.bands ?? []
         let older = linkUp && slices.catalog != nil && bands.isEmpty
         let entry = model.station.inView
-        let label = bands.first { $0.id == entry?.band }.map { Self.bandText($0.label) } ?? "--"
+        let label = bands.first { $0.id == entry?.band }.map { DrivingRoadPage.bandText($0.label) } ?? "--"
         return Button {
             model.open(.band)
         } label: {
@@ -545,11 +549,6 @@ private struct DrivingDeck: View {
         .accessibilityValue(label)
         .accessibilityHint(older ? ConnectionFlow.needsNewerCoreText : entry?.ownerLine ?? "")
         .accessibilityIdentifier("drivingBandButton")
-    }
-
-    /// "40 m"; a band with a name of its own as it is.
-    static func bandText(_ label: String) -> String {
-        Int(label) == nil ? label : label + " m"
     }
 
     @ViewBuilder
@@ -679,7 +678,7 @@ struct DrivingNotices: View {
     @ObservedObject var transmit: TransmitModel
     @ObservedObject var slices: BandSlicesModel
     @ObservedObject var rx: RxPanelModel
-    /// The Settings page's own refusal.
+    /// The page's own refusal: a Settings row's, or a band's or a new slice's.
     var rowNote: String?
     @State private var closed: String?
 
@@ -693,24 +692,41 @@ struct DrivingNotices: View {
                              take: main.take)
             }
             if let note, note != refusal?.text, note != closed {
-                Text(note)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(ChromeColours.text)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 10)
-                    .padding(.horizontal, 12)
-                    .background(ChromeColours.notice, in: RoundedRectangle(cornerRadius: WorkspacePalette.panelRadius))
-                    .overlay(RoundedRectangle(cornerRadius: WorkspacePalette.panelRadius)
-                        .strokeBorder(ChromeColours.panelEdge, lineWidth: 1))
-                    .contentShape(Rectangle())
-                    .onTapGesture { closed = note }
-                    .accessibilityAction(named: "Close") { closed = note }
-                    .accessibilityIdentifier("drivingNote")
+                DrivingNoteCard(text: note) { closed = note }
             }
         }
         .fixedSize(horizontal: false, vertical: true)
         .onChange(of: note) { closed = nil }
+    }
+}
+
+/// A few words on a card. With `close`, a tap closes it.
+struct DrivingNoteCard: View {
+    let text: String
+    let close: (() -> Void)?
+
+    var body: some View {
+        let card = Text(text)
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(ChromeColours.text)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 10)
+            .padding(.horizontal, 12)
+            .background(ChromeColours.notice, in: RoundedRectangle(cornerRadius: WorkspacePalette.panelRadius))
+            .overlay(RoundedRectangle(cornerRadius: WorkspacePalette.panelRadius)
+                .strokeBorder(ChromeColours.panelEdge, lineWidth: 1))
+        Group {
+            if let close {
+                card
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: close)
+                    .accessibilityAction(named: "Close", close)
+            } else {
+                card
+            }
+        }
+        .accessibilityIdentifier("drivingNote")
     }
 }
 

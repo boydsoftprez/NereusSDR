@@ -67,7 +67,7 @@ enum UITestBand {
     /// `tx.unkey` too, so a tap on PTT keys and a second unkeys as with a
     /// Core, and the keyed meters show while keyed. Slice A also carries an
     /// AGC-T that takes writes, for the Driving tab, and with Driving Mode on
-    /// its frequency takes them too. The app keeps no microphone with it, so
+    /// its frequency and step take them too, and a slice can be made active. The app keeps no microphone with it, so
     /// nothing asks iOS for one.
     static let keyedArgument = "-NereusKeyedFixture"
     /// The Core sends the modulation monitor for this mode, "AM" or "LSB",
@@ -218,7 +218,7 @@ enum UITestBand {
             guard write.properties.count == 1, let entry = write.properties.first,
                   tour != nil || write.key == "slice:0" && entry.name == "afGain"
                     || keyed && write.key == "slice:0" && entry.name == "agcThreshold"
-                    || driving && write.key == "slice:0" && entry.name == "frequency"
+                    || driving && write.key == "slice:0" && ["frequency", "stepHz"].contains(entry.name)
                     || twoPans && write.key.hasPrefix("slice:") && entry.name == "panKey"
                     || roundtableFrequency && write.key == "slice:0" && entry.name == "frequency" else {
                 throw LinkSendError.notConnected
@@ -396,7 +396,7 @@ enum UITestBand {
             app.recordings.handle(.stateChanged(.ready))
         }
         if bandMenu || keyed {
-            linkForBandMenu(app, keyed: keyed, takesRegion: general != nil,
+            linkForBandMenu(app, keyed: keyed, activates: driving, takesRegion: general != nil,
                             reports: roundtableFrequency && keyed ? app.records : nil)
         }
         tour?.link(app)
@@ -480,7 +480,7 @@ enum UITestBand {
     /// The settings proxy and the command client up as on a live link, and
     /// the Core's answers to what they send (``bandMenuArgument``).
     @MainActor
-    private static func linkForBandMenu(_ app: AppModel, keyed: Bool, takesRegion: Bool,
+    private static func linkForBandMenu(_ app: AppModel, keyed: Bool, activates: Bool, takesRegion: Bool,
                                         reports: RecordStreamClient?) {
         let settings = app.settings
         let mirror = app.mirror
@@ -489,6 +489,7 @@ enum UITestBand {
         let sliceVerb = PanSheetModel.addSliceVerb
         let notchAtSliceVerb = PanSheetModel.addNotchVerb
         let selectBandVerb = PanSheetModel.selectBandVerb
+        let activateVerb = BandSlicesModel.activateVerb
         app.useBandFixtureCommandSender { [weak settings, weak reports] message in
             switch message {
             case .settingsWrite(let write) where takesRegion && write.key == regionSetting:
@@ -531,6 +532,18 @@ enum UITestBand {
                     await commands.handle(.message(.commandResult(.init(verb: invoke.verb, id: invoke.id,
                                                                         accepted: true, reason: "",
                                                                         affected: [], values: values))))
+                }
+            case .commandInvoke(let invoke) where activates && invoke.verb == activateVerb:
+                // The Core makes the slice this device's active one.
+                Task { @MainActor in
+                    await commands.handle(.message(.commandResult(.init(verb: invoke.verb, id: invoke.id, accepted: true,
+                                                                        reason: "", affected: []))))
+                    guard case .i64(let id)? = invoke.args.first?.value else { return }
+                    for slice in mirror.objects(ofClass: BandSlicesModel.sliceClass) {
+                        mirror.apply(.delta(.init(key: slice.key, properties: [
+                            .init(ordinal: 11, name: "active", value: .bool(slice.key == "slice:\(id)")),
+                        ])))
+                    }
                 }
             case .commandInvoke(let invoke) where keyed && invoke.verb == "tx.keepalive":
                 break

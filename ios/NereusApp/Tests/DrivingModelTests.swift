@@ -197,15 +197,15 @@ struct DrivingModelTests {
         #expect(await Eventually.holds { rig.page.page == .road })
     }
 
-    @Test("the wheel closes at once when this phone keys, and so does the step page over it", arguments: [false, true])
-    func keyingClosesTheWheel(steps: Bool) async throws {
+    /// VOX and CW key with no tap on PTT; it and Stop must then be on the screen.
+    @Test("when this phone goes on the air every page without PTT closes to the road page, and Settings stays",
+          arguments: [[.wheel], [.wheel, .steps], [.steps], [.band], [.slices], [.settings]] as [[DrivingModel.Page]])
+    func onTheAir(_ opened: [DrivingModel.Page]) async throws {
         let rig = try await Rig()
-        rig.page.open(.wheel)
-        if steps {
-            rig.page.open(.steps)
-        }
+        opened.forEach { rig.page.open($0) }
+        #expect(rig.page.page == opened.last)
         await rig.onAir(true)
-        #expect(rig.page.page == .road)
+        #expect(rig.page.page == (opened == [.settings] ? .settings : .road))
     }
 
     // MARK: The page goes

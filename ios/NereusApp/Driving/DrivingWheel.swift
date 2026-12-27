@@ -84,8 +84,7 @@ struct DrivingWheel: View {
     }
 }
 
-/// The slice's step; a tap opens the step page. It is grayed until that page
-/// is made (``DrivingRoadPage/built``), and says so where the Core lists no steps.
+/// The slice's step; a tap opens the step page. It says so where the Core lists no steps.
 private struct DrivingWheelStep: View {
     @ObservedObject var model: DrivingModel
     @ObservedObject var station: DrivingStation
@@ -238,7 +237,7 @@ enum DrivingWheelMarks {
         let x: Double
         let hz: Double
         let kind: Kind
-        /// Its frequency in megahertz, on each tenth step.
+        /// Its frequency in megahertz, on each fifth step.
         let label: String?
     }
 
@@ -271,16 +270,25 @@ enum DrivingWheelMarks {
             let hz = Double(index) * stepHz
             let kind: Mark.Kind = index.isMultiple(of: 10) ? .tenth : index.isMultiple(of: 5) ? .fifth : .step
             return Mark(x: width / 2 + (reversed ? -away : away), hz: hz, kind: kind,
-                        label: kind == .tenth ? label(hz: hz, stepHz: stepHz) : nil)
+                        label: kind == .step ? nil : label(hz: hz, stepHz: stepHz))
         }
     }
 
-    /// In megahertz, with as many places as every tenth step needs, three at least.
+    /// In megahertz, with as many places as every fifth step needs, three at least.
     static func label(hz: Double, stepHz: Double) -> String {
-        let tenth = Int64((stepHz * 10).rounded())
-        let places = [(1_000, 3), (100, 4), (10, 5)].first { tenth.isMultiple(of: Int64($0.0)) }?.1 ?? 6
+        let fifth = Int64((stepHz * 5).rounded())
+        let places = [(1_000, 3), (100, 4), (10, 5)].first { fifth.isMultiple(of: Int64($0.0)) }?.1 ?? 6
         return String(format: "%.\(places)f", hz / 1e6)
     }
+
+    /// The labels' size: `points`, or fewer where two side by side would touch.
+    static func labelPoints(_ points: CGFloat, _ marks: [Mark]) -> CGFloat {
+        DrivingPickerLayout.points(points, weight: .bold, fitting: marks.compactMap(\.label),
+                                   in: 5 * DrivingTuning.pointsPerNotch - labelGap)
+    }
+
+    /// The least room between two labels.
+    static let labelGap: CGFloat = 12
 }
 
 /// The wheel's marks, its darker ends and the fixed mark, drawn.
@@ -303,13 +311,15 @@ private struct DrivingWheelRuler: View, Animatable {
         Canvas { context, size in
             let points: CGFloat = large ? 22 : size.height > 64 ? 15 : 12
             let top = points + 14
-            for mark in DrivingWheelMarks.marks(width: size.width, position: position, stepHz: stepHz, reversed: reversed) {
+            let marks = DrivingWheelMarks.marks(width: size.width, position: position, stepHz: stepHz, reversed: reversed)
+            let labelPoints = DrivingWheelMarks.labelPoints(points, marks)
+            for mark in marks {
                 let y = mark.kind == .step ? top + (size.height - top) * 0.22 : top
                 let wide: CGFloat = mark.kind == .tenth ? 3 : 2
                 context.fill(Path(CGRect(x: mark.x - wide / 2, y: y, width: wide, height: max(size.height - 9 - y, 0))),
                              with: .color(Self.colour(mark.kind)))
                 if let label = mark.label {
-                    context.draw(Text(label).font(.system(size: points, weight: .bold).monospacedDigit())
+                    context.draw(Text(label).font(.system(size: labelPoints, weight: .bold).monospacedDigit())
                         .foregroundStyle(ChromeColours.textDim), at: CGPoint(x: mark.x, y: 4 + points / 2))
                 }
             }
