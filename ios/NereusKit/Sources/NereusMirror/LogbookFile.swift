@@ -109,11 +109,15 @@ final class LogbookFile {
         ["", "-wal", "-shm"].map { URL(fileURLWithPath: url.path + $0) }
     }
 
+    /// Told of each file that was marked and how, for a test: no simulator says how a file is protected.
+    @TaskLocal static var marked: (@Sendable (URL, FileProtectionType) -> Void)?
+
     /// Marks the files that exist, for ones made without the open flag.
     static func protect(_ url: URL) throws {
         for file in files(of: url) where FileManager.default.fileExists(atPath: file.path) {
-            try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
-                                                  ofItemAtPath: file.path)
+            let protection = FileProtectionType.completeUntilFirstUserAuthentication
+            try FileManager.default.setAttributes([.protectionKey: protection], ofItemAtPath: file.path)
+            marked?(file, protection)
         }
     }
 

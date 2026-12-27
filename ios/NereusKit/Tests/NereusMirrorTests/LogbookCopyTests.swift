@@ -23,6 +23,18 @@ final class LogbookFolder {
     }
 }
 
+/// How the app marked each file, by name: a folder's path is spelled in more than one way.
+private final class Marks: @unchecked Sendable {
+    private let lock = NSLock()
+    private var all: [String: [FileProtectionType]] = [:]
+
+    func add(_ file: URL, _ protection: FileProtectionType) {
+        lock.withLock { all[file.lastPathComponent, default: []].append(protection) }
+    }
+
+    func of(_ file: URL) -> [FileProtectionType] { lock.withLock { all[file.lastPathComponent] ?? [] } }
+}
+
 /// Invented contacts.
 enum Invented {
     static func fields(_ call: String = "K1ABC", date: String = "20261220", time: String = "120000", band: String = "20m",
@@ -868,12 +880,23 @@ func putInStep(_ copy: LogbookCopy, _ core: FakeCoreLog, _ device: FakeCoreLog.D
 
     @Test("The file and the two beside it can be read once the phone was unlocked")
     func protection() async throws {
-        let copy = try folder.open()
+        let marks = Marks()
+        let copy = try LogbookFile.$marked.withValue({ marks.add($0, $1) }) { try folder.open() }
         _ = try await copy.apply(Invented.add(uid))
-        for file in LogbookFile.files(of: folder.url.appendingPathComponent("copy.sqlite")) {
+        let files = LogbookFile.files(of: folder.url.appendingPathComponent("copy.sqlite"))
+        #expect(files.count == 3)
+        for file in files {
             #expect(FileManager.default.fileExists(atPath: file.path), "\(file.lastPathComponent)")
+            // What the app asks for, everywhere, and nothing else.
+            #expect(marks.of(file) == [.completeUntilFirstUserAuthentication], "\(file.lastPathComponent)")
             let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
-            #expect(attributes[.protectionKey] as? FileProtectionType == .completeUntilFirstUserAuthentication, "\(file.lastPathComponent)")
+            let protection = attributes[.protectionKey] as? FileProtectionType
+            #if targetEnvironment(simulator)
+            // The simulator reports none for any file, also a plain one marked the same way.
+            #expect(protection == nil || protection == .completeUntilFirstUserAuthentication, "\(file.lastPathComponent)")
+            #else
+            #expect(protection == .completeUntilFirstUserAuthentication, "\(file.lastPathComponent)")
+            #endif
         }
     }
 
