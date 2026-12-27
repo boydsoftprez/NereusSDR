@@ -422,6 +422,11 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - The bottom of a remote window says **No Core name** when the Core has none,
   and shows the name to a window signed in with a token too. Both said "Core
   name not reported".
+- **A Core no longer stands still while it looks at its drives.** With a
+  network drive that did not answer, the first device to sign in held up the
+  whole Core for seconds: receive controls, the end of a transmission and the
+  other devices. A recorder on a drive of its own did the same every few
+  seconds. The drive list now fills in when the answer comes.
 
 ### Meters and tuners
 

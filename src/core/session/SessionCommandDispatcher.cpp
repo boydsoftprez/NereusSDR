@@ -445,7 +445,6 @@
 #include "core/SliceOwnership.h"
 #include "core/session/SliceAccessPolicy.h"
 #include "models/bandstack/BandStackController.h"
-#include "core/recordings/RecordingDisks.h"
 #include "core/recordings/RecordingNames.h"
 #include "core/recordings/RecordingService.h"
 #include "core/recordings/RecordingStore.h"
@@ -5633,7 +5632,7 @@ void SessionCommandDispatcher::handleRecordings(const SessionMessage& invoke)
     } else if (verb == "recordings.setSettings") {
         RecordingSettings settings = service->settings();
         QString refusal;
-        if (!RecordingsFacade::applySettingsChange(arguments, RecordingDisks::volumes(), &settings,
+        if (!RecordingsFacade::applySettingsChange(arguments, service->recordingVolumes(), &settings,
                                                    &refusal)) {
             refuse(refusal);
             return;

@@ -73,6 +73,9 @@
 //             asked for (JJ's phone run, PR 808: the phone on Slice B saved
 //             Slice A); mp3Available is public, for the document. AI
 //             tooling: Anthropic Claude Code.
+// 2026-12-26  J.J. Boyd / KG4VCF; the disks come from RecordingDiskWatch,
+//             so no drive holds up this thread. AI tooling: Anthropic
+//             Claude Code.
 #pragma once
 
 #include "core/NereusCoreExport.h"
@@ -110,6 +113,7 @@ class QTimer;
 namespace NereusSDR {
 
 class AudioEngine;
+class RecordingDiskWatch;
 class ContactRecorder;
 class MicProfileManager;
 class RadioModel;
@@ -425,7 +429,17 @@ public:
     void pumpForTest();
     // The quiet check, now.
     void checkQuietForTest() { checkQuiet(); }
-    // The disks the recorder may use (RecordingDisks::volumes otherwise).
+    // The disks as last answered (RecordingDiskWatch), without asking.
+    QList<RecordingVolume> recordingVolumes() const;
+    // Free bytes in the recordings folder as last answered; no value
+    // before the first answer, -1 with no folder open.
+    std::optional<qint64> recordingsFreeBytes() const;
+    // Ask for both again; disksAnswered tells when the answer is in.
+    void refreshDisks();
+    void refreshFreeBytes();
+    RecordingDiskWatch* diskWatchForTest() const { return m_disks.get(); }
+    // The disks the recorder may use (RecordingDisks::volumes otherwise),
+    // answered at once.
     using VolumesProvider = std::function<QList<RecordingVolume>()>;
     void setDsrVolumesForTest(VolumesProvider provider);
     // The recorder's disk check, now.
@@ -442,6 +456,8 @@ signals:
     void playbackRefused(const NereusSDR::ListenerId& who, const QString& reason);
     // The recorder went on or off, its reason changed, or its figures moved.
     void dsrChanged();
+    // An answer about the disks (true), or the free bytes alone (false).
+    void disksAnswered(bool disks);
     // A slice started or stopped playing the past, or a rewind's retune
     // ended (rewoundLiveFrequencyHz may have changed).
     void rewoundSlicesChanged();
@@ -552,9 +568,14 @@ private:
     void workerStopTimerIfIdle();
 
     // The Digital Spectrum Recorder.
-    DsrOff dsrDiskProblem(const QList<RecordingVolume>& volumes) const;
-    QList<RecordingVolume> dsrVolumes() const;
+    // No value while the disks have not answered yet.
+    std::optional<DsrOff> dsrDiskProblem() const;
+    void onDisksAnswered(bool disks);
+    // Asks for the disks, then settles.
     void applyDsr();
+    // Starts or stops the recorder by the disks as known. A chosen disk is
+    // started on only from an answer newer than the asking (`fresh`).
+    void settleDsr(bool fresh);
     void startDsr(const QString& path, qint64 limitBytes);
     // The rate the recorder keeps `stream` at: the radio's, or 0 while its
     // receiver is closed (it sends no I/Q then).
@@ -682,7 +703,8 @@ private:
     // The Digital Spectrum Recorder. The radio's tap gate (RadioModel)
     // closes before this goes, and the transmit monitor's above.
     std::unique_ptr<DsrRecorder> m_dsr;
-    VolumesProvider m_dsrVolumes;
+    std::unique_ptr<RecordingDiskWatch> m_disks;
+    bool m_dsrWaitsForDisks = false;
     bool m_radioStreaming = false;
     bool m_dsrRunning = false;
     QString m_dsrPath;

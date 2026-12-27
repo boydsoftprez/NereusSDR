@@ -490,9 +490,6 @@ struct RemoteWindow {
         stationLink->linkTo(clientLink);
         client->startSession(clientLink, server->token());
         server->acceptTransport(stationLink);
-        // A process's first sign-in asks the system about every drive
-        // (RecordingDisks::volumes), and a network drive that does not
-        // answer holds it for seconds: 2.8 s on an idle PC.
         if (!QTest::qWaitFor([this] { return sourceMedia && sinkMedia; }, Test::kNereusTryDefaultMs)) {
             return false;
         }

@@ -5,6 +5,8 @@
 // 2026-11-15  J.J. Boyd / KG4VCF; the disks a recording or the Digital
 //             Spectrum Recorder can use (spec 6.5, 6.7). AI tooling:
 //             Anthropic Claude Code.
+// 2026-12-26  J.J. Boyd / KG4VCF; ownDisk and freeBytesAt, for
+//             RecordingDiskWatch. AI tooling: Anthropic Claude Code.
 
 #include "RecordingDisks.h"
 
@@ -76,6 +78,21 @@ QString RecordingDisks::coreOwnRootPath()
 {
     const QStorageInfo storage = coreOwnStorage();
     return storage.isValid() ? storage.rootPath() : QString();
+}
+
+std::optional<RecordingVolume> RecordingDisks::ownDisk()
+{
+    const QStorageInfo own = coreOwnStorage();
+    if (!own.isValid() || !own.isReady()) {
+        return std::nullopt;
+    }
+    return volumeFrom(own, true);
+}
+
+qint64 RecordingDisks::freeBytesAt(const QString& path)
+{
+    const QStorageInfo storage(path);
+    return storage.isValid() ? storage.bytesAvailable() : -1;
 }
 
 QList<RecordingVolume> RecordingDisks::volumes()

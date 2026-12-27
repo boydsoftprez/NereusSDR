@@ -76,18 +76,23 @@
 #include <QFileInfo>
 #include <QLoggingCategory>
 #include <QRandomGenerator>
+#include <QScopeGuard>
+#include <QSemaphore>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QThread>
 #include <QTimeZone>
 
+#include <atomic>
 #include <memory>
 #include <optional>
 #include <vector>
 
 #include "core/recordings/AudioFileWriter.h"
 #include "core/recordings/OnAirSource.h"
-#include "core/recordings/RecordingService.h"
+#include "core/recordings/RecordingDiskWatch.h"
 #include "core/recordings/RecordingDisks.h"
+#include "core/recordings/RecordingService.h"
 #include "core/recordings/RecordingStore.h"
 #include "core/recordings/VoiceKeyer.h"
 #include "core/recordings/dsr/DsrRecorder.h"
@@ -1015,6 +1020,64 @@ private slots:
         QCOMPARE(reasonOf(core.invoke(app, "recordings.setSettings",
                                       {utf8("dsrDisk", QStringLiteral("/no/such/disk"))})),
                  QStringLiteral("That disk is not on the Core now."));
+    }
+
+    // The first sign-in asks for every drive, and one that is gone can take
+    // the system seconds to answer for. The Core does not wait for it: the
+    // device is in with the Core's own disk, a request is answered, and the
+    // drives follow when they come.
+    void aDriveThatDoesNotAnswerHoldsUpNothing()
+    {
+        // Held by the asking thread too, which may end after this test.
+        struct Drives {
+            QSemaphore answer;
+            std::atomic<int> asks{0};
+            std::atomic<bool> askedOnCoreThread{false};
+        };
+        const auto drives = std::make_shared<Drives>();
+        const auto open = qScopeGuard([drives] { drives->answer.release(1000); });
+        Core core;
+        useTestDisk(core);
+        RecordingService* service = core.model->recordingService();
+        QThread* const coreThread = QThread::currentThread();
+        const RecordingVolume own = pastVolume(QStringLiteral("/own"), true);
+        const RecordingVolume other = pastVolume(QStringLiteral("/other"), false);
+        const auto here = [drives, coreThread] {
+            if (QThread::currentThread() == coreThread) {
+                drives->askedOnCoreThread = true;
+            }
+        };
+        service->diskWatchForTest()->setProbeForTest(
+            {[own, here] { here(); return std::optional<RecordingVolume>(own); },
+             [own, other, here, drives] {
+                 here();
+                 ++drives->asks;
+                 drives->answer.tryAcquire(1, 60000);
+                 return QList<RecordingVolume>{own, other};
+             },
+             [here](const QString&) { here(); return qint64(4321); }});
+        const auto disksAt = [](const LoopbackTransport* app) {
+            return mirrored(app).value(QStringLiteral("settings")).toObject()
+                .value(QStringLiteral("disks")).toArray().size();
+        };
+
+        Device phone;
+        core.pair(phone);
+        LoopbackTransport* app = core.signIn(phone, kRecordings);
+        QVERIFY(admitted(app));
+        QTRY_COMPARE(drives->asks.load(), 1);
+        QTRY_COMPARE(disksAt(app), 1);
+        QTRY_COMPARE(mirrored(app).value(QStringLiteral("index")).toObject()
+                         .value(QStringLiteral("freeBytes")).toInteger(), 4321);
+        // A change asks again, without waiting either.
+        QCOMPARE(refusalOf(core.invoke(app, "recordings.setSettings", {int64("quietMinutes", 7)})), QString());
+        QCOMPARE(disksAt(app), 1);
+        QCOMPARE(drives->asks.load(), 1);
+
+        drives->answer.release(1);
+        QTRY_COMPARE(disksAt(app), 2);
+        QTRY_COMPARE(drives->asks.load(), 2);
+        QVERIFY(!drives->askedOnCoreThread.load());
     }
 
     // A1: one device starts Slice A; the other sees it recording and stops it.

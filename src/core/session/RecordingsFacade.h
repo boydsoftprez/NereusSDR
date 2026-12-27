@@ -93,6 +93,10 @@
 //   2026-11-16 - J.J. Boyd (KG4VCF), recording plan Task 26: `receivers`
 //                 and `bytesPerHour` in `dsr`. AI-assisted implementation
 //                 via Anthropic Claude Code.
+//   2026-12-26 - J.J. Boyd (KG4VCF), the disks and the free space are
+//                 published as last answered and follow when the answer
+//                 comes. AI-assisted implementation via Anthropic Claude
+//                 Code.
 // =================================================================
 
 #include <QByteArray>
@@ -144,7 +148,8 @@ public:
     /// now and follows the service from here on. Again: nothing.
     void publish();
     bool published() const { return m_published; }
-    /// Rebuild `json`, reading the disks again (after a settings change).
+    /// Rebuild `json` with the disks as known and ask for them again (after
+    /// a settings change); the answer rebuilds it. Never waits for a drive.
     void refresh();
 
     /// A remote window's mirror update. Ignored once bound to a service.
@@ -184,6 +189,7 @@ signals:
 private:
     void rebuild();
     void onKept(const KeptEvent& event);
+    void onDisksAnswered(bool disks);
     void onIndexChanged();
     void updateTick();
 
@@ -193,7 +199,6 @@ private:
     QJsonObject m_kept;
     qint64 m_keptSeq = 0;
     quint32 m_indexRevision = 0;
-    QList<RecordingVolume> m_volumes;
     QString m_json;
     quint32 m_revision = 0;
 };
