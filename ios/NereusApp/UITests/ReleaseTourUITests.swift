@@ -297,6 +297,10 @@ final class ReleaseTourUITests: XCTestCase {
         txPanel(app)
         for (id, name) in [("txRfPower", "RF Power"), ("txTunePower", "Tune Pwr")] {
             let slider = item(app, id)
+            if pad {
+                // The right column shows the TX panel only once it is scrolled to.
+                show(slider, app, name)
+            }
             XCTAssertTrue(slider.waitForExistence(timeout: 10) && slider.isHittable, "\(name) is not in view")
             slider.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5))
                 .press(forDuration: 0.1, thenDragTo: slider.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5)))
