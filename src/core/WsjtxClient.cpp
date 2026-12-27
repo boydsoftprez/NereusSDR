@@ -7,6 +7,9 @@
 // (see https://github.com/ten9876/AetherSDR/blob/main/LICENSE).
 //
 // Modification history (NereusSDR):
+//   2026-12-27  J.J. Boyd / KG4VCF  With a profile, the log file is the
+//                                  profile's own. AI-assisted transformation
+//                                  via Anthropic Claude Code.
 //   2026-05-10  J.J. Boyd / KG4VCF  Phase 3J-2 Task B4. Initial port.
 //                                    See WsjtxClient.h for full
 //                                    attribution notes. Binary protocol
@@ -32,13 +35,13 @@
 //                                    AI-assisted via Anthropic Claude Code.
 
 #include "WsjtxClient.h"
+#include "AppSettings.h"
 #include "AdifLog.h"
 #include "LogCategories.h"
 #include "logbook/ContactFields.h"
 
 #include <QDataStream>
 #include <QNetworkInterface>
-#include <QStandardPaths>
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
@@ -199,10 +202,11 @@ WsjtxClient::~WsjtxClient()
 // "AetherSDR/...". This keeps the file co-located with the rest of
 // NereusSDR's per-user state, mirroring the SpotCollectorClient (B1),
 // PotaClient (B2), and DxClusterClient (B3) ports.
+// 2026-12-27: with a profile the file is the profile's own
+// (AppSettings::profileFilePath), so it is not another profile's to empty.
 QString WsjtxClient::logFilePath() const
 {
-    return QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation)
-           + "/wsjtx.log";
+    return AppSettings::profileFilePath(QStringLiteral("wsjtx.log"));
 }
 
 // From AetherSDR src/core/WsjtxClient.cpp:33-72 [@0cd4559]

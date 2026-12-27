@@ -11,6 +11,8 @@
 // (W4KZO), AI-assisted via xAI Grok.
 // 2026-12-23: logbook.json, counts and error kinds of the station log, by
 // J.J. Boyd (KG4VCF) with Claude Code (Anthropic) assistance.
+// 2026-12-27: with a profile, bundles go to the profile's own support folder. J.J. Boyd
+// (KG4VCF) with Claude Code (Anthropic) assistance.
 #include "SupportBundle.h"
 #include "LogCategories.h"
 #include "AppSettings.h"
@@ -102,8 +104,8 @@ SupportBundle::RadioDiagInfo SupportBundle::collectRadioInfo(const RadioModel* m
 
 QString SupportBundle::bundleDirPath()
 {
-    return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
-           + QStringLiteral("/NereusSDR/support");
+    return AppSettings::resolveConfigDir(AppSettings::profileOverride())
+           + QStringLiteral("/support");
 }
 
 namespace {

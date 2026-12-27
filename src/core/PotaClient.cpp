@@ -7,6 +7,9 @@
 // (see https://github.com/ten9876/AetherSDR/blob/main/LICENSE).
 //
 // Modification history (NereusSDR):
+//   2026-12-27  J.J. Boyd / KG4VCF  With a profile, the log file is the
+//                                  profile's own. AI-assisted transformation
+//                                  via Anthropic Claude Code.
 //   2026-05-10  J.J. Boyd / KG4VCF  Phase 3J-2 Task B2. Initial port.
 //                                    See PotaClient.h for full attribution
 //                                    notes. NereusSDR refactor: the parse
@@ -29,7 +32,6 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QNetworkReply>
-#include <QStandardPaths>
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
@@ -60,10 +62,11 @@ PotaClient::~PotaClient()
 // "AetherSDR/...". This keeps the file co-located with the rest of
 // NereusSDR's per-user state, mirroring the SpotCollectorClient port
 // from Task B1.
+// 2026-12-27: with a profile the file is the profile's own
+// (AppSettings::profileFilePath), so it is not another profile's to empty.
 QString PotaClient::logFilePath() const
 {
-    return QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation)
-           + "/pota.log";
+    return AppSettings::profileFilePath(QStringLiteral("pota.log"));
 }
 
 // From AetherSDR src/core/PotaClient.cpp:37-59 [@0cd4559]

@@ -7719,6 +7719,8 @@ nereus_add_test(tst_pota_client)
 # rejectsMalformedLine. Source: AetherSDR src/core/DxClusterClient.cpp
 # [@0cd4559].
 nereus_add_test(tst_dx_cluster_parser)
+# The spot sources' logs belong to the profile that runs.
+nereus_add_test(tst_spot_log_profile)
 
 # ── Phase 3J-2 Task B4: WsjtxClient binary protocol parser ──────────────────
 # Pins the contract that WsjtxClient parses big-endian QDataStream Status

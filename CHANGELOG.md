@@ -624,6 +624,10 @@ the time of writing nobody had tried them on the equipment they are meant for:
   microphone closed, which can crash it later.
 - **Fixed on Windows:** NereusSDR could crash while closing, after it had run
   long enough to start a second log file.
+- **Fixed:** a second NereusSDR started with **--profile** emptied the first
+  one's DX cluster, POTA, SpotCollector, WSJT-X and FreeDV Reporter log files.
+  Each profile now keeps its own, and its own folder for support bundles.
+  Without a profile nothing moves.
 
 ### Meters and tuners
 
