@@ -9,6 +9,7 @@
 #include "gui/MainWindow.h"
 #include "gui/SpectrumWidget.h"
 #include "gui/applets/QsoLogApplet.h"
+#include "gui/logbook/LogbookLook.h"
 #include "gui/logbook/LogbookWindow.h"
 #include "gui/logbook/panels/AlertsPanel.h"
 #include "gui/logbook/panels/BandMapPanel.h"
@@ -221,6 +222,50 @@ private slots:
         QVERIFY2(tunedTo.contains(1) && tunedTo.contains(4), qPrintable(QString::number(tunedTo.size())));
         desk.contact.setRadio({});
         QCOMPARE(text(panel, "bandMapWords"), "Connect a radio to see the band around it.");
+    }
+
+    // The tuned frequency is marked, and its line goes through nobody's callsign.
+    void theBandMapsLineLeavesTheCallsigns()
+    {
+        Desk desk;
+        BandMapPanel panel(desk.live.get(), &desk.contact, desk.go(), {}, nullptr);
+        panel.resize(420, 400);
+        panel.show();
+        const QStringList calls{"ZL1QRA", "JA1QRB", "DL1QRC", "VE3QRD/P", "F5QRE"};
+        for (int many = 1; many <= calls.size(); ++many) {
+            desk.hear(many, calls.at(many - 1), 14.2503, "USB");
+            QTRY_VERIFY(panel.placeOf(calls.at(many - 1)));
+            for (const QSize size : {QSize(420, 400), QSize(420, 401), QSize(230, 333), QSize(150, 200), QSize(110, 120)}) {
+                panel.resize(size);
+                auto* const scale = panel.findChild<QWidget*>("bandMapScale");
+                const QImage picture = scale->grab().toImage();
+                const double k = picture.devicePixelRatio();
+                const QColor line = QColor::fromString(QLatin1String(LogbookLook::kCallColour));
+                // How much of the line's color there is across, at the tuned frequency.
+                const auto across = [&](int from, int to) {
+                    int most = 0;
+                    for (int y = scale->height() / 2 - 1; y <= scale->height() / 2 + 1; ++y) {
+                        int found = 0;
+                        for (int x = from; x < to; ++x) { found += picture.pixelColor(int(x * k), int(y * k)) == line; }
+                        most = std::max(most, found);
+                    }
+                    return most;
+                };
+                const QString where = QStringLiteral("%1 at %2x%3").arg(many).arg(size.width()).arg(size.height());
+                QVERIFY2(across(0, 10) >= 9, qPrintable(where));
+                QFont bold = scale->font();
+                bold.setPixelSize(13);
+                bold.setWeight(QFont::DemiBold);
+                const QFontMetrics metrics(bold);
+                for (int i = 0; i < many; ++i) {
+                    const std::optional<QPoint> at = panel.placeOf(calls.at(i));
+                    if (at && std::abs(scale->mapFrom(&panel, *at).y() - scale->height() / 2) <= 9) {
+                        const QString shown = metrics.elidedText(calls.at(i), Qt::ElideRight, scale->width() - 4 - 88);
+                        QVERIFY2(across(88, 88 + metrics.horizontalAdvance(shown)) == 0, qPrintable(where));
+                    }
+                }
+            }
+        }
     }
 
     void nextNeeded()

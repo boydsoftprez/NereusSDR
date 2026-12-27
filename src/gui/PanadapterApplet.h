@@ -19,6 +19,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - Nothing of the pan is painted over Roundtable's details.
+//                 J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-07  J.J. Boyd (KG4VCF): the status strip, the "no slice" hint
 //               and Take a receiver ask for a native window on macOS with
 //               native siblings off, so they stay above the native spectrum
@@ -329,6 +332,9 @@ private:
     /// the strip cannot undo it, and popups and flyouts keep their own order.
     /// Re-run when the flags change and when the strip or the spectrum moves
     /// or resizes (eventFilter).
+    ///
+    /// Roundtable's details, a child of the pan too, go before the badges, the
+    /// "no slice" hint and Take a receiver in the same way.
     void applyStatusOverlayMask();
     /// Build the right-click context menu: add-slice / float (Task B5, both
     /// carrying this applet's own panId()) then a separator then the

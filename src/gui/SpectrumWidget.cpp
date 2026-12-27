@@ -8,6 +8,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - Roundtable's details opened upward stand clear of the
+//                 flag's buttons on the dial's other side too.
+//                 J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-26 - J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code:
 //                 no drawing on a lost graphics device (GraphicsDeviceLoss.h).
 //   2026-12-26 - The flags are placed again when transmit takes or gives back
@@ -15425,15 +15429,19 @@ SpectrumWidget::RoundtableInspectorSpot SpectrumWidget::roundtableInspectorSpot(
     const int upHigh = spot.above.left() + spot.above.width() - upWidth;
     const auto fitsUp = [upLow, upHigh](int left) { return left >= upLow && left <= upHigh; };
     std::optional<int> pastFlag;
+    // On the dial's other side, past the flag's own column of buttons there.
+    int otherSide = spot.flagFlipped ? spot.dialX + kRoundtableDetailsDialGap
+                                     : spot.dialX - kRoundtableDetailsDialGap - upWidth;
     if (flag != nullptr) {
         const QRect flagRect = flag->occupiedRegion().boundingRect();
         if (!flagRect.isEmpty()) {
             pastFlag = spot.flagFlipped ? flagRect.left() - kRoundtableDetailsDialGap - upWidth
                                         : flagRect.right() + 1 + kRoundtableDetailsDialGap;
+            otherSide = spot.flagFlipped
+                ? std::max(otherSide, flagRect.right() + 1 + kRoundtableDetailsDialGap)
+                : std::min(otherSide, flagRect.left() - kRoundtableDetailsDialGap - upWidth);
         }
     }
-    const int otherSide = spot.flagFlipped ? spot.dialX + kRoundtableDetailsDialGap
-                                           : spot.dialX - kRoundtableDetailsDialGap - upWidth;
     if (pastFlag.has_value() && fitsUp(*pastFlag)) {
         spot.upwardAnchorLeft = *pastFlag;
         spot.upwardPinRight = spot.flagFlipped;
@@ -15444,8 +15452,18 @@ SpectrumWidget::RoundtableInspectorSpot SpectrumWidget::roundtableInspectorSpot(
     return spot;
 }
 
+void SpectrumWidget::setRoundtableInspectorCover(const QRect& rect)
+{
+    if (rect == m_roundtableInspectorCover) {
+        return;
+    }
+    m_roundtableInspectorCover = rect;
+    emit roundtableInspectorCoverChanged();
+}
+
 void SpectrumWidget::setRoundtableInspectorRect(const QRect& rect)
 {
+    setRoundtableInspectorCover(rect);
     if (rect == m_roundtableInspectorRect) {
         return;
     }

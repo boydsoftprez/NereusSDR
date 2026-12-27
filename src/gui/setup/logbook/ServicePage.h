@@ -154,7 +154,7 @@ public:
     // with a radio of its own is its own Core.
     static QString runsOnCore(bool remote);
     static QString runsHere(bool remote);
-    // "this Mac", "this PC" or "this computer".
+    // "this computer", as the rest of Setup says.
     static QString thisMachine();
 
 signals:

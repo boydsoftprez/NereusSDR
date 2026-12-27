@@ -31,7 +31,8 @@ NEREUS_GUI_EXPORT int numberOf(const QString& country);
 // which are the country's name when they are empty. Without a flag that is all.
 NEREUS_GUI_EXPORT QRect drawBeside(QPainter* p, const QRect& room, const QString& country, const QFontMetrics& metrics,
                                    const QString& words = {});
-// Has a table's cell show the flag before its words.
+// Has a table's cell show the flag before its words, and the words shortened
+// when both do not fit.
 NEREUS_GUI_EXPORT void putInCell(QStyleOptionViewItem* cell);
 // Has a label show the flag before its words, where no line is added. Again after the words change.
 NEREUS_GUI_EXPORT void putBeside(QLabel* label, const QString& country);

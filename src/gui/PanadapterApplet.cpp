@@ -183,6 +183,8 @@ PanadapterApplet::PanadapterApplet(const QString& panId, QWidget* parent)
     // Task 26: the receiver flags stay on top of the corner badges.
     connect(m_spectrum, &SpectrumWidget::receiverFlagRegionChanged, this,
             &PanadapterApplet::applyStatusOverlayMask);
+    connect(m_spectrum, &SpectrumWidget::roundtableInspectorCoverChanged, this,
+            &PanadapterApplet::applyStatusOverlayMask);
 
     // Phase 3F Sub-Epic F Task 13: restore persisted extended-view
     // toggle (default true) and apply it to the embedded spectrum immediately.
@@ -621,6 +623,7 @@ void PanadapterApplet::refreshNoSliceHint()
             placeChip(m_takeReceiverButton, m_takeReceiverButtonWindow, QRect(), false, false);
         }
     }
+    applyStatusOverlayMask();
 }
 
 void PanadapterApplet::setActiveSliceIndex(int sliceIndex)
@@ -878,25 +881,29 @@ void PanadapterApplet::repositionStatusOverlay()
 
 void PanadapterApplet::applyStatusOverlayMask()
 {
-    if (!m_statusOverlay || !m_spectrum) { return; }
-    if (!m_statusOverlay->isVisible() || !m_spectrum->isVisible()) { return; }
-    const QPoint overlayInSpectrum =
-        m_spectrum->mapFromGlobal(m_statusOverlay->mapToGlobal(QPoint(0, 0)));
-    const QRegion flags = m_spectrum->receiverFlagRegion().translated(-overlayInSpectrum);
-    const QRegion strip(m_statusOverlay->rect());
-    if (!flags.intersects(strip)) {
-        if (!m_statusOverlay->mask().isEmpty()) {
-            m_statusOverlay->clearMask();
+    if (!m_spectrum || !m_spectrum->isVisible()) { return; }
+    const auto keepOff = [this](QWidget* chip, const QRegion& covered) {
+        if (!chip || !chip->isVisible()) { return; }
+        const QRegion over = covered.translated(-m_spectrum->mapFromGlobal(chip->mapToGlobal(QPoint(0, 0))));
+        const QRegion all(chip->rect());
+        if (!over.intersects(all)) {
+            if (!chip->mask().isEmpty()) {
+                chip->clearMask();
+            }
+            return;
         }
-        return;
-    }
-    QRegion shown = strip.subtracted(flags);
-    if (shown.isEmpty()) {
-        // An empty mask means no mask at all, so a strip wholly under the
-        // flags keeps one corner pixel.
-        shown = QRegion(0, 0, 1, 1);
-    }
-    m_statusOverlay->setMask(shown);
+        QRegion shown = all.subtracted(over);
+        if (shown.isEmpty()) {
+            // An empty mask means no mask at all, so a strip wholly under the
+            // flags keeps one corner pixel.
+            shown = QRegion(0, 0, 1, 1);
+        }
+        chip->setMask(shown);
+    };
+    const QRegion details(m_spectrum->roundtableInspectorCover());
+    keepOff(m_statusOverlay, m_spectrum->receiverFlagRegion().united(details));
+    keepOff(m_noSliceHint, details);
+    keepOff(m_takeReceiverButton, details);
 }
 
 void PanadapterApplet::setWideBpf(bool wide, const QString& reason)

@@ -11,6 +11,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - The pan's badges keep off Roundtable's details while they are
+//                 dragged.
+//                 J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-27 - A Connect that gets no answer says so. J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - Closing clears RadioModel's FFT engine pointer with the pool.
@@ -9067,6 +9071,9 @@ void MainWindow::adoptRoundtablePeek(SpectrumWidget* pan)
     // coordinates, so off the pan on a canvas it keeps nothing clear).
     connect(peek, &RoundtableFrequencyPeek::moved, this, [peek, guarded]() {
         if (guarded) { guarded->setRoundtableInspectorRect(peek->inspectorRect()); }
+    });
+    connect(peek, &RoundtableFrequencyPeek::dragMoved, this, [peek, guarded]() {
+        if (guarded) { guarded->setRoundtableInspectorCover(peek->inspectorRect()); }
     });
     // Zoomed by its grip: a view left of the dial lines up by its new width.
     connect(peek, &RoundtableFrequencyPeek::resized, this, &MainWindow::updateRoundtableInspectorSpot);

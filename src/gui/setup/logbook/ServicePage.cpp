@@ -390,16 +390,7 @@ void LocationTable::fill(const QVector<Row>& rows, const QVector<Choice>& choice
 
 // ---- a page ------------------------------------------------------------------------
 
-QString ServicePage::thisMachine()
-{
-#if defined(Q_OS_MAC)
-    return tr("this Mac");
-#elif defined(Q_OS_WIN)
-    return tr("this PC");
-#else
-    return tr("this computer");
-#endif
-}
+QString ServicePage::thisMachine() { return tr("this computer"); }
 
 QString ServicePage::runsOnCore(bool remote) { return remote ? tr("Runs on the Core") : tr("Runs on this computer"); }
 QString ServicePage::runsHere(bool remote) { return remote ? tr("Runs on %1").arg(thisMachine()) : tr("Runs on this computer"); }
