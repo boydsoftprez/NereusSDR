@@ -157,8 +157,8 @@ struct DrivingMeter: View {
 
     private func draw(marks: [Mark], fill: Double, peak: Double?, line: Double?, colour: Color,
                       in context: inout GraphicsContext, size: CGSize) {
-        // Beside the frequency there is less room: 3, 7 and +40 go.
-        let small = sideways && !measures.large
+        // Without room for every number, as beside the frequency, 3, 7 and +40 go.
+        let small = size.width < measures.scalePoints * 18
         for (index, mark) in marks.enumerated() where !(small && marks.count > 6 && [1, 3, 6].contains(index)) {
             let anchor: UnitPoint = index == 0 ? .leading : mark.at > 0.97 ? .trailing : .center
             context.draw(Text(mark.label).font(.system(size: measures.scalePoints, weight: .bold).monospacedDigit())

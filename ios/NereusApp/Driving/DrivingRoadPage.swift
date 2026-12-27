@@ -555,8 +555,8 @@ private struct DrivingDeck: View {
     /// Upright on a small phone the buttons are low, so what is on them is smaller.
     private var low: Bool { !measures.sideways && (height - measures.buttonGap) / 2 < 76 }
     private var iconPoints: CGFloat { measures.large ? 76 : measures.sideways ? 32 : low ? 28 : 42 }
-    private var bigPoints: CGFloat { measures.large ? 52 : measures.sideways ? 20 : low ? 22 : 30 }
-    private var smallPoints: CGFloat { measures.large ? 22 : measures.sideways ? 12 : low ? 13 : 15 }
+    private var bigPoints: CGFloat { measures.large ? (measures.sideways ? 40 : 52) : measures.sideways ? 20 : low ? 22 : 30 }
+    private var smallPoints: CGFloat { measures.large ? (measures.sideways ? 20 : 22) : measures.sideways ? 12 : low ? 13 : 15 }
 
     private func face(icon: String, small: String) -> some View {
         VStack(spacing: low ? 2 : 4) {
