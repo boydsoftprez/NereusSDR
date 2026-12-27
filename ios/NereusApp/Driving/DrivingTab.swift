@@ -34,8 +34,9 @@ struct DrivingTab: View {
             case .settings:
                 DrivingSettingsPage(app: app, main: main, flow: flow, driving: driving)
             case .road, .wheel, .band, .slices, .steps:
-                // The last four have no page of their own yet, and nothing
-                // opens them (``DrivingRoadPage/built``).
+                // The wheel stands on the road page, in place of its six
+                // buttons. The last three have no page of their own yet, and
+                // nothing opens them (``DrivingRoadPage/built``).
                 DrivingRoadPage(app: app, main: main, flow: flow, model: driving)
             }
         }

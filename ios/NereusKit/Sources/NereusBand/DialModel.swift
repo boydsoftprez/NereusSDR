@@ -50,6 +50,9 @@ public struct DialModel: Equatable, Sendable {
 
     /// The turn not yet made into detents, in detents (less than one either way).
     private var pending = 0.0
+    /// That part-turn, for a view that draws the dial between two detents:
+    /// in detents, upward in frequency positive.
+    public var partDetent: Double { pending }
 
     /// A detent's worth less a sliver, so a full turn in floating point
     /// still makes all 36.

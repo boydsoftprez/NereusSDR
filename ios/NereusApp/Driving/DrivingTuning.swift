@@ -23,7 +23,7 @@ import QuartzCore
 @MainActor
 final class DrivingTuning: ObservableObject {
     /// The wheel's roll for one notch: twice the thumbwheel's.
-    static let pointsPerNotch = 24.0
+    nonisolated static let pointsPerNotch = 24.0
     /// An arrow held down repeats after this many seconds, then this often.
     static let repeatDelay = 0.5
     static let repeatInterval = 0.13
@@ -211,6 +211,14 @@ final class DrivingTuning: ObservableObject {
     }
 
     // MARK: The wheel
+
+    /// How far the wheel has turned past its last notch, in notches, upward
+    /// in frequency positive; 0 while nothing turns it. For the view that
+    /// draws it, beside ``DialSpinner/angle``, which says when it moved.
+    var wheelPart: Double { turning?.dial.partDetent ?? 0 }
+
+    /// Rolling left tunes down (Setup's "Reverse dial direction").
+    var wheelReversed: Bool { settings.dialReversed }
 
     /// A finger comes down on the wheel: a coast stops where it is.
     func wheelTouched() {

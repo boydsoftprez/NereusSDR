@@ -76,6 +76,72 @@ struct DrivingShotTests {
         await rig.end()
     }
 
+    enum WheelState: String, CaseIterable, Sendable {
+        case still, turning
+    }
+
+    /// The wheel takes the six buttons' place and moves nothing else.
+    @Test("the wheel on each screen", arguments: WheelState.allCases, DrivingScreen.all)
+    func wheel(_ state: WheelState, _ screen: DrivingScreen) async throws {
+        let rig = try await DrivingTransmitTests.Rig()
+        await rig.fake.deliver(.delta(LinkMessage.Delta(key: "slice:0", properties: [
+            .init(ordinal: 1, name: "frequency", value: .f64(7_236_400)), .init(ordinal: 6, name: "stepHz", value: .i64(1_000)),
+        ])))
+        #expect(await Eventually.holds { rig.station.inView?.slice.frequencyHz == 7_236_400 && rig.station.inView?.stepHz == 1_000 })
+        let window = try await DrivingWindow(rig, screen: screen)
+        window.feed()
+        await window.drawn()
+        let kept = ["drivingPtt", "drivingMeter", "drivingBand", "drivingFrequency", "drivingSlice"]
+        func frames() throws -> [CGRect] {
+            try kept.map { try #require(window.element($0), "\($0)").accessibilityFrame }
+        }
+        let before = try frames()
+        #expect(try #require(window.element("drivingFrequency")).accessibilityActivate())
+        // Its rise and the digits' roll are over.
+        #expect(await Eventually.holds { window.element("drivingWheelDone") != nil })
+        if state == .turning {
+            rig.page.tuning.wheelTouched()
+            rig.page.tuning.wheel(byPoints: -24 * 3.4)
+            #expect(await Eventually.holds { rig.station.inView?.slice.frequencyHz == 7_239_000 })
+        }
+        try await Task.sleep(for: .milliseconds(300))
+        await window.drawn()
+        #expect(rig.page.page == .wheel)
+        #expect(try frames() == before, "something else moved")
+        try window.write("wheel-\(state.rawValue)-\(screen)", folder: "wheel")
+
+        let safe = window.safeFrame
+        let track = try #require(window.element("drivingWheel")).accessibilityFrame
+        #expect(safe.contains(track) && track.width >= 180 && track.height >= 44, "the wheel is \(track)")
+        for id in ["drivingWheelStep", "drivingWheelDone"] {
+            let frame = try #require(window.element(id), "\(id)").accessibilityFrame
+            #expect(safe.insetBy(dx: -0.5, dy: -0.5).contains(frame), "\(id) at \(frame) leaves \(safe)")
+            #expect(frame.height >= 44 && frame.width >= 44 && !frame.intersects(track), "\(id) is \(frame)")
+        }
+        #expect(window.scrollViews.isEmpty)
+        rig.page.close()
+        await window.close()
+        await rig.end()
+    }
+
+    @Test("the digits halfway from 7.239 to 7.240, as wide as at rest")
+    func rollingDigits() throws {
+        func image(_ rolled: Double) throws -> UIImage {
+            let renderer = ImageRenderer(content: DrivingDrums(hz: 7_239_000, unit: 1_000, size: 70, rolled: rolled)
+                .padding(10).background(ChromeColours.inset))
+            renderer.scale = 2
+            return try #require(renderer.uiImage)
+        }
+        let halfway = try image(7_239_500)
+        #expect(try halfway.size == image(7_239_000).size)
+        guard let directory = ProcessInfo.processInfo.environment["NEREUS_DRIVING_SHOTS"], !directory.isEmpty else {
+            return
+        }
+        let folder = URL(fileURLWithPath: directory).appendingPathComponent("wheel")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try halfway.pngData()?.write(to: folder.appendingPathComponent("wheel-digits-halfway.png"))
+    }
+
     @Test("the Settings page, and the road page's words for a slice it cannot tune")
     func others() async throws {
         let upright = try #require(DrivingScreen.all.first { $0.description == "402-upright" })
@@ -193,7 +259,7 @@ final class DrivingWindow {
 
     var scrollViews: [UIScrollView] { views(UIScrollView.self) }
 
-    func write(_ name: String) throws {
+    func write(_ name: String, folder: String = "road") throws {
         guard let directory = ProcessInfo.processInfo.environment["NEREUS_DRIVING_SHOTS"], !directory.isEmpty else {
             return
         }
@@ -202,7 +268,7 @@ final class DrivingWindow {
         let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
-        let folder = URL(fileURLWithPath: directory).appendingPathComponent("road")
+        let folder = URL(fileURLWithPath: directory).appendingPathComponent(folder)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try image.pngData()?.write(to: folder.appendingPathComponent("\(name).png"))
     }

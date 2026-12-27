@@ -87,6 +87,43 @@ final class DrivingUITests: XCTestCase {
                       "the drag stopped short of the lift: \(String(describing: level.value))")
     }
 
+    /// The wheel under a real finger: it tunes by whole steps, and Done closes it.
+    @MainActor
+    func testTheWheelTunesByWholeSteps() throws {
+        let app = launch()
+        app.otherElements["Sections"].buttons["Driving"].tap()
+        let frequency = app.buttons["drivingFrequency"]
+        XCTAssertTrue(frequency.waitForExistence(timeout: 10))
+        XCTAssertTrue(waitUntil { frequency.isEnabled }, "the frequency does not open the wheel")
+        func hertz() -> Int {
+            Int((frequency.value as? String ?? "").replacingOccurrences(of: ".", with: "")) ?? 0
+        }
+        XCTAssertEqual(hertz(), 7_236_400)
+        let ptt = app.buttons["drivingPtt"].frame
+        frequency.tap()
+        let wheel = app.descendants(matching: .any)["drivingWheel"]
+        XCTAssertTrue(wheel.waitForExistence(timeout: 5), "the wheel did not open")
+        XCTAssertEqual(app.buttons["drivingPtt"].frame, ptt)
+        XCTAssertFalse(app.buttons["drivingTuneUp"].exists)
+
+        // Rolled left and held still at the end, so it does not coast: the
+        // fixture's step is 100 Hz and a notch 24 points.
+        let from = wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: -130, dy: 0)), withVelocity: .slow,
+                   thenHoldForDuration: 0.4)
+        XCTAssertTrue(waitUntil(timeout: 3) { hertz() > 7_236_400 }, "the wheel did not tune up")
+        let up = hertz()
+        XCTAssertEqual(up % 100, 0, "not a whole step: \(up)")
+        XCTAssertTrue((4...6).contains((up - 7_236_400) / 100), "130 points made \((up - 7_236_400) / 100) steps")
+        if let directory = ProcessInfo.processInfo.environment["NEREUS_DRIVING_SHOTS"], !directory.isEmpty {
+            try app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: directory)
+                .appendingPathComponent("wheel-app.png"))
+        }
+        app.buttons["drivingWheelDone"].tap()
+        XCTAssertTrue(app.buttons["drivingTuneUp"].waitForExistence(timeout: 3), "Done did not close the wheel")
+        XCTAssertEqual(hertz(), up)
+    }
+
     @MainActor
     private func launch(_ arguments: String...) -> XCUIApplication {
         let app = XCUIApplication()

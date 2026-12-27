@@ -16,12 +16,13 @@ struct DrivingRoadPage: View {
     @ObservedObject var model: DrivingModel
     @ObservedObject private var transmit: TransmitModel
     @ObservedObject private var station: DrivingStation
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// The page's own pages that are made. The frequency opens the wheel
-    /// page, Band the band page and the slice button the slice page; those
-    /// three controls are grayed until their page is built, and each page
-    /// adds itself here. The step page opens from the wheel.
-    static let built: Set<DrivingModel.Page> = [.settings]
+    /// The page's own pages that are made. The frequency opens the wheel,
+    /// Band the band page, the slice button the slice page and the wheel's
+    /// Step the step page; those controls are grayed until their page is
+    /// built, and each page adds itself here.
+    static let built: Set<DrivingModel.Page> = [.settings, .wheel]
 
     init(app: AppModel, main: MainScreenModel, flow: ConnectionFlow, model: DrivingModel) {
         self.app = app
@@ -55,8 +56,18 @@ struct DrivingRoadPage: View {
                     DrivingBandPart(model: model, tuning: model.tuning, transmit: transmit, linkUp: linkUp)
                 }
                 place(.buttons, frames) {
-                    DrivingDeck(app: app, model: model, tuning: model.tuning, slices: station.slices, rx: main.rx,
-                                linkUp: linkUp, measures: measures, height: frames[.buttons]?.height ?? 0)
+                    ZStack {
+                        if model.page == .wheel {
+                            DrivingWheel(model: model, linkUp: linkUp, measures: measures)
+                                .transition(.asymmetric(insertion: .offset(y: 14).combined(with: .opacity),
+                                                        removal: .identity))
+                        } else {
+                            DrivingDeck(app: app, model: model, tuning: model.tuning, slices: station.slices, rx: main.rx,
+                                        linkUp: linkUp, measures: measures, height: frames[.buttons]?.height ?? 0)
+                                .transition(.identity)
+                        }
+                    }
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: model.page == .wheel)
                 }
                 place(.ptt, frames) {
                     let large = measures.large
@@ -272,7 +283,8 @@ struct DrivingUnlockButton: View {
 
 // MARK: The frequency
 
-/// The frequency, as large as fits. A tap opens the wheel.
+/// The frequency, as large as fits. A tap opens the wheel, and the next one
+/// closes it; meanwhile its digits roll.
 private struct DrivingFrequency: View {
     @ObservedObject var model: DrivingModel
     @ObservedObject var station: DrivingStation
@@ -281,22 +293,26 @@ private struct DrivingFrequency: View {
 
     var body: some View {
         let slice = station.inView?.slice
-        let usable = DrivingRoadPage.opens(.wheel) && linkUp && model.enabled(.wheel)
+        let open = model.page == .wheel
+        let reason = model.tuning.reason
+        let usable = DrivingRoadPage.opens(.wheel) && linkUp && model.enabled(.wheel) && (open || reason == nil)
         let points = (slice?.frequencyHz ?? 0) >= 10_000_000 ? measures.longFrequencyPoints : measures.frequencyPoints
         Button {
-            model.open(.wheel)
+            if open {
+                model.close()
+            } else {
+                model.open(.wheel)
+            }
         } label: {
-            Text(slice?.frequencyText ?? "--")
-                .font(.system(size: points, weight: .heavy).monospacedDigit())
-                .tracking(points * -0.035)
-                .foregroundStyle(ChromeColours.textBright)
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-                .fixedSize(horizontal: false, vertical: true)
+            digits(slice, open: open, points: points)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 // The digits stay bright; only the button's face goes.
                 .background {
-                    if usable {
+                    if open {
+                        let shape = RoundedRectangle(cornerRadius: WorkspacePalette.panelRadius)
+                        shape.fill(ChromeColours.inset)
+                            .overlay(shape.strokeBorder(ChromeColours.wheelMark, lineWidth: 1))
+                    } else if usable {
                         WorkspaceFace(.raised, radius: WorkspacePalette.panelRadius)
                     }
                 }
@@ -307,8 +323,25 @@ private struct DrivingFrequency: View {
         .pokesWhenLocked(model)
         .accessibilityLabel("Frequency")
         .accessibilityValue(slice?.frequencyText ?? "None")
-        .accessibilityHint(usable ? "Opens the tuning wheel" : "")
+        .accessibilityHint(!usable ? reason ?? "" : open ? "Closes the tuning wheel" : "Opens the tuning wheel")
         .accessibilityIdentifier("drivingFrequency")
+    }
+
+    @ViewBuilder
+    private func digits(_ slice: BandSlice?, open: Bool, points: CGFloat) -> some View {
+        if open, let slice {
+            RollingFrequency(hz: slice.frequencyHz,
+                             stepHz: station.inView.flatMap { BandDrag.snapStep($0, catalog: station.slices.catalog) },
+                             size: points)
+        } else {
+            Text(slice?.frequencyText ?? "--")
+                .font(.system(size: points, weight: .heavy).monospacedDigit())
+                .tracking(points * -0.035)
+                .foregroundStyle(ChromeColours.textBright)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 

@@ -161,6 +161,114 @@ struct DrivingTuningTests {
         other.tuning.halt()
     }
 
+    @Test("the wheel is drawn with the slice's frequency under its mark, and each notch ends on its step")
+    func wheelMarks() async throws {
+        typealias Marks = DrivingWheelMarks
+        let rig = try await Rig()
+        func marks() throws -> [Marks.Mark] {
+            Marks.marks(width: Self.width, position: try rig.position(), stepHz: 1_000, reversed: rig.tuning.wheelReversed)
+        }
+        func x(_ hz: Double) throws -> Double {
+            try #require(marks().first { $0.hz == hz }).x
+        }
+        // 7.236.400 under the mark: 7.236 stands 0.4 of 24 points left of it, 7.237 0.6 right.
+        #expect(try abs(x(7_236_000) - (200 - 9.6)) < 1e-6 && abs(x(7_237_000) - (200 + 14.4)) < 1e-6)
+        #expect(try marks().compactMap(\.label) == ["7.230", "7.240"])
+        #expect(try marks().filter { $0.kind == .fifth }.map(\.hz) == [7_225_000, 7_235_000, 7_245_000])
+
+        rig.tuning.wheelTouched()
+        rig.tuning.wheel(byPoints: -12)
+        // Halfway from 7.236.400 to 7.237.
+        #expect(try rig.hz == Self.sliceHz && abs(x(7_237_000) - (200 + 7.2)) < 1e-6)
+        rig.tuning.wheel(byPoints: -12)
+        #expect(try rig.hz == 7_237_000 && abs(x(7_237_000) - 200) < 1e-6)
+        // From a whole step on it moves with the finger, point for point.
+        rig.tuning.wheel(byPoints: -6)
+        #expect(try abs(x(7_237_000) - 194) < 1e-6)
+        rig.tuning.wheel(byPoints: 16)
+        #expect(try abs(x(7_237_000) - 210) < 1e-6)
+        // Lifted between two notches, the slice's frequency is under the mark again.
+        rig.clock.now += 1
+        rig.tuning.wheelReleased()
+        #expect(try rig.hz == 7_237_000 && rig.tuning.wheelPart == 0 && abs(x(7_237_000) - 200) < 1e-6)
+    }
+
+    @Test("a reversed wheel still moves with the finger, its lower frequencies on the right")
+    func reversedMarks() async throws {
+        let rig = try await Rig()
+        rig.settings.dialReversed = true
+        rig.tuning.wheelTouched()
+        rig.tuning.wheel(byPoints: -24)
+        #expect(rig.hz == 7_236_000)
+        rig.tuning.wheel(byPoints: -6)
+        let marks = DrivingWheelMarks.marks(width: Self.width, position: try rig.position(), stepHz: 1_000, reversed: true)
+        #expect(try abs(#require(marks.first { $0.hz == 7_236_000 }).x - 194) < 1e-6)
+        #expect(try abs(#require(marks.first { $0.hz == 7_235_000 }).x - 218) < 1e-6)
+        rig.tuning.halt()
+    }
+
+    @Test("a coast draws as far as it turned on every frame")
+    func coastDrawn() async throws {
+        let rig = try await Rig()
+        rig.flick()
+        var angle = rig.tuning.spinner.angle
+        var position = try rig.position()
+        for _ in 0..<360 {
+            rig.clock.now += Self.frame
+            rig.tuning.spinner.frame(at: rig.clock.now)
+            guard rig.tuning.spinner.isCoasting else {
+                break
+            }
+            let turned = (rig.tuning.spinner.angle - angle) / DialModel.radiansPerDetent
+            angle = rig.tuning.spinner.angle
+            let now = try rig.position()
+            #expect(abs(now - position - turned) < 1e-6)
+            position = now
+        }
+        #expect(!rig.tuning.spinner.isCoasting && position > 7_244)
+    }
+
+    @Test("the marks' labels keep the places every tenth step needs", arguments: [
+        (1_000.0, 7_240_000.0, "7.240"), (10_000, 14_300_000, "14.300"), (100, 7_236_000, "7.236"),
+        (10, 7_236_400, "7.2364"), (1, 7_236_410, "7.23641"), (2_500, 7_225_000, "7.225"),
+    ])
+    func markLabels(step: Double, hz: Double, text: String) {
+        #expect(DrivingWheelMarks.label(hz: hz, stepHz: step) == text)
+        let marks = DrivingWheelMarks.marks(width: 300, position: hz / step, stepHz: step, reversed: false)
+        #expect(marks.first { $0.x == 150 }?.label == text)
+        // Nothing below zero is marked.
+        #expect(DrivingWheelMarks.marks(width: 300, position: 2, stepHz: step, reversed: false).first?.hz == 0)
+    }
+
+    // MARK: The rolling digits
+
+    @Test("the digits below the step are dimmed, at each step", arguments: [
+        (1_000.0, 3), (10_000, 4), (5_000, 3), (500, 2), (2_500, 2), (100, 2), (50, 1), (10, 1), (1, 0),
+    ])
+    func dimmedDigits(step: Double, dimmed: Int) {
+        let unit = RollingFrequency.unit(step)
+        let digits = RollingFrequency.digits(hz: 7_236_400, rolled: (7_236_400 / unit).rounded(.down) * unit, unit: unit)
+        #expect(digits.map(\.value) == [7, 2, 3, 6, 4, 0, 0])
+        #expect(digits.map(\.dimmed) == (0..<7).map { $0 >= 7 - dimmed })
+        #expect(digits.allSatisfy { $0.rolled == 0 })
+    }
+
+    @Test("a drum rolls with the turn, and one before it only from 9 to 0")
+    func rollingDigits() {
+        func digits(_ rolled: Double, hz: Double = 7_240_000, unit: Double = 1_000) -> [RollingFrequency.Digit] {
+            RollingFrequency.digits(hz: hz, rolled: rolled, unit: unit)
+        }
+        let one = digits(7_236_500)
+        #expect(one.map(\.value) == [7, 2, 3, 6, 0, 0, 0] && abs(one[3].rolled - 0.5) < 1e-4 && one[2].rolled == 0)
+        let two = digits(7_239_500)
+        #expect(two[3].value == 9 && abs(two[3].rolled - 0.5) < 1e-4 && abs(two[2].rolled - 0.5) < 1e-4 && two[1].rolled == 0)
+        // Into 10 MHz: one digit more, from 0.
+        let ten = digits(9_999_500, hz: 10_000_000)
+        #expect(ten.map(\.value) == [0, 9, 9, 9, 9, 0, 0, 0] && ten.prefix(5).allSatisfy { $0.rolled > 0.4 })
+        #expect(digits(19_999_999, hz: 19_999_999, unit: 1).map(\.value) == [1, 9, 9, 9, 9, 9, 9, 9])
+        #expect(RollingFrequency.roll(reduceMotion: true) == nil && RollingFrequency.roll(reduceMotion: false) != nil)
+    }
+
     @Test("a step picked mid-turn applies from the next notch")
     func newStep() async throws {
         let rig = try await Rig()
@@ -393,6 +501,11 @@ struct DrivingTuningTests {
 
         var entry: BandSlicesModel.Entry? { main.slices.entries.first { $0.id == 0 } }
         var hz: Double? { entry?.slice.frequencyHz }
+
+        /// What the drawn wheel has under its fixed mark, in 1 kHz steps.
+        func position() throws -> Double {
+            DrivingWheelMarks.position(hz: try #require(hz), stepHz: 1_000, part: tuning.wheelPart)
+        }
 
         /// Rolls the wheel left and lets go: 8 steps under the finger, and it coasts.
         func flick() {

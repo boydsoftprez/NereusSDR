@@ -127,4 +127,14 @@ enum ChromeColours {
     /// Kept (W2), a meter zone: the dark red ground of a stage meter past its middle.
     static let gaugeRedZone = P.rgb(0x1E0E12)
     static let refusalText = P.keyedRim
+
+    // The Driving page's wheel and its rolling digits: the dials' own colors.
+    static let wheelEdge = DialColours.trackEdge
+    static let wheelMiddle = DialColours.trackMiddle
+    static let wheelTick = DialColours.wheelTick
+    static let wheelFade = DialColours.wheelFade
+    static let wheelMark = DialColours.index
+    static let wheelMarkLit = DialColours.indexTick
+    static let wheelMarkGlow = DialColours.indexGlow
+    static let rollingDigits = DialColours.frequency
 }

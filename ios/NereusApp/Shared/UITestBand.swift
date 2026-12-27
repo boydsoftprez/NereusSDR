@@ -66,8 +66,9 @@ enum UITestBand {
     /// link up for the PTT. Its `tx.key` is accepted (epoch 1) and its
     /// `tx.unkey` too, so a tap on PTT keys and a second unkeys as with a
     /// Core, and the keyed meters show while keyed. Slice A also carries an
-    /// AGC-T that takes writes, for the Driving tab. The app keeps no
-    /// microphone with it, so nothing asks iOS for one.
+    /// AGC-T that takes writes, for the Driving tab, and with Driving Mode on
+    /// its frequency takes them too. The app keeps no microphone with it, so
+    /// nothing asks iOS for one.
     static let keyedArgument = "-NereusKeyedFixture"
     /// The Core sends the modulation monitor for this mode, "AM" or "LSB",
     /// and slice A is in it, so the TX panel shows that monitor.
@@ -211,10 +212,13 @@ enum UITestBand {
         regionDocument = (json: bandStack ?? "", revision: 1)
         let roundtableFrequency = roundtable && arguments.contains(roundtableFrequencyArgument)
         let tour = UITestReleaseTour(environment)
+        // The Driving tab tunes slice A; the other keyed tests keep its frequency.
+        let driving = keyed && app.phoneSettings.drivingMode
         app.useBandFixturePropertySender { [weak mirror] write in
             guard write.properties.count == 1, let entry = write.properties.first,
                   tour != nil || write.key == "slice:0" && entry.name == "afGain"
                     || keyed && write.key == "slice:0" && entry.name == "agcThreshold"
+                    || driving && write.key == "slice:0" && entry.name == "frequency"
                     || twoPans && write.key.hasPrefix("slice:") && entry.name == "panKey"
                     || roundtableFrequency && write.key == "slice:0" && entry.name == "frequency" else {
                 throw LinkSendError.notConnected

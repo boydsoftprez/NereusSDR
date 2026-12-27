@@ -483,6 +483,64 @@ struct DrivingTabTests {
         await rig.end()
     }
 
+    @Test("the frequency opens the wheel and closes it, Done closes it, and VoiceOver turns it a step at a time",
+          .timeLimit(.minutes(2)))
+    func wheel() async throws {
+        let rig = try await Rig()
+        await Self.core(rig, [.init(ordinal: 1, name: "frequency", value: .f64(7_236_400)),
+                              .init(ordinal: 6, name: "stepHz", value: .i64(1_000))])
+        let window = try await DrivingWindow(rig, screen: Self.upright)
+        await window.drawn()
+        try await Self.press("drivingFrequency", window)
+        #expect(rig.page.page == .wheel && window.element("drivingTuneUp") == nil)
+        let step = try #require(window.element("drivingWheelStep"))
+        #expect(step.accessibilityValue == "1 kHz" && step.accessibilityTraits.contains(.notEnabled))
+        let wheel = try #require(window.element("drivingWheel"))
+        #expect(wheel.accessibilityTraits.contains(.adjustable) && wheel.accessibilityValue == "7.236.400")
+        wheel.accessibilityIncrement()
+        #expect(await Self.written(rig, "frequency") == [7_237_000])
+        await Self.accept(rig)
+        await window.drawn()
+        #expect(window.element("drivingWheel")?.accessibilityValue == "7.237.000")
+        #expect(window.element("drivingFrequency")?.accessibilityValue == "7.237.000")
+        window.element("drivingWheel")?.accessibilityDecrement()
+        #expect(await Self.written(rig, "frequency") == [7_237_000, 7_236_000])
+        await Self.accept(rig)
+        try await Self.press("drivingFrequency", window)
+        #expect(rig.page.page == .road && window.element("drivingTuneUp") != nil)
+        try await Self.press("drivingFrequency", window)
+        try await Self.press("drivingWheelDone", window)
+        #expect(rig.page.page == .road && window.element("drivingWheel") == nil)
+        await window.close()
+        await rig.end()
+    }
+
+    @Test("a Core that lists no steps: Step is grayed and says why, and the wheel still turns", .timeLimit(.minutes(2)))
+    func noSteps() async throws {
+        let rig = try await Rig()
+        let json = try #require(MainScreenTests.catalogueJSON())
+        var object = try #require(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        object["tuneSteps"] = [Any]()
+        let older = String(decoding: try JSONSerialization.data(withJSONObject: object), as: UTF8.self)
+        await rig.fake.deliver(.delta(LinkMessage.Delta(key: "catalog", properties: [
+            .init(ordinal: 0, name: "json", value: .utf8(older)),
+            .init(ordinal: 1, name: "revision", value: .i64(3)),
+        ])))
+        #expect(await Eventually.holds { rig.station.slices.catalog?.tuneSteps.isEmpty == true })
+        let window = try await DrivingWindow(rig, screen: Self.upright)
+        await window.drawn()
+        try await Self.press("drivingFrequency", window)
+        let step = try #require(window.element("drivingWheelStep"))
+        #expect(step.accessibilityTraits.contains(.notEnabled) && step.accessibilityHint == "Needs a newer Core")
+        #expect(try Self.usable("drivingWheel", window))
+        // Its rise is over.
+        try await Task.sleep(for: .milliseconds(300))
+        await window.drawn()
+        try window.write("wheel-nosteps-402-upright", folder: "wheel")
+        await window.close()
+        await rig.end()
+    }
+
     @Test("Settings opens the rows with PTT, and Done goes back", .timeLimit(.minutes(2)))
     func settingsPage() async throws {
         let rig = try await Rig()
