@@ -24,6 +24,9 @@
 //   2026-12-25 - A digit step past the lowest or highest frequency does
 //                nothing. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                Claude Code.
+//   2026-12-24 - The flag measures itself again once a new mode's filter
+//                buttons are shown, so none is cut off. J.J. Boyd (KG4VCF),
+//                AI-assisted via Claude Code.
 //   2026-12-25 - The APF rows say why they are disabled on an older Core.
 //                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-23 - APF type, bandwidth and gain under the tune slider, in CW
@@ -948,13 +951,16 @@ static void applyAudioTabIcon(QPushButton* tab, bool muted)
         kAudioTabIconPx);
 }
 
+// 2px at the sides: with the longest mode name (RADE2-U) the five labels
+// must still fit the flag's fixed width, or the mode tab is cut off. The
+// tabs share the row equally, so shorter names keep their spacing.
 static inline QString vfoTabBtnStyle()
 {
     return QStringLiteral(
         "QPushButton {"
         "  background: transparent; border: none;"
         "  color: #6888a0; font-size: 12px; font-weight: bold;"
-        "  padding: 2px 6px;"
+        "  padding: 2px 2px;"
         "}"
         "QPushButton:checked {"
         "  color: %1;"
@@ -1895,7 +1901,7 @@ void VfoWidget::updateModeTabAccent()
             "QPushButton {"
             "  background: transparent; border: none;"
             "  color: #a78bfa; font-size: 12px; font-weight: bold;"
-            "  padding: 2px 6px;"
+            "  padding: 2px 2px;"
             "}"
             "QPushButton:checked {"
             "  color: #a78bfa;"
@@ -3280,6 +3286,16 @@ void VfoWidget::rebuildFilterButtons(DSPMode mode)
     }
     QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
     adjustSize();
+    // Qt shows a button added to a visible flag in a queued call, and setMode()
+    // shows or hides the RADE row after this, so the height above can still be
+    // the last mode's. Measure again behind both.
+    QMetaObject::invokeMethod(this, [this] {
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
+        adjustSize();
+        if (parentWidget()) {
+            parentWidget()->update();
+        }
+    }, Qt::QueuedConnection);
 }
 
 // ---- Stage C2: FilterPresetStore coupling ----

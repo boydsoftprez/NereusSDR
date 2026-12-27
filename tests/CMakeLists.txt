@@ -832,6 +832,9 @@ nereus_add_test(tst_workspace_reset_layout fakes/RemoteWindowHarness.cpp)
 nereus_add_test(tst_widget_style_scoping)
 # The meter poller publishes nothing while MainWindow's RadioModel is destroyed (real MainWindow offscreen).
 nereus_add_test(tst_mainwindow_meter_teardown fakes/RemoteWindowHarness.cpp)
+# The transmit audio meters read after every reconnect (real MainWindow, loopback P1 fake, offscreen).
+nereus_add_test(tst_tx_meters_reconnect fakes/RemoteWindowHarness.cpp fakes/P1FakeRadio.cpp)
+target_compile_definitions(tst_tx_meters_reconnect PRIVATE NEREUS_BUILD_TESTS)
 nereus_add_test(tst_longpath_instruments)
 nereus_add_test(tst_longpath_trace)
 add_executable(nereus_longpath_replay EXCLUDE_FROM_ALL tools/nereus_longpath_replay.cpp)
@@ -1645,6 +1648,8 @@ target_compile_definitions(tst_p1_loopback_connection PRIVATE NEREUS_BUILD_TESTS
 # P1 reconnection state machine test — uses P1FakeRadio auto-streaming (Task 10)
 nereus_add_test(tst_reconnect_on_silence fakes/P1FakeRadio.cpp)
 target_compile_definitions(tst_reconnect_on_silence PRIVATE NEREUS_BUILD_TESTS)
+# The start is sent again until the radio answers (issue 936).
+nereus_add_test(tst_p1_start_repeat fakes/P1FakeRadio.cpp)
 
 # P1 transmit safety on a link loss: the reconnect comes back unkeyed, with
 # zero drive, the relay released and PureSignal off, and a key after the
@@ -4143,6 +4148,9 @@ target_compile_definitions(tst_tx_mic_latency PRIVATE NEREUS_BUILD_TESTS)
 # WDSP channels: the Setup > DSP filter type reaches TXASetMP / RXASetMP as
 # Thetis sends it (Low Latency is minimum phase).
 nereus_add_test(tst_tx_latency_dsp)
+# The transmit monitor's audio (MON, contact recordings) on a real WDSP TX
+# channel: no PureSignal correction in it, the audio itself in AM and FM.
+nereus_add_test(tst_tx_monitor_tap)
 # Receive leveler (2026-11-14): the leveler and its station check on
 # synthetic voice nets (tests/RxLevelerSynth.h); the measurement the Auto
 # values came from prints with NEREUS_RXL_MATRIX=1.
@@ -8722,6 +8730,10 @@ nereus_add_test(tst_settings_schema_v9_migration)
 # two-tone keys TX profiles carried and resets a live two-tone level saved
 # at the retired -6 dB default to Thetis's 0 dB, once.
 nereus_add_test(tst_settings_schema_v10_migration)
+
+# SettingsSchemaVersion v10 -> v11 moves a saved RADE2 filter that is still at
+# V1's 1700 Hz passband to V2's 1000 Hz, once.
+nereus_add_test(tst_settings_schema_v11_migration)
 
 # Phase 3F Sub-Epic B Task 1: SliceConfig + DdcAssignment shared structs.
 # 2 tests: slice_config_struct_has_required_fields,

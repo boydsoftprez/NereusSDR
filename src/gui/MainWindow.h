@@ -415,6 +415,7 @@ class StatusToast;
 /// Defined in gui/widgets/StatusToast.h. Forward-declared with its fixed
 /// underlying type so this header keeps to Qt includes only.
 enum class ToastSeverity : int;
+enum class ConnectFailure : int;
 
 class RadioModel;
 class TxHeldIndicator;
@@ -1591,6 +1592,8 @@ private:
     void beginStartupRadioWait(const SavedRadio& saved);
     void endStartupRadioWait();
     void leaveStartupRadioWait();
+    // A Connect the operator pressed got no answer, or an error.
+    void showRadioConnectFailure(ConnectFailure reason);
     void setStartupRadioWaitText(const QString& text);
     // "Waiting for radio" in the title bar: at startup and after a lost link.
     void updateRadioWaitPrompt();

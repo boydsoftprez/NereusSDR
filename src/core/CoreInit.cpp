@@ -167,9 +167,10 @@ bool initialize(const QString& profile)
     // v8 (R-R3-49) drops the TCI rate limit saved in messages per second;
     // v9 (R-IOS-06, R-IOS-27) brings each slice's saved NR1 values into
     // Thetis's NR spinbox ranges; v10 takes two-tone out of TX profiles and
-    // resets a live two-tone level saved at the retired -6 dB to 0.
+    // resets a live two-tone level saved at the retired -6 dB to 0; v11 moves
+    // a saved RADE2 filter at V1's 1700 Hz to V2's 1000 Hz.
     // See AppSettings::ensureSettingsAtVersion for the upstream Thetis cites.
-    AppSettings::instance().ensureSettingsAtVersion(10);
+    AppSettings::instance().ensureSettingsAtVersion(11);
 
     // Restore logging category toggles from settings
     LogManager::instance().loadSettings();

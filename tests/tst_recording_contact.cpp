@@ -178,6 +178,26 @@ Recorded recordTenSeconds(const QString& path, bool apart, bool keepMyVoice, boo
     return out;
 }
 
+// Ten seconds of both tones through a recorder whose levels are set.
+Recorded recordLevels(ContactRecorder& recorder, const QString& name, bool apart)
+{
+    Recorded out;
+    QTemporaryDir dir;
+    QString error;
+    const QString path = dir.filePath(name);
+    recorder.begin(AudioFileWriter::open(path, AudioFileSpec{AudioFileFormat::Wav, ContactRecorder::kFileRateHz,
+                                                             apart ? 2 : 1, 64}, &error), apart);
+    recorder.setKeepMyVoice(true);
+    recorder.setTransmitting(true);
+    recorder.setCapturing(true);
+    driveTenSeconds(recorder, 96000);
+    recorder.setCapturing(false);
+    if (recorder.finish()) {
+        out.audio = readAll(path, &out.rateHz, &out.channels);
+    }
+    return out;
+}
+
 QJsonObject turn(qint64 startMs, qint64 endMs, const QStringList& talkers, const QStringList& names)
 {
     QJsonArray t;
@@ -415,6 +435,84 @@ private slots:
         QCOMPARE(r.channels, 2);
         QVERIFY(toneLevel(r.audio, 2, 1, 24000, kMeToneHz, 24000, 48000) < 0.02);
         QVERIFY(toneLevel(r.audio, 2, 0, 24000, kRxToneHz, 24000, 48000) > 0.2);
+    }
+
+    // ---- Levels and peaks (2026-12-22).
+
+    // Each side goes in at its own level.
+    void levelsSetEachSide()
+    {
+        ContactRecorder recorder(0);
+        recorder.setLevelsDb(-20, 6);
+        const Recorded r = recordLevels(recorder, QStringLiteral("levels.wav"), /*apart*/ true);
+        const double rx = toneLevel(r.audio, 2, 0, 24000, kRxToneHz, 24000, 48000);
+        const double me = toneLevel(r.audio, 2, 1, 24000, kMeToneHz, 24000, 48000);
+        QVERIFY2(qAbs(rx - 0.03) < 0.002, qPrintable(QString::number(rx)));
+        QVERIFY2(qAbs(me - 0.6) < 0.03, qPrintable(QString::number(me)));
+    }
+
+    // Audio far over full scale is turned down whole: the peaks stay under
+    // the ceiling and the tone stays a tone, in both kinds of file.
+    void loudPeaksAreTurnedDownNotCut()
+    {
+        for (const bool apart : {false, true}) {
+            ContactRecorder recorder(0);
+            recorder.setLevelsDb(10, 10);   // 0.95 of full scale a side, 1.9 together
+            const Recorded r = recordLevels(recorder, QStringLiteral("loud-%1.wav").arg(apart), apart);
+            float peak = 0.0f;
+            for (const float v : r.audio) {
+                peak = std::max(peak, std::fabs(v));
+            }
+            QVERIFY2(peak <= RecordingLimiter::kCeiling + 1.0e-3f, qPrintable(QString::number(peak)));
+            QVERIFY(peak > 0.8f);
+            // Cutting would put a third harmonic of 1800 Hz in at several percent.
+            const int side = apart ? 1 : 0;
+            const double tone = toneLevel(r.audio, r.channels, side, 24000, kMeToneHz, 24000, 48000);
+            const double third = toneLevel(r.audio, r.channels, side, 24000, 3 * kMeToneHz, 24000, 48000);
+            QVERIFY(tone > 0.35);
+            QVERIFY2(third < 0.01 * tone, qPrintable(QString::number(third / tone)));
+        }
+    }
+
+    // Quiet audio comes out as it went in, with nothing lost at either end.
+    void limiterLeavesQuietAudioAlone()
+    {
+        constexpr int kFrames = 1000;
+        std::vector<float> in(kFrames * 2);
+        for (int i = 0; i < kFrames; ++i) {
+            in[size_t(2 * i)] = 0.5f * std::sin(0.1f * float(i + 1));
+            in[size_t(2 * i + 1)] = -0.8f * std::cos(0.07f * float(i));
+        }
+        RecordingLimiter limiter(2);
+        std::vector<float> out;
+        for (int at = 0; at < kFrames; at += 50) {   // shorter than the delay
+            std::vector<float> block(in.begin() + 2 * at, in.begin() + 2 * (at + 50));
+            const int n = limiter.process(block.data(), 50);
+            out.insert(out.end(), block.begin(), block.begin() + 2 * n);
+        }
+        std::vector<float> tail(RecordingLimiter::kLatencyFrames * 2);
+        const int n = limiter.flush(tail.data());
+        out.insert(out.end(), tail.begin(), tail.begin() + 2 * n);
+        QCOMPARE(out.size(), in.size());
+        for (size_t i = 0; i < in.size(); ++i) {
+            QVERIFY2(std::fabs(out[i] - in[i]) < 1.0e-6f, qPrintable(QString::number(i)));
+        }
+    }
+
+    // One click, and a loud left side, change only what they must.
+    void limiterHoldsAClickAndKeepsTheSidesApart()
+    {
+        RecordingLimiter limiter(2);
+        std::vector<float> audio(2 * 2000, 0.5f);
+        audio[2 * 1000] = 5.0f;
+        const int n = limiter.process(audio.data(), 2000);
+        QCOMPARE(n, 2000 - RecordingLimiter::kLatencyFrames);
+        for (int i = 0; i < n; ++i) {
+            QVERIFY(std::fabs(audio[size_t(2 * i)]) <= RecordingLimiter::kCeiling);
+            QVERIFY(std::fabs(audio[size_t(2 * i + 1)] - 0.5f) < 1.0e-6f);
+        }
+        QVERIFY(std::fabs(audio[2 * 1000] - RecordingLimiter::kCeiling) < 1.0e-3f);
+        QVERIFY(std::fabs(audio[2 * 800] - 0.5f) < 1.0e-6f);
     }
 
     // ---- A17: the taps copy and return.

@@ -41,6 +41,7 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QSignalBlocker>
+#include <QSlider>
 #include <QSpinBox>
 #include <QTimeZone>
 #include <QVBoxLayout>
@@ -53,7 +54,9 @@
 #include "core/recordings/RecordingSettings.h"
 #include "gui/recordings/RecordingsWindow.h"
 #include "gui/recordings/VoiceButton.h"
+#include "gui/StyleConstants.h"
 #include "gui/setup/DiskComboFiller.h"
+#include "gui/widgets/GuardedSlider.h"
 
 namespace NereusSDR {
 
@@ -76,6 +79,8 @@ constexpr int kSecondsPerHour = 3600;
 constexpr double kBytesPerMegabyte = 1000.0 * 1000.0;
 constexpr int kBarSteps = 1000;
 constexpr int kManyHours = 1000;
+constexpr int kLevelSliderWidth = 200;
+constexpr int kLevelReadoutWidth = 48;
 constexpr int kQuietSpinWidth = 76;   // "60 min" and its arrows, as the mockup's small box
 
 // The name example's moment and station, as the spec's example name.
@@ -112,6 +117,12 @@ QLabel* textLabel(const QString& text, QWidget* parent)
     return label;
 }
 
+// "-3 dB", "0 dB", "+6 dB".
+QString levelText(int db)
+{
+    return QStringLiteral("%1%2 dB").arg(db > 0 ? QStringLiteral("+") : QString()).arg(db);
+}
+
 QString samePath(const QString& path)
 {
     return QDir::fromNativeSeparators(path);
@@ -146,11 +157,51 @@ int RecordingsSetupPage::megabytesPerHour(bool wav, bool sidesApart)
     return static_cast<int>(std::lround(bytesPerSecond * kSecondsPerHour / kBytesPerMegabyte));
 }
 
+RecordingsSetupPage::LevelRow RecordingsSetupPage::buildLevel(QGroupBox* group, QVBoxLayout* layout,
+                                                              const QString& objectName,
+                                                              const QString& accessibleName, const QString& field)
+{
+    LevelRow out;
+    auto* row = new QHBoxLayout;
+    row->setContentsMargins(21, 0, 0, 0);
+    out.name = textLabel(QStringLiteral("Recording level:"), group);
+    out.name->setWordWrap(false);
+    out.name->setStyleSheet(Style::darkPageDisabledRules());
+    row->addWidget(out.name);
+    out.slider = new GuardedSlider(Qt::Horizontal, group);
+    out.slider->setObjectName(objectName);
+    out.slider->setAccessibleName(accessibleName);
+    out.slider->setRange(RecordingSettings::kLevelDbMin, RecordingSettings::kLevelDbMax);
+    out.slider->setSingleStep(1);
+    out.slider->setPageStep(3);
+    out.slider->setValue(RecordingSettings{}.receiveLevelDb);
+    out.slider->setFixedWidth(kLevelSliderWidth);
+    out.slider->setStyleSheet(QString::fromLatin1(Style::kSliderStyle) + Style::darkPageDisabledRules());
+    // One change when the drag ends, not one for every step of it.
+    out.slider->setTracking(false);
+    row->addWidget(out.slider);
+    out.readout = new QLabel(levelText(out.slider->value()), group);
+    out.readout->setObjectName(objectName + QStringLiteral("Readout"));
+    out.readout->setStyleSheet(Style::darkPageDisabledRules());
+    out.readout->setFixedWidth(kLevelReadoutWidth);
+    out.readout->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    row->addWidget(out.readout);
+    row->addStretch(1);
+    layout->addLayout(row);
+    QLabel* readout = out.readout;
+    connect(out.slider, &QSlider::sliderMoved, readout, [readout](int db) { readout->setText(levelText(db)); });
+    connect(out.slider, &QSlider::valueChanged, this, [this, readout, field](int db) {
+        readout->setText(levelText(db));
+        send(field, db);
+    });
+    return out;
+}
+
 void RecordingsSetupPage::buildKeeps()
 {
     QGroupBox* group = addSection(QStringLiteral("What the Record button keeps"));
     m_groups.append(group);
-    auto* layout = group->layout();
+    auto* layout = static_cast<QVBoxLayout*>(group->layout());
     layout->addWidget(textLabel(
         QStringLiteral("The round Record button beside the slice flag records the contact on that slice."), group));
 
@@ -160,6 +211,8 @@ void RecordingsSetupPage::buildKeeps()
     m_hear->setEnabled(false);
     m_hear->setToolTip(QStringLiteral("The Record button always keeps what you hear on the slice."));
     layout->addWidget(m_hear);
+    m_hearLevel = buildLevel(group, layout, QStringLiteral("recordingsReceiveLevel"),
+                             QStringLiteral("Recording level of what you hear"), QStringLiteral("receiveLevelDb"));
 
     m_myVoice = new QCheckBox(QStringLiteral("Your own voice when you transmit"), group);
     m_myVoice->setObjectName(QStringLiteral("recordingsKeepMyVoice"));
@@ -169,6 +222,9 @@ void RecordingsSetupPage::buildKeeps()
         showDependentText();
         send(QStringLiteral("keepMyVoice"), on);
     });
+    m_myVoiceLevel = buildLevel(group, layout, QStringLiteral("recordingsMyVoiceLevel"),
+                                QStringLiteral("Recording level of your own voice"),
+                                QStringLiteral("myVoiceLevelDb"));
 
     auto* sidesRow = new QHBoxLayout;
     sidesRow->setContentsMargins(21, 0, 0, 0);
@@ -179,11 +235,15 @@ void RecordingsSetupPage::buildKeeps()
     m_sides->addItem(QStringLiteral("Apart: them on the left, you on the right"), true);
     sidesRow->addWidget(m_sides);
     sidesRow->addStretch(1);
-    static_cast<QVBoxLayout*>(layout)->addLayout(sidesRow);
+    layout->addLayout(sidesRow);
     connect(m_sides, &QComboBox::currentIndexChanged, this, [this](int) {
         showDependentText();
         send(QStringLiteral("sidesApart"), m_sides->currentData().toBool());
     });
+
+    m_levelsNote = noteLabel(QString(), group);
+    m_levelsNote->setObjectName(QStringLiteral("recordingsLevelsNote"));
+    layout->addWidget(m_levelsNote);
 }
 
 void RecordingsSetupPage::buildStartStop()
@@ -407,6 +467,20 @@ void RecordingsSetupPage::showDocument()
         const QSignalBlocker b6(m_format);
         const QSignalBlocker b7(m_disk);
 
+        // The levels: an older Core has none and records at 0 dB. A
+        // slider being dragged keeps the operator's hand.
+        const auto showLevel = [&settings](const LevelRow& row, const QString& field, int start) {
+            if (row.slider->isSliderDown()) {
+                return;
+            }
+            const QSignalBlocker blocker(row.slider);
+            row.slider->setValue(settings.value(field).toInt(settings.isEmpty() ? start : 0));
+            row.readout->setText(levelText(row.slider->value()));
+        };
+        const RecordingSettings start;
+        showLevel(m_hearLevel, QStringLiteral("receiveLevelDb"), start.receiveLevelDb);
+        showLevel(m_myVoiceLevel, QStringLiteral("myVoiceLevelDb"), start.myVoiceLevelDb);
+
         // The spec's defaults until the Core says otherwise.
         m_myVoice->setChecked(settings.value(QStringLiteral("keepMyVoice")).toBool(true));
         m_sides->setCurrentIndex(settings.value(QStringLiteral("sidesApart")).toBool(false) ? 1 : 0);
@@ -490,6 +564,28 @@ void RecordingsSetupPage::showAvailability()
     }
     m_onAirNote->setText(onAirReason);
     m_onAirNote->setVisible(usable && !onAirReason.isEmpty());
+    showLevels();
+}
+
+void RecordingsSetupPage::showLevels()
+{
+    const QString reason =
+        m_access ? m_access->unavailableReason(kLevelsVersion) : RecordingsAccess::notConnectedReason();
+    const auto show = [](const LevelRow& row, const QString& why) {
+        row.name->setEnabled(why.isEmpty());
+        row.slider->setEnabled(why.isEmpty());
+        row.slider->setToolTip(why);
+        row.slider->setAccessibleDescription(why);
+        row.readout->setEnabled(why.isEmpty());
+    };
+    show(m_hearLevel, reason);
+    show(m_myVoiceLevel, !reason.isEmpty() || m_myVoice->isChecked()
+                             ? reason
+                             : QStringLiteral("Turn on \"Your own voice when you transmit\" to set its level."));
+    const bool older = !reason.isEmpty() && m_access && m_access->unavailableReason().isEmpty();
+    m_levelsNote->setText(older ? QStringLiteral("Recording levels: %1").arg(reason)
+                                : QStringLiteral("The recording levels change the recording only, not your "
+                                                 "speakers or the transmit monitor."));
 }
 
 void RecordingsSetupPage::showDependentText()
@@ -502,6 +598,7 @@ void RecordingsSetupPage::showDependentText()
     m_sides->setToolTip(m_myVoice->isChecked()
                             ? QString()
                             : QStringLiteral("Only what you hear is kept while your own voice is off."));
+    showLevels();
     m_quiet->setEnabled(m_autoStop->isChecked());
     m_quiet->setToolTip(m_autoStop->isChecked()
                             ? QString()

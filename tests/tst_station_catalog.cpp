@@ -295,8 +295,19 @@ void checkDesktopValues(const QJsonObject& catalog, HPSDRModel model, ProtocolVe
     }
     QCOMPARE(presets.value(QStringLiteral("RADE-U")).toArray().size(), 1);
 
-    QCOMPARE(presets.value(QStringLiteral("RADE2-U")), presets.value(QStringLiteral("RADE-U")));
-    QCOMPARE(presets.value(QStringLiteral("RADE2-L")), presets.value(QStringLiteral("RADE-L")));
+    // Each RADE mode has one preset, its own version's passband: V1 needs
+    // 650-2350 Hz, V2 fits in 1000-2000 Hz.
+    const auto onlyPreset = [&presets](const QString& mode) {
+        const QJsonObject entry = presets.value(mode).toArray().at(0).toObject();
+        return std::pair{entry.value(QStringLiteral("lowHz")).toInt(),
+                         entry.value(QStringLiteral("highHz")).toInt()};
+    };
+    QCOMPARE(presets.value(QStringLiteral("RADE2-U")).toArray().size(), 1);
+    QCOMPARE(presets.value(QStringLiteral("RADE2-L")).toArray().size(), 1);
+    QCOMPARE(onlyPreset(QStringLiteral("RADE-U")), std::pair(650, 2350));
+    QCOMPARE(onlyPreset(QStringLiteral("RADE-L")), std::pair(-2350, -650));
+    QCOMPARE(onlyPreset(QStringLiteral("RADE2-U")), std::pair(1000, 2000));
+    QCOMPARE(onlyPreset(QStringLiteral("RADE2-L")), std::pair(-2000, -1000));
 
     // Tune steps: SliceModel's list.
     const QJsonArray steps = catalog.value(QStringLiteral("tuneSteps")).toArray();

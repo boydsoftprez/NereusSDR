@@ -1334,8 +1334,8 @@ public:
 
     /// TX-monitor block consumer. Called via Qt::DirectConnection from
     /// TxChannel::sip1OutputReady on the transmit thread (TxWorkerThread).
-    /// When monitor is enabled, converts the mono block from the transmit
-    /// channel's output rate (setTxMonitorSampleRate) to the mix rate and
+    /// When monitor is enabled, converts the mono block from the
+    /// monitor's rate (setTxMonitorSampleRate) to the mix rate and
     /// queues it for the DSP thread, which expands it to interleaved
     /// stereo (L=R) and accumulates it into MasterMixer at
     /// kTxMonitorSlotId at its next drain (pumpTxMonitorHandoff), so the
@@ -1361,8 +1361,8 @@ public:
     void txCheckMonitorBlockReady(const float* samples, int frames);
 
     /// The sample rate of the blocks txMonitorBlockReady receives: the
-    /// transmit channel's output rate, 192 kHz on Protocol 2 and 48 kHz
-    /// on Protocol 1. The mix runs at kMasterMixSampleRateHz, so a block
+    /// transmit monitor's, TxChannel::kTxMonitorSampleRateHz (96 kHz) on
+    /// every radio. The mix runs at kMasterMixSampleRateHz, so a block
     /// at any other rate is resampled on its way in. Thetis does the same
     /// inside its mixer, where the transmitter's input is registered at
     /// the transmit channel's output rate and every input has a resampler:
