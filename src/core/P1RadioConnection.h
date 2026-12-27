@@ -8,6 +8,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - wireTxDrive: no drive above 61.44 MHz. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-22: Account for queued EP2 speaker demand during sender catch-up.
 //               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-12-27 - onStartRepeat: the start again until the first data.
@@ -1566,6 +1568,9 @@ private:
 
     // Hardware config from profile
     int     m_txDrive{0};
+    // The drive bank 10 C1 carries: m_txDrive, or 0 while the radio would
+    // transmit above 61.44 MHz.
+    int wireTxDrive() const;
     bool    m_paEnabled{false};
     bool    m_duplex{true};
     bool    m_diversity{false};

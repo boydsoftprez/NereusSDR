@@ -1,4 +1,13 @@
 // no-port-check: test fixture asserts RadioModel antenna pump (Phase 3P-I-a T14)
+// Modification history (NereusSDR):
+//   2026-12-27: a refused tune moves no antenna. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
+//   2026-12-27: a keyed transmit slice tuned onto the band the station is
+//               already on moves to that band's transmit antenna. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-27: the transmit antenna a new slice, a receive message, a loaded
+//               table and an Antenna Control edit give. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 #include <QtTest/QtTest>
 #include <QSignalSpy>
 #include "models/RadioModel.h"
@@ -816,6 +825,250 @@ private slots:
 
         model.injectConnectionForTest(nullptr);
         delete mock;
+    }
+
+    // The same when another slice has already taken the station to that band,
+    // so the transmit slice's tune is no crossing of the station's band.
+    void keyedTuneOfTheTxSliceOntoTheStationsBandMovesTheTxRouting() {
+        RadioModel model;
+        model.setCapsForTest(/*hasAlex=*/true);
+        model.addSlice(QStringLiteral("pan-0"));
+        model.addSlice(QStringLiteral("pan-1"));
+        SliceModel* const tx = model.sliceById(0);
+        SliceModel* const other = model.sliceById(1);
+        QVERIFY(tx && other);
+        QCOMPARE(model.txBoundSlice(), tx);
+        MockConnection mock;
+        model.injectConnectionForTest(&mock);
+        const auto unplug = qScopeGuard([&model] { model.injectConnectionForTest(nullptr); });
+        AlexController& alex = model.alexControllerMutable();
+        alex.setTxAnt(Band::Band20m, 1);
+        alex.setTxAnt(Band::Band40m, 2);
+        model.enableBandTrackingForTest();
+        tx->setFrequency(14074000.0);
+        other->setFrequency(7074000.0);
+        QCOMPARE(model.lastBand(), Band::Band40m);
+
+        model.onMoxHardwareFlipped(true);
+        QCOMPARE(mock.calls.last().txAnt, 1);
+        mock.calls.clear();
+
+        tx->setFrequency(7100000.0);
+        QVERIFY(!mock.calls.isEmpty());
+        for (const AntennaRouting& r : std::as_const(mock.calls)) {
+            QVERIFY2(r.tx, "a receive routing went out while keyed");
+        }
+        QCOMPARE(mock.calls.last().txAnt, 2);
+        QCOMPARE(mock.calls.last().trxAnt, 2);
+        QCOMPARE(alex.txAnt(Band::Band40m), 2);
+
+        // An edit of that band's row while keyed now reaches the radio.
+        alex.setTxAnt(Band::Band40m, 3);
+        QVERIFY(mock.calls.last().tx);
+        QCOMPARE(mock.calls.last().txAnt, 3);
+    }
+
+    // One receiver for two slices: a tune to a band it cannot reach is put
+    // back, and nothing about the antenna follows it there.
+    void aRefusedTuneMovesNoAntenna() {
+        for (const bool keyed : {false, true}) {
+            MockConnection mock;
+            RadioModel model;
+            model.setBoardForTest(HPSDRHW::OrionMKII);
+            model.setCapsForTest(/*hasAlex=*/true);
+            model.injectConnectionForTest(&mock);
+            const auto unplug = qScopeGuard([&model] { model.injectConnectionForTest(nullptr); });
+            model.configureStreamPoolForTest(1, 2, 192000);
+            model.addSlice(QStringLiteral("pan-0"));
+            model.addSlice(QStringLiteral("pan-0"));
+            SliceModel* const tx = model.sliceById(0);
+            SliceModel* const other = model.sliceById(1);
+            QVERIFY(tx && other);
+            tx->setFrequency(14250000.0);
+            other->setFrequency(14260000.0);
+            QCOMPARE(tx->streamIndex(), other->streamIndex());
+            AlexController& alex = model.alexControllerMutable();
+            alex.setTxAnt(Band::Band40m, 2);
+            alex.setRxAnt(Band::Band40m, 3);
+            if (keyed) { model.onMoxHardwareFlipped(true); }
+            mock.calls.clear();
+            QSignalSpy refused(&model, &RadioModel::sliceRetuneRejected);
+            tx->setFrequency(7100000.0);
+            QCOMPARE(refused.size(), 1);
+            QCOMPARE(tx->frequency(), 14250000.0);
+            QCOMPARE(model.lastBand(), Band::Band20m);
+            QCOMPARE(mock.calls.size(), 0);
+            QCOMPARE(tx->txAntenna(), QStringLiteral("ANT1"));
+            QCOMPARE(tx->rxAntenna(), QStringLiteral("ANT1"));
+            QCOMPARE(alex.txAnt(Band::Band20m), 1);
+            QCOMPARE(alex.rxAnt(Band::Band20m), 1);
+        }
+    }
+
+    // ── The transmit antenna is the transmit slice's band's ──────────────
+
+private:
+    // Slice 0 (transmit, active) and 1 on 80 m, 2 on 20 m, wired as on a
+    // connected radio.
+    struct ThreeSlices {
+        MockConnection connection;
+        RadioModel model;
+        ThreeSlices()
+        {
+            model.setBoardForTest(HPSDRHW::OrionMKII);
+            model.setCapsForTest(/*hasAlex=*/true);
+            model.injectConnectionForTest(&connection);
+            for (int i = 0; i < 3; ++i) { model.addSlice(QStringLiteral("pan-%1").arg(i)); }
+            model.sliceById(1)->setFrequency(3750000.0);
+            model.sliceById(2)->setFrequency(14100000.0);
+            model.sliceById(0)->setFrequency(3700000.0);
+            model.setActiveSlice(0);
+            model.txSliceArbiter()->requestHandoff(0);
+        }
+        ~ThreeSlices() { model.injectConnectionForTest(nullptr); }
+        SliceModel* slice(int id) { return model.sliceById(id); }
+        AlexController& alex() { return model.alexControllerMutable(); }
+        const AntennaRouting& last() const { return connection.calls.last(); }
+    };
+
+private slots:
+    // Break-in CW transmits on the antenna in the receive message, with no
+    // key-down message of its own.
+    void theReceiveMessageCarriesTheTransmitSlicesAntenna()
+    {
+        ThreeSlices s;
+        QCOMPARE(s.model.txBoundSlice(), s.slice(0));
+        s.alex().setTxAnt(Band::Band80m, 2);
+        s.alex().setTxAnt(Band::Band40m, 3);
+        s.slice(2)->setFrequency(7100000.0);
+        QCOMPARE(s.model.lastBand(), Band::Band40m);
+        QCOMPARE(s.last().txAnt, 2);
+        s.alex().setUseTxAntForRx(true);
+        QCOMPARE(s.last().txAnt, 2);
+        s.alex().setUseTxAntForRx(false);
+        QCOMPARE(s.last().txAnt, 2);
+        // Its row edited while the station is on another band.
+        s.connection.calls.clear();
+        s.alex().setTxAnt(Band::Band80m, 3);
+        QVERIFY(!s.connection.calls.isEmpty());
+        QVERIFY(!s.last().tx);
+        QCOMPARE(s.last().txAnt, 3);
+        // Transmit handed to a slice on another band.
+        s.alex().setTxAnt(Band::Band40m, 1);
+        s.connection.calls.clear();
+        QVERIFY(s.model.txSliceArbiter()->requestHandoff(2));
+        QVERIFY(!s.connection.calls.isEmpty());
+        QVERIFY(!s.last().tx);
+        QCOMPARE(s.last().txAnt, 1);
+        // The transmit slice changes band onto the station's.
+        s.slice(2)->setFrequency(3720000.0);
+        s.slice(0)->setFrequency(14150000.0);
+        QCOMPARE(s.model.lastBand(), Band::Band20m);
+        s.connection.calls.clear();
+        s.slice(2)->setFrequency(14160000.0);
+        QCOMPARE(s.last().txAnt, 1);
+        QCOMPARE(s.alex().txAnt(Band::Band80m), 3);
+        QCOMPARE(s.alex().txAnt(Band::Band40m), 1);
+    }
+
+    // The band an edit is for is not the active slice's: its labels, and its
+    // own band's row behind them, stay as they are.
+    void anEditOnTheStationsBandLeavesTheActiveSliceOnAnother()
+    {
+        ThreeSlices s;
+        s.slice(2)->setFrequency(7100000.0);
+        QCOMPARE(s.model.lastBand(), Band::Band40m);
+        QCOMPARE(s.model.activeSlice(), s.slice(0));
+        s.alex().setTxAnt(Band::Band40m, 3);
+        s.alex().setRxAnt(Band::Band40m, 2);
+        QCOMPARE(s.slice(0)->txAntenna(), QStringLiteral("ANT1"));
+        QCOMPARE(s.slice(0)->rxAntenna(), QStringLiteral("ANT1"));
+        QCOMPARE(s.alex().txAnt(Band::Band80m), 1);
+        QCOMPARE(s.alex().rxAnt(Band::Band80m), 1);
+    }
+
+    // A slice is made on 20 m and only then put on its band. Its transmit
+    // antenna is its band's, so handing it transmit leaves the row alone.
+    void aNewSliceTakesItsOwnBandsTransmitAntenna()
+    {
+        MockConnection connection;
+        RadioModel model;
+        model.setBoardForTest(HPSDRHW::OrionMKII);
+        model.injectConnectionForTest(&connection);
+        const auto unplug = qScopeGuard([&model] { model.injectConnectionForTest(nullptr); });
+        AlexController& alex = model.alexControllerMutable();
+        alex.setTxAnt(Band::Band20m, 2);
+        alex.setTxAnt(Band::Band40m, 1);
+        model.addSlice(QStringLiteral("pan-0"));
+        model.sliceById(0)->setFrequency(7100000.0);
+        const int id = model.addSlice(QStringLiteral("pan-0"), /*restoreSavedState=*/false,
+                                      /*newReceiver=*/true);
+        SliceModel* const added = model.sliceById(id);
+        QVERIFY(added);
+        QCOMPARE(bandFromFrequency(added->frequency()), Band::Band40m);
+        QVERIFY(model.txSliceArbiter()->requestHandoff(id));
+        QCOMPARE(alex.txAnt(Band::Band40m), 1);
+        QCOMPARE(added->txAntenna(), QStringLiteral("ANT1"));
+        model.onMoxHardwareFlipped(true);
+        QVERIFY(connection.calls.last().tx);
+        QCOMPARE(connection.calls.last().txAnt, 1);
+        QCOMPARE(connection.calls.last().trxAnt, 1);
+    }
+
+    // A slice restored before the radio's table is loaded follows the loaded
+    // rows, so a hand-off then stores nothing the operator did not choose.
+    void aSliceMadeBeforeTheTableLoadsFollowsIt()
+    {
+        auto& settings = AppSettings::instance();
+        const QString mac = QStringLiteral("00:11:22:33:44:0C");
+        const auto cleanup = qScopeGuard([&settings, mac] { settings.clearHardwareValues(mac); });
+        settings.setValue(QStringLiteral("hardware/%1/alex/antenna/40m/tx").arg(mac),
+                          QStringLiteral("2"));
+        RadioModel model;
+        model.setBoardForTest(HPSDRHW::OrionMKII);
+        model.addSlice(QStringLiteral("pan-0"));
+        const int id = model.addSlice(QStringLiteral("pan-1"));
+        SliceModel* const second = model.sliceById(id);
+        QVERIFY(second);
+        second->setFrequency(7100000.0);
+        AlexController& alex = model.alexControllerMutable();
+        alex.setMacAddress(mac);
+        alex.load();
+        QVERIFY(model.txSliceArbiter()->requestHandoff(id));
+        QCOMPARE(alex.txAnt(Band::Band40m), 2);
+        QCOMPARE(second->txAntenna(), QStringLiteral("ANT2"));
+    }
+
+    // Antenna Control's transmit row is every slice's on that band, so a
+    // slice handed transmit later does not write the old antenna back.
+    void aTransmitRowEditReachesEverySliceOnTheBand()
+    {
+        ThreeSlices s;
+        s.alex().setTxAnt(Band::Band80m, 2);
+        QCOMPARE(s.slice(0)->txAntenna(), QStringLiteral("ANT2"));
+        QCOMPARE(s.slice(1)->txAntenna(), QStringLiteral("ANT2"));
+        QCOMPARE(s.slice(2)->txAntenna(), QStringLiteral("ANT1"));
+        QVERIFY(s.model.txSliceArbiter()->requestHandoff(1));
+        QCOMPARE(s.alex().txAnt(Band::Band80m), 2);
+        s.model.onMoxHardwareFlipped(true);
+        QCOMPARE(s.last().txAnt, 2);
+        QCOMPARE(s.last().trxAnt, 2);
+    }
+
+    // A transmit pick on a slice that is not transmitting is its own: another
+    // slice's antenna reaching the row leaves it.
+    void aListeningSlicesTransmitPickIsKept()
+    {
+        ThreeSlices s;
+        s.slice(2)->setFrequency(3800000.0);
+        s.slice(1)->setTxAntenna(QStringLiteral("ANT3"));
+        QCOMPARE(s.alex().txAnt(Band::Band80m), 1);
+        s.slice(2)->setTxAntenna(QStringLiteral("ANT2"));
+        QVERIFY(s.model.txSliceArbiter()->requestHandoff(2));
+        QCOMPARE(s.alex().txAnt(Band::Band80m), 2);
+        QCOMPARE(s.slice(1)->txAntenna(), QStringLiteral("ANT3"));
+        QVERIFY(s.model.txSliceArbiter()->requestHandoff(1));
+        QCOMPARE(s.alex().txAnt(Band::Band80m), 3);
     }
 };
 

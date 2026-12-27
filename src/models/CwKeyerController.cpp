@@ -4,6 +4,11 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-27: and for a change held back until the unkey. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-27: the keyer waits for the new band's drive after a band change
+//               under a key. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//               Claude Code.
 //   2026-12-27: a paddle held past a plugin's start keys only after its
 //               release. J.J. Boyd (KG4VCF), AI-assisted via
 //               Anthropic Claude Code.
@@ -244,6 +249,7 @@ safety::CwKeyerGateInputs CwKeyerController::gateInputs() const
     in.radioLinkDown = m_radio.isRadioLinkDown();
     in.radioChangeUnderway = m_radio.stationRadioChangeUnderway();
     in.stopLatched = m_stopLatched;
+    in.bandChangePending = m_radio.transmitDriveWaits() || m_radio.transmitHeldForUnkey();
     if (const MoxController* mox = m_radio.moxController()) {
         in.interlockRefusal = mox->interlockRefusal().text;
     }

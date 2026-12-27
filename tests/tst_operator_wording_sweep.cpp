@@ -33,6 +33,8 @@
 // Claude Code.
 // 2026-12-23: the name of one tick box in Wavelog is shown as Wavelog has it.
 // J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-27: the refusal above 61.44 MHz. J.J. Boyd (KG4VCF), AI-assisted via
+// Anthropic Claude Code.
 
 #include <QtTest/QtTest>
 
@@ -1242,7 +1244,8 @@ private slots:
              {"FM transmit is not available on this Core",
               "DRM transmit is not available on this Core",
               "Transmit would be on %1 while another slice you have open is on %2, and Setup "
-              "is set to prevent transmitting on a different band."}},
+              "is set to prevent transmitting on a different band.",
+              "This radio does not transmit above 61.44 MHz."}},
             {"src/gui/applets/TxApplet.cpp", true,
              {"coming in Phase"},
              {"FM transmit is not available on this Core",
