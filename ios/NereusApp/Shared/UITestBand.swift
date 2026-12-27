@@ -151,8 +151,7 @@ enum UITestBand {
     /// With ``roundtableArgument``: a server that reads frequencies, with two more
     /// frequencies on the band, and slice A's frequency writes taken as a drag makes them.
     static let roundtableFrequencyArgument = "-NereusRoundtableFrequency"
-    /// Beside ``roundtableArgument``, whose record of asks to key it needs:
-    /// an invented log of a Core that is not in reach, in a temporary folder.
+    /// An invented log of a Core that is not in reach, in a temporary folder.
     static let logArgument = "-NereusLogFixture"
     static let roundtableRoomId = "lsb-7236400"
     static let roundtableViewedRoom = "lsb-7225000"
@@ -397,6 +396,9 @@ enum UITestBand {
         if keyed {
             app.useBandFixtureLinkUpForTransmit()
         }
+        if arguments.contains(logArgument) {
+            Task { await fillLog(app.logbook) }
+        }
         if roundtable {
             // The in-process Core has no readAt handler. Seed its own stream
             // explicitly so the first batch is accepted before any read reply.
@@ -406,9 +408,6 @@ enum UITestBand {
             holdLog = UITestHoldLog()
             let keys = UITestKeyLog()
             keyLog = keys
-            if arguments.contains(logArgument) {
-                Task { await fillLog(app.logbook) }
-            }
             app.main.transmit.keyObserver = { [weak keys] ask in keys?.record(ask) }
             let now = Int64(Date().timeIntervalSince1970 * 1000)
             // The model wants the band list and slice A's room once it reads the object.

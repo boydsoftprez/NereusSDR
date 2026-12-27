@@ -9,7 +9,8 @@ import NereusLink
 import SwiftUI
 
 extension EnvironmentValues {
-    /// The transmitter a sheet's title row shows ``TxPill`` for: such a sheet covers PTT.
+    /// The transmitter ``TxPill`` shows in a sheet's title row, as such a sheet covers PTT, and that a
+    /// title bar keeps room for.
     @Entry var sheetTransmit: TransmitModel?
 }
 

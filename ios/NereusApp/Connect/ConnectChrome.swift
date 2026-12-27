@@ -43,6 +43,7 @@ enum ConnectChrome {
         var backIdentifier = "connectBack"
         var backHeight: CGFloat = 40
         @ViewBuilder var trailing: () -> Trailing
+        @Environment(\.sheetTransmit) private var transmit
 
         var body: some View {
             ZStack {
@@ -65,6 +66,13 @@ enum ConnectChrome {
                     }
                     Spacer()
                     trailing()
+                    // While this device transmits, the root lays the TX pill here:
+                    // the bar's own buttons stand beside it, not under it.
+                    if let transmit {
+                        TxPill(transmit: transmit)
+                            .fixedSize()
+                            .hidden()
+                    }
                 }
             }
             .padding(.horizontal, 8)
