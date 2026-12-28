@@ -159,7 +159,12 @@ std::optional<DSPMode> dspModeForSpot(const SpotData& spot)
             return lower ? DSPMode::RADE_L : DSPMode::RADE_U;
         }
     }
-    const QString radioMode = resolveSpotRadioMode(spot.mode, spot.comment, spot.rxFreqMhz);
+    QString radioMode = resolveSpotRadioMode(spot.mode, spot.comment, spot.rxFreqMhz);
+    // WSJT-X names modes the table above does not have (Q65, FST4). Those
+    // spots go by the band plan, as they did while they carried no mode.
+    if (radioMode.isEmpty() && spot.source == QLatin1String("WSJT-X")) {
+        radioMode = resolveSpotRadioMode({}, spot.comment, spot.rxFreqMhz);
+    }
     const bool upper = spot.rxFreqMhz >= 10.0;
     if (radioMode == QLatin1String("CW"))   { return upper ? DSPMode::CWU : DSPMode::CWL; }
     if (radioMode == QLatin1String("USB"))  { return DSPMode::USB; }

@@ -135,6 +135,7 @@ void TestWsjtxDecoder::parsesDecodeEmitsSpot() {
     QCOMPARE(spot.freqMhz, 14.075320);  // (14074000 + 1320) / 1e6
     QCOMPARE(spot.snr, 5);
     QCOMPARE(spot.source, QStringLiteral("WSJT-X"));
+    QCOMPARE(spot.mode, QStringLiteral("FT8"));
 }
 
 void TestWsjtxDecoder::skipsNonNewDecodes() {

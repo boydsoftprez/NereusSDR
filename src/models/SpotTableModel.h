@@ -64,6 +64,8 @@ public:
     enum Column { ColTime, ColFreq, ColDxCall, ColComment, ColSpotter, ColBand, ColMode, ColSource,
                   ColBearing, ColCount };
     static QString extractMode(const QString& comment);
+    /// NereusSDR addition: what the spot's source says, else its comment.
+    static QString modeOf(const DxSpot& spot);
 
     explicit SpotTableModel(QObject* parent = nullptr) : QAbstractTableModel(parent) {}
 

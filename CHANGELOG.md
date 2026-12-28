@@ -170,6 +170,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - **Help > Logbook Guide** opens the guide.
 - **Color spots by DXCC history** now starts on once your log has contacts.
 - A WSJT-X address of 127.0.0.1 now listens on this computer only.
+- A spot from WSJT-X now has its mode. Clicking an FT8 spot on 40 meters sets
+  DIGU; it set LSB.
 - On a Linux Core, make the storage key before you save a sign-in. See the
   [README](README.md#shared-logbook-and-wavelog-on-a-paired-core).
 - If you used an earlier test build of the logbook: an older version cannot
