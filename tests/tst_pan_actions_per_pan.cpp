@@ -789,6 +789,14 @@ private slots:
         QCOMPARE(pan1->visibleNoSliceHint(), QString());
         model->removeSlice(sliceOnPan(window.get(), QStringLiteral("pan-1"))->sliceIndex());
         QTRY_COMPARE(pan1->visibleNoSliceHint(), PanadapterApplet::noSliceHintText());
+        // Over the whole display, so no strip of the old one shows beside it.
+        const QWidget* hint = nullptr;
+        for (const QLabel* label : pan1->findChildren<QLabel*>()) {
+            if (label->text() == PanadapterApplet::noSliceHintText()) { hint = label; }
+        }
+        const SpectrumWidget* const sw = pan1->spectrumWidget();
+        QVERIFY(hint && sw);
+        QCOMPARE(QRect(hint->mapToGlobal(QPoint(0, 0)), hint->size()), QRect(sw->mapToGlobal(QPoint(0, 0)), sw->size()));
         model->setConnectionStateForTest(ConnectionState::Disconnected);
         QTRY_COMPARE(pan1->visibleNoSliceHint(), QString());
     }

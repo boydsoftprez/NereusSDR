@@ -606,9 +606,10 @@ void PanadapterApplet::refreshNoSliceHint()
     m_noSliceHint->setText(offerTake ? takeReceiverHintText() : noSliceHintText());
     const QRect spectrumRect = spectrumRectInApplet();
     if (show) {
-        placeChip(m_noSliceHint, m_noSliceHintWindow,
-                  spectrumRect.adjusted(16, 0, -16, offerTake ? -40 : 0),
-                  true, true);
+        // Over the whole display: the label is opaque on Windows, and what it
+        // left free showed a strip of the old trace. Its words keep the margin.
+        m_noSliceHint->setContentsMargins(16, 0, 16, offerTake ? 40 : 0);
+        placeChip(m_noSliceHint, m_noSliceHintWindow, spectrumRect, true, true);
     } else {
         placeChip(m_noSliceHint, m_noSliceHintWindow, QRect(), false, true);
     }
