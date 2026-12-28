@@ -49,7 +49,9 @@ warren@pratt.one
 #include "comm.h"
 #include "nnet.h"
 
-_Static_assert (NNET_NSLOTS == NNR_MODEL_COUNT, "NNR status must cover every model");
+// NNR status must cover every model. An array type, not _Static_assert: MSVC
+// has that keyword only with /std:c11.
+typedef char nnr_status_covers_every_model[(NNET_NSLOTS == NNR_MODEL_COUNT) ? 1 : -1];
 
 #define NNR_PI			3.14159265358979323846
 #define NNR_TWOPI		6.28318530717958647692
