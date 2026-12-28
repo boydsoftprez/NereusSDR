@@ -82,9 +82,9 @@ private slots:
                              && token != QXmlStreamReader::EntityReference, qPrintable(name));
                 if (token == QXmlStreamReader::Characters) { QVERIFY2(xml.isWhitespace(), qPrintable(name)); }
                 if (token != QXmlStreamReader::StartElement) { continue; }
-                QVERIFY2(elements.contains(xml.name().toString()), qPrintable(name + u' ' + xml.name()));
+                QVERIFY2(elements.contains(xml.name().toString()), qPrintable(name + u' ' + xml.name().toString()));
                 for (const QXmlStreamAttribute& one : xml.attributes()) {
-                    const QString what = name + u' ' + one.qualifiedName() + u'=' + one.value().left(60);
+                    const QString what = name + u' ' + one.qualifiedName().toString() + u'=' + one.value().left(60).toString();
                     QVERIFY2(!one.name().startsWith(u"on", Qt::CaseInsensitive), qPrintable(what));
                     QVERIFY2(one.name() != u"href" || one.value().startsWith(u'#'), qPrintable(what));
                     QVERIFY2(!outside.match(one.value().toString()).hasMatch(), qPrintable(what));
