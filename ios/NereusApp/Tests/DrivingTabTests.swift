@@ -1406,6 +1406,17 @@ struct DrivingTabTests {
         #expect(DrivingMeter.words(dbm).value == "-71.6" && DrivingMeter.words(dbm).unit == "dBm")
     }
 
+    @Test("a reading that rounds to nothing over S9 is S9; from 1 dB over it says how much")
+    func justOverS9() throws {
+        let meter = try IPadLayoutTests.meters().sMeter
+        let s9 = meter.s9Dbm
+        let shown = DrivingMeter.shown(SMeterReadout(unit: .sUnits, showDecimal: true))
+        for (over, words) in [(-6, "S8"), (0, "S9"), (0.1, "S9"), (0.4, "S9"), (1, "S9+1"), (10, "S9+10"), (13, "S9+13")] {
+            #expect(DrivingMeter.atS9(shown.text(dbm: s9 + over, meter: meter)) == words)
+            #expect(DrivingMeter.atS9(shown.spoken(dbm: s9 + over, meter: meter)) == words)
+        }
+    }
+
     // MARK: Inside
 
     private func connected() async throws -> (AppModel, FakeStation) {

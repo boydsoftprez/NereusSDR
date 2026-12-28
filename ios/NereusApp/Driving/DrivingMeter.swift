@@ -46,7 +46,7 @@ struct DrivingMeter: View {
     private var receiving: some View {
         let readout = Self.shown(self.readout)
         let dbm = linkUp ? entry.flatMap { level($0, readings[$0.id]) } : nil
-        let words = Self.words(dbm.flatMap { readout.text(dbm: $0, meter: meter) } ?? (linkUp ? readout.noReadingText : "--"))
+        let words = Self.words(dbm.flatMap { Self.atS9(readout.text(dbm: $0, meter: meter)) } ?? (linkUp ? readout.noReadingText : "--"))
         return TimelineView(.animation(minimumInterval: 0.1, paused: !onScreen || dbm == nil || UITestCalm.on)) { _ in
             let peak = dbm == nil ? nil : peaks.hold(at: Self.now)
             row(marks: meter.map(Self.marks) ?? [], fill: dbm.map { Self.fraction($0, meter) } ?? 0,
@@ -60,7 +60,7 @@ struct DrivingMeter: View {
             peaks.update(level: dbm, at: Self.now)
         }
         .modifier(Spoken(label: "Signal",
-                         value: dbm.flatMap { readout.spoken(dbm: $0, meter: meter) } ?? "No signal reading"))
+                         value: dbm.flatMap { Self.atS9(readout.spoken(dbm: $0, meter: meter)) } ?? "No signal reading"))
     }
 
     private var transmitting: some View {
@@ -77,6 +77,11 @@ struct DrivingMeter: View {
     /// "Show decimal point in readouts" says, and the other units as it says.
     static func shown(_ readout: SMeterReadout) -> SMeterReadout {
         readout.unit == .sUnits ? SMeterReadout(unit: .sUnits, showDecimal: false) : readout
+    }
+
+    /// A reading that rounds to nothing over S9 is S9.
+    static func atS9(_ text: String?) -> String? {
+        text == "S9+0" ? "S9" : text
     }
 
     // MARK: The scales
