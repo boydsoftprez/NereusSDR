@@ -386,6 +386,54 @@ struct DrivingTransmitTests {
         await rig.end()
     }
 
+    /// The Core still sends the text, with the radio off the air for the
+    /// moment: a tap that keyed here would talk over it.
+    @Test("typed CW between two characters: PTT stays red with Stop beside it, and one Stop or tap ends the CW and keys nothing",
+          arguments: Press.allCases)
+    func stopsCwBetweenCharacters(_ press: Press) async throws {
+        let rig = try await Rig()
+        try await rig.nameInView()
+        await rig.setCapabilities(["remoteCwVersion": .i64(2)])
+        #expect(await Eventually.holds { rig.model.mirror.capabilityVersion("remoteCwVersion") == 2 })
+        let screen = try #require(DrivingScreen.all.first { $0.description == "402-upright" })
+        let window = try await DrivingWindow(rig, screen: screen)
+        await rig.typedCw(active: true, keyed: true)
+        #expect(await Eventually.holds { rig.transmit.transmittingHere })
+        await rig.typedCw(active: true, keyed: false)
+        #expect(await Eventually.holds { !rig.transmit.transmittingHere })
+        await window.drawn()
+        #expect(rig.transmit.sendingHere && window.element("txPill") != nil)
+        let ptt = try #require(window.element("drivingPtt"))
+        #expect(ptt.accessibilityTraits.contains(.selected) && ptt.accessibilityValue?.hasPrefix("TX, ") == true)
+        rig.press(press)
+        #expect(await rig.sent("cw.stop"))
+        await rig.expectKeys(0)
+        #expect(rig.count("cw.stop") == 1 && rig.unkeys == 0)
+        await rig.typedCw(active: false, keyed: false)
+        #expect(await Eventually.holds { !rig.transmit.sendingHere })
+        await window.drawn()
+        #expect(window.element("txPill") == nil)
+        #expect(window.element("drivingPtt")?.accessibilityTraits.contains(.selected) == false)
+        await window.close()
+        await rig.end()
+    }
+
+    @Test("a key of this phone's own while its typed CW goes out: one Stop or tap ends both", arguments: Press.allCases)
+    func ownKeyWithTypedCw(_ press: Press) async throws {
+        let rig = try await Rig()
+        await rig.setCapabilities(["remoteCwVersion": .i64(2)])
+        #expect(await Eventually.holds { rig.model.mirror.capabilityVersion("remoteCwVersion") == 2 })
+        try await rig.tapAndKey()
+        await rig.typedCw(active: true, keyed: true)
+        #expect(await Eventually.holds { rig.transmit.report.remoteCw?.active == true })
+        rig.press(press)
+        #expect(await rig.sent("cw.stop"))
+        #expect(await Eventually.holds { !rig.fake.keyed && rig.transmit.ptt.state == .idle })
+        await rig.expectKeys(1)
+        #expect(rig.count("cw.stop") == 1 && rig.unkeys == 1)
+        await rig.end()
+    }
+
     // MARK: The microphone
 
     enum Wait: CaseIterable, Sendable {
@@ -1078,6 +1126,16 @@ struct DrivingTransmitTests {
         func onAir(_ keyed: Bool) async {
             await fake.deliver(TransmitScreenTests.txStateDelta([.init(ordinal: 0, name: "keyed", value: .bool(keyed))]))
             #expect(await Eventually.holds { self.transmit.report.keyed == keyed })
+        }
+
+        /// The Core sends this phone's typed CW, or has ended it, with the radio keyed or not for the moment.
+        func typedCw(active: Bool, keyed: Bool) async {
+            await fake.deliver(TransmitScreenTests.txStateDelta([
+                .init(ordinal: 0, name: "keyed", value: .bool(keyed)),
+                .init(ordinal: 54, name: "remoteCwDeviceId", value: .utf8(DrivingTransmitTests.phoneId)),
+                .init(ordinal: 55, name: "remoteCwEpoch", value: .i64(72)),
+                .init(ordinal: 56, name: "remoteCwActive", value: .bool(active)),
+            ]))
         }
 
         static let stopMessageVerb = "voiceKeyer.stop"

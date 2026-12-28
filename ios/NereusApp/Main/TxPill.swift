@@ -81,7 +81,7 @@ struct TxPill: View {
     var stop: (() -> Void)?
 
     var body: some View {
-        if transmit.stoppable || (stop != nil && transmit.transmittingHere) {
+        if transmit.stoppable || (stop != nil && transmit.sendingHere) {
             TimelineView(.periodic(from: .now, by: 1)) { _ in
                 Button {
                     if let stop {

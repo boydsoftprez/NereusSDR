@@ -335,7 +335,7 @@ struct DrivingPtt: View {
     }
 
     /// VOX or CW has this phone on the air, and the PTT has no key of its own.
-    private var onAir: Bool { linkUp && transmit.transmittingHere && !transmit.ptt.transmitting }
+    private var onAir: Bool { linkUp && transmit.sendingHere && !transmit.ptt.transmitting }
 
     var body: some View {
         // The page stays alive behind the other tabs, and there this bar would

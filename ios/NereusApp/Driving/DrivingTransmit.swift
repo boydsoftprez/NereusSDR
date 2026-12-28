@@ -8,7 +8,7 @@ import NereusLink
 import os
 
 /// The Driving page's PTT (R-IOS-02, R-IOS-66). A tap while this phone
-/// transmits, by its key or by VOX, unkeys and can do nothing else.
+/// transmits, by its key, by VOX or by CW, unkeys and can do nothing else.
 /// Otherwise it keys the slice in view: at once when the Core has said
 /// that transmit is there, and else after a move, which takes transmit when
 /// nobody holds it, names the slice to the Core and keys once the Core has
@@ -143,7 +143,7 @@ final class DrivingTransmit: ObservableObject {
     /// One tap of PTT: the first of these that applies is all it does.
     func tap() {
         transmit.refresh()
-        if transmit.onAirHere {
+        if transmit.sendingHere {
             // The release always goes, whoever keyed. A voice message may only
             // wait to repeat while VOX has the radio, so its stop is not enough.
             unkey()

@@ -137,7 +137,7 @@ struct DrivingTopRow: View {
             Spacer(minLength: 6)
                 .layoutPriority(-1)
             HStack(spacing: 10) {
-                if transmit.ptt.transmitting || (link.isUp && transmit.transmittingHere) {
+                if transmit.ptt.transmitting || (link.isUp && transmit.sendingHere) {
                     TxPill(transmit: transmit, large: true) { model.stopTransmitting() }
                 } else {
                     LinkChip(link: link, core: core)

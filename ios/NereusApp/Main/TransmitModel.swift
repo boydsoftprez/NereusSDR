@@ -173,7 +173,7 @@ final class TransmitModel: ObservableObject {
     /// This phone transmits: its own key, or a VOX key of its own (the
     /// Core keyed and this phone holds transmit). The band's sound follows it.
     @Published private(set) var transmittingHere = false
-    /// When this phone went on the air, by its key, its VOX or its CW; nil off the air.
+    /// When this phone went on the air, by its key, its VOX or its CW; nil off the air. Typed CW counts as one.
     private(set) var onAirSince: ContinuousClock.Instant?
     /// The radio is on the air for someone else: another device, the
     /// radio's own PTT or the Core's own window. The holder's name as the
@@ -920,15 +920,17 @@ final class TransmitModel: ObservableObject {
     /// The radio is on the air for this phone: its key, or its VOX.
     var onAirHere: Bool { ptt.transmitting || (report.keyed && report.heldHere) }
 
-    /// Takes off what this phone has on the air: its key, else what keyed
-    /// the radio for it without one (VOX, which stays armed, or its CW). It
-    /// can never key. `keyGuard`: a key on its way, withdrawn first.
+    /// ``onAirHere``, or the Core is sending this phone's typed CW and the
+    /// radio is not keyed for a moment, as between two characters.
+    var sendingHere: Bool { onAirHere || cwSendingHere }
+
+    /// Takes off what this phone has on the air: its typed CW, and its key,
+    /// else what keyed the radio for it without one (VOX, which stays armed,
+    /// or its CW). It can never key. `keyGuard`: a key on its way, withdrawn first.
     func unkeyPtt(withdrawing keyGuard: PttKeyGuard? = nil) {
         heldNote = nil
         let onAir = report.keyed && report.heldHere
-        if onAir, !ptt.transmitting {
-            stopRemoteCw()
-        }
+        stopRemoteCw()
         let controller = controller
         let owner = microphoneOwner
         let authority = CommandSendPermit(parents: [localStopAuthority])
@@ -2295,7 +2297,7 @@ final class TransmitModel: ObservableObject {
     }
 
     private func updateTransmittingHere() {
-        if !onAirHere {
+        if !sendingHere {
             onAirSince = nil
         } else if onAirSince == nil {
             // The Core has counted already when the phone finds itself on the air, as after a lost link.
