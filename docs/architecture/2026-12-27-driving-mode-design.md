@@ -70,7 +70,7 @@ Top to bottom, upright:
 
 **Sideways,** PTT fills the right edge from top to bottom, the meter sits beside the frequency and the six buttons are one row. **On an iPad** the same page is scaled up. Nothing scrolls on the road page at any size the app supports, down to an iPhone SE.
 
-**While this phone transmits,** by PTT, VOX or CW:
+**While this phone transmits,** by PTT, VOX, CW or a voice message:
 - The meter becomes transmit power, with SWR beside it.
 - PTT turns full red with TX and the clock, which counts from when this phone went on the air.
 - The TX pill with Stop takes the place of the link dot, lock and Settings. Stop and a tap on PTT both end the transmission. After either, VOX stays on.
@@ -135,9 +135,9 @@ A tap is read in this order, and the first line that applies is the one that hap
 
 | When | What the tap does |
 | --- | --- |
-| This phone is transmitting | Unkeys. Always, whatever slice is in view and whether or not the page is locked. |
+| This phone is transmitting | Unkeys. Always, whatever slice is in view and whether or not the page is locked. A voice message of this phone's stops with the same tap. |
 | Transmit is on its way to a slice from an earlier tap | Cancels it. Nothing keys. |
-| The Core's voice keyer is sending this phone's message | Stops the message. Nothing keys, as today. |
+| This phone's voice message waits to repeat, and the radio is off the air | Stops the message. Nothing keys, as today. |
 | The slice in view is one this phone only listens to, or there is none | Nothing keys. The page says who controls the slice, or that there is none. |
 | Another device holds transmit | The app's question about taking transmit. Taking it moves transmit to the slice in view and never keys. The next tap keys. |
 | This phone holds transmit, on the slice in view | Keys. |

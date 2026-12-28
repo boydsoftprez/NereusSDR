@@ -48,7 +48,7 @@ Keep your attention on the road, and set up what you can before you drive.
 
 With the phone sideways, PTT fills the right edge, the meter sits beside the frequency and the six buttons make one row. On an iPad the same page is larger. The road page never scrolls.
 
-While this phone transmits, whether by **PTT**, VOX or CW, the meter shows transmit power and SWR, PTT turns red with **TX** and the clock, and the **TX** pill with **Stop** takes the place of the link dot, lock and **Settings**. **Stop** and a tap on **PTT** both end the transmission. Tuning, the band view, band and slice are grayed. Volume and mute still work.
+While this phone transmits, whether by **PTT**, VOX, CW or a voice message, the meter shows transmit power and SWR, PTT turns red with **TX** and the clock, and the **TX** pill with **Stop** takes the place of the link dot, lock and **Settings**. **Stop** and a tap on **PTT** both end the transmission. Tuning, the band view, band and slice are grayed. Volume and mute still work.
 
 ### Tune
 
@@ -82,7 +82,7 @@ PTT transmits on the slice in view. If transmit is on another slice, the app mov
 | When you tap | What happens |
 |---|---|
 | This phone is transmitting | It stops. This always works, locked or not. If VOX or CW keyed the radio, the tap stops that transmission, and VOX stays on. |
-| The Core's voice keyer is sending your message | The message stops |
+| The Core's voice keyer is sending your message, or waits to repeat it | The tap stops the message and takes the radio off the air. Nothing new transmits. |
 | You only listen to the slice in view, or there is no slice | Nothing transmits, and the page says why |
 | Another device has transmit | The app asks whether to take it, or says why it cannot. Taking it does not transmit; your next tap does. |
 | This phone has transmit, or nobody has | It takes transmit if needed, moves it to the slice in view, and transmits |

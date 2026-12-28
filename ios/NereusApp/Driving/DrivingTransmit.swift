@@ -143,19 +143,15 @@ final class DrivingTransmit: ObservableObject {
     /// One tap of PTT: the first of these that applies is all it does.
     func tap() {
         transmit.refresh()
-        if transmit.ptt.transmitting || move?.stage == .keying {
+        if transmit.onAirHere {
+            // The release always goes, whoever keyed. A voice message may only
+            // wait to repeat while VOX has the radio, so its stop is not enough.
             unkey()
+            _ = transmit.voiceMessageStop?()
             return
         }
-        if transmit.onAirHere {
-            // On the air with no key of the PTT's: the Core's voice keyer
-            // sends this phone's message, which stops; else VOX.
-            if transmit.voiceMessageStop?() == true {
-                cancel()
-                note = nil
-            } else {
-                unkey()
-            }
+        if move?.stage == .keying {
+            unkey()
             return
         }
         if move != nil {

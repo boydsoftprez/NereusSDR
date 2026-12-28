@@ -183,7 +183,9 @@ final class DrivingModel: ObservableObject {
         radio.refresh()
         // A key still waiting for the microphone may not follow.
         transmit.cancel()
-        if !radio.ptt.transmitting, radio.voiceMessageStop?() == true {
+        // On the air the release goes too: the message may only wait to
+        // repeat while VOX has the radio, and its stop may fail.
+        if radio.voiceMessageStop?() == true, !radio.onAirHere {
             return
         }
         radio.stopAll()

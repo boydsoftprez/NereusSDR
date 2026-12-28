@@ -7,6 +7,7 @@ import NereusKitTesting
 import NereusLink
 import NereusMedia
 import NereusMirror
+import NereusModels
 @testable import NereusSDR
 import Testing
 
@@ -248,7 +249,7 @@ struct DrivingTransmitTests {
         await rig.end()
     }
 
-    @Test("Stop while a voice message sends stops the message and nothing else")
+    @Test("Stop while a voice message is on the air stops the message, unkeys once and keys nothing")
     func stopEndsTheMessage() async throws {
         let rig = try await Rig()
         await rig.onAir(true)
@@ -256,11 +257,12 @@ struct DrivingTransmitTests {
         rig.transmit.voiceMessageStop = { stops += 1; return true }
         rig.page.stopTransmitting()
         await rig.expectKeys(0)
-        #expect(stops == 1 && rig.unkeys == 0)
+        #expect(stops == 1 && rig.unkeys == 1)
         await rig.end()
     }
 
-    @Test("a tap while a voice message sends stops the message and keys nothing", arguments: [false, true])
+    @Test("a tap while a voice message sends stops the message and keys nothing; on the air it also unkeys, once",
+          arguments: [false, true])
     func stopsTheMessage(onAir: Bool) async throws {
         let rig = try await Rig(inView: 1)
         if onAir {
@@ -271,12 +273,96 @@ struct DrivingTransmitTests {
         rig.driving.tap()
         #expect(stops == 1 && rig.driving.moving == nil)
         await rig.expectKeys(0)
-        #expect(rig.order.isEmpty && rig.unkeys == 0)
+        #expect(rig.order.isEmpty && rig.unkeys == (onAir ? 1 : 0))
         await rig.end()
     }
 
-    @Test("a tap while this phone's CW is on the air stops the CW and unkeys, once each, and keys nothing")
-    func stopsCw() async throws {
+    /// What takes this phone off the air on the page.
+    enum Press: CaseIterable, Sendable {
+        case stop, tap
+    }
+
+    enum MessageAnswer: CaseIterable, Sendable {
+        case accepted, refused, never
+    }
+
+    /// The Core waits between two sends of this phone's repeating message,
+    /// and VOX keys the radio in that wait.
+    @Test("VOX on the air while a message waits to repeat: one Stop or tap stops it and unkeys, whatever the Core answers",
+          arguments: Press.allCases, MessageAnswer.allCases)
+    func voxWhileAMessageWaits(_ press: Press, answer: MessageAnswer) async throws {
+        let rig = try await Rig()
+        try await rig.messageWaits()
+        await rig.onAir(true)
+        try #require(rig.transmit.ptt.state == .idle && rig.transmit.onAirHere)
+        if answer == .refused {
+            rig.fake.refuseNext(Rig.stopMessageVerb, reason: "The message did not stop.")
+        }
+        rig.press(press)
+        #expect(await rig.sent(Rig.stopMessageVerb))
+        if answer == .accepted {
+            try await rig.answer(Rig.stopMessageVerb)
+        }
+        await rig.expectKeys(0)
+        #expect(rig.count(Rig.stopMessageVerb) == 1 && rig.unkeys == 1)
+        #expect(rig.order.isEmpty && !rig.voxWritten)
+        await rig.end()
+    }
+
+    @Test("off the air, a Stop or a tap while a message waits to repeat stops the message and sends no key and no release",
+          arguments: Press.allCases)
+    func messageWaitsOffTheAir(_ press: Press) async throws {
+        let rig = try await Rig()
+        try await rig.messageWaits()
+        rig.press(press)
+        #expect(await rig.sent(Rig.stopMessageVerb))
+        await rig.expectKeys(0)
+        #expect(rig.count(Rig.stopMessageVerb) == 1 && rig.unkeys == 0 && rig.order.isEmpty)
+        await rig.end()
+    }
+
+    @Test("a key of this phone's own while a message waits to repeat: one Stop or tap stops the message and unkeys",
+          arguments: Press.allCases)
+    func ownKeyWhileAMessageWaits(_ press: Press) async throws {
+        let rig = try await Rig()
+        try await rig.tapAndKey()
+        try await rig.messageWaits()
+        rig.press(press)
+        #expect(await rig.sent(Rig.stopMessageVerb))
+        #expect(await Eventually.holds { !rig.fake.keyed && rig.transmit.ptt.state == .idle })
+        await rig.expectKeys(1)
+        #expect(rig.count(Rig.stopMessageVerb) == 1 && rig.unkeys == 1)
+        await rig.end()
+    }
+
+    @Test("another device, or the radio's own PTT, on the air: PTT is not red, and there is no Stop", arguments: [false, true])
+    func othersOnTheAir(radioPtt: Bool) async throws {
+        let rig = try await Rig()
+        let screen = try #require(DrivingScreen.all.first { $0.description == "402-upright" })
+        let window = try await DrivingWindow(rig, screen: screen)
+        var state = TransmitScreenTests.holder(radioPtt ? "radio-ptt" : Self.macBookId, short: radioPtt ? "Radio" : "MacBook",
+                                               keyed: true)
+        if radioPtt {
+            state.removeAll { $0.name == "holderSource" }
+            state.append(.init(ordinal: 22, name: "holderSource", value: .utf8(TransmitStateReport.radioPttSource)))
+        }
+        await rig.fake.deliver(TransmitScreenTests.txStateDelta(state))
+        #expect(await Eventually.holds { rig.transmit.report.keyed && rig.transmit.onAirElsewhere != nil })
+        await rig.settled()
+        await window.drawn()
+        #expect(!rig.transmit.onAirHere && !rig.transmit.transmittingHere)
+        let ptt = try #require(window.element("drivingPtt"))
+        #expect(!ptt.accessibilityTraits.contains(.selected))
+        // It names who transmits, in place of this phone's clock.
+        #expect(ptt.accessibilityValue == (radioPtt ? "TX, Radio" : "TX, MacBook"))
+        #expect(window.element("txPill") == nil && window.element("drivingLock") != nil)
+        await window.close()
+        await rig.end()
+    }
+
+    @Test("a tap or Stop while this phone's CW is on the air stops the CW and unkeys, once each, and keys nothing",
+          arguments: Press.allCases)
+    func stopsCw(_ press: Press) async throws {
         let rig = try await Rig()
         await rig.setCapabilities(["remoteCwVersion": .i64(2)])
         #expect(await Eventually.holds { rig.model.mirror.capabilityVersion("remoteCwVersion") == 2 })
@@ -291,7 +377,7 @@ struct DrivingTransmitTests {
         #expect(await Eventually.holds { rig.transmit.report.keyed && lease.epoch == 72 })
         lease.complete(request, acceptedEpoch: 72, active: true)
         try #require(rig.transmit.onAirHere && !rig.transmit.ptt.transmitting)
-        rig.driving.tap()
+        rig.press(press)
         #expect(await rig.sent("cw.stop"))
         #expect(await rig.sent("tx.unkey"))
         await rig.expectKeys(0)
@@ -994,6 +1080,30 @@ struct DrivingTransmitTests {
             #expect(await Eventually.holds { self.transmit.report.keyed == keyed })
         }
 
+        static let stopMessageVerb = "voiceKeyer.stop"
+
+        /// The Core's voice keyer waits to repeat this phone's message M1.
+        func messageWaits() async throws {
+            await setCapabilities([RecordingsClient.capabilityName: .i64(RecordingsClient.voiceKeyerVersion)])
+            #expect(await Eventually.holds {
+                self.model.mirror.capabilityVersion(RecordingsClient.capabilityName) == RecordingsClient.voiceKeyerVersion
+            })
+            // The client reads the Core's version as a session gets ready.
+            model.recordings.handle(.stateChanged(.ready))
+            let waiting = VoiceKeyerTests.sending(1, deviceId: DrivingTransmitTests.phoneId, waitingMs: 4_000)
+            let json = try JSONSerialization.data(withJSONObject: VoiceKeyerTests.document(sending: waiting, repeat: true))
+            await fake.deliver(.schema(LinkMessage.Schema(className: "RecordingsFacade", fields: [
+                .init(ordinal: 0, name: "json", kind: .utf8), .init(ordinal: 1, name: "revision", kind: .i64),
+            ])))
+            await fake.deliver(.objectCreate(LinkMessage.ObjectCreate(
+                key: RecordingsDocument.objectKey, className: "RecordingsFacade", properties: [
+                    .init(ordinal: 0, name: "json", value: .utf8(String(decoding: json, as: UTF8.self))),
+                    .init(ordinal: 1, name: "revision", value: .i64(1)),
+                ])))
+            #expect(await Eventually.holds { self.model.recordings.voiceMessageSending })
+            try #require(model.voiceKeyer.reason == nil)
+        }
+
         /// Every start of the microphone waits until the gate opens.
         func holdMicrophone() -> MicrophoneGate {
             let gate = MicrophoneGate()
@@ -1028,6 +1138,13 @@ struct DrivingTransmitTests {
             #expect(await keyed())
         }
 
+        func press(_ press: Press) {
+            switch press {
+            case .stop: page.stopTransmitting()
+            case .tap: driving.tap()
+            }
+        }
+
         func unkey() async {
             driving.tap()
             #expect(await Eventually.holds { !self.fake.keyed && self.transmit.ptt.state == .idle })
@@ -1055,6 +1172,16 @@ struct DrivingTransmitTests {
         var order: [String] {
             let verbs: Set<String> = [TransmitTakeModel.takeVerb, BandSlicesModel.setTxSliceVerb, "tx.key"]
             return invokes.map(\.verb).filter(verbs.contains)
+        }
+
+        /// Something of the radio's transmit was written: VOX is switched there.
+        var voxWritten: Bool {
+            fake.messages.contains {
+                if case .propertyWrite(let write) = $0 {
+                    return write.key == TransmitModel.transmitKey
+                }
+                return false
+            }
         }
 
         /// Releases of a key.
