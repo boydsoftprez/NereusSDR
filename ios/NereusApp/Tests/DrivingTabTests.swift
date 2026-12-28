@@ -341,31 +341,36 @@ struct DrivingTabTests {
         await rig.end()
     }
 
-    @Test("a held button acts at once, again after half a second and then every 0.13 s, until it is let go")
+    @Test("a held button acts at once, again after half a second and then every 0.13 s, until it is let go",
+          .timeLimit(.minutes(1)))
     func repeats() async {
         let clock = HandClock()
         let held = DrivingRepeat(clock: clock)
         var count = 0
-        func pass(_ duration: Duration) async {
-            await MainQueue.drained()
-            clock.advance(by: duration)
-            await MainQueue.drained()
-            await MainQueue.drained()
+        // The button sleeps off the main queue: its time runs only once the clock holds it.
+        func waits() async {
+            #expect(await Eventually.holds { clock.waiting == 1 })
         }
         held.begin { count += 1 }
         #expect(count == 1)
-        await pass(.milliseconds(490))
-        #expect(count == 1)
-        await pass(.milliseconds(10))
-        #expect(count == 2)
+        await waits()
+        clock.advance(by: .milliseconds(490))
+        #expect(clock.waiting == 1 && count == 1)
+        clock.advance(by: .milliseconds(10))
+        #expect(await Eventually.holds { count == 2 })
         for more in 3...5 {
-            await pass(.milliseconds(120))
-            #expect(count == more - 1)
-            await pass(.milliseconds(10))
-            #expect(count == more)
+            await waits()
+            clock.advance(by: .milliseconds(120))
+            #expect(clock.waiting == 1 && count == more - 1)
+            clock.advance(by: .milliseconds(10))
+            #expect(await Eventually.holds { count == more })
         }
+        await waits()
         held.end()
-        await pass(.seconds(2))
+        #expect(await Eventually.holds { clock.waiting == 0 })
+        clock.advance(by: .seconds(2))
+        await MainQueue.drained()
+        await MainQueue.drained()
         #expect(count == 5)
     }
 

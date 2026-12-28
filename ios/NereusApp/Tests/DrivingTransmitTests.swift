@@ -1321,6 +1321,8 @@ final class HandClock: Clock, @unchecked Sendable {
 
     var now: Instant { lock.withLock { current } }
     var minimumResolution: Duration { .zero }
+    /// How many sleep on it now.
+    var waiting: Int { lock.withLock { sleepers.count } }
 
     func sleep(until deadline: Instant, tolerance: Duration?) async throws {
         let id = lock.withLock { () -> Int in
