@@ -32,6 +32,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <cmath>
 #include <memory>
 #include <utility>
 
@@ -127,8 +128,10 @@ public:
         const QString call = Rows::callOf(card);
         QFont plain = option.font;
         plain.setPixelSize(13);
-        // The callsign whole, and the country in what is left.
-        const int forCall = std::min(QFontMetrics(plain).horizontalAdvance(call), upper.width());
+        // The callsign whole, and the country in what is left. Rounded up: where
+        // letters have a part of a pixel, as on Linux and a Mac, the nearest
+        // whole number can be too narrow, and the end became three dots.
+        const int forCall = std::min(int(std::ceil(QFontMetricsF(plain).horizontalAdvance(call))), upper.width());
         QRect named = upper.adjusted(0, 0, -forCall - 6, 0);
         if (card.what == CardToAsk::For::Country) { named = CountryFlags::drawBeside(p, named, card.name, metrics); }
         const QString name = metrics.elidedText(Rows::nameOf(card), Qt::ElideRight, named.width());
