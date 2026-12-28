@@ -54,8 +54,9 @@ final class DrivingModel: ObservableObject {
     private let clock: any Clock<Duration>
     /// This phone's transmit, as the whole app knows it.
     private let radio: TransmitModel
-    /// The step page was opened from the wheel, and closes to it.
-    private var wheelUnderSteps = false
+    /// The page the open one was opened from and closes to: the wheel under
+    /// the step page, Settings under the slice page. Nil for the road page.
+    private var under: Page?
     private var idle: DrivingIdle?
     private var idleTimer: Task<Void, Never>?
     private var newSliceTimer: Task<Void, Never>?
@@ -125,13 +126,18 @@ final class DrivingModel: ObservableObject {
             transmit.cancel()
         }
         note = nil
-        show(next, overWheel: next == .steps && page == .wheel)
+        let over = (next == .steps && page == .wheel) || (next == .slices && page == .settings)
+        show(next, over: over ? page : nil)
     }
 
     /// Closes the open page: the step page to the wheel it was opened from,
-    /// any other to the road page.
+    /// the slice page to Settings where it was, any other to the road page.
     func close() {
-        show(page == .steps && wheelUnderSteps && mayShow(.wheel) ? .wheel : .road)
+        if let under, mayShow(under) {
+            show(under)
+        } else {
+            show(.road)
+        }
     }
 
     private func mayShow(_ page: Page) -> Bool {
@@ -145,11 +151,11 @@ final class DrivingModel: ObservableObject {
         }
     }
 
-    private func show(_ next: Page, overWheel: Bool = false) {
+    private func show(_ next: Page, over: Page? = nil) {
         tuning.halt()
         // A slice still on its way is only listed when it comes.
         stopWaitingForSlice()
-        wheelUnderSteps = overWheel
+        under = over
         if next != page {
             page = next
         }
@@ -268,7 +274,7 @@ final class DrivingModel: ObservableObject {
         }
         // The Core makes it active first, so a band never opens on the slice before it.
         if let arrived = newSlice?.arrived, station.inView?.id == arrived {
-            show(.band)
+            show(.band, over: under)
         }
     }
 
@@ -332,7 +338,7 @@ final class DrivingModel: ObservableObject {
     }
 
     private func closeWheel() {
-        if page == .wheel || (page == .steps && wheelUnderSteps) {
+        if page == .wheel || (page == .steps && under == .wheel) {
             show(.road)
         }
     }

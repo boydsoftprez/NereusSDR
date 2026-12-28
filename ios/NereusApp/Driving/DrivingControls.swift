@@ -1,24 +1,81 @@
 // NereusSDR for iOS: the Driving tab's large controls: a value between − and +, the wide PTT and the noise reduction list
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 
+import NereusBand
 import NereusLink
 import NereusMirror
 import NereusModels
 import SwiftUI
 
-/// The Driving tab's measures.
+/// The Settings rows' heights on a phone held upright.
 enum DrivingLayout {
-    static let rowHeight: CGFloat = 48
-    static let buttonWidth: CGFloat = 54
-    static let labelWidth: CGFloat = 70
-    static let gap: CGFloat = 6
-    /// The PTT across the foot, and its width at the side of a phone on its side.
-    static let pttHeight: CGFloat = 68
-    static let pttSideWidth: CGFloat = 104
-    /// From this width the receive and transmit controls sit side by side.
-    static let twoColumns: CGFloat = 640
-    /// Below this height the PTT sits at the side.
-    static let short: CGFloat = 480
+    /// The rows used most: noise, RX width and RF Power.
+    static let largeRow: CGFloat = 71
+    static let smallRow: CGFloat = 44
+}
+
+/// One Settings row's measures (``DrivingSettingsLayout``).
+struct DrivingRow: Equatable {
+    var large = false
+    var height = DrivingLayout.smallRow
+    var buttonWidth: CGFloat = 54
+    var labelWidth: CGFloat = 74
+    /// AUTO's and = RX's.
+    var trailingWidth: CGFloat = 58
+    var gap: CGFloat = 6
+    /// The − and +, the value, and the row's name.
+    var iconPoints: CGFloat = 20
+    var valuePoints: CGFloat = 20
+    var labelPoints: CGFloat = 14
+    /// The words on its buttons (NB, AUTO, VOX).
+    var wordPoints: CGFloat = 14
+}
+
+private struct DrivingRowKey: EnvironmentKey {
+    static let defaultValue = DrivingRow()
+}
+
+extension EnvironmentValues {
+    /// The measures of the Settings row a control stands in.
+    var drivingRow: DrivingRow {
+        get { self[DrivingRowKey.self] }
+        set { self[DrivingRowKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// Draws a Settings row, and the panel buttons in it, in `row`'s measures.
+    func drivingRow(_ row: DrivingRow) -> some View {
+        environment(\.drivingRow, row)
+            .environment(\.panelButtonHeight, row.height)
+            .environment(\.panelTextScale, row.wordPoints / 12)
+    }
+}
+
+/// A slice's letter on the Driving pages: dark on a light color and white on
+/// a dark one, whichever stands out more.
+struct DrivingSliceBadge: View {
+    let slice: BandSlice
+    let size: CGFloat
+    let points: CGFloat
+
+    var body: some View {
+        SliceLetterBadge(letter: slice.letter, colour: BandColours.slice(slice.colour), size: size, points: points,
+                         letterColour: Self.isLight(slice.colour) ? ChromeColours.bar : .white)
+    }
+
+    /// Whether black stands out more than white on the Core's `#RRGGBB`: its
+    /// relative luminance, as WCAG 2 works out contrast, is over 0.179.
+    static func isLight(_ hex: String) -> Bool {
+        guard let rgba = BandPalette.rgba(hex) ?? BandPalette.rgba(BandSlice.colourUnknown) else {
+            return false
+        }
+        func linear(_ part: Float) -> Double {
+            let part = Double(part)
+            return part <= 0.04045 ? part / 12.92 : pow((part + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear(rgba.x) + 0.7152 * linear(rgba.y) + 0.0722 * linear(rgba.z) > 0.179
+    }
 }
 
 /// − or +; holding it down repeats.
@@ -27,12 +84,13 @@ struct DrivingPressButton: View {
     let accessibility: String
     var disabled = false
     let action: () -> Void
+    @Environment(\.drivingRow) private var row
 
     var body: some View {
         Button(action: action) {
             Image(systemName: up ? "plus" : "minus")
-                .font(.system(size: 20, weight: .bold))
-                .frame(width: DrivingLayout.buttonWidth, height: DrivingLayout.rowHeight)
+                .font(.system(size: row.iconPoints, weight: .bold))
+                .frame(width: row.buttonWidth, height: row.height)
                 .contentShape(Rectangle())
         }
         .buttonStyle(WorkspaceButtonStyle(.raised))
@@ -45,14 +103,15 @@ struct DrivingPressButton: View {
 /// A row's name.
 struct DrivingLabel: View {
     let text: String
+    @Environment(\.drivingRow) private var row
 
     var body: some View {
         Text(text)
-            .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(ChromeColours.textDim)
+            .font(.system(size: row.labelPoints, weight: row.large ? .bold : .semibold))
+            .foregroundStyle(row.large ? ChromeColours.text : ChromeColours.textDim)
             .lineLimit(2)
             .minimumScaleFactor(0.8)
-            .frame(width: DrivingLayout.labelWidth, alignment: .leading)
+            .frame(width: row.labelWidth, alignment: .leading)
     }
 }
 
@@ -66,13 +125,15 @@ struct DrivingChoiceRow<Trailing: View>: View {
     let down: (() -> Void)?
     let up: (() -> Void)?
     @ViewBuilder var trailing: Trailing
+    @Environment(\.drivingRow) private var row
 
     var body: some View {
-        HStack(spacing: DrivingLayout.gap) {
+        HStack(spacing: row.gap) {
             DrivingLabel(text: label)
             DrivingPressButton(up: false, accessibility: "\(accessibility) down", disabled: down == nil) { down?() }
                 .accessibilityIdentifier(identifier + "Down")
             DrivingValueFace(text: value, fraction: nil)
+                .opacity(down == nil && up == nil ? WorkspacePalette.disabledOpacity : 1)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(accessibility)
                 .accessibilityValue(value)
@@ -90,16 +151,17 @@ struct DrivingValueFace: View {
     let text: String
     let fraction: Double?
     var limit: Double?
+    @Environment(\.drivingRow) private var row
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: WorkspacePalette.chipRadius)
         Text(text)
-            .font(.system(size: 20, weight: .bold).monospacedDigit())
+            .font(.system(size: row.valuePoints, weight: .bold).monospacedDigit())
             .foregroundStyle(ChromeColours.text)
             .lineLimit(1)
             .minimumScaleFactor(0.6)
             .padding(.horizontal, 4)
-            .frame(maxWidth: .infinity, minHeight: DrivingLayout.rowHeight, maxHeight: DrivingLayout.rowHeight)
+            .frame(maxWidth: .infinity, minHeight: row.height, maxHeight: row.height)
             .background {
                 GeometryReader { proxy in
                     Rectangle().fill(ChromeColours.buttonOnBlue)
@@ -142,6 +204,7 @@ struct DrivingLevelRow<Leading: View, Trailing: View>: View {
     @State private var pacer = SliderSendPacer()
     @State private var way = DrivingDrag()
     @GestureState private var held = false
+    @Environment(\.drivingRow) private var row
 
     private var usable: Bool { range != nil && value != nil && !greyed }
     private var shown: Double? { draft.value ?? value }
@@ -149,27 +212,25 @@ struct DrivingLevelRow<Leading: View, Trailing: View>: View {
     private var sent: Double? { shown.map { min($0, limit ?? $0) } }
 
     var body: some View {
-        HStack(spacing: DrivingLayout.gap) {
+        HStack(spacing: row.gap) {
             leading
-            HStack(spacing: DrivingLayout.gap) {
-                DrivingPressButton(up: false, accessibility: "\(accessibility) down", disabled: !usable) { step(up: false) }
-                    .accessibilityIdentifier(identifier + "Down")
-                GeometryReader { proxy in
-                    DrivingValueFace(text: sent.map(format) ?? "--", fraction: shown.flatMap { fraction($0) },
-                                     limit: limit.flatMap { fraction($0) })
-                        .contentShape(Rectangle())
-                        .gesture(drag(width: proxy.size.width))
-                }
-                .frame(height: DrivingLayout.rowHeight)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(accessibility)
-                .accessibilityValue((sent.map(format) ?? "") + (limit.map { ", limit " + format($0) } ?? ""))
-                .accessibilityAdjustableAction { step(up: $0 == .increment) }
-                .accessibilityIdentifier(identifier)
-                DrivingPressButton(up: true, accessibility: "\(accessibility) up", disabled: !usable) { step(up: true) }
-                    .accessibilityIdentifier(identifier + "Up")
+            DrivingPressButton(up: false, accessibility: "\(accessibility) down", disabled: !usable) { step(up: false) }
+                .accessibilityIdentifier(identifier + "Down")
+            GeometryReader { proxy in
+                DrivingValueFace(text: sent.map(format) ?? "--", fraction: shown.flatMap { fraction($0) },
+                                 limit: limit.flatMap { fraction($0) })
+                    .contentShape(Rectangle())
+                    .gesture(drag(width: proxy.size.width))
             }
-            .opacity(usable ? 1 : 0.45)
+            .frame(height: row.height)
+            .opacity(usable ? 1 : WorkspacePalette.disabledOpacity)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(accessibility)
+            .accessibilityValue((sent.map(format) ?? "") + (limit.map { ", limit " + format($0) } ?? ""))
+            .accessibilityAdjustableAction { step(up: $0 == .increment) }
+            .accessibilityIdentifier(identifier)
+            DrivingPressButton(up: true, accessibility: "\(accessibility) up", disabled: !usable) { step(up: true) }
+                .accessibilityIdentifier(identifier + "Up")
             trailing
         }
         .onChange(of: value) { draft.modelChanged(notConfirmed: notConfirmed) }
@@ -339,10 +400,11 @@ struct DrivingPtt: View {
     }
 }
 
-/// The noise reductions in a large list over the page: a pick closes it.
+/// The noise reductions in a large list over the rows: a pick closes it.
 /// One the Core cannot run is greyed with the Core's reason.
 struct DrivingNrList: View {
     @ObservedObject var rx: RxPanelModel
+    var columns = 2
     let close: () -> Void
 
     static let identifier = "drivingNrList"
@@ -383,7 +445,7 @@ struct DrivingNrList: View {
                 PanelButton(label: "Close", lit: false, style: .blue, action: close)
                     .frame(width: 90)
             }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 2), spacing: 8) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: columns), spacing: 8) {
                 PanelButton(label: "Off", lit: running == nil, style: .blue) {
                     if let running {
                         rx.tap(running)
@@ -411,7 +473,9 @@ struct DrivingNrList: View {
             }
         }
         .padding(14)
-        .frame(maxWidth: 460)
+        .frame(maxWidth: columns > 2 ? 620 : 460)
+        .environment(\.panelButtonHeight, 48)
+        .environment(\.panelTextScale, 1.25)
         .background(ChromeColours.sheet, in: RoundedRectangle(cornerRadius: WorkspacePalette.panelRadius))
         .overlay(RoundedRectangle(cornerRadius: WorkspacePalette.panelRadius).strokeBorder(ChromeColours.sheetBorder, lineWidth: 1))
         .accessibilityElement(children: .contain)

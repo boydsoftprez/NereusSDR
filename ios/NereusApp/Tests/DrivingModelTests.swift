@@ -78,6 +78,38 @@ struct DrivingModelTests {
         #expect(rig.page.page == .road)
     }
 
+    @Test("the slice page opened from Settings goes back there; going on the air and leaving still end on the road page")
+    func slicesOverSettings() async throws {
+        let rig = try await Rig()
+        func open() {
+            rig.page.open(.settings)
+            rig.page.open(.slices)
+            #expect(rig.page.page == .slices)
+        }
+        open()
+        rig.page.close()
+        #expect(rig.page.page == .settings)
+        rig.page.close()
+        #expect(rig.page.page == .road)
+        // The slice in view: its button only closes the page.
+        open()
+        rig.page.pickSlice(0)
+        #expect(rig.page.page == .settings)
+        rig.page.close()
+        rig.page.appeared()
+        open()
+        rig.page.disappeared()
+        #expect(rig.page.page == .road)
+        open()
+        await rig.onAir(true)
+        #expect(rig.page.page == .road)
+        await rig.onAir(false)
+        // From the road page it still closes to the road page.
+        rig.page.open(.slices)
+        rig.page.close()
+        #expect(rig.page.page == .road)
+    }
+
     @Test("locking on the wheel closes it; opening a page while locked changes nothing and shakes the button")
     func lockClosesTheWheel() async throws {
         let rig = try await Rig()

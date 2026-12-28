@@ -178,8 +178,7 @@ private struct DrivingSlicePicks: View {
             model.pickSlice(entry.id)
         } label: {
             HStack(spacing: look.gap) {
-                SliceLetterBadge(letter: entry.slice.letter, colour: BandColours.slice(entry.slice.colour),
-                                 size: look.badge, points: look.badge * 0.67)
+                DrivingSliceBadge(slice: entry.slice, size: look.badge, points: look.badge * 0.67)
                     .clipShape(RoundedRectangle(cornerRadius: WorkspacePalette.chipRadius))
                 VStack(alignment: .leading, spacing: DrivingPickerLayout.SliceTile.lineGap) {
                     Text(entry.slice.frequencyText)

@@ -112,8 +112,8 @@ struct DrivingRoadPage: View {
 // MARK: The top row
 
 /// The slice button, the link dot, the lock and Settings. While this phone
-/// transmits the TX pill stands for the last three; locked, "Hold to unlock"
-/// stands for the lock and Settings; on the Settings page, Done does.
+/// transmits the TX pill stands for all but the slice button; locked, "Hold
+/// to unlock" stands for the lock and Settings; on the Settings page, Done does.
 struct DrivingTopRow: View {
     @ObservedObject var model: DrivingModel
     @ObservedObject var station: DrivingStation
@@ -130,10 +130,7 @@ struct DrivingTopRow: View {
             sliceButton
             Spacer(minLength: 0)
             if transmit.ptt.transmitting {
-                TxPill(transmit: transmit, large: !settings)
-                if settings {
-                    done
-                }
+                TxPill(transmit: transmit, large: true)
             } else {
                 LinkChip(link: link, core: core)
                 if settings {
@@ -156,8 +153,7 @@ struct DrivingTopRow: View {
         } label: {
             HStack(spacing: 9) {
                 if let entry {
-                    SliceLetterBadge(letter: entry.slice.letter, colour: BandColours.slice(entry.slice.colour),
-                                     size: 26, points: 16)
+                    DrivingSliceBadge(slice: entry.slice, size: 26, points: 16)
                 }
                 Text(entry?.modeLabel ?? "--")
                     .font(.system(size: 20, weight: .bold))

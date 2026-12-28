@@ -218,20 +218,78 @@ struct DrivingShotTests {
         try halfway.pngData()?.write(to: folder.appendingPathComponent("wheel-digits-halfway.png"))
     }
 
-    @Test("the Settings page, and the road page's words for a slice it cannot tune")
+    enum SettingsState: String, CaseIterable, Sendable {
+        /// Everything in use; a Core without noise and AGC-T, its tune power elsewhere; on the air.
+        case live, older, transmitting
+    }
+
+    /// Every row can be reached and none is cut off; PTT, the slice and Done always show.
+    @Test("the Settings page on each screen", arguments: SettingsState.allCases, DrivingScreen.all)
+    func settings(_ state: SettingsState, _ screen: DrivingScreen) async throws {
+        let rig = try await DrivingTransmitTests.Rig(inView: state == .older ? 1 : 0)
+        if state == .older {
+            await rig.fake.deliver(.delta(LinkMessage.Delta(key: "transmit", properties: [
+                .init(name: "tuneDrivePowerSource", value: .i64(0)),
+            ])))
+            #expect(await Eventually.holds { rig.transmit.tunePowerSourceReason != nil })
+        } else {
+            await DrivingTabTests.live(rig)
+        }
+        if state == .transmitting {
+            try await rig.tapAndKey()
+        }
+        rig.page.open(.settings)
+        let window = try await DrivingWindow(rig, screen: screen)
+        await window.drawn()
+        try window.write("settings-\(state.rawValue)-\(screen)", folder: "settings")
+
+        let safe = window.safeFrame.insetBy(dx: -0.5, dy: -0.5)
+        for id in ["drivingPtt", "drivingSlice", state == .transmitting ? "txPill" : "drivingDone"] {
+            let frame = try #require(window.element(id), "\(id)").accessibilityFrame
+            #expect(safe.contains(frame), "\(id) at \(frame) leaves \(safe)")
+        }
+        let rows = DrivingTabTests.settingsRows
+        for id in rows + ["drivingRxWidthDown", "drivingAntiVox", "drivingAutoAgc", "drivingMatchRx", "drivingSNB"] {
+            let frame = try #require(window.element(id), "\(id)").accessibilityFrame
+            #expect(frame.minX >= safe.minX && frame.maxX <= safe.maxX, "\(id) at \(frame) leaves \(safe)")
+            #expect(frame.height >= 43.5 && frame.width >= 40, "\(id) is \(frame.size)")
+        }
+        let scroll = try #require(window.scrollViews.first)
+        let scrolls = scroll.contentSize.height > scroll.bounds.height + 0.5
+        if state == .live, screen.sideways || screen.iPad || screen.size.height >= 874 {
+            #expect(!scrolls, "\(scroll.contentSize.height) in \(scroll.bounds.height)")
+        }
+        scroll.setContentOffset(CGPoint(x: 0, y: max(scroll.contentSize.height - scroll.bounds.height, 0)), animated: false)
+        await window.drawn()
+        let page = scroll.convert(scroll.bounds, to: nil).insetBy(dx: -0.5, dy: -0.5)
+        let last = try #require(window.element(rows.last ?? "")).accessibilityFrame
+        #expect(page.contains(last), "Anti-VOX at \(last) is cut off by \(page)")
+        if scrolls {
+            try window.write("settings-\(state.rawValue)-end-\(screen)", folder: "settings")
+        }
+        await window.close()
+        await rig.end()
+    }
+
+    @Test("the slice page with four slices: each letter stands out on its color")
+    func fourSlices() async throws {
+        let rig = try await DrivingTransmitTests.Rig()
+        for (index, hz) in [14_250_000, 21_300_000, 3_850_000].enumerated() {
+            await rig.fake.deliver(DrivingTabTests.slice(index + 1, hz: Double(hz)))
+        }
+        #expect(await Eventually.holds { rig.station.controlled.count == 4 })
+        rig.page.open(.slices)
+        let window = try await DrivingWindow(rig, screen: #require(DrivingScreen.all.first { $0.description == "402-upright" }))
+        await window.drawn()
+        try window.write("slices-four-402-upright", folder: "settings")
+        await window.close()
+        await rig.end()
+    }
+
+    @Test("the road page's words for a slice it cannot tune")
     func others() async throws {
         let upright = try #require(DrivingScreen.all.first { $0.description == "402-upright" })
-        let sideways = try #require(DrivingScreen.all.first { $0.description == "402-sideways" })
         let rig = try await DrivingTransmitTests.Rig()
-        for screen in [upright, sideways] {
-            let window = try await DrivingWindow(rig, screen: screen)
-            rig.page.open(.settings)
-            await window.drawn()
-            #expect(window.element("drivingDone") != nil && window.element("drivingRfPower") != nil)
-            try window.write("settings-\(screen)")
-            rig.page.close()
-            await window.close()
-        }
         await rig.fake.deliver(.delta(LinkMessage.Delta(key: "slice:0", properties: [
             .init(ordinal: 35, name: "locked", value: .bool(true)), .init(ordinal: 1, name: "frequency", value: .f64(14_255_000)),
         ])))

@@ -228,7 +228,7 @@ struct DrivingTabTests {
         for case .propertyWrite(let write) in rig.fake.messages {
             for entry in write.properties where entry.name == name {
                 switch entry.value {
-                case .i64(let value): values.append(Double(value))
+                case .i64(let value), .enumeration(let value): values.append(Double(value))
                 case .f64(let value): values.append(value)
                 default: break
                 }
@@ -828,6 +828,270 @@ struct DrivingTabTests {
         #expect(rig.page.page == .road && window.element("drivingMeter") != nil)
         await window.close()
         await rig.end()
+    }
+
+    // MARK: The Settings page
+
+    /// Everything a Settings row needs from the Core and this phone, so none is grayed.
+    static func live(_ rig: Rig) async {
+        await rig.fake.deliver(.delta(LinkMessage.Delta(key: "slice:0", properties: [
+            .init(name: "stepHz", value: .i64(1_000)), .init(name: "nbMode", value: .enumeration(1)),
+            .init(name: "activeNr", value: .enumeration(2)), .init(name: "agcThreshold", value: .i64(-80)),
+            .init(name: "autoAgcEnabled", value: .bool(false)), .init(name: "anfEnabled", value: .bool(false)),
+            .init(name: "snbEnabled", value: .bool(false)),
+        ])))
+        await rig.fake.deliver(.delta(LinkMessage.Delta(key: "transmit", properties: [
+            .init(name: "power", value: .i64(60)), .init(name: "tunePowerForTxBand", value: .i64(10)),
+            .init(name: "tuneDrivePowerSource", value: .i64(1)), .init(name: "micGainDb", value: .i64(-6)),
+            .init(name: "voxThresholdDb", value: .i64(-40)), .init(name: "antiVoxRun", value: .bool(false)),
+            .init(name: "antiVoxGainDb", value: .i64(0)),
+        ])))
+        rig.transmit.microphoneLineChanged(true)
+        #expect(await Eventually.holds {
+            let modes = rig.model.main.modes
+            return rig.station.inView?.stepHz == 1_000 && modes.agcThreshold == -80 && modes.autoAgc == false
+                && modes.micGainDb == -6 && rig.transmit.tunePowerSourceReason == nil && rig.transmit.antiVoxGainDb == 0
+                && rig.transmit.rfPower == 60 && DrivingReasons.transmit(rig.transmit).isEmpty
+        }, "\(DrivingReasons.transmit(rig.transmit))")
+    }
+
+    /// The Core holds RF Power on 20 m, where slice A now is, to `watts`.
+    static func limit(_ rig: Rig, watts: Int) async {
+        await rig.setCapabilities([PowerLimits.capability: .i64(1)])
+        await rig.fake.deliver(.delta(LinkMessage.Delta(key: "slice:0", properties: [
+            .init(ordinal: 14, name: "band", value: .enumeration(5)),
+        ])))
+        await rig.fake.deliver(.delta(LinkMessage.Delta(key: "transmit", properties: [
+            .init(ordinal: 120, name: "limitPowerByBandJson", value: .utf8("{\"20m\":\(watts)}")),
+        ])))
+        #expect(await Eventually.holds { rig.transmit.limitInForce(.rfPower) == Double(watts) })
+    }
+
+    /// One control of each row, top to bottom, as tall as its row.
+    static let settingsRows = ["drivingNB", "drivingRxWidthUp", "drivingRfPowerUp", "drivingStepUp", "drivingAgcUp",
+                               "drivingMicGainUp", "drivingTunePowerUp", "drivingTxWidthUp", "drivingVoxLevelUp",
+                               "drivingAntiVoxGainUp"]
+
+    @Test("Settings: the ten rows in order, the first three 71 points tall and the rest 44, all in view with PTT",
+          .timeLimit(.minutes(2)))
+    func settingsRowSizes() async throws {
+        let rig = try await Rig()
+        await Self.live(rig)
+        rig.page.open(.settings)
+        let window = try await DrivingWindow(rig, screen: Self.upright)
+        await window.drawn()
+        let frames = try Self.settingsRows.map { try #require(window.element($0), "\($0)").accessibilityFrame }
+        for (index, frame) in frames.enumerated() {
+            #expect(abs(frame.height - (index < 3 ? DrivingLayout.largeRow : DrivingLayout.smallRow)) < 0.5,
+                    "\(Self.settingsRows[index]) is \(frame.height) tall")
+            #expect(index == 0 || frame.minY >= frames[index - 1].maxY, "\(Self.settingsRows[index]) is out of order")
+        }
+        let ptt = try #require(window.element("drivingPtt")).accessibilityFrame
+        #expect(window.safeFrame.contains(ptt) && (frames.last?.maxY ?? .infinity) <= ptt.minY)
+        let scroll = try #require(window.scrollViews.first)
+        #expect(scroll.contentSize.height <= scroll.bounds.height + 0.5,
+                "the rows scroll: \(scroll.contentSize.height) in \(scroll.bounds.height)")
+        #expect(window.element("drivingRowReason0") == nil)
+        await window.close()
+        await rig.end()
+    }
+
+    @Test("Settings: what a press on each row sends the Core", .timeLimit(.minutes(2)))
+    func settingsPresses() async throws {
+        let rig = try await Rig()
+        await Self.live(rig)
+        rig.page.open(.settings)
+        let window = try await DrivingWindow(rig, screen: Self.upright)
+        await window.drawn()
+        let presses: [(id: String, name: String, value: Double)] = [
+            ("drivingAgcUp", "agcThreshold", -75), ("drivingMicGainUp", "micGainDb", -5),
+            ("drivingVoxLevelDown", "voxThresholdDb", -42), ("drivingAntiVoxGainDown", "antiVoxGainDb", -2),
+            ("drivingTxWidthUp", "filterHigh", 3_000), ("drivingRfPowerUp", "power", 65),
+            ("drivingStepDown", "stepHz", 500),
+        ]
+        for press in presses {
+            try await Self.press(press.id, window)
+            #expect(await Self.written(rig, press.name) == [press.value], "\(press.id)")
+            await Self.accept(rig)
+            await window.drawn()
+        }
+        try await Self.press("drivingTunePowerUp", window)
+        #expect(await Self.asked(rig, "setTunePowerForTxBand") == [["watts": .i64(15)]])
+        #expect(rig.order.isEmpty)
+        await window.close()
+        await rig.end()
+    }
+
+    @Test("RF Power at the band's limit: + sends nothing more; a drag past it sends its own value, and the bar shows the limit",
+          .timeLimit(.minutes(2)))
+    func settingsPowerLimit() async throws {
+        let rig = try await Rig()
+        await Self.live(rig)
+        await Self.limit(rig, watts: 40)
+        await rig.fake.deliver(.delta(LinkMessage.Delta(key: "transmit", properties: [.init(name: "power", value: .i64(38))])))
+        #expect(await Eventually.holds { rig.transmit.rfPower == 38 })
+        rig.page.open(.settings)
+        let window = try await DrivingWindow(rig, screen: Self.upright)
+        await window.drawn()
+        try await Self.press("drivingRfPowerUp", window)
+        #expect(await Self.written(rig, "power") == [40])
+        await Self.accept(rig)
+        await window.drawn()
+        try await Self.press("drivingRfPowerUp", window)
+        #expect(await Self.written(rig, "power") == [40])
+
+        // A finger from 40 past the limit, as the row holds it.
+        var draft = SliderGestureDraft()
+        var way = DrivingDrag()
+        let slider = SliderFinger(draft: Binding(get: { draft }, set: { draft = $0 }), pacer: SliderSendPacer()) {
+            rig.transmit.setRfPower($0)
+        }
+        DrivingFinger(way: Binding(get: { way }, set: { way = $0 }), slider: slider,
+                      range: rig.transmit.powerControl.range, width: 200)
+            .lift(at: CGSize(width: 80, height: 0), model: 40)
+        #expect(await Self.written(rig, "power") == [40, 80])
+        await window.drawn()
+        #expect(window.element("drivingRfPower")?.accessibilityValue == "40, limit 40")
+        try window.write("settings-limit-402-upright", folder: "settings")
+        await window.close()
+        await rig.end()
+    }
+
+    @Test("the red mark stands at the limit on a level dragged past it")
+    func limitMark() throws {
+        func image(limit: Double?) throws -> CGImage {
+            let renderer = ImageRenderer(content: DrivingValueFace(text: "40", fraction: 0.8, limit: limit)
+                .frame(width: 200, height: 44))
+            renderer.scale = 1
+            return try #require(renderer.uiImage?.cgImage)
+        }
+        /// The columns with red in them.
+        func red(_ image: CGImage) throws -> [Int] {
+            let width = image.width
+            var bytes = [UInt8](repeating: 0, count: width * image.height * 4)
+            let context = try #require(CGContext(data: &bytes, width: width, height: image.height, bitsPerComponent: 8,
+                                                 bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: image.height))
+            return (0..<width).filter { x in
+                (0..<image.height).contains { y in
+                    let at = (y * width + x) * 4
+                    return Int(bytes[at]) > Int(bytes[at + 1]) + 50 && Int(bytes[at]) > Int(bytes[at + 2]) + 50
+                }
+            }
+        }
+        let marked = try red(image(limit: 0.4))
+        #expect(!marked.isEmpty && marked.allSatisfy { abs($0 - 80) <= 5 }, "red at \(marked)")
+        #expect(try red(image(limit: nil)).isEmpty)
+    }
+
+    @Test("Settings: each grayed row says why, once, in whole words; a Core that lacks a control says it needs a newer one",
+          .timeLimit(.minutes(2)))
+    func settingsReasons() async throws {
+        typealias Reason = DrivingReasons.Reason
+        #expect(DrivingReasons.lines([Reason(row: "NB", words: "One."), Reason(row: "VOX", words: "Two."),
+                                      Reason(row: "ANF", words: "One."), Reason(row: "SNB", words: "One.")])
+            == ["NB, ANF and SNB: One.", "VOX: Two."])
+        // Slice B is as an older Core sends one, with no noise or AGC-T.
+        let rig = try await Rig(inView: 1)
+        await rig.fake.deliver(.delta(LinkMessage.Delta(key: "transmit", properties: [
+            .init(name: "tuneDrivePowerSource", value: .i64(0)),
+        ])))
+        #expect(await Eventually.holds { rig.transmit.tunePowerSourceReason != nil && rig.model.main.rx.noise.contains { $0.reason != nil } })
+        rig.page.open(.settings)
+        let window = try await DrivingWindow(rig, screen: Self.upright)
+        await window.drawn()
+        for id in ["drivingNB", "drivingANF", "drivingSNB", "drivingNr", "drivingAgcUp", "drivingAutoAgc", "drivingTunePowerUp"] {
+            #expect(try !Self.usable(id, window), "\(id)")
+        }
+        let shown = (0..<8).compactMap { window.element("drivingRowReason\($0)")?.accessibilityLabel }
+        #expect(shown.first?.hasPrefix("NB, ANF, SNB, NR") == true && shown.first?.hasSuffix(": Needs a newer Core") == true, "\(shown)")
+        let tune = try #require(rig.transmit.tunePowerSourceReason)
+        #expect(shown.contains("Tune Power: " + tune), "\(shown)")
+        // The last can be brought above PTT.
+        let scroll = try #require(window.scrollViews.first)
+        scroll.setContentOffset(CGPoint(x: 0, y: max(scroll.contentSize.height - scroll.bounds.height, 0)), animated: false)
+        await window.drawn()
+        let last = try #require(window.element("drivingRowReason\(shown.count - 1)")).accessibilityFrame
+        #expect(last.maxY <= (try #require(window.element("drivingPtt")).accessibilityFrame.minY))
+        await window.close()
+        await rig.end()
+    }
+
+    @Test("Settings: on the air the TX pill stands for Done and the link, and Done comes back after", .timeLimit(.minutes(2)))
+    func settingsOnTheAir() async throws {
+        let rig = try await Rig()
+        try await rig.nameInView()
+        rig.page.open(.settings)
+        let window = try await DrivingWindow(rig, screen: Self.upright)
+        await window.drawn()
+        #expect(window.element("drivingDone") != nil && window.element("txPill") == nil)
+        try await rig.tapAndKey()
+        await window.drawn()
+        #expect(rig.page.page == .settings)
+        #expect(window.element("txPill") != nil && window.element("drivingDone") == nil && window.element("drivingSlice") != nil)
+        await rig.unkey()
+        #expect(await Eventually.holds { !rig.transmit.report.keyed })
+        await window.drawn()
+        #expect(window.element("drivingDone") != nil && window.element("txPill") == nil)
+        await window.close()
+        await rig.end()
+    }
+
+    @Test("Settings: the noise reduction list leaves PTT and Done in reach; a pick sends it and closes the list",
+          .timeLimit(.minutes(2)))
+    func settingsNoiseList() async throws {
+        let rig = try await Rig()
+        await Self.live(rig)
+        rig.page.open(.settings)
+        let window = try await DrivingWindow(rig, screen: Self.upright)
+        await window.drawn()
+        try await Self.press("drivingNr", window)
+        #expect(window.element(DrivingNrList.identifier) != nil)
+        #expect(try Self.usable("drivingPtt", window) && Self.usable("drivingDone", window))
+        try window.write("settings-nr-402-upright", folder: "settings")
+        try await Self.press("drivingNr-NR4", window)
+        #expect(window.element(DrivingNrList.identifier) == nil)
+        #expect(await Self.written(rig, "activeNr") == [4])
+        await window.close()
+
+        // On the smallest phone, held sideways.
+        let small = try #require(DrivingScreen.all.first { $0.description == "small-sideways-default" })
+        let sideways = try await DrivingWindow(rig, screen: small)
+        await sideways.drawn()
+        try await Self.press("drivingNr", sideways)
+        #expect(sideways.element("drivingNr-NNR") != nil)
+        #expect(try Self.usable("drivingPtt", sideways) && Self.usable("drivingDone", sideways))
+        try sideways.write("settings-nr-small-sideways", folder: "settings")
+        await sideways.close()
+        await rig.end()
+    }
+
+    @Test("Settings: a lost link grays every row, and Done still goes back", .timeLimit(.minutes(2)))
+    func settingsLostLink() async throws {
+        let rig = try await Rig()
+        await Self.live(rig)
+        rig.page.open(.settings)
+        let window = try await DrivingWindow(rig, screen: Self.upright)
+        await rig.loseLink()
+        await window.drawn()
+        for id in Self.settingsRows + ["drivingPtt"] {
+            #expect(try !Self.usable(id, window), "\(id)")
+        }
+        try await Self.press("drivingDone", window)
+        #expect(rig.page.page == .road)
+        await window.close()
+        await rig.end()
+    }
+
+    @Test("a slice's letter is dark on a light color and white on a dark one")
+    func sliceLetters() {
+        for light in ["#00D4FF", "#FF40FF", "#40FF40", "#FFFF00", "#FFA000", "#8090A0", "#FFFFFF"] {
+            #expect(DrivingSliceBadge.isLight(light), "\(light)")
+        }
+        for dark in ["#000000", "#0000FF", "#800000", "#004080", "#602080"] {
+            #expect(!DrivingSliceBadge.isLight(dark), "\(dark)")
+        }
     }
 
     // MARK: The meter
