@@ -7998,9 +7998,14 @@ private:
     /// The keyed transmit slice was tuned to `band`: its transmit antenna
     /// goes on the relays at once. Nothing for any other slice, or unkeyed.
     void followKeyedTransmitSlice(const SliceModel* slice, Band band);
+    /// The slice on the lowest receiver among those `wanted` takes (all,
+    /// without one); nullptr for none.
+    SliceModel* firstReceiverSlice(
+        const std::function<bool(const SliceModel*)>& wanted = {}) const;
     /// After a slice closes: the receive antenna stays while a slice that is
-    /// left is on its band, else followFirstReceiverAntenna. Every slice on
-    /// that band names the antenna in use.
+    /// left is on its band, or on one with the same receive routing, else
+    /// followFirstReceiverAntenna. Every slice on the band in use names the
+    /// antenna in use.
     void settleReceiveAntennaAfterClose();
     /// The receive antenna is the one the remaining first receiver's slice
     /// is on.

@@ -1,7 +1,7 @@
 // no-port-check: test fixture asserts RadioModel antenna pump (Phase 3P-I-a T14)
 // Modification history (NereusSDR):
 //   2026-12-28: closing a slice leaves the receive antenna alone while
-//               another open slice is on its band. J.J. Boyd (KG4VCF),
+//               another open slice listens on it. J.J. Boyd (KG4VCF),
 //               AI-assisted via Anthropic Claude Code.
 //   2026-12-27: a refused tune moves no antenna. J.J. Boyd (KG4VCF),
 //               AI-assisted via Anthropic Claude Code.
@@ -1363,6 +1363,130 @@ private slots:
         QCOMPARE(s.last().txAnt, 3);
         QCOMPARE(s.model.lastBand(), Band::Band40m);
         QVERIFY(!s.model.keptReceiveAntennaBandForTest().has_value());
+    }
+
+    // Slice 1 on 20 m and slice 2 on 15 m, both ANT2, 15 m tuned last. Slice 2
+    // closes: slice 1 still listens on ANT2.
+    void aCloseLeavesTheAntennaASliceOnAnotherBandIsOn_data()
+    {
+        QTest::addColumn<QByteArray>("listener"); // Whose slice 1 is.
+        QTest::addColumn<bool>("keyed");
+        QTest::newRow("one device") << QByteArray("device-a") << false;
+        QTest::newRow("another device's slice") << QByteArray("device-b") << false;
+        QTest::newRow("while keyed") << QByteArray("device-a") << true;
+    }
+    void aCloseLeavesTheAntennaASliceOnAnotherBandIsOn()
+    {
+        QFETCH(QByteArray, listener);
+        QFETCH(bool, keyed);
+        TwoOnTwenty s;
+        s.alex().setRxAnt(Band::Band15m, 2);
+        s.slice(2)->setFrequency(21200000.0);
+        s.own(1, listener.constData());
+        QCOMPARE(s.model.lastBand(), Band::Band15m);
+        QCOMPARE(s.last().trxAnt, 2);
+        if (keyed) { s.model.onMoxHardwareFlipped(true); }
+        s.connection.calls.clear();
+
+        s.model.removeSlice(2);
+        QVERIFY(s.receivedOnlyOn(2));
+        for (const AntennaRouting& r : std::as_const(s.connection.calls)) { QCOMPARE(r.tx, keyed); }
+        QCOMPARE(s.model.lastBand(), Band::Band20m);
+        QCOMPARE(s.slice(0)->rxAntenna(), QStringLiteral("ANT1"));
+        QCOMPARE(s.slice(1)->rxAntenna(), QStringLiteral("ANT2"));
+
+        if (!keyed) {
+            s.model.onMoxHardwareFlipped(true);
+            QVERIFY(s.last().tx);
+            QCOMPARE(s.last().txAnt, 3);
+            QCOMPARE(s.last().trxAnt, 3);
+        }
+        s.model.onMoxHardwareFlipped(false);
+        QVERIFY(!s.last().tx);
+        QCOMPARE(s.last().trxAnt, 2);
+        QCOMPARE(s.last().txAnt, 3);
+        // Antenna Control's 20 m row is the one in use now.
+        s.alex().setRxAnt(Band::Band20m, 3);
+        QCOMPARE(s.last().trxAnt, 3);
+    }
+
+    // The same ANT2 with another receive-only input is another antenna: slice
+    // 1 does not hold the relay, slice 3 on a higher receiver does. With
+    // slice 3 closed first, none does.
+    void anotherReceiveOnlyInputIsAnotherAntenna_data()
+    {
+        QTest::addColumn<bool>("sameInputLeft");
+        QTest::newRow("a slice on the same input is left") << true;
+        QTest::newRow("none is left") << false;
+    }
+    void anotherReceiveOnlyInputIsAnotherAntenna()
+    {
+        QFETCH(bool, sameInputLeft);
+        TwoOnTwenty s;
+        for (const Band band : {Band::Band15m, Band::Band17m}) {
+            s.alex().setRxAnt(band, 2);
+            s.alex().setRxOnlyAnt(band, 1);
+        }
+        if (sameInputLeft) {
+            s.model.addSlice(QStringLiteral("pan-3"));
+            s.own(3, "device-a");
+            s.slice(3)->setFrequency(18100000.0);
+            QVERIFY(s.slice(3)->streamIndex() > s.slice(1)->streamIndex());
+        }
+        s.slice(2)->setFrequency(21200000.0);
+        QCOMPARE(s.last().rxOnlyAnt, 1);
+        const QString shown = s.slice(2)->rxAntenna();
+        s.connection.calls.clear();
+        s.model.removeSlice(2);
+        QCOMPARE(s.model.lastBand(), sameInputLeft ? Band::Band17m : Band::Band40m);
+        if (sameInputLeft) {
+            QVERIFY(s.receivedOnlyOn(2, 1));
+            QCOMPARE(s.slice(3)->rxAntenna(), shown);
+        }
+        s.model.onMoxHardwareFlipped(true);
+        s.model.onMoxHardwareFlipped(false);
+        QCOMPARE(s.last().trxAnt, sameInputLeft ? 2 : 1);
+        QCOMPARE(s.last().rxOnlyAnt, sameInputLeft ? 1 : 0);
+        QCOMPARE(s.last().txAnt, 3);
+        QCOMPARE(s.slice(0)->rxAntenna(), QStringLiteral("ANT1"));
+        QCOMPARE(s.slice(1)->rxAntenna(), QStringLiteral("ANT2"));
+    }
+
+    // Slice 0 tuned away while 20 m's antenna was kept for another device's
+    // slice 1 on 15 m. The last slice on 20 m closes: the antenna is kept
+    // from slice 1's band now, whose row moves it.
+    void aKeptAntennaIsKeptFromTheBandOfTheSliceStillOnIt()
+    {
+        TwoOnTwenty s;
+        s.alex().setRxAnt(Band::Band15m, 2);
+        s.slice(1)->setFrequency(21200000.0);
+        s.slice(2)->setFrequency(14250000.0);
+        s.slice(0)->setFrequency(14150000.0);
+        s.own(1, "device-b");
+        s.slice(0)->setFrequency(7100000.0);
+        QCOMPARE(s.model.keptReceiveAntennaBandForTest(), std::optional<Band>(Band::Band20m));
+        s.connection.calls.clear();
+        s.model.removeSlice(2);
+        QVERIFY(s.receivedOnlyOn(2));
+        QCOMPARE(s.model.lastBand(), Band::Band40m);
+        QCOMPARE(s.model.keptReceiveAntennaBandForTest(), std::optional<Band>(Band::Band15m));
+        QCOMPARE(s.slice(0)->rxAntenna(), QStringLiteral("ANT2"));
+        QCOMPARE(s.slice(1)->rxAntenna(), QStringLiteral("ANT2"));
+        s.alex().setRxAnt(Band::Band15m, 3);
+        QCOMPARE(s.last().trxAnt, 3);
+    }
+
+    // With no Alex no two bands differ on the relay, but the first receiver's
+    // band still goes out (an HL2's I/O board takes its aerials by band).
+    void withNoAlexACloseStillSendsTheFirstReceiversBand()
+    {
+        TwoOnTwenty s;
+        s.slice(2)->setFrequency(21200000.0);
+        s.model.setCapsForTest(/*hasAlex=*/false);
+        s.connection.calls.clear();
+        s.model.removeSlice(2);
+        QCOMPARE(s.model.lastBand(), Band::Band40m);
+        QVERIFY(!s.connection.calls.isEmpty());
     }
 };
 

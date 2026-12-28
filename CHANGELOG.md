@@ -290,7 +290,7 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - **Fixed:** closing a slice could leave the radio on that slice's receive
   antenna. The radio now goes back to the antenna shown on the first slice that
   is left. In a remote window this needs the Core updated.
-  The antenna does not move while another open slice is on the same band.
+  The antenna does not move while another open slice is listening on it.
 
 ### Transmit
 

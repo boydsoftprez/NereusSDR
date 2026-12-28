@@ -21,7 +21,7 @@
 // =================================================================
 // Modification history (NereusSDR):
 //   2026-12-28 - Closing a slice leaves the receive antenna alone while
-//                another open slice is on its band
+//                another open slice listens on it
 //                (settleReceiveAntennaAfterClose).
 //                J.J. Boyd (KG4VCF), AI-assisted via
 //                Anthropic Claude Code.
@@ -28861,39 +28861,79 @@ void RadioModel::crossBandForSlice(SliceModel* slice, Band newBand)
     }
 }
 
+// The slice on the lowest receiver among those `wanted` takes; one with no
+// receiver only when there is no other.
+SliceModel* RadioModel::firstReceiverSlice(const std::function<bool(const SliceModel*)>& wanted) const
+{
+    SliceModel* first = nullptr;
+    for (SliceModel* const slice : std::as_const(m_slices)) {
+        if (wanted && !wanted(slice)) {
+            continue;
+        }
+        if (first == nullptr
+            || (slice->streamIndex() >= 0
+                && (first->streamIndex() < 0 || slice->streamIndex() < first->streamIndex()))) {
+            first = slice;
+        }
+    }
+    return first;
+}
+
 // After a slice closes. Thetis has one receiver that owns the antenna, RX1, and
 // always routes its band (the cite below). Here the relay follows the band last
 // tuned, which any slice may be on. So ours differs: while a slice that is left
-// is on the band whose receive antenna is on the relay, nothing moves, or that
-// slice would lose its antenna to a close it had no part in. With none left
-// there, the first receiver's band is routed as Thetis routes RX1's.
+// listens on what the relay is set to, on that band or on another band with the
+// same receive routing, nothing moves, or that slice would lose its antenna to
+// a close it had no part in. With none left on it, the first receiver's band is
+// routed as Thetis routes RX1's.
 void RadioModel::settleReceiveAntennaAfterClose()
 {
-    const auto sliceOn = [this](Band band) {
-        return std::any_of(m_slices.cbegin(), m_slices.cend(), [band](const SliceModel* slice) {
-            return bandFromFrequency(slice->frequency()) == band;
-        });
+    const auto bandOf = [](const SliceModel* slice) {
+        return bandFromFrequency(slice->frequency());
     };
+    const auto sliceOn = [&](Band band) {
+        return firstReceiverSlice([&](const SliceModel* s) { return bandOf(s) == band; }) != nullptr;
+    };
+    // The band of a slice that is left and listens on what is applied now.
     const Band applied = m_keptRxAntennaBand.value_or(m_lastBand);
-    if (!sliceOn(applied)) {
-        followFirstReceiverAntenna();
-    } else if (!sliceOn(m_lastBand)) {
-        // Only a kept antenna gets here: the slice that tuned away from it has
-        // closed. Another may have tuned away before it and still show the
-        // kept antenna; the station is then on that one's band, as it was.
-        // With none, the antenna is no longer kept, only in use.
-        const QString keptLabel = receiveAntennaLabel(applied);
-        const auto away = std::find_if(m_slices.cbegin(), m_slices.cend(),
-                                       [&](const SliceModel* slice) {
-            return slice->rxAntenna() == keptLabel
-                && receiveAntennaDiffers(applied, bandFromFrequency(slice->frequency()));
-        });
-        if (away != m_slices.cend()) {
-            m_lastBand = bandFromFrequency((*away)->frequency());
-        } else {
-            m_lastBand = applied;
-            m_keptRxAntennaBand.reset();
+    std::optional<Band> held;
+    if (sliceOn(applied)) {
+        held = applied;
+    } else if (boardCapabilities().hasAlex) {
+        // Without an Alex no two bands differ here, but an HL2's I/O board
+        // still takes its aerials by band.
+        if (const SliceModel* const same = firstReceiverSlice([&](const SliceModel* s) {
+                return !receiveAntennaDiffers(applied, bandOf(s));
+            })) {
+            held = bandOf(same);
         }
+    }
+    if (!held) {
+        followFirstReceiverAntenna();
+    } else {
+        // A slice that tuned away from a kept antenna and still shows it needs
+        // it kept: the station is on that one's band, as it was, or on the
+        // band of another that did so before the closed one. With none, the
+        // antenna is no longer kept, only in use.
+        std::optional<Band> away;
+        if (m_keptRxAntennaBand && *held != m_lastBand) {
+            if (sliceOn(m_lastBand)) {
+                away = m_lastBand;
+            } else {
+                const QString keptLabel = receiveAntennaLabel(applied);
+                if (const SliceModel* const slice = firstReceiverSlice([&](const SliceModel* s) {
+                        return s->rxAntenna() == keptLabel
+                            && receiveAntennaDiffers(applied, bandOf(s));
+                    })) {
+                    away = bandOf(slice);
+                }
+            }
+        }
+        m_lastBand = away.value_or(*held);
+        m_keptRxAntennaBand = away ? held : std::nullopt;
+        // Receive stays as it is; the transmit antenna in the receive message
+        // follows the transmit slice.
+        refreshReceiveTxAntenna();
     }
     // Another slice may have chosen this band's antenna since: every slice on
     // the band names the one in use.
@@ -28908,21 +28948,14 @@ void RadioModel::settleReceiveAntennaAfterClose()
     }
 }
 
-// The closed slice was the last on the band whose antenna is on the relay. The
-// relays go back to the first receiver's band, as Thetis always routes RX1's:
+// No slice that is left listens on what the relay is set to. The relays go back
+// to the first receiver's band, as Thetis always routes RX1's:
 // From Thetis console.cs:31713-31717 [v2.10.3.15] txtVFOAFreq_LostFocus
 //   undoXVTRantennaModify(0);
 //   Alex.getAlex().UpdateAlexAntSelection(RX1Band, _mox, alex_ant_ctrl_enabled, false);
 void RadioModel::followFirstReceiverAntenna()
 {
-    SliceModel* first = nullptr;
-    for (SliceModel* const slice : std::as_const(m_slices)) {
-        if (first == nullptr
-            || (slice->streamIndex() >= 0
-                && (first->streamIndex() < 0 || slice->streamIndex() < first->streamIndex()))) {
-            first = slice;
-        }
-    }
+    const SliceModel* const first = firstReceiverSlice();
     if (first == nullptr) {
         return;
     }
