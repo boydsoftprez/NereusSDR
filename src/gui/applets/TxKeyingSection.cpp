@@ -3,6 +3,8 @@
 #include "gui/StyleConstants.h"
 #include "gui/hotkeys/TransmitButtonGuard.h"
 
+#include <QEvent>
+#include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
@@ -25,6 +27,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-28 - TUNE is never narrower than its longest word, in any font,
+//                 and VOICE is as wide. J.J. Boyd (KG4VCF), AI-assisted via
+//                 Anthropic Claude Code.
 //   2026-12-26 - A click made while the window was held up does not key
 //                 (TransmitButtonGuard). J.J. Boyd (KG4VCF), AI-assisted via
 //                 Anthropic Claude Code.
@@ -121,6 +126,24 @@ TxKeyingSection::TxKeyingSection(QWidget* parent, int rowSpacing,
     buildUI(rowSpacing);
 }
 
+void TxKeyingSection::fitLongWords()
+{
+    // The border, the padding and a pixel, each side.
+    constexpr int kBesideWords = 8;
+    const int width =
+        m_tuneBtn->fontMetrics().horizontalAdvance(QStringLiteral("PULSING...")) + kBesideWords;
+    m_tuneBtn->setMinimumWidth(width);
+    m_voiceBtn->setMinimumWidth(width);   // the two share one width
+}
+
+bool TxKeyingSection::eventFilter(QObject* watched, QEvent* event)
+{
+    if (watched == m_tuneBtn && event->type() == QEvent::FontChange) {
+        fitLongWords();
+    }
+    return QWidget::eventFilter(watched, event);
+}
+
 void TxKeyingSection::buildUI(int rowSpacing)
 {
     // The column the applet puts its rows in, with the applet's own
@@ -185,6 +208,11 @@ m_voiceBtn->setStyleSheet(btnStyle);
 m_voiceBtn->setAccessibleName(QStringLiteral("Voice keyer"));
 m_voiceBtn->setToolTip(QStringLiteral("Voice keyer: send one of your eight recorded messages"));
 row->addWidget(m_voiceBtn, 5);
+// In a wider font TUNE, and VOICE with it, take what is still lacking from AMP
+// and MOX.
+m_tuneBtn->installEventFilter(this);
+m_tuneBtn->ensurePolished();
+fitLongWords();
 
 vbox->addLayout(row);
 
