@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-28 - coreReceiverOf: where the Core has a slice's receiver.
+//                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): the Core's transverters, shown and
 //                changed here (transvertersVersion 1). J.J. Boyd (KG4VCF),
 //                AI-assisted via Claude Code.
@@ -6513,6 +6515,22 @@ StationClient::CommandOutcome StationClient::sendBandStackCommand(const QString&
         }
     }
     return sendCommand(verb.toUtf8(), sliceId, wire, QStringLiteral("the band stack change"));
+}
+
+std::optional<StationClient::CoreReceiver> StationClient::coreReceiverOf(int sliceId) const
+{
+    const auto values = m_coreValues.constFind(QByteArrayLiteral("slice:") + QByteArray::number(sliceId));
+    if (values == m_coreValues.cend()) {
+        return std::nullopt;
+    }
+    const auto frequency = values->constFind(QByteArrayLiteral("frequency"));
+    const auto shift = values->constFind(QByteArrayLiteral("shiftOffsetHz"));
+    const auto rate = values->constFind(QByteArrayLiteral("sampleRateHz"));
+    if (frequency == values->cend() || shift == values->cend() || rate == values->cend()) {
+        return std::nullopt;
+    }
+    return CoreReceiver{frequency->value.toDouble() - shift->value.toDouble(),
+                        rate->value.toDouble()};
 }
 
 bool StationClient::transvertersAvailable() const

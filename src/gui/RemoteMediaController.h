@@ -4,6 +4,8 @@
 // no-port-check: NereusSDR-original. Remote daemon R3 receive display wiring.
 //
 // Modification history (NereusSDR):
+//   2026-12-28 - askAgainForViewsNowCovered. J.J. Boyd (KG4VCF), AI-assisted
+//                via Claude Code.
 //   2026-12-13 - Follow the detailed TX trace once per spectrum frame.
 //                 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-11-10: speaker RTP is delivered on the transport's playback thread.
@@ -799,6 +801,7 @@ private:
     void settleWithoutRetry(quint32 expectedEpoch, const QString& reason);
     void refreshSubscriptions();
     void askAgainForRefusedDisplaysOf(int sliceId);
+    void askAgainForViewsNowCovered();
     void refreshBudgetSubscriptions();
     void refreshLegacyMiniSubscriptions();
     // Parity Task 32: the monitor-audio request and its answer.

@@ -208,6 +208,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-28: coreReceiverOf. J.J. Boyd (KG4VCF), AI-assisted via Claude
+//               Code.
 //   2026-12-22: Transverters (VHF0-VHF13): stationTransvertersAvailable.
 //               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-07: Zero beat: declares zeroBeat; zeroBeatAvailable and
@@ -1449,6 +1451,15 @@ public:
     /// (band2mVersion 1 at minor 11). Without it a 2 m band button, menu
     /// entry or antenna row cannot reach the Core, and says why.
     bool station2mAvailable() const;
+    /// What a slice's receiver covers on the Core.
+    struct CoreReceiver {
+        double centreHz = 0.0;
+        double sampleRateHz = 0.0;
+        bool operator==(const CoreReceiver&) const = default;
+    };
+    /// From the Core's own last word on the slice. The mirrored slice shows a
+    /// frequency typed here at once, before the Core has tuned to it.
+    std::optional<CoreReceiver> coreReceiverOf(int sliceId) const;
     /// The connected Core offers its transverters to this window
     /// (transvertersVersion 1).
     bool stationTransvertersAvailable() const;
