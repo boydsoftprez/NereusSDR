@@ -48,7 +48,7 @@ Keep your attention on the road, and set up what you can before you drive.
 
 With the phone sideways, PTT fills the right edge, the meter sits beside the frequency and the six buttons make one row. On an iPad the same page is larger. The road page never scrolls.
 
-While this phone transmits, the meter shows transmit power and SWR, PTT turns red with **TX** and the clock, and the **TX** pill with **Stop** takes the place of the link dot, lock and **Settings**. Tuning, the band view, band and slice are grayed. Volume and mute still work.
+While this phone transmits, whether by **PTT**, VOX or CW, the meter shows transmit power and SWR, PTT turns red with **TX** and the clock, and the **TX** pill with **Stop** takes the place of the link dot, lock and **Settings**. **Stop** and a tap on **PTT** both end the transmission. Tuning, the band view, band and slice are grayed. Volume and mute still work.
 
 ### Tune
 
@@ -56,14 +56,14 @@ Every way of tuning on this page lands on a whole step. From 7.236.400 with a 1 
 
 - **Arrows:** one step for each press. Hold one to repeat.
 - **Drag the band view:** the band moves with your finger, so dragging left tunes up.
-- **Tap the band view:** tunes to the step nearest your finger.
+- **Tap the band view:** tunes to the step nearest your finger. With no band picture a tap does nothing.
 - **Tuning wheel:** tap the frequency. The wheel takes the place of the six buttons, and the frequency digits roll as you turn it. Rolling left tunes up, unless **Reverse dial direction** is on. A flick coasts on for a short way. **Step** opens the list of tuning steps.
 
 The wheel closes when you tap **Done** or the frequency again, after 4 seconds without a touch, when you lock the page, or when this phone transmits. It does not close on that timer while VoiceOver is running.
 
 The wheel and a drag give a light tick on each step and a firmer bump on each tenth step. A tap that tunes, and the lock going on or off, give one bump. The arrows give none. The [dial haptic switches](20-phone-preferences.md#choose-a-tuning-dial-and-touch-behavior) apply.
 
-Dragging and tapping the band view does not change the Panadapter's saved zoom. If the band view says that the picture is paused to save data, or that there is no picture from the Core, the rest of the page still works.
+Nothing you do on this page changes the Panadapter's zoom, except opening a band that was saved with a zoom of its own: the Panadapter then shows that zoom, as it does when you change band there. If the band view says that the picture is paused to save data, or that there is no picture from the Core, a tap on it does nothing. You can still drag it to tune, and the rest of the page still works.
 
 ### Band, volume and slices
 
@@ -81,7 +81,7 @@ PTT transmits on the slice in view. If transmit is on another slice, the app mov
 
 | When you tap | What happens |
 |---|---|
-| This phone is transmitting | It stops. This always works, locked or not. If VOX keyed the radio, the tap stops that transmission and VOX stays on. |
+| This phone is transmitting | It stops. This always works, locked or not. If VOX or CW keyed the radio, the tap stops that transmission, and VOX stays on. |
 | The Core's voice keyer is sending your message | The message stops |
 | You only listen to the slice in view, or there is no slice | Nothing transmits, and the page says why |
 | Another device has transmit | The app asks whether to take it, or says why it cannot. Taking it does not transmit; your next tap does. |
@@ -114,7 +114,7 @@ The lock stays on while the screen sleeps, while you use another app and through
 | **VOX** | The **VOX** button switches it; − and + change the level by 2 dB |
 | **Anti-VOX** | The **Anti-VOX** button switches it; − and + change the gain by 2 dB |
 
-A grayed row's reason is written below the last row. **Done** returns to the road page, and **PTT** stays at the bottom, or at the right with the phone on its side. A larger phone held upright shows all ten rows; a smaller screen scrolls. These are the same settings as on **Modes** and the **TX panel**.
+A grayed row's reason is written below the last row. **Done** returns to the road page, and **PTT** stays at the bottom, or at the right when the phone or iPad is on its side. A larger phone held upright shows all ten rows; a smaller screen scrolls. These are the same settings as on **Modes** and the **TX panel**.
 
 ## Tune and select a slice
 

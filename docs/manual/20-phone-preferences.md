@@ -95,7 +95,7 @@ after a small movement to confirm the direction you expect.
 
 With **Driving Mode** on, these three settings work even with the dial **Off**,
 because the [Driving page](07-iphone-operate.md#use-the-driving-page) uses them
-for its tuning wheel and band view. The note under them then adds **On the
+for its tuning wheel and band view. The note under them then says **On the
 Driving page the firmer bump is on every tenth step.** The lock's bump follows
 the **Firmer bump** switch too.
 

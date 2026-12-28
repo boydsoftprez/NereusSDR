@@ -70,17 +70,18 @@ Top to bottom, upright:
 
 **Sideways,** PTT fills the right edge from top to bottom, the meter sits beside the frequency and the six buttons are one row. **On an iPad** the same page is scaled up. Nothing scrolls on the road page at any size the app supports, down to an iPhone SE.
 
-**While this phone transmits:**
+**While this phone transmits,** by PTT, VOX or CW:
 - The meter becomes transmit power, with SWR beside it.
-- PTT turns full red with TX and the clock.
-- The TX pill with Stop takes the place of the link dot, lock and Settings.
+- PTT turns full red with TX and the clock, which counts from when this phone went on the air.
+- The TX pill with Stop takes the place of the link dot, lock and Settings. Stop and a tap on PTT both end the transmission. After either, VOX stays on.
 - Tuning, the band view, band and slice are grayed. Volume and mute still work.
 
 **The band view's picture:**
 - The page takes the display subscription the band already has for the pan that holds the slice in view, and asks it for a 50 kHz view centered on the slice. It opens no second one.
 - That ask never replaces the Panadapter's saved zoom (`BandModel.requestView(_:byHand:)` with `byHand` false).
-- Leaving the page puts back the view the Panadapter had, unless the slice moved out of it. Then the band's own rule centers it.
-- When the phone's data mode or the Core sends no display, the band view says so in its own space. Everything else on the page still works.
+- Leaving the page puts back the view the Panadapter had, unless the slice moved out of it or CTUN is off. Then the slice is in the middle at that view's width.
+- The page's 50 kHz never reaches the band stack. A band change on the page sends the Panadapter's own view to be saved with the spot it leaves, and a saved spot that brings a view of its own changes what the Panadapter gets back. The page keeps its 50 kHz centered on the slice.
+- When the phone's data mode or the Core sends no display, the band view says so in its own space. A tap on it then does nothing, as there is nothing to aim at. A drag still tunes, and everything else on the page still works.
 
 ## 6. Tuning
 
@@ -90,7 +91,7 @@ One rule for the whole page: **every way of tuning lands on a whole multiple of 
 
 - **Arrows:** one step a press. Holding one repeats after 0.5 s, then every 0.13 s.
 - **Drag on the band view:** the band moves with the finger, so dragging left tunes up. The frequency changes by the distance dragged and rounds to the step.
-- **Tap on the band view:** tunes to the step nearest the finger.
+- **Tap on the band view:** tunes to the step nearest the finger. With no band picture it does nothing.
 - The Panadapter's Touch settings (drag, tap, snap and the double tap) do not apply here.
 
 ### 6.2 The wheel
@@ -115,7 +116,7 @@ One rule for the whole page: **every way of tuning lands on a whole multiple of 
 
 ### 7.2 Volume and mute
 
-- Volume moves the slice's AF gain by 5 a press, and repeats while held.
+- Volume moves the slice's AF gain by 5 a press, and repeats while held. On a slice this phone only listens to, it moves this phone's own level for it.
 - Mute silences this phone only. The button turns amber and reads "Muted, Tap to hear".
 - Volume up while muted also unmutes. Volume down does not.
 
@@ -166,7 +167,7 @@ Transmit stays on that slice afterward. Leaving the Driving tab does not move it
 - If the app was last on the Driving tab and the switch is now off, it opens on Panadapter.
 - "Keep screen on" counts the Driving tab as it counts the Panadapter.
 
-**The dial haptic rows** on the same page are grayed today while the tuning dial is Off. They and "Reverse dial direction" are also live while Driving Mode is on. The line under them then adds "On the Driving page the firmer bump is on every tenth step."
+**The dial haptic rows** on the same page are grayed today while the tuning dial is Off. They and "Reverse dial direction" are also live while Driving Mode is on. The line under them then says "On the Driving page the firmer bump is on every tenth step.", after the line about the step when a dial is chosen and by itself when the dial is Off.
 
 ## 10. The Settings page and the lock
 
