@@ -768,7 +768,10 @@ an updated Core. With an older one they stay in place, grayed out, and say why.
   monitor settings sheets, the recorder's **Go to a time**, the Roundtable
   settings and first question, the display's gradient, the key backup and the
   Core's questions. While the device transmits, they now show the red **TX**
-  mark with **Stop**. The new FX and logbook sheets show it too.
+  mark with **Stop**. The new FX and logbook sheets show it too. **Stop** also
+  shows for, and ends, a voice message or typed CW this device is sending; it
+  did not show for those before. It does not show for VOX, which ends when you
+  turn **VOX** off.
 - **ANF settings.** The **Modes** tab has an **ANF** button beside the noise
   reduction settings: Taps, Delay, Gain, Leak and Position for the active
   slice. The same settings are in **Setup > DSP > NR/ANF**.
