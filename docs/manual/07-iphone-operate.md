@@ -39,7 +39,7 @@ Keep your attention on the road, and set up what you can before you drive.
 
 | Part | What it shows and does |
 |---|---|
-| Top row | The slice button (slice letter, mode and an arrow), the link dot, the lock and **Settings** |
+| Top row | The slice button (slice letter and an arrow), the mode button (mode and an arrow), the link dot, the lock and **Settings** |
 | Frequency | The slice's frequency, as large as fits. Tap it to open the tuning wheel. |
 | Meter | A signal bar from S1 to 60 over S9 with a peak mark, and the reading |
 | Band view | About 50 kHz of spectrum over its waterfall. Your frequency stays on the center line, in the slice's color, with the passband shaded. |
@@ -48,7 +48,7 @@ Keep your attention on the road, and set up what you can before you drive.
 
 With the phone sideways, PTT fills the right edge, the meter sits beside the frequency and the six buttons make one row. On an iPad the same page is larger. The road page never scrolls.
 
-While this phone transmits, whether by **PTT**, VOX, CW or a voice message, the meter shows transmit power and SWR, PTT turns red with **TX** and the clock, and the **TX** pill with **Stop** takes the place of the link dot, lock and **Settings**. **Stop** and a tap on **PTT** both end the transmission. Tuning, the band view, band and slice are grayed. Volume and mute still work.
+While this phone transmits, whether by **PTT**, VOX, CW or a voice message, the meter shows transmit power and SWR, PTT turns red with **TX** and the clock, and the **TX** pill with **Stop** takes the place of the link dot, lock and **Settings**. **Stop** and a tap on **PTT** both end the transmission. Tuning, the band view, band, mode and slice are grayed. Volume and mute still work.
 
 ### Tune
 
@@ -65,9 +65,10 @@ The wheel and a drag give a light tick on each step and a firmer bump on each te
 
 Nothing you do on this page changes the Panadapter's zoom, except opening a band that was saved with a zoom of its own: the Panadapter then shows that zoom, as it does when you change band there. If the band view says that the picture is paused to save data, or that there is no picture from the Core, a tap on it does nothing. You can still drag it to tune, and the rest of the page still works.
 
-### Band, volume and slices
+### Band, mode, volume and slices
 
 - **Band** opens one large button for each band the Core offers, with the current one lit. Another band opens that band. The lit one only closes the page.
+- **The mode button** opens **Mode**, with one large button for each mode the Core offers and the current one lit. Another mode changes the slice in view and closes the page. The lit one only closes the page. Changing mode does not move transmit. The button is grayed on a slice you only listen to. An asterisk marks an experimental mode.
 - **Volume** moves the slice's AF gain by 5 a press and repeats while held. On a slice you only listen to, it moves your own listening level.
 - **Mute** silences this phone only. The button turns amber and reads **Muted, Tap to hear**. Volume up also unmutes; volume down does not.
 - **The slice button** opens **Switch slice**, with a large tile for each slice this phone controls, showing its letter, frequency, band and mode. Tap one to bring it into view. Switching slices does not move transmit.
@@ -89,11 +90,11 @@ PTT transmits on the slice in view. If transmit is on another slice, the app mov
 
 VOX still keys the slice that has **TX**, which may not be the slice in view.
 
-The first **PTT** on a slice after you open the app checks with the Core first, and so does a tap after transmit may have moved. **PTT** reads **Moving to slice B** meanwhile. From your tap to on the air there is a limit of 2 seconds, the microphone included. If it runs out, nothing transmits and the page says why, such as **Transmit did not move to slice B. Tap PTT to try again.** A second tap, another slice in view, leaving the **Driving** tab or the app, opening the band, slice or step page, a lost link, or another device taking transmit also cancels it. If the Core refuses, the page shows the Core's words.
+The first **PTT** on a slice after you open the app checks with the Core first, and so does a tap after transmit may have moved. **PTT** reads **Moving to slice B** meanwhile. From your tap to on the air there is a limit of 2 seconds, the microphone included. If it runs out, nothing transmits and the page says why, such as **Transmit did not move to slice B. Tap PTT to try again.** A second tap, another slice in view, leaving the **Driving** tab or the app, opening the band, mode, slice or step page, a lost link, or another device taking transmit also cancels it. If the Core refuses, the page shows the Core's words.
 
 ### Lock the page
 
-Tap the padlock to lock. Tuning, the wheel, the band view, band, slice, **Settings** and the tab bar are grayed. **PTT**, **Stop**, volume and mute still work. To unlock, hold **Hold to unlock** for 0.8 seconds; it fills while you hold it. With VoiceOver, one action unlocks.
+Tap the padlock to lock. Tuning, the wheel, the band view, band, mode, slice, **Settings** and the tab bar are grayed. **PTT**, **Stop**, volume and mute still work. To unlock, hold **Hold to unlock** for 0.8 seconds; it fills while you hold it. With VoiceOver, one action unlocks.
 
 The lock stays on while the screen sleeps, while you use another app and through a lost link. It is off when the app starts. It is not the slice's own lock.
 

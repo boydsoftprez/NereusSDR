@@ -98,7 +98,7 @@ you turn on **Driving Mode** in **Setup > General > Navigation**:
 | Tab | Use it for |
 | --- | --- |
 | **Panadapter** | View the band and operate from the main spectrum and waterfall screen. |
-| **Driving** | With Driving Mode on: tune, change band and volume, and transmit from a few large controls. |
+| **Driving** | With Driving Mode on: tune, change band, mode and volume, and transmit from a few large controls. |
 | **Modes** | Open the selected slice's operating controls. |
 | **Tools** | Open station tools such as Spot Hub and FreeDV Reporter. |
 | **Radio** | Open radio management and status pages. |

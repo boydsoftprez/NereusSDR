@@ -349,6 +349,7 @@ which has the full design and the calls listed for veto (its section 13).
 | DM12 | **No seek.** The tune arrows always move by the step. | "No seek" | Arrows that jump to the next strong signal. |
 | DM13 | **No spoken frequency.** | "No spoken" | Speaking the frequency after tuning. |
 | DM14 | **PTT from a headset or steering wheel button is on hold.** | "I like it but hold on that" | Building it with this page. |
+| DM15 | **The slice button is two buttons.** The letter opens the slices, the mode opens a page of every mode the Core offers. The six large buttons and PTT keep their sizes and places. | "Needs a mode button for driving mode" (2026-12-28); he then approved the mockup. | A mode that shows on the slice button and changes only on other tabs. |
 
 ## 4. Architecture
 
@@ -616,7 +617,7 @@ the pass (D34). Pictures are in `2026-09-23-iphone-app-design/`.
    2026-09-26), and TX panel.
 2. The tab bar: Panadapter, Modes, Tools, Radio, Setup. With Driving Mode on
    (DM1, off by default), Driving stands second, after Panadapter: a road page
-   with the frequency, meter, a small band view, six large buttons and a PTT
+   with the slice, its mode, the frequency, meter, a small band view, six large buttons and a PTT
    for the slice in view, a lock, and a Settings page of ten rows
    ([2026-12-27-driving-mode-design.md](2026-12-27-driving-mode-design.md)).
 3. Tap the band to tune the active slice there; drag the band to move it;
@@ -1205,7 +1206,7 @@ Hardware evidence stays **pending** until a device or the bench shows it.
 | R-IOS-62 | The switch (DM1, section 9): off by default, kept on the device; five tabs and no Driving page when off, six when on; the saved tab falls back to Panadapter. | Software: the tab list and the saved tab for both settings. Integration: pictures of the tab bar with the switch off match today's; a UI test turns it on and off. |
 | R-IOS-63 | The road page (DM2 to DM4, section 5): every part at every size without scrolling; the transmit state; the band view's 50 kHz view lent and given back. | Software: the view asked for and restored, and the saved zoom unchanged. Integration: pictures on the iPhone SE, an iPhone upright and sideways, and an iPad, compared with the mockup; the band view against a real Core. Device: readable at arm's length in a mount, parked. |
 | R-IOS-64 | Tuning (DM5 to DM7, DM12, section 6): arrows, drag, tap and wheel land on whole steps; repeat, coast, close and haptic rules. | Software: frequencies and haptic events for each input at several steps, in both directions, from an offset frequency; the Panadapter's three dials unchanged. Device: the feel of the wheel and the drag. |
-| R-IOS-65 | Band, volume, mute and slices (DM8, section 7). | Software: each write, the slice limit, and mute with volume up. Integration: a UI test of each page. |
+| R-IOS-65 | Band, mode, volume, mute and slices (DM8, DM15, section 7). | Software: each write, the mode's for the slice in view alone, the slice limit, and mute with volume up. Integration: a UI test of each page. |
 | R-IOS-66 | PTT (DM9, section 8): every line of the table, the 2 second limit, and every cancel rule. A tap never keys a slice other than the one in view. | Software: each line against `FakeStation`, including a late answer, a refusal, a second tap, a slice change and a lost link while transmit moves, with no `tx.key` sent in any of them. Integration: a UI test of the whole-rectangle button and a swipe. Device: JJ's phone and radio into a dummy load, with two slices on different bands, and with another device holding transmit. |
 | R-IOS-67 | The Settings page (DM10, section 10.1): the ten rows in their order and sizes, with PR 943's behavior and the three fixes. | Software: PR 943's tests and the fixes' tests. Integration: pictures upright, sideways and on the iPad. |
 | R-IOS-68 | The lock (DM11, section 10.2): what it blocks and what it does not, the 0.8 s hold, and when it stays on. | Software: every control's state while locked. Integration: a UI test that pokes each blocked control, then keys and unkeys while locked. Device: poked in the mount, parked. |

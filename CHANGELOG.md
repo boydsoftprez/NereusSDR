@@ -636,7 +636,7 @@ an updated Core. With an older one they stay in place, grayed out, and say why.
 
 - **Driving Mode** adds a **Driving** tab for use on the road, with a large
   frequency display, a signal meter, a small band view you can drag or tap to
-  tune, a tuning wheel, buttons for band, volume and slice, and a large **PTT**
+  tune, a tuning wheel, buttons for band, mode, volume and slice, and a large **PTT**
   that transmits on the slice in view. A lock leaves only PTT, **Stop**, volume and mute working, and
   **Settings** holds noise, filter width, power, VOX and more. It is off until
   you turn on **Driving Mode** in **Setup > General > Navigation**. Thanks to

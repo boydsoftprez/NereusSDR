@@ -42,6 +42,7 @@ The starting point is PR 943 by Brian (funsutton), which adds a Driving tab with
 | DM12 | **No seek.** The tune arrows always move by the step. | "No seek" | Arrows that jump to the next strong signal. |
 | DM13 | **No spoken frequency.** | "No spoken" | Speaking the frequency after tuning. |
 | DM14 | **PTT from a headset or steering wheel button is on hold.** | "I like it but hold on that" | Building it with this page. |
+| DM15 | **The slice button is two buttons.** The letter opens the slices, the mode opens a page of every mode the Core offers. The six large buttons and PTT keep their sizes and places. | "Needs a mode button for driving mode" (2026-12-28); he then approved the mockup. | A mode that shows on the slice button and changes only on other tabs. |
 
 ## 4. What exists today
 
@@ -61,7 +62,7 @@ Top to bottom, upright:
 
 | Part | What it shows and does |
 | --- | --- |
-| Top row | The slice button (letter in its color, mode, arrow), the link dot, the lock and Settings. |
+| Top row | The slice button (letter in its color, arrow), the mode button (mode, arrow), the link dot, the lock and Settings. Both buttons are 44 points high. A long mode name gets smaller type; the rest of the row keeps its size. |
 | Frequency | As large as fits. A tap opens the wheel (section 6.2). |
 | S-meter | A bar from S1 to +60 with a peak marker, and the reading in words. |
 | Band view | About 50 kHz of spectrum over its waterfall, with the slice's frequency on a fixed center line in the slice's color and its passband shaded. |
@@ -74,7 +75,7 @@ Top to bottom, upright:
 - The meter becomes transmit power, with SWR beside it.
 - PTT turns full red with TX and the clock, which counts from when this phone went on the air.
 - The TX pill with Stop takes the place of the link dot, lock and Settings. Stop and a tap on PTT both end the transmission. After either, VOX stays on.
-- Tuning, the band view, band and slice are grayed. Volume and mute still work.
+- Tuning, the band view, band, mode and slice are grayed. Volume and mute still work.
 
 **The band view's picture:**
 - The page takes the display subscription the band already has for the pan that holds the slice in view, and asks it for a 50 kHz view centered on the slice. It opens no second one.
@@ -108,7 +109,7 @@ One rule for the whole page: **every way of tuning lands on a whole multiple of 
 - One firm bump when a tap on the band view tunes, and one when the lock goes on or off.
 - They follow the app's two dial haptic switches (section 9) and its limit on how often a tick may play.
 
-## 7. Band, volume and slices
+## 7. Band, mode, volume and slices
 
 ### 7.1 Band
 
@@ -126,6 +127,13 @@ One rule for the whole page: **every way of tuning lands on a whole multiple of 
 - A tap makes that slice active and closes the page. Transmit does not move until PTT.
 - "New slice" is shown until the radio's own slice limit. It adds a slice, puts it in view and opens the band page so the operator can pick its band.
 - At the limit "New slice" stays in place, grayed, with the app's words for the limit.
+
+### 7.4 Mode
+
+- The mode button opens "Mode", a page like Band's: one large button for each mode the Core offers, in the Core's order, with the slice's lit. The 14 usual modes fit an iPhone without scrolling, upright and sideways. The two experimental RADE2 modes carry the Modes tab's asterisk.
+- A tap changes the mode of the slice in view, of no other slice, and closes the page. The lit mode only closes the page. Transmit does not move.
+- The button is grayed when the slice button is, and also with no slice in view, where it reads "--", or when this phone only listens to the slice. If this phone goes on the air with the page open, it closes to the road page.
+- If the Core refuses the mode, the page the pick returns to shows the Core's words.
 
 ## 8. PTT
 
@@ -149,7 +157,7 @@ Rules for the last two lines, where transmit may have to move before it keys:
 - **Keying waits for the Core's accepted answer** to the take and to `tx.setTxSlice`. The phone's own transmit badge is not an answer (section 4).
 - **It all happens within 2 seconds of the tap, or nothing keys.** The page then says "Transmit did not move to slice B. Tap PTT to try again." An answer that comes later never keys.
 - **Anything that changes what the tap meant cancels it:** another slice in view, another tab, the app leaving the screen, the link dropping, or another device taking transmit.
-- While it waits, PTT reads "Moving to slice B" and the slice button is grayed.
+- While it waits, PTT reads "Moving to slice B" and the slice and mode buttons are grayed.
 - **A refusal never keys.** The page shows the Core's words, with its Take transmit button where the Core offers one.
 
 Transmit stays on that slice afterward. Leaving the Driving tab does not move it back.
@@ -173,7 +181,7 @@ Transmit stays on that slice afterward. Leaving the Driving tab does not move it
 
 ### 10.1 Settings
 
-The slice button and link dot stay at the top, with "Done" at the right. PTT stays at the foot, or at the side when sideways.
+The slice button, mode button and link dot stay at the top, with "Done" at the right. The slice and mode pages opened from here close back to Settings. PTT stays at the foot, or at the side when sideways.
 
 | Row | − and + | Beside it |
 | --- | --- | --- |
@@ -195,7 +203,7 @@ The slice button and link dot stay at the top, with "Done" at the right. PTT sta
 ### 10.2 The lock
 
 - The padlock beside Settings turns it on with one tap. The wheel closes if it is open.
-- **Blocked:** tuning, the wheel, the band view, band, slice, Settings and the tab bar. They are grayed. The frequency, meter and band view keep showing at full brightness.
+- **Blocked:** tuning, the wheel, the band view, band, mode, slice, Settings and the tab bar. They are grayed. The frequency, meter and band view keep showing at full brightness.
 - **Not blocked:** PTT, volume, mute, the TX pill's Stop, and any question or notice that a PTT tap brings up.
 - The padlock and Settings give way to an amber "Hold to unlock" button. Holding it for 0.8 s unlocks, and it fills as it is held. Letting go early leaves the page locked.
 - A tap on something blocked shakes that button.
@@ -211,11 +219,11 @@ Everything is in the phone app. Existing models do the work; the new pieces are 
 | --- | --- | --- |
 | `PhoneSettings.drivingMode` | The switch, under `phone.driving.enabled`. | `UserDefaults` |
 | `AppTab.shown(drivingMode:)` | The tabs to draw, in order. The tab bar and root use it in place of `allCases`. | The switch |
-| `DrivingModel` | What the page is showing (road, settings, wheel, band, slices, steps), the lock, and the wheel's timer. | A clock the tests supply |
+| `DrivingModel` | What the page is showing (road, settings, wheel, band, modes, slices, steps), the lock, and the wheel's timer. | A clock the tests supply |
 | `DrivingTuning` | Turns arrows, drags, taps and wheel notches into whole-step frequencies and haptic events. | `BandSlicesModel`, `DialHaptics` |
 | `DrivingTransmit` | Section 8's table: one tap in, then unkey, key, move and key, ask, or a reason. | `TransmitModel`, `TransmitTakeModel`, `BandSlicesModel` |
 | `DrivingBand` | The small spectrum and waterfall, and lending the pan's view to the page and giving it back. | `BandModel`, `BandSubscriber` |
-| The page's views | The road page, wheel, band, slice and Settings pages. | The models above; PR 943's rows |
+| The page's views | The road page, wheel, band, mode, slice and Settings pages. | The models above; PR 943's rows |
 
 Changes to existing pieces:
 
@@ -229,9 +237,10 @@ Changes to existing pieces:
 | Situation | What the page does |
 | --- | --- |
 | Link lost | "Lost" beside the link dot, "--" on the meter, PTT reads "No link", and every radio control is grayed. The page stays up while the app keeps it there. |
-| A listened slice in view | Tuning, band and the receive rows are grayed with who controls it. |
+| A listened slice in view | Tuning, band, mode and the receive rows are grayed with who controls it. |
 | The slice's own lock is on | Tuning is grayed with "Slice A is locked." |
 | A Core that lists no steps or bands | That control is grayed with "Needs a newer Core". |
+| A Core that offers no modes | The mode page says "Needs a newer Core" and has nothing to tap. |
 | A Core without remote transmit | PTT is dimmed, and a tap says why, as today. |
 
 **Accessibility.** Every control has a spoken name and value. The wheel and the band view can be adjusted by VoiceOver, one step at a time. VoiceOver unlocks with one action in place of the hold. Reduce Motion stops the rolling digits and the shake.
@@ -239,10 +248,11 @@ Changes to existing pieces:
 ## 12. Where the app differs from the mockup
 
 - The mockup clicks and, where a browser allows it, buzzes. The app uses the phone's haptics.
-- The mockup's bands, steps, filter widths, noise reductions and ranges are examples. The app uses the Core's.
+- The mockup's bands, modes, steps, filter widths, noise reductions and ranges are examples. The app uses the Core's.
 - The mockup stops at four slices and gives a new one a band by itself. The app follows the radio's limit and opens the band page (section 7.3).
 - The mockup starts with the switch on, so its page can be seen. The app starts with it off.
 - The mockup has no "Moving to slice B" state, because its transmit moves at once.
+- The mockup shows long mode names in one smaller size. The app uses the largest that fits. Where "Lost" or "Offline" stands beside a long name on the narrowest phone, the mode button leaves out its arrow.
 
 ## 13. Settled calls, listed for veto
 
@@ -250,7 +260,7 @@ Shown in the mockup or said in the discussion, with no objection:
 
 1. The switch is off by default.
 2. The six buttons are tune down, band, tune up, volume down, mute and volume up.
-3. Tuning, band and slice are grayed while transmitting.
+3. Tuning, band, mode and slice are grayed while transmitting.
 4. Mute is this phone's only, volume belongs to the slice, and volume up unmutes.
 5. Transmit moves when PTT is pressed, not when the slice is switched, and stays there.
 6. When another device holds transmit the app asks before taking it, as it does today.
@@ -276,7 +286,7 @@ Numbered after R-IOS-61 in the table of [2026-09-23-iphone-app-design.md](2026-0
 | R-IOS-62 | The switch (DM1, section 9): off by default, kept on the device; five tabs and no Driving page when off, six when on; the saved tab falls back to Panadapter. | Software: the tab list and the saved tab for both settings. Integration: pictures of the tab bar with the switch off match today's; a UI test turns it on and off. |
 | R-IOS-63 | The road page (DM2 to DM4, section 5): every part at every size without scrolling; the transmit state; the band view's 50 kHz view lent and given back. | Software: the view asked for and restored, and the saved zoom unchanged. Integration: pictures on the iPhone SE, an iPhone upright and sideways, and an iPad, compared with the mockup; the band view against a real Core. Device: readable at arm's length in a mount, parked. |
 | R-IOS-64 | Tuning (DM5 to DM7, DM12, section 6): arrows, drag, tap and wheel land on whole steps; repeat, coast, close and haptic rules. | Software: frequencies and haptic events for each input at several steps, in both directions, from an offset frequency; the Panadapter's three dials unchanged. Device: the feel of the wheel and the drag. |
-| R-IOS-65 | Band, volume, mute and slices (DM8, section 7). | Software: each write, the slice limit, and mute with volume up. Integration: a UI test of each page. |
+| R-IOS-65 | Band, mode, volume, mute and slices (DM8, DM15, section 7). | Software: each write, the mode's for the slice in view alone, the slice limit, and mute with volume up. Integration: a UI test of each page. |
 | R-IOS-66 | PTT (DM9, section 8): every line of the table, the 2 second limit, and every cancel rule. A tap never keys a slice other than the one in view. | Software: each line against `FakeStation`, including a late answer, a refusal, a second tap, a slice change and a lost link while transmit moves, with no `tx.key` sent in any of them. Integration: a UI test of the whole-rectangle button and a swipe. Device: JJ's phone and radio into a dummy load, with two slices on different bands, and with another device holding transmit. |
 | R-IOS-67 | The Settings page (DM10, section 10.1): the ten rows in their order and sizes, with PR 943's behavior and the three fixes. | Software: PR 943's tests and the fixes' tests. Integration: pictures upright, sideways and on the iPad. |
 | R-IOS-68 | The lock (DM11, section 10.2): what it blocks and what it does not, the 0.8 s hold, and when it stays on. | Software: every control's state while locked. Integration: a UI test that pokes each blocked control, then keys and unkeys while locked. Device: poked in the mount, parked. |
@@ -287,7 +297,7 @@ A build with the switch off is also compared with the build before it on JJ's ph
 
 - The work starts from Brian's commits in PR 943, so they keep his name, on a branch in this repository. His own branch is not touched. What is said on PR 943, and when, is JJ's decision.
 - The three fixes in section 4 are built and tested as part of this work.
-- PR 943's changes to the user manual, the change log and the phone design document are rewritten for this design. The phone design document gains DM1 to DM14 and R-IOS-62 to R-IOS-68.
+- PR 943's changes to the user manual, the change log and the phone design document are rewritten for this design. The phone design document gains DM1 to DM15 and R-IOS-62 to R-IOS-68.
 - The band view is built first and tried against a real Core, because it is the only part the app has nothing like today: a second, smaller picture from a pan whose own tab is hidden. If the band's subscription cannot serve it as section 5 says, the work stops there and the finding goes to JJ.
 - It ships as one piece. The switch is not a way to ship a half-built page.
 
