@@ -14,6 +14,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-28 - takeTransmitSliceBand: the unkey carries the band. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - AMP, beside TUNE: the output pins ticked for an amplifier
 //                 (RadioModel::requestOutputAmp). J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
@@ -699,6 +701,8 @@ private:
     // and its frequency for the TX band; the connections are the current
     // slice's.
     void followTransmitSlice();
+    // The band the followed slice is on now, with its limits and tune power.
+    void takeTransmitSliceBand();
     void refreshTxFilterStatus();
     // Connects each slice's txSliceChanged once (Qt::UniqueConnection).
     void watchTransmitFlags();
