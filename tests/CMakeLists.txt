@@ -7072,6 +7072,11 @@ nereus_add_test(tst_display_fft_replan)
 # wire rate.
 nereus_add_test(tst_pan_rate_follows_stream)
 
+# A band change made while keyed: after the unkey the pan shows the slice's new
+# band at the zoom it had, local (Protocol 1 and 2) and on a Core.
+nereus_add_test(tst_band_change_while_keyed fakes/RemoteWindowHarness.cpp)
+target_compile_definitions(tst_band_change_while_keyed PRIVATE NEREUS_BUILD_TESTS)
+
 # Issue 700: the Linux platform theme choice before QApplication: Cinnamon goes
 # through the desktop portal unless the user picked a theme.
 nereus_add_test(tst_portal_theme_choice)
@@ -7714,6 +7719,8 @@ nereus_add_test(tst_pota_client)
 # rejectsMalformedLine. Source: AetherSDR src/core/DxClusterClient.cpp
 # [@0cd4559].
 nereus_add_test(tst_dx_cluster_parser)
+# The spot sources' logs belong to the profile that runs.
+nereus_add_test(tst_spot_log_profile)
 
 # ── Phase 3J-2 Task B4: WsjtxClient binary protocol parser ──────────────────
 # Pins the contract that WsjtxClient parses big-endian QDataStream Status

@@ -124,6 +124,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27  J.J. Boyd / KG4VCF  WriterScope names the object written:
+//                                    what only the Core sets on another one
+//                                    reaches the writer. AI-assisted via
+//                                    Anthropic Claude Code.
 //   2026-08-05  J.J. Boyd / KG4VCF  Remote daemon R2 Task 7: outbound
 //                                    state forwarder. AI-assisted
 //                                    transformation via Anthropic Claude
@@ -405,9 +409,16 @@ public:
     /// applyInbound() opens one itself; a caller that applies a device's
     /// change another way (a change applied on confirm.proceed, Task 74)
     /// opens one around it.
+    ///
+    /// What only the Core sets (MirrorPolicy Outbound) on an object other
+    /// than `written`, the one written to, still reaches `writer`: it wrote
+    /// no such value, so it is no echo. The rest of what changes there is
+    /// kept for `writer` until its MirrorView::releaseSideEffects(). Neither
+    /// happens with `written` null.
     class WriterScope {
     public:
-        WriterScope(StateMirror& mirror, const MirrorView* writer);
+        WriterScope(StateMirror& mirror, const MirrorView* writer,
+                    const QObject* written = nullptr);
         ~WriterScope();
         WriterScope(const WriterScope&) = delete;
         WriterScope& operator=(const WriterScope&) = delete;
@@ -416,6 +427,7 @@ public:
         StateMirror& m_mirror;
         bool m_previousApplying;
         const MirrorView* m_previousWriter;
+        const QObject* m_previousWritten;
     };
 
     /// Apply one write a remote peer sent for a watched object's property,
@@ -435,7 +447,8 @@ public:
 
     /// iPhone app Task 72: the same, as the write of the device whose view
     /// is `writer` (ruling 5.7). What the write changes, here or on another
-    /// object, is withheld from `writer` only and reaches every other view.
+    /// object, is withheld from `writer` only (see WriterScope for what is
+    /// not) and reaches every other view.
     /// The three-argument form above is this with the mirror's own
     /// attachSession() view as the writer.
     MirrorApplyResult applyInbound(const QByteArray& objectKey,
@@ -514,15 +527,17 @@ private:
     /// True for the duration of one applyInbound() call or WriterScope,
     /// INCLUDING any nested inside it; m_applyingWriter is the view of the
     /// device whose write it is (null for a write with no view). While
-    /// true, onWatchedPropertyChanged() withholds every change from that
+    /// true, onWatchedPropertyChanged() withholds changes from that
     /// view alone, not only the property written but any other watched
-    /// object a same-thread, synchronous side effect of the write touches,
+    /// object a same-thread, synchronous side effect of the write touches
+    /// (except what only the Core sets there, see WriterScope),
     /// and emits no propertiesChanged(). Set and cleared only through
     /// WriterScope, which saves/restores rather than hardcoding false, so a
     /// nested apply cannot clear its caller's still-in-flight guard. See
     /// the class-level comment.
     bool m_applying = false;
     const MirrorView* m_applyingWriter = nullptr;
+    const QObject* m_applyingWritten = nullptr;
 
     /// iPhone app Task 72: every view, in the order they joined. A view
     /// that is deleted leaves on its own (MirrorView's destructor).

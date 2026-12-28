@@ -53,6 +53,7 @@ the time of writing nobody had tried them on the equipment they are meant for:
   tried on a radio.
 - **The transmit antenna, band change and band edge fixes** at the end of
   Transmit have not been tried on a radio. Use a dummy load the first time.
+- **The receive antenna after closing a slice** has not been tried on a radio.
 - **The HF-Auto buttons** have not been tried on a real tuner. Watch the
   tuner's own front panel.
 - **WaveNode over USB** has not been tried on a real meter, and its watts have
@@ -90,10 +91,13 @@ the time of writing nobody had tried them on the equipment they are meant for:
   change it for that contact. RADE is logged as **Digital voice (FreeDV)**.
 - Correct, delete and undo, with the history of each contact. The Core backs
   the log up every night and before big changes, and **Look** shows what a
-  restore would do first.
+  restore would do first. The desktop asks before it deletes 20 or more
+  contacts at once.
 - Wavelog is kept in step both ways after a first look that only counts. QRZ,
   eQSL and LoTW get new contacts and bring back confirmations. Corrections and
   deletions are not sent to QRZ, eQSL or LoTW.
+- The band map shades your slice's own filter, in any mode, and follows it when
+  you change it.
 - Maps, awards, statistics, spots by what you need, spot sending, CQ World Wide
   and ARRL Field Day, and parks and summits. POTA and SOTAwatch spots are
   finished on their own pages.
@@ -126,6 +130,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
 
 ### Recordings and transmit monitor
 
+- **Fixed:** the **Play** buttons in the rows of the Recordings window had no
+  name for a screen reader.
 - Your voice in contact recordings and in MON no longer carries the
   PureSignal correction, which made it sound distorted. In AM and FM you
   now hear and record your audio itself.
@@ -169,7 +175,9 @@ the time of writing nobody had tried them on the equipment they are meant for:
   plugin you chose is missing from the list. A plugin that is too slow or
   misbehaves is bypassed and FX says why, and FX is bypassed during RADE. One that
   crashes NereusSDR while it starts is skipped the next time, until you
-  choose it again. Transmit waits while a plugin starts. A remote
+  choose it again. A search for plugins that gets stuck, as on a network folder
+  that does not answer, is given up on after a minute, and Rescan tries again.
+  Transmit waits while a plugin starts. A remote
   window's FX runs the Core's plugins: choose one, turn it on and off and
   move its controls from there. The plugin is installed on the computer
   running the Core, and its own window opens only there. The iPhone and iPad
@@ -213,6 +221,9 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - **Fixed:** with Extended View on, when **B** switched to a narrower band the
   old display width could briefly bypass the Alex filter. Thanks to Sigi
   (DH1KLM).
+- **Fixed:** closing a slice could leave the radio on that slice's receive
+  antenna. The radio now goes back to the antenna shown on the first slice that
+  is left. In a remote window this needs the Core updated.
 
 ### Transmit
 
@@ -346,11 +357,26 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - **Fixed:** after you changed band while transmitting, the next transmission
   went out with the old band's power, limit and PA gain until you tuned again.
   The new band's are now set as soon as you let go.
+- **Fixed:** after you changed band while transmitting, the panadapter could go
+  back to the old band when you let go, with the slice's flag out of view. It
+  now shows the new band at the zoom it had.
+- **Fixed in a remote window:** tuning while transmitting moved the display
+  twice as far as the slice, so its flag could leave the view.
 - **Fixed:** tuning past a band edge while transmitting kept you on the air
   outside the band. So did XIT, a wider transmit filter or a mode change. The
   transmission now ends before the change reaches the radio, with the same
   message as a key pressed there. Extended transmit still passes the edges it
   passed before, and tuning straight into another band keeps you on the air.
+  A remote window also says why, and its **MOX** or **TUNE** button goes dark
+  at once. This needs the Core updated too.
+  The second of RADE that is still sent after you let go ends the same way,
+  on another band too. With CW sent from the radio's own key, the key goes off
+  before the radio moves outside the band.
+- **Fixed:** **Audio Chain** showed -400.0 dBFS for a stage with nothing to
+  read, such as the leveler while a recording is sent without it. It now shows
+  a dash.
+- **Fixed:** the title of the **RX Equalizer** showed the slice's number, not
+  its letter.
 - **Fixed:** closing the transmit slice while transmitting could move the radio
   to the next slice's frequency before the transmitter was off.
 - **Fixed:** a tune that was refused, because no receiver was free for it,
@@ -561,6 +587,11 @@ the time of writing nobody had tried them on the equipment they are meant for:
 
 ### Remote operation
 
+- **Fixed:** a remote window could show an old value after a change made in
+  that same window. **RF Power** and **Tune Power** kept the last band's
+  values when you tuned to another band. The other slice kept its old transmit
+  antenna. The transmit filter did not follow a change into or out of RADE.
+  The window now shows what the Core uses. This needs the Core updated.
 - **Fixed:** sound in a remote window could drop out for a moment when the
   network delivered it late, even with sound still waiting to play. The window
   now covers the gap before playback runs dry.
@@ -593,6 +624,10 @@ the time of writing nobody had tried them on the equipment they are meant for:
   microphone closed, which can crash it later.
 - **Fixed on Windows:** NereusSDR could crash while closing, after it had run
   long enough to start a second log file.
+- **Fixed:** a second NereusSDR started with **--profile** emptied the first
+  one's DX cluster, POTA, SpotCollector, WSJT-X and FreeDV Reporter log files.
+  Each profile now keeps its own, and its own folder for support bundles.
+  Without a profile nothing moves.
 
 ### Meters and tuners
 

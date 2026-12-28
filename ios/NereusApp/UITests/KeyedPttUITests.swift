@@ -145,7 +145,7 @@ final class KeyedPttUITests: XCTestCase {
             app.descendants(matching: .any)["rxPanelDrawer"].firstMatch.swipeUp()
         }
         line.tap()
-        unkeyInSheet(app, "FX", done: app.buttons["fxDone"])
+        try unkeyInSheet(app, "FX", done: app.buttons["fxDone"])
     }
 
     /// The same for the settings sheets of both modulation monitors, opened
@@ -169,7 +169,7 @@ final class KeyedPttUITests: XCTestCase {
             }
             XCTAssertTrue(settings.isHittable, "The \(mode) monitor's Settings is not in the TX panel")
             settings.tap()
-            unkeyInSheet(app, "\(mode) monitor settings", done: app.buttons[identifier + "Done"])
+            try unkeyInSheet(app, "\(mode) monitor settings", done: app.buttons[identifier + "Done"])
             app.terminate()
         }
     }
@@ -185,7 +185,148 @@ final class KeyedPttUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 10), "The flag's more menu has no Diversity...")
         // The keyed meters lie over the middle of the menu: the row's left end is clear of them.
         row.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 12, dy: 0)).tap()
-        unkeyInSheet(app, "Diversity", done: app.navigationBars["Diversity"].buttons["Done"])
+        try unkeyInSheet(app, "Diversity", done: app.navigationBars["Diversity"].buttons["Done"])
+    }
+
+    /// The same for the recorder's "Go to a time", opened from the clock on
+    /// the time strip, on an iPhone and an iPad.
+    @MainActor
+    func testRecorderTimeSheetUnkeysAKeyedPtt() throws {
+        let app = launch(environment: ["NEREUS_UITEST_RECORDINGS": try Self.recorder()])
+        key(app)
+        let clock = app.buttons["dsr.clock"]
+        XCTAssertTrue(clock.waitForExistence(timeout: 10), "The time strip has no clock")
+        XCTAssertTrue(waitUntil { clock.isHittable }, "Keyed, the clock cannot be tapped")
+        clock.tap()
+        try unkeyInSheet(app, "time", done: app.buttons["dsr.timeCancel"])
+    }
+
+    /// A voice message goes out with PTT not keyed, and the same sheet
+    /// covers what stops it: its Stop ends the message.
+    @MainActor
+    func testRecorderTimeSheetStopsAVoiceMessage() throws {
+        let app = launch(environment: ["NEREUS_UITEST_RECORDINGS": try Self.recorder(message: "CQ")])
+        let voice = sendVoice(app)
+        let clock = app.buttons["dsr.clock"]
+        XCTAssertTrue(waitUntil { clock.exists && clock.isHittable }, "The clock cannot be tapped")
+        clock.tap()
+        try unkeyInSheet(app, "time, voice message", done: app.buttons["dsr.timeCancel"])
+        XCTAssertTrue(waitUntil { voice.label == "Voice keyer" }, "Stop did not end the message")
+    }
+
+    /// New contact and the phone's Roundtable sheet have PTT, press and
+    /// hold, which a tap does not stop a voice message with: Stop is over it.
+    @MainActor
+    func testSheetsWithTheirOwnPttStopAVoiceMessage() throws {
+        let phone = UIDevice.current.userInterfaceIdiom == .phone
+        for roundtable in phone ? [false, true] : [false] {
+            let app = launch(extra: [roundtable ? "-NereusRoundtableFixture" : "-NereusLogFixture"],
+                             environment: ["NEREUS_UITEST_RECORDINGS": try Self.recorder(message: "CQ")])
+            let voice = sendVoice(app)
+            if roundtable {
+                app.descendants(matching: .any)["roundtableLineA"].firstMatch.tap()
+                let note = app.buttons["roundtableFirstRunNoteOk"]
+                if note.waitForExistence(timeout: 3) {
+                    note.tap()
+                }
+                try unkeyInSheet(app, "Roundtable, voice message", done: app.buttons["roundtableClose"])
+            } else {
+                app.buttons[phone ? "logButton" : "bandColumn.log"].tap()
+                try unkeyInSheet(app, "New contact, voice message", done: app.buttons["entry.close"])
+            }
+            XCTAssertTrue(waitUntil { voice.exists && voice.label == "Voice keyer" }, "Stop did not end the message")
+            app.terminate()
+        }
+    }
+
+    /// Sends the voice keyer's message 1 from the band, and gives VOICE.
+    @MainActor
+    private func sendVoice(_ app: XCUIApplication) -> XCUIElement {
+        let voice = app.buttons["voiceKeyer.voice"]
+        XCTAssertTrue(voice.waitForExistence(timeout: 30), "The band has no VOICE")
+        XCTAssertTrue(waitUntil { app.buttons["ptt"].isEnabled }, "The fixture's link is not up")
+        XCTAssertEqual(voice.label, "Voice keyer")
+        voice.tap()
+        let message = app.buttons["voiceKeyer.tile1"]
+        XCTAssertTrue(message.waitForExistence(timeout: 10), "VOICE did not open the messages")
+        message.tap()
+        XCTAssertTrue(waitUntil { voice.label == "Stop voice keyer" }, "The message did not go out")
+        XCTAssertFalse(app.buttons["ptt"].isSelected, "The message keyed PTT")
+        return voice
+    }
+
+    /// The same for the Roundtable's settings; and for its first question,
+    /// which is a sheet of its own on an iPad.
+    @MainActor
+    func testRoundtableSheetsUnkeyAKeyedPtt() throws {
+        let pad = UIDevice.current.userInterfaceIdiom == .pad
+        if pad {
+            XCUIDevice.shared.orientation = .landscapeLeft
+        }
+        for asksFirst in pad ? [false, true] : [false] {
+            let app = launch(extra: ["-NereusRoundtableFixture"] + (asksFirst ? ["-NereusRoundtableFirstRun"] : []))
+            if pad {
+                // The iPad keeps a hidden column from one launch to the next.
+                let column = app.buttons["appletColumnButton"]
+                XCTAssertTrue(column.waitForExistence(timeout: 30), "The iPad has no column button")
+                if column.value as? String == "Hidden" {
+                    column.tap()
+                }
+            }
+            key(app)
+            if !pad {
+                app.descendants(matching: .any)["roundtableLineA"].firstMatch.tap()
+            }
+            if asksFirst {
+                let choose = app.buttons["roundtableFirstRunChoose"]
+                XCTAssertTrue(choose.waitForExistence(timeout: 10), "The applet does not ask Roundtable's first question")
+                choose.tap()
+                try unkeyInSheet(app, "first question", done: app.buttons["roundtableStayHidden"], closes: false)
+            } else {
+                let note = app.buttons["roundtableFirstRunNoteOk"]
+                if note.waitForExistence(timeout: 3) {
+                    note.tap()
+                }
+                let settings = app.buttons["roundtablePathSettings"].firstMatch
+                XCTAssertTrue(settings.waitForExistence(timeout: 10), "The Roundtable has no settings button")
+                settings.tap()
+                try unkeyInSheet(app, "Roundtable settings", done: app.buttons["roundtablePathSettingsDone"], closes: false)
+            }
+            app.terminate()
+        }
+    }
+
+    /// The same for the Core's question, which lies over every screen.
+    @MainActor
+    func testTheCoresQuestionUnkeysAKeyedPtt() throws {
+        let app = launch(extra: ["-NereusAskOnSignal"])
+        key(app)
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+                                             CFNotificationName(ConfirmWhereTappedUITests.signal as CFString), nil, nil, true)
+        try unkeyInSheet(app, "question", done: app.buttons["Set ANT1"], closes: false)
+    }
+
+    /// A Core whose Digital Spectrum Recorder has kept the last two hours,
+    /// with the voice keyer's message 1 recorded under the name `message`.
+    private static func recorder(message: String? = nil) throws -> String {
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        var slots: [[String: Any]] = (1...8).map { ["n": $0, "name": "", "lengthMs": 0, "empty": true] }
+        if let message {
+            slots[0] = ["n": 1, "name": message, "lengthMs": 60_000, "empty": false]
+        }
+        let document: [String: Any] = [
+            "version": 4,
+            "slices": [["slice": 0, "state": "idle", "startUtc": "", "startedBy": "", "elapsedMs": 0, "myVoice": false]],
+            "kept": ["seq": 0, "slice": -1, "id": "", "name": "", "lengthMs": 0, "reason": "", "device": ""],
+            "index": ["revision": 1, "count": 0, "usedBytes": 0, "freeBytes": 9_000, "folder": "/r"],
+            "settings": ["keepMyVoice": true, "sidesApart": false, "autoStart": false, "autoStop": true,
+                         "quietMinutes": 2, "format": "wav", "disk": "", "disks": [[String: Any]]()],
+            "voiceKeyer": ["slots": slots, "repeat": false, "repeatDelaySec": 5, "sending": NSNull()],
+            "dsr": ["enabled": true, "disk": "", "sizeLimitGb": 10, "recording": true, "reason": "",
+                    "sizeLimitBytes": 10_000_000_000, "usedBytes": 5_000_000_000, "writePosition": 5_000_000_000,
+                    "oldestUtcMs": now - 7_200_000, "newestUtcMs": now, "hoursHeld": 2.0],
+        ]
+        return String(decoding: try JSONSerialization.data(withJSONObject: document), as: UTF8.self)
     }
 
     /// The Logbook's sheets have one title row, seen here over a contact's
@@ -249,17 +390,33 @@ final class KeyedPttUITests: XCTestCase {
 
     /// The sheet that just opened over a keyed PTT has the TX pill, clear of
     /// Done; Stop unkeys with the sheet still open, and PTT then reads so.
+    /// `closes` is false where Done leaves something else over PTT. The sheet
+    /// with Stop on it is kept with the test's results and, with
+    /// `NEREUS_MAIN_SHOTS` set, written there.
     @MainActor
-    private func unkeyInSheet(_ app: XCUIApplication, _ sheet: String, done: XCUIElement) {
+    private func unkeyInSheet(_ app: XCUIApplication, _ sheet: String, done: XCUIElement, closes: Bool = true) throws {
         XCTAssertTrue(done.waitForExistence(timeout: 10), "The \(sheet) sheet did not open")
         XCTAssertTrue(waitUntil { self.pill(app) != nil }, "Keyed, the \(sheet) sheet has no TX pill to tap")
         guard let pill = pill(app) else {
             return
         }
         XCTAssertFalse(pill.frame.intersects(done.frame), "The \(sheet) sheet's TX pill covers Done")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        let name = "sheet-stop-" + sheet.replacingOccurrences(of: ",", with: "").replacingOccurrences(of: " ", with: "-")
+        let shot = app.screenshot()
+        let picture = XCTAttachment(screenshot: shot)
+        picture.name = name
+        picture.lifetime = .keepAlways
+        add(picture)
+        if let directory = ProcessInfo.processInfo.environment["NEREUS_MAIN_SHOTS"], !directory.isEmpty {
+            try shot.pngRepresentation.write(to: URL(fileURLWithPath: directory).appendingPathComponent("\(name).png"))
+        }
         pill.tap()
         XCTAssertTrue(waitUntil { app.buttons.matching(identifier: "txPill").count == 0 }, "Stop in the \(sheet) sheet did not unkey")
         XCTAssertTrue(done.exists, "Stop closed the \(sheet) sheet")
+        guard closes else {
+            return
+        }
         done.tap()
         let ptt = app.buttons["ptt"]
         XCTAssertTrue(waitUntil { ptt.exists && !ptt.isSelected }, "The PTT still reads keyed")

@@ -130,6 +130,9 @@ final class LogbookModel {
     /// Why the contacts that are only on this device were not added or left out.
     private(set) var onlyHereProblem: String?
 
+    /// The Core's word on whether contacts deleted here are deleted from Wavelog too; nil before it said.
+    private var wavelogDeletes: Bool?
+
     @ObservationIgnored let folder: URL
     /// A Core can be asked again.
     @ObservationIgnored var whenReady: () -> Void = {}
@@ -192,6 +195,7 @@ final class LogbookModel {
             onlyHereProblem = nil
             editing = nil
             entered = nil
+            wavelogDeletes = nil
         }
         await client.use(core: identity)
         fillWanted()
@@ -426,6 +430,17 @@ final class LogbookModel {
             return nil
         } catch {
             return Self.words(error)
+        }
+    }
+
+    /// Contacts deleted here are deleted from Wavelog too; the question before says so.
+    var deletesInWavelog: Bool { wavelogDeletes ?? client.hasWavelog }
+
+    /// Asks the Core, before a delete can be asked for, so the question has it by the time it is put.
+    func learnOfWavelog() async {
+        let asked = core
+        if let known = await client.deletesInWavelog(), core == asked {
+            wavelogDeletes = known
         }
     }
 
@@ -785,6 +800,15 @@ enum LogbookText {
 
     static func contacts(_ count: Int) -> String {
         count == 1 ? "1 contact" : "\(count.formatted(.number.locale(Locale(identifier: "en_US")))) contacts"
+    }
+
+    /// Under the question before contacts are deleted.
+    static func deleting(_ count: Int, wavelog: Bool) -> String {
+        count == 1
+            ? "It moves to Deleted here, on the Core and on every device. Undo brings it back."
+                + (wavelog ? " It is deleted from Wavelog too." : "")
+            : "They move to Deleted here, on the Core and on every device. Undo brings them back."
+                + (wavelog ? " They are deleted from Wavelog too." : "")
     }
 
     static func worked(_ count: Int) -> String {

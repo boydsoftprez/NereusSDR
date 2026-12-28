@@ -4,6 +4,11 @@
 // no-port-check: NereusSDR-original. See PluginHost.h.
 //
 // Modification history (NereusSDR):
+//   2026-12-27 - missingFolder.
+//                 J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-27 - The folder search has a time limit too. J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-23 - See PluginHost.h. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
 //   2026-12-19 - Created for the receive plugins plan (Task 6). Brian
@@ -90,6 +95,12 @@ QString PluginCatalog::extraFolder() const
     return AppSettings::instance().value(QString::fromLatin1(kExtraFolderKey)).toString();
 }
 
+QString PluginCatalog::missingFolder() const
+{
+    const QString folder = extraFolder();
+    return folder.isEmpty() || QFileInfo(folder).isDir() ? QString() : folder;
+}
+
 void PluginCatalog::setExtraFolder(const QString& folder)
 {
     AppSettings::instance().setValue(QString::fromLatin1(kExtraFolderKey), folder);
@@ -170,6 +181,13 @@ void PluginCatalog::saveCache()
         QString::fromUtf8(QJsonDocument(modules).toJson(QJsonDocument::Compact)));
 }
 
+void PluginCatalog::forgetForTest()
+{
+    m_cache.clear();
+    m_cacheLoaded = false;
+    m_failures.clear();
+}
+
 QVector<PluginDescriptor> PluginCatalog::plugins() const
 {
     const_cast<PluginCatalog*>(this)->loadCache();
@@ -231,6 +249,9 @@ void PluginCatalog::runList()
     m_output.clear();
     m_process = std::make_unique<QProcess>();
     m_process->setProcessChannelMode(QProcess::SeparateChannels);
+    auto* timer = new QTimer(m_process.get());
+    timer->setSingleShot(true);
+    connect(timer, &QTimer::timeout, m_process.get(), &QProcess::kill);   // finished() follows
     connect(m_process.get(), &QProcess::readyReadStandardOutput, this,
             [this]() { m_output += m_process->readAllStandardOutput(); });
     connect(m_process.get(), &QProcess::finished, this,
@@ -239,6 +260,7 @@ void PluginCatalog::runList()
         if (status != QProcess::NormalExit || code != 0) {
             m_failures.push_back({QString(), tr("Looking for plugins stopped unexpectedly.")});
             m_listFailed = true;
+            m_output.clear();   // finishScan keeps the old list: nothing to read
         }
         for (const QByteArray& raw : m_output.split('\n')) {
             PluginScan::Line line;
@@ -257,6 +279,7 @@ void PluginCatalog::runList()
             finishScan();
         }
     });
+    timer->start(m_listTimeoutMs);
     m_process->start(helperPath(), args);
 }
 

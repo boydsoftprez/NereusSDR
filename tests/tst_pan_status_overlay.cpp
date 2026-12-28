@@ -603,6 +603,34 @@ private slots:
                  "would connect nothing");
     }
 
+    // Roundtable's details stand over the pan. The badges are beside the pan, not
+    // in it, so they give up what the details cover.
+    void the_badges_never_cover_the_roundtable_details()
+    {
+        PanadapterApplet applet(QStringLiteral("pan-0"));
+        applet.resize(900, 400);
+        applet.show();
+        QCoreApplication::processEvents();
+        auto* const badges = applet.findChild<SpectrumStatusOverlay*>();
+        SpectrumWidget* const pan = applet.spectrumWidget();
+        QVERIFY(badges && pan && badges->isVisible());
+        const QPoint middle = badges->geometry().center();
+        QCOMPARE(applet.childAt(middle), badges);
+        for (const int tall : {380, 200, 24}) {
+            QRect box(pan->mapFrom(&applet, badges->geometry().topLeft()), QSize(badges->width() + 40, tall));
+            box.moveTopLeft(box.topLeft() - QPoint(20, 6));
+            pan->setRoundtableInspectorRect(box);
+            QVERIFY(!badges->geometry().isEmpty());
+            QVERIFY2(applet.childAt(middle) != badges, qPrintable(QString::number(tall)));
+            // A badge that lights up in the meantime changes nothing.
+            applet.setWideBpf(tall != 200, QStringLiteral("test"));
+            QVERIFY2(applet.childAt(middle) != badges, qPrintable(QString::number(tall)));
+        }
+        // Closed: they are back.
+        pan->setRoundtableInspectorRect(QRect());
+        QCOMPARE(applet.childAt(badges->geometry().center()), badges);
+    }
+
     // ── Read-back seam ────────────────────────────────────────────────────
 
     // The wide-badge commit added wideBpf()/wideReason() because a write-only

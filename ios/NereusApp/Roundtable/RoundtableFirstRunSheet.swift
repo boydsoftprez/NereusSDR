@@ -18,6 +18,8 @@ struct RoundtableFirstRunSheet: View {
     /// The station's callsign and grid; empty leaves them out.
     let callsign: String
     let grid: String
+    /// Shown as a sheet of its own, over PTT, and not in the Roundtable sheet, which has PTT at its foot.
+    var coversPtt = false
     /// The answer went in.
     let answered: () -> Void
 
@@ -57,11 +59,19 @@ struct RoundtableFirstRunSheet: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                Text(Self.title)
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(RoundtableColours.bright)
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier("roundtableFirstRunTitle")
+                HStack(spacing: 8) {
+                    Text(Self.title)
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(RoundtableColours.bright)
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("roundtableFirstRunTitle")
+                    Spacer(minLength: 0)
+                    if coversPtt {
+                        // The title is at the sheet's very edge: the pill stands clear of it.
+                        SheetStop()
+                            .padding(.vertical, 12)
+                    }
+                }
                 Text(Self.intro)
                     .font(.system(size: 12))
                     .foregroundStyle(RoundtableColours.text)

@@ -2301,6 +2301,10 @@ private:
     /// echo-guard section.
     bool m_applyingInbound = false;
     bool m_voxArmedHere = false;   // fix wave M6
+    /// The Core stopped this window's key: its reason, where a refused press
+    /// shows. `live`: it came during the session, not with its snapshot.
+    void tellCoreStop(bool live);
+    quint32 m_toldStopSerial = 0;
 
     /// True once the snapshot-complete marker has arrived. Until then no
     /// local change is forwarded: everything moving is the station's own

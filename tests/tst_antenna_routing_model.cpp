@@ -1070,6 +1070,123 @@ private slots:
         QVERIFY(s.model.txSliceArbiter()->requestHandoff(1));
         QCOMPARE(s.alex().txAnt(Band::Band80m), 3);
     }
+
+    // ── A closed slice takes its receive antenna with it ─────────────────
+
+    // The relay goes back to the antenna the remaining first receiver's
+    // slice shows. The transmit antenna is not this rule's.
+    void closingASliceGivesTheReceiveAntennaBack_data()
+    {
+        QTest::addColumn<HPSDRHW>("board");
+        QTest::addColumn<ProtocolVersion>("protocol");
+        QTest::addColumn<int>("rxOnly"); // On the closed slice's band.
+        QTest::addColumn<int>("rxOnlyLeft"); // On the band that stays.
+        QTest::addColumn<bool>("transmits"); // The closed slice does.
+        QTest::newRow("protocol 2") << HPSDRHW::OrionMKII << ProtocolVersion::Protocol2 << 0 << 0 << false;
+        QTest::newRow("protocol 1") << HPSDRHW::Angelia << ProtocolVersion::Protocol1 << 0 << 0 << false;
+        QTest::newRow("receive-only antenna goes") << HPSDRHW::OrionMKII << ProtocolVersion::Protocol2 << 1 << 0 << false;
+        QTest::newRow("receive-only antenna stays") << HPSDRHW::Angelia << ProtocolVersion::Protocol1 << 0 << 2 << false;
+        QTest::newRow("the transmit slice") << HPSDRHW::OrionMKII << ProtocolVersion::Protocol2 << 0 << 0 << true;
+    }
+    void closingASliceGivesTheReceiveAntennaBack()
+    {
+        QFETCH(HPSDRHW, board);
+        QFETCH(ProtocolVersion, protocol);
+        QFETCH(int, rxOnly);
+        QFETCH(int, rxOnlyLeft);
+        QFETCH(bool, transmits);
+        MockConnection connection;
+        RadioModel model;
+        RadioInfo info;
+        info.protocol = protocol;
+        info.boardType = board;
+        model.setBoardForTest(board);
+        model.setCapsForTest(/*hasAlex=*/true);
+        model.setLastRadioInfoForTest(info);
+        model.injectConnectionForTest(&connection);
+        const auto unplug = qScopeGuard([&model] { model.injectConnectionForTest(nullptr); });
+        AlexController& alex = model.alexControllerMutable();
+        alex.setRxOutOnTx(true);
+        alex.setRxAnt(Band::Band20m, 1);
+        alex.setRxOnlyAnt(Band::Band20m, rxOnlyLeft);
+        alex.setTxAnt(Band::Band20m, 3);
+        alex.setRxAnt(Band::Band40m, 2);
+        alex.setRxOnlyAnt(Band::Band40m, rxOnly);
+        alex.setTxAnt(Band::Band40m, 2);
+        for (int i = 0; i < 2; ++i) { model.addSlice(QStringLiteral("pan-%1").arg(i)); }
+        SliceModel* const left = model.sliceById(0);
+        SliceModel* const closed = model.sliceById(1);
+        QVERIFY(left && closed);
+        left->setFrequency(14160000.0);
+        QVERIFY(model.txSliceArbiter()->requestHandoff(transmits ? 1 : 0));
+        closed->setFrequency(7200000.0);
+        QCOMPARE(connection.calls.last().trxAnt, 2);
+        QCOMPARE(connection.calls.last().rxOnlyAnt, rxOnly);
+        const QString shown = left->rxAntenna();
+
+        model.removeSlice(1);
+        QCOMPARE(left->rxAntenna(), shown);
+        QCOMPARE(model.lastBand(), Band::Band20m);
+        const AntennaRouting after = connection.calls.last();
+        QVERIFY(!after.tx);
+        QCOMPARE(after.trxAnt, 1);
+        QCOMPARE(after.rxOnlyAnt, rxOnlyLeft);
+        QCOMPARE(after.rxOut, rxOnlyLeft != 0);
+        QCOMPARE(after.txAnt, 3);
+
+        // Keyed and back, "RX out on TX" with it.
+        model.onMoxHardwareFlipped(true);
+        QVERIFY(connection.calls.last().tx);
+        QVERIFY(connection.calls.last().rxOut);
+        QCOMPARE(connection.calls.last().txAnt, 3);
+        QCOMPARE(connection.calls.last().trxAnt, 3);
+        model.onMoxHardwareFlipped(false);
+        QCOMPARE(connection.calls.last().trxAnt, 1);
+        QCOMPARE(connection.calls.last().rxOnlyAnt, rxOnlyLeft);
+        QCOMPARE(alex.rxAnt(Band::Band40m), 2);
+        QCOMPARE(alex.rxOnlyAnt(Band::Band40m), rxOnly);
+        QCOMPARE(alex.txAnt(Band::Band40m), 2);
+    }
+
+    void closingOneOfThreeFollowsTheFirstReceiver()
+    {
+        ThreeSlices s; // 80, 80 and 20 m.
+        s.alex().setRxAnt(Band::Band80m, 3);
+        s.alex().setRxAnt(Band::Band40m, 2);
+        s.slice(2)->setFrequency(7100000.0);
+        QCOMPARE(s.last().trxAnt, 2);
+        const int txAnt = s.last().txAnt;
+        s.model.removeSlice(2);
+        QCOMPARE(s.last().trxAnt, 3);
+        QCOMPARE(s.last().txAnt, txAnt);
+        QCOMPARE(s.slice(0)->rxAntenna(), QStringLiteral("ANT3"));
+    }
+
+    // Two slices on one band have one antenna. The flag that stays says which.
+    void theSliceLeftOnTheSameBandShowsTheAntennaInUse()
+    {
+        ThreeSlices s;
+        s.model.setActiveSlice(1);
+        s.slice(1)->setRxAntenna(QStringLiteral("ANT2"));
+        s.model.removeSlice(1);
+        QCOMPARE(s.last().trxAnt, 2);
+        QCOMPARE(s.slice(0)->rxAntenna(), QStringLiteral("ANT2"));
+    }
+
+    // Another slice is on the air: the receive routing waits for the unkey.
+    void aCloseWhileKeyedLeavesTheRelaysAlone()
+    {
+        ThreeSlices s;
+        s.alex().setRxAnt(Band::Band80m, 3);
+        s.alex().setRxAnt(Band::Band40m, 2);
+        s.slice(2)->setFrequency(7100000.0);
+        s.model.onMoxHardwareFlipped(true);
+        s.connection.calls.clear();
+        s.model.removeSlice(2);
+        for (const AntennaRouting& r : std::as_const(s.connection.calls)) { QVERIFY(r.tx); }
+        s.model.onMoxHardwareFlipped(false);
+        QCOMPARE(s.last().trxAnt, 3);
+    }
 };
 
 QTEST_MAIN(TestAntennaRoutingModel)

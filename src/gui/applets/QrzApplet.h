@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - setCardOnly: only the station's card while the QSO Log is
+//                 showing. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-12-23 - Signing in leads to Setup when the Core can keep the
 //                 sign-in. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //                 Claude Code.
@@ -63,6 +66,7 @@
 #include "core/qrz/QrzClient.h"
 
 #include <QByteArray>
+#include <QImage>
 #include <QJsonObject>
 #include <QPointer>
 #include <QStringList>
@@ -122,6 +126,9 @@ public:
     // The contact this panel shows the station of, and for which it asks QRZ
     // when the Core does not. The default is the window's RadioModel's.
     void setContact(ContactInProgress* contact);
+    // While the QSO Log is showing: the station's card, without a callsign box
+    // of its own, as large as what is in the QSO Log. MainWindow says when.
+    void setCardOnly(bool on);
 
 signals:
     // To Setup's QRZ page, where the Core's sign-in is.
@@ -166,6 +173,11 @@ private:
     void updateBeam();
     void turnBeam();
     void placeFields();
+    void arrangeParts();
+    void dress(QWidget* part, const QString& style);
+    void sizePhoto();
+    void showNoCallsign();
+    void showContactAgain();
     bool event(QEvent* event) override;
 
     QrzClient* m_client = nullptr;
@@ -192,6 +204,10 @@ private:
     QNetworkAccessManager* m_network = nullptr;
     QLineEdit* m_call = nullptr;
     QPushButton* m_lookupButton = nullptr;
+    QPushButton* m_clearButton = nullptr;
+    QFrame* m_lookupForm = nullptr;
+    bool m_cardOnly = false;
+    bool m_ownOpen = false; // With only the card: this computer's sign-in was asked for.
     QLabel* m_status = nullptr;
     QLabel* m_loginStatus = nullptr;
     QLabel* m_notice = nullptr;
@@ -201,6 +217,7 @@ private:
     QLabel* m_name = nullptr;
     QVBoxLayout* m_detailsLayout = nullptr;
     QLabel* m_photo = nullptr;
+    QImage m_photoImage; // As it came.
     QPushButton* m_openPage = nullptr;
     QFrame* m_accountForm = nullptr;
     QWidget* m_signedInRow = nullptr;
@@ -216,6 +233,7 @@ private:
     // rotor's quiet lookup never sets it.
     bool m_panelLookupPending = false;
     QLineEdit* m_browserCall = nullptr;
+    QPushButton* m_browserOpen = nullptr;
     QLabel* m_beam = nullptr;
     QPushButton* m_turnBeam = nullptr;
     QLabel* m_beamStatus = nullptr;

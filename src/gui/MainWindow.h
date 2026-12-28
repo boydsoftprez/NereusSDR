@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - settlePanAfterKey(): a pan tuned while keyed. J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - Auto-connect keeps trying a radio that is still booting
 //                (StartupRadioWait). Idea by Joe Torrey (WD5Y). J.J. Boyd
 //                (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -1767,6 +1769,10 @@ private:
     /// several slices, so no single change maps onto one subscription.
     void rebuildFftRouting();
     void scheduleBandZoomRestore(const QString& panId);
+    /// After the unkey: the pan's DDC center from its stream, and the whole
+    /// band zoom a tune while keyed could not fit.
+    void settlePanAfterKey(const QString& panId);
+    void followKeyedPan(const QString& panId);
 
     /// Phase 3F: light the WIDE pill on every pan fed by a bypassed RX
     /// preselector chain, and clear it on the rest. One
@@ -2292,6 +2298,9 @@ private:
     /// The stream each pan was last put on (showOwnStreamOnPan), so a
     /// routing pass moves a pan only when its own slice's stream changed.
     QHash<QString, int> m_panShownStream;
+    /// The pan keyed last, and whether its band zoom waits for the unkey.
+    QString m_keyedDisplayPan;
+    bool m_bandZoomWaitsForUnkey{false};
     PanClarityRegistry* m_clarityRegistry{nullptr};
     // Display pill plan Task 9: one per-band PanadapterModel for each of
     // this window's pans (not RadioModel::panadapters()).

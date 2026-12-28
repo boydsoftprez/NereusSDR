@@ -113,6 +113,281 @@ struct TransmitDisplayShotTests {
         }
     }
 
+    /// Setup's two sheets, which cover the tab's own TX pill and PTT.
+    @Test("the key backup and the gradient have Stop while keyed, and it unkeys")
+    func setupSheetsHaveStop() async throws {
+        let (model, station) = try await connected()
+        let transmit = model.main.transmit
+        let devices = DevicesModel(mirror: model.mirror, commands: model.commands, catalogFeed: model.main.catalogFeed,
+                                   thisDeviceId: { TransmitScreenTests.thisDeviceId })
+        let sheets: [(String, AnyView)] = [
+            ("sheet-stop-key-backup", AnyView(KeyBackupSheet(model: devices) {})),
+            ("sheet-stop-gradient", AnyView(DisplayGradientEditor(main: model.main, band: model.main.band, editor: .transmit))),
+        ]
+        for (name, sheet) in sheets {
+            transmit.tapPtt()
+            #expect(await settle { transmit.ptt.state.isKeyed })
+            await station.deliver(TransmitScreenTests.txStateDelta([.init(ordinal: 0, name: "keyed", value: .bool(true))]))
+            let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            let window = UIWindow(windowScene: scene)
+            window.frame = CGRect(x: 0, y: 0, width: 402, height: 720)
+            window.windowLevel = .alert + 1
+            window.rootViewController = ShotHosting.host(sheet.environment(\.sheetTransmit, transmit).preferredColorScheme(.dark))
+            window.isHidden = false
+            defer {
+                window.isHidden = true
+                window.rootViewController = nil
+            }
+            await ShotWait.laidOut(window)
+            let pill = try #require(IPadShotTests.element("txPill", in: window), "\(name): no TX pill")
+            try Self.keep(window, name)
+            #expect(pill.accessibilityActivate(), "\(name): Stop cannot be pressed")
+            #expect(await settle { transmit.ptt.state == .idle }, "\(name): Stop did not unkey")
+            #expect(await settle { IPadShotTests.element("txPill", in: window) == nil }, "\(name): the pill stays")
+            await station.deliver(TransmitScreenTests.txStateDelta([.init(ordinal: 0, name: "keyed", value: .bool(false))]))
+        }
+        await model.disconnect()
+    }
+
+    @Test("Stop shows for this phone's voice message and ends it, not for another device's message, a wait to repeat or VOX")
+    func stopForAVoiceMessage() async throws {
+        let app = AppModel()
+        let transmit = app.main.transmit
+        transmit.thisDeviceId = TransmitScreenTests.thisDeviceId
+        let sent = RecordingFlagTests.Sent()
+        app.useBandFixtureCommandSender { sent.add($0) }
+        app.mirror.apply(.hello(LinkMessage.Hello(major: 1, minor: 11, settingsSchema: 0, peer: "nereusd")))
+        app.mirror.apply(.capabilities(LinkMessage.Capabilities(properties: [
+            .init(ordinal: 0, name: "remoteTxVersion", value: .i64(1)),
+            .init(ordinal: 1, name: "txPermitted", value: .bool(true)),
+            .init(ordinal: 2, name: RecordingsClient.capabilityName, value: .i64(RecordingsClient.voiceKeyerVersion)),
+        ])))
+        app.mirror.apply(.objectCreate(LinkMessage.ObjectCreate(
+            key: "txState", className: "TransmitState",
+            properties: TransmitScreenTests.holder("", short: "", keyed: false))))
+        for state in [StationSession.State.receivingSnapshot, .ready] {
+            await app.commands.handle(.stateChanged(state))
+            app.recordings.handle(.stateChanged(state))
+        }
+        var revision: Int64 = 0
+        /// The Core keyed for `holder`, or not, with the message `device` has out, if any.
+        func core(holder: String, keyed: Bool, message device: String?, waitingMs: Int = 0) {
+            revision += 1
+            let sending: [String: Any]? = device.map {
+                ["n": 1, "positionMs": 500, "lengthMs": 4_000, "waitingMs": waitingMs, "by": "Shack", "deviceId": $0]
+            }
+            RecordingFlagTests.publish(RecordingFlagTests.document(sending: sending), mirror: app.mirror,
+                                       client: app.recordings, revision: revision)
+            app.mirror.apply(TransmitScreenTests.txStateDelta(
+                TransmitScreenTests.holder(holder, short: holder.isEmpty ? "" : "Shack", keyed: keyed)))
+        }
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 300, height: 200)
+        window.windowLevel = .alert + 1
+        window.rootViewController = ShotHosting.host(SheetStop().environment(\.sheetTransmit, transmit))
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        func pill() -> NSObject? { IPadShotTests.element("txPill", in: window) }
+        let mine = TransmitScreenTests.thisDeviceId
+
+        // This phone's message on the air, with nothing of the PTT's keyed: Stop ends it.
+        core(holder: mine, keyed: true, message: mine)
+        #expect(await settle { transmit.transmittingHere && pill() != nil })
+        #expect(transmit.ptt.state == .idle)
+        #expect(try #require(pill(), "no TX pill").accessibilityActivate())
+        #expect(await settle { sent.invokes.map(\.verb) == ["voiceKeyer.stop"] })
+        // Between repeats the radio is not keyed.
+        core(holder: "", keyed: false, message: mine, waitingMs: 3_000)
+        #expect(await settle { !transmit.transmittingHere && pill() == nil })
+        // Sent again, and over: Stop then sends nothing.
+        core(holder: mine, keyed: true, message: mine)
+        #expect(await settle { pill() != nil })
+        core(holder: "", keyed: false, message: nil)
+        #expect(await settle { !transmit.transmittingHere && pill() == nil })
+        transmit.stopAll()
+
+        // Another device's message.
+        core(holder: "shack-desktop", keyed: true, message: "shack-desktop")
+        #expect(await settle { transmit.onAirElsewhere != nil })
+        await ShotWait.laidOut(window)
+        #expect(!transmit.stoppable && pill() == nil)
+        transmit.stopAll()
+        // This phone's VOX, which Stop does not end, with no message or one waiting to repeat.
+        for message in [nil, mine] {
+            core(holder: mine, keyed: true, message: message, waitingMs: 3_000)
+            #expect(await settle { transmit.transmittingHere })
+            await ShotWait.laidOut(window)
+            #expect(!transmit.stoppable && pill() == nil)
+        }
+        await transmit.controller.settle()
+        #expect(sent.invokes.map(\.verb) == ["voiceKeyer.stop"], "Stop sent something else")
+    }
+
+    @Test("Stop shows for this phone's typed CW and ends it as the CW page's Stop does, and not for another device's")
+    func stopForTypedCw() async throws {
+        let app = AppModel()
+        let transmit = app.main.transmit
+        transmit.thisDeviceId = TransmitScreenTests.thisDeviceId
+        let sent = RecordingFlagTests.Sent()
+        app.useBandFixtureCommandSender { sent.add($0) }
+        app.mirror.handle(.stateChanged(.receivingSnapshot))
+        app.mirror.apply(.authResult(.init(accepted: true, reason: "", retryable: false)))
+        app.mirror.apply(.hello(LinkMessage.Hello(major: 1, minor: 11, settingsSchema: 0, peer: "nereusd")))
+        app.mirror.apply(.capabilities(LinkMessage.Capabilities(properties: [
+            .init(ordinal: 0, name: "remoteTxVersion", value: .i64(1)),
+            .init(ordinal: 1, name: "txPermitted", value: .bool(true)),
+            .init(ordinal: 2, name: CwxModel.capability, value: .i64(CwxModel.version)),
+        ])))
+        app.mirror.apply(.objectCreate(LinkMessage.ObjectCreate(
+            key: "txState", className: "TransmitState",
+            properties: TransmitScreenTests.holder("", short: "", keyed: false))))
+        app.mirror.apply(.snapshotComplete)
+        app.mirror.handle(.stateChanged(.ready))
+        await app.commands.handle(.stateChanged(.ready))
+        /// The Core sends CW for `device`, or has ended it. Between characters it need not be keyed.
+        func core(_ device: String, epoch: Int64, active: Bool, keyed: Bool) {
+            app.mirror.apply(TransmitScreenTests.txStateDelta(
+                TransmitScreenTests.holder(device, short: "Shack", keyed: keyed) + [
+                    .init(ordinal: 54, name: "remoteCwDeviceId", value: .utf8(device)),
+                    .init(ordinal: 55, name: "remoteCwEpoch", value: .i64(epoch)),
+                    .init(ordinal: 56, name: "remoteCwActive", value: .bool(active)),
+                ]))
+        }
+        func stops() -> Int { sent.invokes.filter { $0.verb == CwxModel.stopVerb }.count }
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 300, height: 200)
+        window.windowLevel = .alert + 1
+        window.rootViewController = ShotHosting.host(SheetStop().environment(\.sheetTransmit, transmit))
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        func pill() -> NSObject? { IPadShotTests.element("txPill", in: window) }
+        let mine = TransmitScreenTests.thisDeviceId
+
+        // Another device's CW: no pill, and Stop sends nothing.
+        core("shack-desktop", epoch: 71, active: true, keyed: true)
+        #expect(await settle { transmit.onAirElsewhere != nil })
+        await ShotWait.laidOut(window)
+        #expect(!transmit.stoppable && pill() == nil)
+        transmit.stopAll()
+
+        // Typed on this phone's CW page: the pill stays between characters, and Stop ends it.
+        let cwx = CwxModel(mirror: app.mirror, commands: app.commands, lease: transmit.remoteCwLease)
+        #expect(await settle { cwx.reason == nil })
+        cwx.text = "CQ"
+        cwx.send()
+        #expect(await settle { sent.invokes.filter { $0.verb == CwxModel.sendVerb }.count == CwxModel.copies })
+        core(mine, epoch: 72, active: true, keyed: true)
+        #expect(await settle { transmit.transmittingHere && pill() != nil })
+        core(mine, epoch: 72, active: true, keyed: false)
+        #expect(await settle { !transmit.transmittingHere })
+        await ShotWait.laidOut(window)
+        #expect(stops() == 0, "Stop ended another device's CW")
+        #expect(try #require(pill(), "no TX pill between characters").accessibilityActivate())
+        #expect(await settle { stops() == CwxModel.copies })
+        #expect(!transmit.remoteCwLease.hasActivity)
+        core(mine, epoch: 72, active: false, keyed: false)
+        #expect(await settle { pill() == nil })
+
+        // Started before the app was opened again: Stop still ends it.
+        core(mine, epoch: 73, active: true, keyed: true)
+        #expect(await settle { pill() != nil })
+        #expect(!transmit.remoteCwLease.hasActivity)
+        transmit.stopAll()
+        #expect(await settle { stops() == 2 * CwxModel.copies })
+        #expect(sent.invokes.allSatisfy { [CwxModel.sendVerb, CwxModel.stopVerb].contains($0.verb) }, "Stop keyed")
+    }
+
+    /// The sheets with a press-and-hold PTT of their own, drawn with this phone's voice message on the air.
+    @Test("New contact upright, sideways and over the iPad's keyboard, and the Roundtable sheet, have Stop clear of PTT")
+    func sheetsWithTheirOwnPttHaveStop() async throws {
+        let defaults = try #require(UserDefaults(suiteName: "SheetStop-\(UUID().uuidString)"))
+        let model = AppModel(phoneSettings: PhoneSettings(defaults: defaults),
+                             displaySettings: BandDisplaySettingsStore(defaults: defaults))
+        let transmit = model.main.transmit
+        transmit.thisDeviceId = TransmitScreenTests.thisDeviceId
+        let station = try FakeStation(additions: [.remoteTx, .roundtable])
+        await model.connect(to: station.endpoint, trust: station.trust, authenticator: station.authenticator,
+                            transportFactory: station.transportFactory)
+        #expect(await station.waitUntilLive())
+        await station.deliver(.objectCreate(LinkMessage.ObjectCreate(
+            key: "txState", className: "TransmitState",
+            properties: TransmitScreenTests.holder(TransmitScreenTests.thisDeviceId, short: "iPhone", keyed: true))))
+        try await MainScreenShotTests.fill(station)
+        try await station.deliverRoundtable(RoundtableSheetTests.boardScene())
+        transmit.voiceMessageOnAir = { true }
+        #expect(await settle { transmit.stoppable && model.roundtable.room != nil })
+        #expect(!transmit.ptt.transmitting)
+        model.logEntry.call = "T8XX"
+
+        let entry = AnyView(EntrySheet(model: model.logEntry, transmit: transmit, slices: model.main.slices,
+                                       settings: model.phoneSettings, linkUp: true, opensKeyboard: false)
+            .background(ConnectChrome.sheetFill.ignoresSafeArea()))
+        let foot = AnyView(LogPanelFoot(config: LogPanelConfig(model: model.logEntry, transmit: transmit, slices: model.main.slices,
+                                                               settings: model.phoneSettings, linkUp: true),
+                                        log: {}, spot: {}))
+        let roundtable = AnyView(RoundtableSheet(roundtable: model.roundtable, transmit: transmit, slices: model.main.slices,
+                                                 detent: .constant(.full), bandHeight: 640, dialOn: false, linkUp: true,
+                                                 fullHeight: 640, stationCallsign: "", stationGrid: "",
+                                                 firstRunNoteSeen: .constant(true), close: {}, back: {}))
+        let sheets: [(name: String, view: AnyView, size: CGSize, others: [String])] = [
+            ("new-contact", entry, CGSize(width: 402, height: 802), ["ptt", "entry.log"]),
+            ("new-contact-sideways", entry, CGSize(width: 750, height: 380), ["ptt", "entry.log", "entry.close"]),
+            ("new-contact-sideways-se", entry, CGSize(width: 667, height: 375), ["ptt", "entry.log", "entry.close"]),
+            ("new-contact-ipad-foot", foot, CGSize(width: AppletColumn.width, height: 190), ["ptt"]),
+            ("roundtable", roundtable, CGSize(width: 402, height: 640), ["ptt"]),
+        ]
+        let accessibility = SetupTypedEntryTests.applicationAccessibility()
+        SetupTypedEntryTests.setApplicationAccessibility(true)
+        defer { SetupTypedEntryTests.setApplicationAccessibility(accessibility) }
+        for sheet in sheets {
+            let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            let window = UIWindow(windowScene: scene)
+            window.frame = CGRect(origin: CGPoint(x: 0, y: 72), size: sheet.size)
+            window.windowLevel = .alert + 1
+            window.rootViewController = ShotHosting.host(sheet.view.preferredColorScheme(.dark))
+            window.isHidden = false
+            defer {
+                window.isHidden = true
+                window.rootViewController = nil
+            }
+            func frame(_ id: String) -> CGRect? {
+                IPadShotTests.element(id, in: window).map { window.convert($0.accessibilityFrame, from: window.screen.coordinateSpace) }
+            }
+            #expect(await settle { frame("txPill") != nil }, "\(sheet.name): no TX pill")
+            try await Task.sleep(for: .milliseconds(300))
+            await ShotWait.laidOut(window)
+            try Self.keep(window, "sheet-stop-\(sheet.name)")
+            let pill = try #require(frame("txPill"), "\(sheet.name): no TX pill")
+            #expect(window.bounds.contains(pill), "\(sheet.name): the pill at \(pill) is cut off")
+            for id in sheet.others {
+                let other = try #require(frame(id), "\(sheet.name): no \(id)")
+                #expect(!pill.intersects(other), "\(sheet.name): the pill at \(pill) is over \(id) at \(other)")
+            }
+        }
+        await model.disconnect()
+    }
+
+    /// Writes the window's picture where `NEREUS_MAIN_SHOTS` says, or else `NEREUS_MODES_SHOTS`, which ios.yml sets.
+    private static func keep(_ window: UIWindow, _ name: String) throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let directory = [environment["NEREUS_MAIN_SHOTS"], environment["NEREUS_MODES_SHOTS"]]
+            .compactMap({ $0 }).first(where: { !$0.isEmpty }) else {
+            return
+        }
+        let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        try image.pngData()?.write(to: URL(fileURLWithPath: directory).appendingPathComponent("\(name).png"))
+    }
+
     @Test("the TX pill held reads Held in amber, light and dark")
     func heldPillShots() async throws {
         let (model, station) = try await connected()

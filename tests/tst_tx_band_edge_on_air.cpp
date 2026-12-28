@@ -9,6 +9,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27: the same during an end-of-over tail, and the radio's keyer
+//               off ahead of a frequency it may not send on. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-27: original implementation for NereusSDR by J.J. Boyd (KG4VCF),
 //               AI-assisted via Anthropic Claude Code.
 // =================================================================
@@ -211,6 +214,140 @@ private slots:
         QTRY_COMPARE(s.model.moxController()->state(), MoxState::Rx);
     }
 
+    // A RADE over's end is sent with MOX already off and the radio still
+    // keyed. Past an edge, or on another band, it ends, and nothing of the
+    // change is sent before receive; inside the band it goes on.
+    void aChangeDuringTheEndOfOverTail_data()
+    {
+        QTest::addColumn<QString>("change");
+        QTest::addColumn<bool>("ends");
+        QTest::newRow("tuning past the edge") << QStringLiteral("tune out") << true;
+        QTest::newRow("xit past the edge") << QStringLiteral("xit") << true;
+        QTest::newRow("filter past the edge") << QStringLiteral("filter") << true;
+        QTest::newRow("mode past the edge") << QStringLiteral("mode") << true;
+        QTest::newRow("another band") << QStringLiteral("band") << true;
+        QTest::newRow("inside the band") << QStringLiteral("tune in") << false;
+        QTest::newRow("inside the band changed to on the air")
+            << QStringLiteral("band before, tune in") << false;
+    }
+    void aChangeDuringTheEndOfOverTail()
+    {
+        QFETCH(QString, change);
+        QFETCH(bool, ends);
+        SilentTxChannel channel;
+        Station s;
+        QVERIFY(s.slice);
+        s.model.wireTransmitChainForTest(&channel);
+        const auto detach = qScopeGuard([&s] { s.model.injectTxChannelForTest(nullptr); });
+        s.setPowers();
+        MoxController* const mox = s.model.moxController();
+        mox->setEndOfOverTail([] { return true; });
+        mox->setEndOfOverTailMaxMsForTest(5000);
+        TransmitModel& tx = s.model.transmitModel();
+        tx.setFilterLow(100);
+        tx.setFilterHigh(2900);
+        s.slice->setDspMode(change == QLatin1String("mode") ? DSPMode::LSB : DSPMode::USB);
+        s.slice->setFrequency(change == QLatin1String("mode") ? 14349000.0 : 14347000.0);
+        s.slice->setXitHz(1000);
+        pump();
+        QVERIFY2(s.key(), qPrintable(mox->lastRefusal().text));
+        if (change.startsWith(QLatin1String("band before"))) {
+            s.slice->setFrequency(k10mHz);
+        }
+        pump();
+        s.model.setMoxFromButton(false);
+        QVERIFY(!mox->isMox());
+        QVERIFY(s.model.endOfOverTailActive());
+        pump();
+        s.connection.log.clear();
+        s.connection.drives.clear();
+        QSignalSpy rejected(mox, &MoxController::moxRejected);
+        QSignalSpy filters(&s.model, &RadioModel::txFilterRequest);
+        QSignalSpy modes(&s.model, &RadioModel::txModeAndBandpassPushed);
+        if (change == QLatin1String("tune out")) {
+            s.slice->setFrequency(14400000.0);
+        } else if (change == QLatin1String("xit")) {
+            s.slice->setXitEnabled(true);
+        } else if (change == QLatin1String("filter")) {
+            tx.setFilterHigh(3500);
+        } else if (change == QLatin1String("mode")) {
+            s.slice->setDspMode(DSPMode::USB);
+        } else if (change == QLatin1String("band")) {
+            s.slice->setFrequency(k10mHz);
+        } else {
+            s.slice->setFrequency(s.slice->frequency() - 100.0);
+        }
+        const auto changes = [&s] {
+            return s.connection.log.filter(QRegularExpression(
+                QStringLiteral("^(freq|drive|antenna)")));
+        };
+        if (!ends) {
+            QVERIFY(s.model.endOfOverTailActive());
+            QCOMPARE(changes().filter(QStringLiteral("freq")).size(), 1);
+            QVERIFY(s.connection.drives.isEmpty());
+            mox->onEndOfOverTailDone();
+            QVERIFY(s.settled());
+            return;
+        }
+        QVERIFY(!s.model.endOfOverTailActive());
+        QVERIFY(s.model.isTransmitting());
+        QVERIFY2(changes().isEmpty(), qPrintable(s.sent()));
+        QCOMPARE(filters.size(), 0);
+        QCOMPARE(modes.size(), 0);
+        QVERIFY(s.settled());
+        qInfo().noquote() << "sent:" << s.sent();
+        const int off = s.at(QStringLiteral("mox 0"));
+        QVERIFY(off >= 0);
+        const QStringList sent = changes().filter(QStringLiteral("freq"));
+        QVERIFY(!sent.isEmpty());
+        QVERIFY2(s.at(sent.first()) > off, qPrintable(s.sent()));
+        QCOMPARE(modes.size(), 1);
+        QCOMPARE(rejected.size(), 0);
+        if (change == QLatin1String("band")) {
+            QVERIFY(s.at(QStringLiteral("drive")) > off);
+            QVERIFY(s.driveIs(s.drive10m()));
+        }
+    }
+
+    // Break-in CW: the radio keys itself, without asking.
+    void theKeyerGoesOffAheadOfAFrequencyOutsideTheBand_data()
+    {
+        QTest::addColumn<bool>("xit");
+        QTest::newRow("tuning") << false;
+        QTest::newRow("xit") << true;
+    }
+    void theKeyerGoesOffAheadOfAFrequencyOutsideTheBand()
+    {
+        QFETCH(bool, xit);
+        Station s;
+        QVERIFY(s.slice);
+        s.slice->setDspMode(DSPMode::CWU);
+        s.slice->setFrequency(14349900.0);
+        s.slice->setXitHz(500);
+        pump();
+        QVERIFY(s.keyerOn());
+        const auto move = [&s, xit](bool out) {
+            s.connection.log.clear();
+            if (xit) {
+                s.slice->setXitEnabled(out);
+            } else {
+                s.slice->setFrequency(out ? 14350400.0 : 14349900.0);
+            }
+            pump();
+        };
+        move(true);
+        qInfo().noquote() << "out:" << s.sent();
+        QVERIFY(!s.keyerOn());
+        const int off = s.at(QStringLiteral("keyer 0"));
+        QVERIFY(off >= 0);
+        QVERIFY2(off < s.at(QStringLiteral("freq 14350400")), qPrintable(s.sent()));
+        move(false);
+        qInfo().noquote() << "back:" << s.sent();
+        QVERIFY(s.keyerOn());
+        const int back = s.at(QStringLiteral("freq 14349900"));
+        QVERIFY(back >= 0);
+        QVERIFY2(back < s.at(QStringLiteral("keyer 1")), qPrintable(s.sent()));
+    }
 };
 
 QTEST_MAIN(TestTxBandEdgeOnAir)

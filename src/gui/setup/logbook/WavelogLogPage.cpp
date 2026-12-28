@@ -58,7 +58,7 @@ QString someCalls(const QJsonArray& samples, int all)
 } // namespace
 
 WavelogLogPage::WavelogLogPage(RadioModel* model, WavelogSync* sync, QWidget* parent)
-    : ServicePage(tr("Wavelog"), model, {kWavelog}, parent), m_sync(sync)
+    : ServicePage(tr("Wavelog"), model, {kWavelog, QStringLiteral("qrz")}, parent), m_sync(sync)
 {
     buildConnection();
     buildSync();
@@ -459,6 +459,7 @@ void WavelogLogPage::lookNow()
             showLook(answer);
         } else {
             setWords(m_lookSaid, reasonIn(answer));
+            if (answer.value("unanswered").toBool()) { askAgain(); }
         }
         refresh();
     });
@@ -508,6 +509,10 @@ void WavelogLogPage::match()
         if (!answer.value("ok").toBool()) {
             setWords(m_lookSaid, reasonIn(answer));
             if (answer.value("look").isObject()) { showLook(answer.value("look").toObject()); }
+            if (answer.value("unanswered").toBool()) {
+                m_seen = false; // It may have been done, and then both logs are different.
+                askAgain();
+            }
             refresh();
             return;
         }

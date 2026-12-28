@@ -15,6 +15,10 @@
 // here needs audio.
 //
 // Modification history (NereusSDR):
+//   2026-12-27 - Bypassed during RADE before there is a receiver too.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-27 - No periodic save of a plugin's settings while keyed.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-23 - The review fixes. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
 //   2026-12-19 - Created for the receive plugins plan (Task 7). Brian
@@ -354,6 +358,34 @@ private slots:
         QCOMPARE(slice.rxPluginStatus(), SliceModel::RxPluginStatus::On);
     }
 
+    // Reading a plugin's settings holds the main thread too.
+    void settingsAreSavedAfterTheTransmission()
+    {
+        auto channel = makeChannel(7);
+        RxChannel* rx = channel.get();
+        SliceModel slice(7);
+        bool transmitting = false;
+        RxPluginController controller(RxPluginController::Hooks{
+            [rx](int) { return rx; }, []() { return false; }, [](SliceModel*) {},
+            [&transmitting]() { return transmitting; }});
+        controller.attachSlice(&slice);
+        PluginDescriptor d;
+        d.identifier = m_adelayId;
+        controller.choose(&slice, d);
+        QTRY_VERIFY(controller.plugin(&slice) != nullptr);
+        controller.captureState(&slice);
+        const QByteArray before = slice.rxPluginState();
+        controller.setParameter(&slice, kDelayId, 0.75f);
+        transmitting = true;
+        for (int i = 0; i < 2 * RxPluginController::kStateSaveTicks; ++i) {
+            controller.tickForTest();
+        }
+        QCOMPARE(slice.rxPluginState(), before);
+        transmitting = false;
+        controller.tickForTest();
+        QVERIFY(slice.rxPluginState() != before);
+    }
+
     // A plugin that ended the app while it was starting is skipped at the
     // next run, and says so, until it is chosen again.
     void aStartThatNeverFinishedIsSkipped()
@@ -635,6 +667,21 @@ private slots:
         controller.choose(&slice, d);
         QTRY_VERIFY(controller.plugin(&slice) != nullptr);
         slice.setDspMode(DSPMode::RADE_U);
+        QCOMPARE(slice.rxPluginStatus(), SliceModel::RxPluginStatus::Bypassed);
+        QVERIFY(slice.rxPluginStatusText().contains(QStringLiteral("RADE")));
+        slice.setDspMode(DSPMode::USB);
+        QCOMPARE(slice.rxPluginStatus(), SliceModel::RxPluginStatus::On);
+    }
+
+    void radeShowsFxBypassedBeforeThereIsAReceiver()
+    {
+        SliceModel slice(17);
+        slice.setRxPluginId(m_adelayId);
+        slice.setRxPluginOn(true);
+        slice.setDspMode(DSPMode::RADE_U);
+        RxPluginController controller(RxPluginController::Hooks{
+            [](int) -> RxChannel* { return nullptr; }, []() { return false; }, [](SliceModel*) {}});
+        controller.attachSlice(&slice);
         QCOMPARE(slice.rxPluginStatus(), SliceModel::RxPluginStatus::Bypassed);
         QVERIFY(slice.rxPluginStatusText().contains(QStringLiteral("RADE")));
         slice.setDspMode(DSPMode::USB);

@@ -108,6 +108,8 @@ private:
     void addLogged(const Logged& contact);
     void hold(const QUuid& uid, const LogEntry& entry, const QString& why);
     void changeHeld(const std::function<void(QList<Held>&)>& change);
+    bool saveHeld();
+    bool writeChanges();
     void setHearing(Hearing hearing);
 
     const QPointer<WsjtxClient> m_client;
@@ -124,7 +126,9 @@ private:
     QList<QUuid> m_done; // The latest ones, whatever became of them.
     QList<QUuid> m_saving;
     QList<Held> m_held;
-    bool m_unwritten{false}; // The file does not have what is held here.
+    QList<std::function<void(QList<Held>&)>> m_unsaved; // Changes that the file does not have.
+    QTimer m_saveAgain;
+    bool m_unwritten{false}; // They could not be written.
     QList<Logged> m_logged;
 };
 

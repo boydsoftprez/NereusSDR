@@ -124,6 +124,7 @@ public final class FakeCoreLog: @unchecked Sendable {
     private var placesPage = 500
     private var clusterRefusal: String?
     private var spotted: [String] = []
+    private var unanswered: Set<String> = []
 
     public init() {}
 
@@ -137,6 +138,16 @@ public final class FakeCoreLog: @unchecked Sendable {
     /// The next `count` changes fail, as when the Core's file cannot be written now.
     public func failNext(_ count: Int = 1) {
         lock.withLock { failing = count }
+    }
+
+    /// Requests of this type get no answer, as from a Core still at work on one.
+    public func leaveUnanswered(_ type: String) {
+        lock.withLock { _ = unanswered.insert(type) }
+    }
+
+    func isUnanswered(_ batch: String) -> Bool {
+        let request = try? JSONSerialization.jsonObject(with: Data(batch.utf8)) as? [String: Any]
+        return lock.withLock { unanswered.contains(request?["type"] as? String ?? "") }
     }
 
     /// Another log in this one's place, empty.
@@ -803,7 +814,8 @@ public final class FakeCoreLog: @unchecked Sendable {
         switch what {
         case "state":
             return ["ok": true, "service": service, "state": "ok", "problem": "", "waiting": 0, "refused": [], "lastOk": "",
-                    "nextTry": "", "signedIn": true, "canSignIn": true, "enabled": true, "station": 3]
+                    "nextTry": "", "signedIn": true, "canSignIn": true, "enabled": true, "station": 3,
+                    "check": ["state": "done", "at": ""]]
         case "test":
             return ["ok": true, "stations": [["id": 3, "name": "Invented shack"]]]
         case "signIn", "set", "retry", "signOut":
@@ -859,6 +871,9 @@ extension FakeStation {
         }
         if let reason = takeRefusal(invoke.verb) {
             return [result(false, reason)]
+        }
+        if coreLog.isUnanswered(batch) {
+            return []
         }
         let before = coreLog.head
         let answer = coreLog.answer(batch, from: Self.logbookDevice)

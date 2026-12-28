@@ -12,12 +12,19 @@
 #include "gui/applets/AppletVisibilityController.h"
 #include "gui/applets/QrzApplet.h"
 #include "gui/applets/QsoLogApplet.h"
+#include "gui/containers/ContainerArrangeController.h"
+#include "gui/containers/ContainerContentRegistry.h"
+#include "gui/containers/ContainerManager.h"
+#include "gui/containers/ContainerWidget.h"
+#include "gui/containers/ContainerWorkspaceStore.h"
+#include "gui/containers/WorkspaceProfiles.h"
 #include "gui/logbook/LogbookLinks.h"
 #include "gui/logbook/LogbookWindow.h"
 #include "gui/logbook/SentPanels.h"
 #include "gui/logbook/panels/LogTablePanel.h"
 #include "gui/logbook/panels/NewContactPanel.h"
 #include "gui/logbook/panels/StationPanel.h"
+#include "gui/styles/WorkspacePreview.h"
 #include "models/RadioModel.h"
 #include "models/RotorCommandSink.h"
 #include "models/SpotModel.h"
@@ -481,6 +488,130 @@ private slots:
         QVERIFY(visible->isVisible("Qrz"));
         visible->setVisible("Qrz", false);
         QVERIFY(!window->findChild<SentPanels*>()->isAway("station"));
+    }
+
+    // The QRZ panel has a callsign box only while the QSO Log is not showing.
+    void qrzPanelIsTheCardBesideTheQsoLog()
+    {
+        WorkspacePreview::setEnabledForTest(true);
+        const auto putBack = qScopeGuard([] { WorkspacePreview::setEnabledForTest(false); });
+        auto window = makeWindow();
+        auto* visible = window->findChild<AppletVisibilityController*>();
+        auto* qso = window->findChild<QsoLogApplet*>();
+        auto* qrz = window->findChild<QrzApplet*>();
+        auto* contact = window->radioModel()->contactInProgress();
+        const auto boxed = [&qrz] { return !qrz->findChild<QLineEdit*>("qrzCall")->isHidden(); };
+        const auto kept = [&] {
+            return QStringList{contact->call(), qrz->findChild<QLineEdit*>("qrzCall")->text(), text(*qrz, "qrzStatus"),
+                               text(*qrz, "qrzName")}.join(u'|');
+        };
+        const QString all = QStringLiteral("K1ABCD|K1ABCD|K1ABCD|Invented Person");
+        contact->setCall("K1ABCD");
+        contact->answerLookup("K1ABCD", true, kRecord, {});
+        contact->lookUpNow(); // It is known, so this only stops the question that would follow.
+        visible->setVisible("Qrz", true);
+        QTRY_VERIFY(qrz->isVisible());
+        QVERIFY(boxed());
+        QCOMPARE(kept(), all);
+
+        // Shown and hidden by its tick.
+        visible->setVisible("QsoLog", true);
+        QTRY_VERIFY(!boxed());
+        QVERIFY(qso->isVisible());
+        QCOMPARE(kept(), all);
+        // Its text and buttons are as large as those of the QSO Log, and the
+        // name is bold and a step larger, as on the logbook window's card.
+        const auto px = [](QWidget& in, const char* name) {
+            const QFont font = in.findChild<QWidget*>(QLatin1StringView(name))->font();
+            return font.pixelSize() + (font.bold() ? 1000 : 0);
+        };
+        StationPanel station(contact, nullptr, nullptr);
+        QCOMPARE(px(*qrz, "qrzName") - px(*qso, "who"), px(station, "stationName") - px(station, "stationCountry"));
+        for (const char* name : {"qrzDetail", "qrzStatus", "qrzBeam", "qrzInLog", "qrzLoginStatus", "qrzSignedIn"}) {
+            QCOMPARE(px(*qrz, name), px(*qso, "who"));
+        }
+        const auto* const clear = qso->findChild<QPushButton*>("clear");
+        for (const char* name : {"qrzTurnBeam", "qrzOpenPage"}) {
+            const auto* const button = qrz->findChild<QPushButton*>(name);
+            QCOMPARE(px(*qrz, name), px(*qso, "clear"));
+            QCOMPARE(button->sizeHint().height(), clear->sizeHint().height());
+        }
+        visible->setVisible("QsoLog", false);
+        QTRY_VERIFY(boxed());
+        QCOMPARE(kept(), all);
+        visible->setVisible("QsoLog", true);
+        QTRY_VERIFY(!boxed());
+
+        // In a window of its own, which is closed, shown and docked again.
+        auto* const manager = window->findChild<ContainerManager*>();
+        const QString type = ContainerContentRegistry::appletTypeForVisibilityId("QsoLog");
+        const auto holder = [&manager, &type](QString* entry = nullptr) {
+            for (const ContainerDocument& container : manager->workspaceStore()->snapshot().containers) {
+                for (const ContentEntry& content : container.contents) {
+                    if (content.typeId != type) { continue; }
+                    if (entry) { *entry = content.id; }
+                    return container.id;
+                }
+            }
+            return QString();
+        };
+        QString entry;
+        const QString panel = holder(&entry);
+        QVERIFY(manager->arrangeController()->popOut(entry).ok);
+        QVERIFY(holder() != panel);
+        QTRY_VERIFY(qso->isVisible() && !boxed());
+        manager->setContainerVisible(holder(), false);
+        QTRY_VERIFY(boxed());
+        manager->setContainerVisible(holder(), true);
+        QTRY_VERIFY(!boxed());
+        QVERIFY(manager->arrangeController()->returnEntry(entry).ok);
+        QCOMPARE(holder(), panel);
+        QTRY_VERIFY(qso->isVisible() && !boxed());
+        QCOMPARE(kept(), all);
+
+        // Folded to its header, it is not showing.
+        QVERIFY(manager->arrangeController()->popOut(entry).ok);
+        QTRY_VERIFY(!boxed());
+        manager->container(holder())->setMinimised(true);
+        QTRY_VERIFY(boxed());
+        manager->container(holder())->setMinimised(false);
+        QTRY_VERIFY(!boxed());
+        // Nor when the panel it is in is closed, though its tick stays.
+        QVERIFY(manager->arrangeController()->returnEntry(entry).ok);
+        QTRY_VERIFY(qso->isVisible());
+        QLabel* menuIcon = nullptr;
+        for (QLabel* const label : window->findChildren<QLabel*>()) {
+            if (label->property("isPanelToggle").toBool()) { menuIcon = label; }
+        }
+        QVERIFY(menuIcon);
+        QTest::mouseClick(menuIcon, Qt::LeftButton);
+        QTRY_VERIFY(!qso->isVisible());
+        QTRY_VERIFY(boxed());
+        QTest::mouseClick(menuIcon, Qt::LeftButton);
+        QTRY_VERIFY(!boxed());
+
+        // Another workspace profile.
+        WorkspaceProfiles* const profiles = window->workspaceProfiles();
+        QVERIFY(profiles);
+        const QString with = profiles->activeId();
+        QVERIFY(profiles->save().ok());
+        QVERIFY(profiles->createFromCurrent("Without").ok());
+        const QString without = profiles->activeId();
+        visible->setVisible("QsoLog", false);
+        QTRY_VERIFY(boxed());
+        QVERIFY(profiles->switchTo(with).ok());
+        QTRY_VERIFY(!boxed());
+        QVERIFY(profiles->switchTo(without).ok());
+        QTRY_VERIFY(boxed());
+        QVERIFY(profiles->switchTo(with).ok());
+        QTRY_VERIFY(!boxed());
+        QCOMPARE(kept(), all);
+
+        // At the start of the program.
+        window.reset();
+        window = makeWindow();
+        qrz = window->findChild<QrzApplet*>();
+        QTRY_VERIFY(qrz->isVisible() && !boxed());
     }
 
     void takesAnyPanel()

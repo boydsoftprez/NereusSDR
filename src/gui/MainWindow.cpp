@@ -11,6 +11,19 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - The band map is given the transmit slice's filter.
+//                J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
+//   2026-12-27 - The QRZ panel is told whether the QSO Log is showing. J.J.
+//                Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-27 - The pan's badges keep off Roundtable's details while they are
+//                 dragged.
+//                 J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-27 - After a band change while keyed the pan comes back on the
+//                new band, and a remote window's transmit view no longer
+//                moves twice. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                Claude Code.
 //   2026-12-27 - A Connect that gets no answer says so. J.J. Boyd (KG4VCF),
 //                AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - Closing clears RadioModel's FFT engine pointer with the pool.
@@ -2131,13 +2144,16 @@ constexpr char kInitialOwnedPanCtunProperty[] = "initialOwnedPanPreservesCtun";
 void followRemoteSliceFrequency(SpectrumWidget* spectrum, double frequencyHz)
 {
     if (!spectrum) { return; }
-    const double halfSpan = spectrum->bandwidth() / 2.0;
-    const bool offScreen = frequencyHz < spectrum->centerFrequency() - halfSpan
-        || frequencyHz > spectrum->centerFrequency() + halfSpan;
+    // The receive view: while keyed the carrier moves the transmit view.
+    const double span = spectrum->receiveBandwidth();
+    const double center = spectrum->receiveCenterFrequency();
+    const bool offScreen = frequencyHz < center - span / 2.0
+        || frequencyHz > center + span / 2.0;
     // Core alone moves the DDC and applies the demodulator shift.
     // Following a mirrored VFO must not echo an explicit pan gesture.
-    if (!spectrum->ctunEnabled() || offScreen) {
-        spectrum->setDisplayWindowPreservingHistory(frequencyHz, spectrum->bandwidth());
+    if ((!spectrum->ctunEnabled() || offScreen)
+        && !spectrum->moveParkedReceiveView(frequencyHz, span)) {
+        spectrum->setDisplayWindowPreservingHistory(frequencyHz, span);
     }
     spectrum->setVfoFrequency(frequencyHz);
 }
@@ -2149,7 +2165,7 @@ void armInitialOwnedPanView(SpectrumWidget* sw, bool preservesVisibleCtun = fals
     // Retire this once-only placement on a user gesture; compare the geometry
     // again when ownership arrives so accepted Core crops are preserved.
     sw->setProperty(kInitialOwnedPanViewProperty,
-                          QPointF(sw->centerFrequency(), sw->bandwidth()));
+                          QPointF(sw->receiveCenterFrequency(), sw->receiveBandwidth()));
     sw->setProperty(kInitialOwnedPanCtunProperty, preservesVisibleCtun);
     QObject::connect(sw, &SpectrumWidget::centerChanged, sw,
                      [sw](double) {
@@ -2164,14 +2180,14 @@ void initializeOwnedPanView(SpectrumWidget* spectrum, double frequencyHz)
     if (!initialView.isValid()) { return; }
     spectrum->setProperty(kInitialOwnedPanViewProperty, QVariant());
     const QPointF bornAt = initialView.toPointF();
-    if (qFuzzyCompare(spectrum->centerFrequency(), bornAt.x())
-        && qFuzzyCompare(spectrum->bandwidth(), bornAt.y())) {
+    if (qFuzzyCompare(spectrum->receiveCenterFrequency(), bornAt.x())
+        && qFuzzyCompare(spectrum->receiveBandwidth(), bornAt.y())) {
         // The primary pane already follows the remote CTUN rule: retain an
         // on-window centre. Secondary panes keep their existing first-owned
         // placement, so this does not change that separate policy.
         if (spectrum->property(kInitialOwnedPanCtunProperty).toBool()) {
             followRemoteSliceFrequency(spectrum, frequencyHz);
-        } else {
+        } else if (!spectrum->moveParkedReceiveView(frequencyHz, spectrum->receiveBandwidth())) {
             spectrum->setDisplayWindowPreservingHistory(frequencyHz, spectrum->bandwidth());
         }
         spectrum->updateVfoPositions();
@@ -3201,8 +3217,9 @@ BandStackView MainWindow::viewForSlice(SliceModel* slice) const
     BandStackView view;
     const SpectrumWidget* spectrum = slice ? spectrumForSlice(slice) : nullptr;
     if (spectrum) {
-        view.centerHz = qRound64(spectrum->centerFrequency());
-        view.spanHz = qRound64(spectrum->bandwidth());
+        // Never the transmit view: the band stack keeps receive views.
+        view.centerHz = qRound64(spectrum->receiveCenterFrequency());
+        view.spanHz = qRound64(spectrum->receiveBandwidth());
     }
     return view;
 }
@@ -3458,7 +3475,7 @@ void MainWindow::applyBandStackRecall()
     constexpr double kMinimumSpanHz = 1000.0;
     const double hz = slice->frequency();
     const double savedSpanHz = static_cast<double>(recall.value(QStringLiteral("spanHz")).toInteger());
-    double spanHz = host->bandwidth();
+    double spanHz = host->receiveBandwidth();
     if (savedSpanHz > 0.0) {
         spanHz = std::max(savedSpanHz, kMinimumSpanHz);
         const double ceilingHz = host->maxZoomOutBandwidthHz();
@@ -3466,7 +3483,7 @@ void MainWindow::applyBandStackRecall()
             spanHz = std::min(spanHz, ceilingHz);
         }
     }
-    const bool zoomChanged = !qFuzzyCompare(spanHz, host->bandwidth());
+    const bool zoomChanged = !qFuzzyCompare(spanHz, host->receiveBandwidth());
 
     // V14: a pan without click tune always sits on its slice. With click tune
     // the saved center comes back, unless the frequency would be off screen.
@@ -3484,7 +3501,9 @@ void MainWindow::applyBandStackRecall()
     if (!local) {
         // Core alone moves the DDC; this is the window's own view, as
         // followRemoteSliceFrequency moves it.
-        host->setDisplayWindowPreservingHistory(viewHz, spanHz);
+        if (!host->moveParkedReceiveView(viewHz, spanHz)) {
+            host->setDisplayWindowPreservingHistory(viewHz, spanHz);
+        }
     } else if (!clickTune) {
         host->setDisplayWindowClamped(viewHz, spanHz);
     } else if (m_radioModel->requestStreamCentre(sliceId, std::round(viewHz))) {
@@ -3507,7 +3526,7 @@ void MainWindow::applyBandStackRecall()
     host->setVfoFrequency(hz);
     m_handlingBandJump = false;
     if (zoomChanged) {
-        emit host->bandwidthChangeRequested(host->bandwidth());
+        emit host->bandwidthChangeRequested(host->receiveBandwidth());
     }
 }
 
@@ -4322,8 +4341,9 @@ void MainWindow::showSliceOnItsPan(SliceModel* slice)
     if (applet->associatedSlices().contains(id)) { applet->setActiveSliceIndex(id); }
     const double hz = slice->frequency();
     const auto offScreen = [sw, hz] {
-        const double halfSpan = sw->bandwidth() / 2.0;
-        return hz < sw->centerFrequency() - halfSpan || hz > sw->centerFrequency() + halfSpan;
+        const double halfSpan = sw->receiveBandwidth() / 2.0;
+        return hz < sw->receiveCenterFrequency() - halfSpan
+            || hz > sw->receiveCenterFrequency() + halfSpan;
     };
     // A view that already holds the slice is the operator's: it stays.
     if (!offScreen()) { return; }
@@ -4332,7 +4352,7 @@ void MainWindow::showSliceOnItsPan(SliceModel* slice)
         return;
     }
     applyStreamWindowToPan(panId, slice->streamIndex());
-    if (offScreen()) { sw->setDisplayWindowClamped(hz, sw->bandwidth()); }
+    if (offScreen()) { sw->setDisplayWindowClamped(hz, sw->receiveBandwidth()); }
 }
 
 void MainWindow::reconcileListenPlacements()
@@ -7573,7 +7593,10 @@ VfoWidget* MainWindow::createSliceFlag(SliceModel* slice, SpectrumWidget* sw)
             const bool wanted = AppSettings::instance()
                 .value(bandZoomSettingsKey(panIdOfSpectrum(host), hz), false).toBool();
             const bool active = host->zoomPreset() == SpectrumWidget::ZoomPreset::Band;
-            if (wanted != active) {
+            // Keyed, the new band's own zoom is fitted after the unkey.
+            const bool keyed = host->isMoxOverlayActive();
+            if (keyed) { m_bandZoomWaitsForUnkey = wanted; }
+            if (wanted != active && !(keyed && wanted)) {
                 if (wanted) {
                     host->restoreBandZoom(hz);
                 } else {
@@ -7596,9 +7619,18 @@ VfoWidget* MainWindow::createSliceFlag(SliceModel* slice, SpectrumWidget* sw)
         // bindSliceToStream keeps a pinned DDC put whenever the slice is still
         // inside its window, so a tune past the zoomed VIEW moves the DDC here
         // instead (issue #648).
-        const double center = host->centerFrequency();
-        const double halfBw = host->bandwidth() / 2.0;
+        //
+        // The receive view throughout: while the pan shows the transmit view
+        // that is the one kept for the unkey, and the transmit view follows
+        // its carrier (MoxDisplayController::carrierChanged).
+        const double center = host->receiveCenterFrequency();
+        const double halfBw = host->receiveBandwidth() / 2.0;
         const bool offScreen = (hz < center - halfBw) || (hz > center + halfBw);
+        const auto centerReceiveView = [host](double viewHz) {
+            if (!host->moveParkedReceiveView(viewHz, host->receiveBandwidth())) {
+                host->setCenterFrequency(viewHz);
+            }
+        };
         if (!m_radioModel->ownsLocalDsp()) {
             followRemoteSliceFrequency(host, hz);
             return;
@@ -7620,7 +7652,7 @@ VfoWidget* MainWindow::createSliceFlag(SliceModel* slice, SpectrumWidget* sw)
             const bool moved = m_radioModel->requestStreamCentre(
                 slice->sliceIndex(), std::round(hz));
             if (moved) {
-                host->setCenterFrequency(hz);
+                centerReceiveView(hz);
                 host->setDdcCenterFrequency(
                     m_radioModel->streamCentreHz(slice->streamIndex()));
             } else {
@@ -7635,13 +7667,13 @@ VfoWidget* MainWindow::createSliceFlag(SliceModel* slice, SpectrumWidget* sw)
                 // wider than the window centres on the DDC.
                 const double halfWindow =
                     m_radioModel->streamSampleRateHz(slice->streamIndex()) / 2.0;
-                const double halfView = host->bandwidth() / 2.0;
+                const double halfView = host->receiveBandwidth() / 2.0;
                 double viewHz = ddcHz;
                 if (halfWindow > 0.0 && halfView < halfWindow) {
                     viewHz = std::clamp(hz, ddcHz - halfWindow + halfView,
                                         ddcHz + halfWindow - halfView);
                 }
-                host->setCenterFrequency(viewHz);
+                centerReceiveView(viewHz);
             }
             m_handlingBandJump = false;
         } else if (!host->ctunEnabled() || offScreen) {
@@ -7650,7 +7682,7 @@ VfoWidget* MainWindow::createSliceFlag(SliceModel* slice, SpectrumWidget* sw)
             if (m_radioModel->receiverManager()) {
                 m_radioModel->receiverManager()->setDdcFrequencyLocked(false);
             }
-            host->setCenterFrequency(hz);
+            centerReceiveView(hz);
             host->setDdcCenterFrequency(hz);
             // Phase 3F Sub-Epic J Task 11: resolved through RadioModel's
             // accessor rather than wdspEngine()->rxChannel() directly --
@@ -8426,7 +8458,31 @@ void MainWindow::applyStreamWindowToPan(const QString& panId, int streamIndex)
     // same clamp on this branch, each found in a different review round; the
     // shared helper is what stops a fourth. Codex, PR #318.
     if (sw->zoomPreset() != SpectrumWidget::ZoomPreset::Band) {
-        sw->setDisplayWindowClamped(it->centreHz, sw->bandwidth());
+        sw->setDisplayWindowClamped(it->centreHz, sw->receiveBandwidth());
+        scheduleBandZoomRestore(panId);
+    }
+}
+
+void MainWindow::followKeyedPan(const QString& panId)
+{
+    const QString last = std::exchange(m_keyedDisplayPan, panId);
+    if (panId.isEmpty() && !last.isEmpty()) { settlePanAfterKey(last); }
+}
+
+void MainWindow::settlePanAfterKey(const QString& panId)
+{
+    const bool bandZoomWaits = std::exchange(m_bandZoomWaitsForUnkey, false);
+    SpectrumWidget* sw = m_panStack ? m_panStack->spectrum(panId) : nullptr;
+    if (!sw || m_shuttingDown) { return; }
+    // A tune while keyed can leave the pan's DDC center on the slice while
+    // the stream stays put (a held band view): the stream's is the real one.
+    const auto window = m_streamWindows.constFind(m_panShownStream.value(panId, -1));
+    if (window != m_streamWindows.constEnd()) {
+        sw->setDdcCenterFrequency(window->centreHz);
+    }
+    if (sw->zoomPreset() == SpectrumWidget::ZoomPreset::Band) {
+        updateBandZoom(sw, sliceForPan(panId), bandZoomWaits);
+    } else if (bandZoomWaits) {
         scheduleBandZoomRestore(panId);
     }
 }
@@ -8447,6 +8503,10 @@ void MainWindow::scheduleBandZoomRestore(const QString& panId)
         }
         if (!m_radioModel->bandPlanManager().bandViewEdgesHz(slice->frequency())
             || !restoredBandZoom(panId, slice->frequency())) { return; }
+        if (sw->isMoxOverlayActive()) {
+            m_bandZoomWaitsForUnkey = true;  // settlePanAfterKey fits it.
+            return;
+        }
         sw->restoreBandZoom(slice->frequency());
     });
 }
@@ -9067,6 +9127,9 @@ void MainWindow::adoptRoundtablePeek(SpectrumWidget* pan)
     // coordinates, so off the pan on a canvas it keeps nothing clear).
     connect(peek, &RoundtableFrequencyPeek::moved, this, [peek, guarded]() {
         if (guarded) { guarded->setRoundtableInspectorRect(peek->inspectorRect()); }
+    });
+    connect(peek, &RoundtableFrequencyPeek::dragMoved, this, [peek, guarded]() {
+        if (guarded) { guarded->setRoundtableInspectorCover(peek->inspectorRect()); }
     });
     // Zoomed by its grip: a view left of the dial lines up by its new width.
     connect(peek, &RoundtableFrequencyPeek::resized, this, &MainWindow::updateRoundtableInspectorSpot);
@@ -10376,6 +10439,8 @@ void MainWindow::wireDisplayKeyEdges()
         const PanadapterModel* model = m_panModels ? m_panModels->model(panId) : nullptr;
         return model ? static_cast<int>(model->band()) : MoxDisplayController::kNoBandKey;
     });
+    connect(m_moxDisplay, &MoxDisplayController::keyedOwnerCommitted,
+            this, &MainWindow::followKeyedPan, Qt::UniqueConnection);
     // keyedChanged is the first thing an edge does, so both of these run
     // before any pan is told: each pan's hold length is read from its
     // engine as it is now, and every engine drops the samples it holds.
@@ -13591,7 +13656,7 @@ void MainWindow::buildUI()
                 // ordinary case is unchanged. Codex, PR #318. That is the rate
                 // the widget was just given, so the ceiling follows the stream
                 // this pan shows, not the wire.
-                sw->setDisplayWindowClamped(sw->centerFrequency(), sw->bandwidth());
+                sw->setDisplayWindowClamped(sw->receiveCenterFrequency(), sw->receiveBandwidth());
             }
         }
         reconcileClarityBindings();
@@ -15550,9 +15615,18 @@ void MainWindow::populateDefaultMeter()
     m_qrzApplet = new QrzApplet(m_radioModel, nullptr);
     connect(m_qrzApplet, &QrzApplet::setupWanted, this, [this] { openSetupAtPage(QStringLiteral("QRZ")); });
     panel->addApplet(m_qrzApplet);
-    m_radioModel->contactInProgress()->setRadioReader([this] { return RadioNow::from(logbookRadio()); });
+    m_radioModel->contactInProgress()->setRadioReader([this] {
+        RadioNow now = RadioNow::from(logbookRadio());
+        const SliceModel* const tx = now.known ? WavelogSync::logTxSlice(*m_radioModel, m_stationClient) : nullptr;
+        if (tx) {
+            now.lowHz = tx->passbandOriginHz() + tx->filterLow();
+            now.highHz = tx->passbandOriginHz() + tx->filterHigh();
+        }
+        return now;
+    });
     m_qsoLog = new QsoLogApplet(m_radioModel, m_radioModel->contactInProgress());
     panel->addApplet(m_qsoLog);
+    m_qsoLog->installEventFilter(this); // Showing or not, the QRZ panel follows.
     m_qsoLog->startHistory(m_radioModel->dxccColorProvider());
     // Nothing is asked for what nobody sees.
     m_radioModel->contactInProgress()->setLookupShown([self = QPointer<MainWindow>(this)] {
@@ -21926,6 +22000,13 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event)
         && (event->type() == QEvent::Show || event->type() == QEvent::Hide
             || event->type() == QEvent::ParentChange)) {
         QTimer::singleShot(0, this, &MainWindow::reconcileMiniDisplays);
+    }
+    // The callsign is typed in the QSO Log while that shows. Once the change is
+    // done: a panel that is moved is hidden and shown on the way.
+    if (watched == m_qsoLog && !m_shuttingDown && (event->type() == QEvent::Show || event->type() == QEvent::Hide)) {
+        QTimer::singleShot(0, this, [this] {
+            if (!m_shuttingDown) { m_qrzApplet->setCardOnly(m_qsoLog->isVisible()); }
+        });
     }
     // R-R3-38: the stop message sits over the content area, which moves
     // and resizes on its own when a dock opens or closes; follow it so the

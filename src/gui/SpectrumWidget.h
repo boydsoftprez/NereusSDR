@@ -1,4 +1,10 @@
 // Modification history (NereusSDR):
+//   2026-12-27 - roundtableInspectorCover, for what stands beside the pan.
+//                 J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
+//   2026-12-27 - The receive view can move while the pan shows the transmit
+//                view (receiveCenterFrequency, moveParkedReceiveView). J.J.
+//                Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-21 - J.J. Boyd (KG4VCF), assisted by OpenAI Codex. Adapted
 //                Joe Torrey's (WD5Y) per-row waterfall palette from
 //                a977d5341 (#915) to live and recalled rows.
@@ -1034,6 +1040,14 @@ public:
     void setCenterFrequency(double centerHz);
     double centerFrequency() const { return m_centerHz; }
     double bandwidth() const { return m_bandwidthHz; }
+    /// What the pan shows on receive. While the transmit view is on screen
+    /// this is the view kept for the unkey, otherwise the live one.
+    double receiveCenterFrequency() const { return m_txSpanLoaded ? m_rxViewCenterHz : m_centerHz; }
+    double receiveBandwidth() const { return m_txSpanLoaded ? m_rxViewBandwidthHz : m_bandwidthHz; }
+    /// Moves the receive view kept for the unkey; the transmit view on
+    /// screen stays on its carrier. False, with nothing moved, when the pan
+    /// shows its receive view: the caller then moves that.
+    bool moveParkedReceiveView(double centerHz, double bandwidthHz);
 
     /// Width the dBm scale strip reserves along the right edge, 0 when hidden.
     ///
@@ -2950,6 +2964,8 @@ public slots:
     /// own. An extended zoom therefore survived until whichever of them ran
     /// last, and Codex found them one at a time over three rounds on PR #318.
     /// One definition, so there is no fourth.
+    /// Places the receive view: while the pan shows the transmit view, the
+    /// one kept for the unkey.
     void setDisplayWindowClamped(double centreHz, double requestedSpanHz);
 
     /// dB correction applied to a raw wideband bin before it is drawn beside
@@ -3282,6 +3298,9 @@ public:
     /// touches only the tag child, never the static overlay.
     void setRoundtableInspectorRect(const QRect& rect);
     const QRect& roundtableInspectorRect() const { return m_roundtableInspectorRect; }
+    /// The same, and also while it is dragged, when the tags wait for its end.
+    void setRoundtableInspectorCover(const QRect& rect);
+    const QRect& roundtableInspectorCover() const { return m_roundtableInspectorCover; }
     /// A fold's rooms as the inspector lists them.
     QVector<RoundtableFoldRow> roundtableFoldRows(const QStringList& roomIds) const;
     /// The tag of the frequency being viewed gets an outline. Empty for none. Set to
@@ -3588,6 +3607,8 @@ signals:
     /// receiverFlagRegion() changed: a flag moved, folded, opened, showed or
     /// hid.
     void receiverFlagRegionChanged();
+    /// roundtableInspectorCover() changed.
+    void roundtableInspectorCoverChanged();
     /// Task 78: a click on another device's slice label, with what it says.
     void foreignMarkerClicked(int sliceId, const QString& explanation);
     /// A click within kBandStackTickHitPx of a tick, in place of the tune.
@@ -5435,6 +5456,7 @@ private:
     bool m_roundtableViewedIsFold{false};
     QString m_roundtableSliceName{QStringLiteral("A")};
     QRect m_roundtableInspectorRect;
+    QRect m_roundtableInspectorCover;
     // GPU path: tags paint here, above the spectrum and under the flags.
     // A reading updates this widget only, not the panadapter frame.
     QWidget* m_roundtableTagLayer{nullptr};

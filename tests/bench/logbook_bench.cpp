@@ -11,6 +11,7 @@
 //   logbook_bench --log large.adi --only map
 //   logbook_bench --log large.adi --audio
 #include "LogbookDevices.h"
+#include "MainThreadHold.h"
 #include "core/AppSettings.h"
 #include "core/P1RadioConnection.h"
 #include "core/WsjtxClient.h"
@@ -289,10 +290,11 @@ void measureWindow(LogbookAccess& log, const QString& only)
     settle(*log.log());
     for (const QString& layout : LogbookLayouts::names()) {
         if (layout == "Sync" || (!only.isEmpty() && layout != only)) { continue; } // Shows the services, and nothing of the log's size.
-        std::vector<double> times;
+        std::vector<double> times, held;
         for (int i = 0; i < 5; ++i) {
             QElapsedTimer timer;
             timer.start();
+            MainThreadHold hold; // The radio of a Core in this window waits as long.
             const auto window = station.open(layout);
             if (layout == "Review") {
                 // Its check goes through every contact, a few at a time, long after the window can be used.
@@ -303,12 +305,14 @@ void measureWindow(LogbookAccess& log, const QString& only)
                 settle(*log.log());
             }
             times.push_back(msOf(timer));
+            held.push_back(hold.worstMs());
             if (layout == "Review" && i == 4) {
                 settle(*log.log());
                 tell("Review: the check of the whole log, in the background", {msOf(timer)}, "none set");
             }
         }
         tell(QStringLiteral("Window open, %1").arg(layout), times, "under 1 s");
+        tell(QStringLiteral("Window open, %1: the longest its thread was held").arg(layout), held, "none set");
     }
 }
 

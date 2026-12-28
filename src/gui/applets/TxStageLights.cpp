@@ -4,6 +4,9 @@
 // src/gui/applets/TxStageLights.cpp  (NereusSDR)
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-27 - A stage with no reading is a dash.
+//                 J.J. Boyd (KG4VCF),
+//                 AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - Written. The idea is Joe Torrey's (WD5Y); the look is the
 //                 maintainer's approved mockup. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
@@ -236,6 +239,8 @@ void TxStageLights::refresh()
         } else if (m_model && audioChainTxBypassed(m_model->transmitModel(), kStageList[i].reading)) {
             state = State::Off;
             words = tr("%1: bypassed").arg(name);
+        } else if (db <= kAudioChainNoReadingDb) {
+            words = tr("%1: --").arg(name);
         } else if (std::isfinite(db)) {
             state = db >= kAudioChainOverDb ? State::Over : State::Level;
             words = (state == State::Over ? tr("%1: %2 dBFS, OVER") : tr("%1: %2 dBFS"))

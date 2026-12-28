@@ -26,6 +26,7 @@ private:
     ServiceSwitch* m_nightly;
     QPushButton* m_retry;
     QPushButton* m_check;
+    QPushButton* m_compare;
     QLabel* m_checked;
     QLabel* m_said;
 };

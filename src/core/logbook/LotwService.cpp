@@ -13,10 +13,9 @@
 // APP_LoTW_LASTQSL is named by the station logbook design, from LoTW's page for
 // developers.
 #include "LotwService.h"
-#include "Confirmations.h"
+#include "AnswerFile.h"
 #include "LogbookService.h"
 #include "LogbookWorker.h"
-#include "core/AdifLog.h"
 #include "core/LogbookStore.h"
 
 #include <QJsonArray>
@@ -38,13 +37,14 @@ constexpr int kBetweenMs = 500;               // From one request to the next.
 constexpr int kLogRetryMs = 30 * 1000;        // When the log could not be used.
 constexpr int kMostSleepMs = 10 * 60 * 1000;  // The clock may be set meanwhile.
 constexpr int kReadRetrySec = 15 * 60;        // When confirmations could not be saved.
+constexpr int kTooLargeSec = 24 * 60 * 60;   // It will be as large in an hour.
 constexpr int kNightHour = 3;                 // Local. A day begins then.
 constexpr int kLongestSignIn = 200;
 constexpr int kLongestLocation = 200;
 constexpr int kMostLocations = 500;
 constexpr qsizetype kShortPage = 10000;       // From QLog: a longer one is a report.
-constexpr qsizetype kHeadBytes = 64 * 1024;   // The header of a report is in here,
-constexpr qsizetype kTailBytes = 4 * 1024;    // and its last mark in the end.
+constexpr qsizetype kHeadBytes = ServiceHttp::kHeadBytes; // The header of a report is in here,
+constexpr qsizetype kTailBytes = ServiceHttp::kTailBytes; // and its last mark in the end.
 constexpr int kAskAgainSec = 60 * 60;         // A computer with TQSL asks at least this often.
 constexpr int kOfferedSec = kAskAgainSec + 15 * 60;
 constexpr auto kBeginning = "1900-01-01";     // From QLog.
@@ -308,11 +308,6 @@ void LotwService::passwordRefused()
     });
 }
 
-bool LotwService::isWhole(const QByteArray& report)
-{
-    return hasTag(report.left(kHeadBytes), "EOH") && hasTag(report.right(kTailBytes), "APP_LoTW_EOF");
-}
-
 QString LotwService::lastDateIn(const QByteArray& report)
 {
     static const QRegularExpression tag(QStringLiteral("<APP_LoTW_LASTQSL:\\d{1,3}(?::[^>]*)?>\\s*(\\d{4}-\\d{2}-\\d{2}(?: \\d{2}:\\d{2}:\\d{2})?)"),
@@ -327,16 +322,22 @@ ServiceProblem LotwService::problemIn(const ServiceReply& reply)
 {
     if (reply.failure == ServiceReply::Failure::NoAnswer || reply.status == 408 || reply.status == 429
         || reply.status >= 500) { return ServiceProblem::NoAnswer; }
+    if (reply.failure == ServiceReply::Failure::TooLarge) { return ServiceProblem::AnswerTooLarge; }
+    if (reply.failure == ServiceReply::Failure::NoRoom) { return ServiceProblem::StorageFull; }
     if (reply.status != 200) { return ServiceProblem::BadAnswer; }
+    // One in a file has only its two ends here, which say all of this.
+    const qint64 size = reply.file ? reply.size : reply.body.size();
+    const QByteArray head = reply.file ? reply.head : reply.body.left(kHeadBytes);
+    const QByteArray tail = reply.file ? reply.tail : reply.body.right(kTailBytes);
     // A page to sign in has status 200 as well. A comment in a report can hold
     // any words, so only a page that is none is looked at for them.
-    if (hasTag(reply.body.left(kHeadBytes), "EOH")) { return isWhole(reply.body) ? ServiceProblem::None : ServiceProblem::BadAnswer; }
-    if (reply.body.contains("Page Request Limit")) { return ServiceProblem::NoAnswer; }
-    return reply.body.size() < kShortPage && reply.body.toLower().contains("username/password incorrect")
+    if (hasTag(head, "EOH")) { return hasTag(tail, "APP_LoTW_EOF") ? ServiceProblem::None : ServiceProblem::BadAnswer; }
+    if (head.contains("Page Request Limit")) { return ServiceProblem::NoAnswer; }
+    return size < kShortPage && head.toLower().contains("username/password incorrect")
         ? ServiceProblem::PasswordRefused : ServiceProblem::BadAnswer;
 }
 
-void LotwService::askReport(const SignIn& signIn, const QString& since, std::function<void(const ServiceReply&)> done)
+void LotwService::askReport(const SignIn& signIn, const QString& since, bool toFile, std::function<void(const ServiceReply&)> done)
 {
     QByteArray query;
     const auto add = [&query](const char* name, const QString& value) {
@@ -353,20 +354,24 @@ void LotwService::askReport(const SignIn& signIn, const QString& since, std::fun
     url.setQuery(QString::fromLatin1(query), QUrl::StrictMode);
     QNetworkRequest request(url);
     request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("NereusSDR"));
-    m_http.send(request, "GET", {}, this, std::move(done));
+    if (toFile && m_logbook) {
+        m_http.fetch(request, "GET", {}, m_logbook->places().stateFolder, this, std::move(done));
+    } else {
+        m_http.send(request, "GET", {}, this, std::move(done));
+    }
 }
 
 void LotwService::check(const QString& since)
 {
     m_busy = true;
-    askReport(*m_signIn, since, [this](const ServiceReply& reply) {
+    askReport(*m_signIn, since, true, [this](const ServiceReply& reply) {
         const ServiceProblem problem = problemIn(reply);
         if (problem == ServiceProblem::PasswordRefused) {
             passwordRefused();
         } else if (problem != ServiceProblem::None) {
-            checkFailed(problem, reply.retryAfterSec);
+            checkFailed(problem, problem == ServiceProblem::AnswerTooLarge ? kTooLargeSec : reply.retryAfterSec);
         } else {
-            readReport(reply.body);
+            readReport(reply);
         }
     });
 }
@@ -374,30 +379,26 @@ void LotwService::check(const QString& since)
 // The one place where confirmations go into the log. This form of
 // applyConfirmations is the Core's own, which also keeps those that fit no
 // contact or several.
-void LotwService::takeIn(const QVector<LogEntry>& records, std::function<void(ConfirmationReport)> done)
+void LotwService::takeIn(const NextConfirmations& next, std::function<void(ConfirmationReport)> done)
 {
-    applyConfirmations(m_logbook, LogSource::Lotw, records, this, std::move(done));
+    applyConfirmations(m_logbook, LogSource::Lotw, next, this, std::move(done));
 }
 
-void LotwService::readReport(const QByteArray& report)
+void LotwService::readReport(const ServiceReply& report)
 {
     if (!m_logbook) { return; }
-    // Not on this thread: the first report can hold years of them.
-    m_logbook->worker()->ask<QVector<LogEntry>>(this, [report](LogbookStore&) { return AdifLog::parse(report); },
-                                                [this, last = lastDateIn(report), turn = m_turn](const QVector<LogEntry>& records) {
+    // On the log's thread and in parts: the first report can hold years of them.
+    takeIn(recordsIn(AnswerFile(report.file)), [this, last = lastDateIn(report.head), turn = m_turn](const ConfirmationReport& result) {
         if (turn != m_turn) { return; }
-        takeIn(records, [this, last, turn](const ConfirmationReport& result) {
-            if (turn != m_turn) { return; }
-            if (result.problem.isEmpty()) {
-                checkDone(last, result);
-                return;
-            }
-            // The date stays, so the same ones are asked for again.
-            m_notRead = tr("The confirmations from LoTW could not be saved. They are asked for again later. %1").arg(result.problem);
-            m_readAfter = m_now().addSecs(kReadRetrySec);
-            m_busy = false;
-            m_timer.start(kBetweenMs);
-        });
+        if (result.problem.isEmpty()) {
+            checkDone(last, result);
+            return;
+        }
+        // The date stays, so the same ones are asked for again.
+        m_notRead = tr("The confirmations from LoTW could not be saved. They are asked for again later. %1").arg(result.problem);
+        m_readAfter = m_now().addSecs(kReadRetrySec);
+        m_busy = false;
+        m_timer.start(kBetweenMs);
     });
 }
 
@@ -414,7 +415,7 @@ void LotwService::checkDone(const QString& last, const ConfirmationReport& repor
     m_notRead.clear();
     m_readAfter = {};
     m_confirmed = report.confirmed;
-    m_notInLog = int(report.noMatch.size() + report.twoMatches.size());
+    m_notInLog = report.unmatched;
     note([last, key = key(), now = m_now()](LogbookStore& store) {
         // A report with nothing in it may name no date. Then the one from
         // before is still right.
@@ -829,7 +830,7 @@ void LotwService::trySignIn(const QJsonObject& request, bool keep, const LogDevi
     m_busy = true;
     m_trial = std::move(trial);
     // Only what came today, which is little.
-    askReport(m_trial->signIn, m_now().toUTC().date().toString(Qt::ISODate), [this](const ServiceReply& reply) { tried(reply); });
+    askReport(m_trial->signIn, m_now().toUTC().date().toString(Qt::ISODate), false, [this](const ServiceReply& reply) { tried(reply); });
 }
 
 void LotwService::tried(const ServiceReply& reply)

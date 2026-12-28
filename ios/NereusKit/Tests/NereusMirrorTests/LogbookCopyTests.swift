@@ -23,6 +23,18 @@ final class LogbookFolder {
     }
 }
 
+/// How the app marked each file, by name: a folder's path is spelled in more than one way.
+private final class Marks: @unchecked Sendable {
+    private let lock = NSLock()
+    private var all: [String: [FileProtectionType]] = [:]
+
+    func add(_ file: URL, _ protection: FileProtectionType) {
+        lock.withLock { all[file.lastPathComponent, default: []].append(protection) }
+    }
+
+    func of(_ file: URL) -> [FileProtectionType] { lock.withLock { all[file.lastPathComponent] ?? [] } }
+}
+
 /// Invented contacts.
 enum Invented {
     static func fields(_ call: String = "K1ABC", date: String = "20261220", time: String = "120000", band: String = "20m",
@@ -866,7 +878,41 @@ func putInStep(_ copy: LogbookCopy, _ core: FakeCoreLog, _ device: FakeCoreLog.D
 
     // MARK: The file
 
-    @Test("The file and the two beside it can be read once the phone was unlocked")
+    /// Whether the system says how a file is protected, shown by a plain file
+    /// marked as the app marks its own. Only a simulator may say nothing:
+    /// anywhere else the app's files are read back, whatever this one says.
+    private static var saysHowFilesAreProtected: Bool {
+        get throws {
+            #if targetEnvironment(simulator)
+            let plain = FileManager.default.temporaryDirectory.appendingPathComponent("plain-\(UUID().uuidString)")
+            try Data("plain".utf8).write(to: plain)
+            defer { try? FileManager.default.removeItem(at: plain) }
+            try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+                                                  ofItemAtPath: plain.path)
+            return try FileManager.default.attributesOfItem(atPath: plain.path)[.protectionKey] != nil
+            #else
+            return true
+            #endif
+        }
+    }
+
+    @Test("The app asks that the file and the two beside it can be read once the phone was unlocked")
+    func protectionAsked() async throws {
+        let marks = Marks()
+        let copy = try LogbookFile.$marked.withValue({ marks.add($0, $1) }) { try folder.open() }
+        _ = try await copy.apply(Invented.add(uid))
+        let files = LogbookFile.files(of: folder.url.appendingPathComponent("copy.sqlite"))
+        #expect(files.count == 3)
+        for file in files {
+            #expect(FileManager.default.fileExists(atPath: file.path), "\(file.lastPathComponent)")
+            #expect(marks.of(file) == [.completeUntilFirstUserAuthentication], "\(file.lastPathComponent)")
+        }
+    }
+
+    @Test("The file and the two beside it can be read once the phone was unlocked",
+          .enabled("This simulator does not say how any file is protected, also a plain one marked the same way.") {
+              try saysHowFilesAreProtected
+          })
     func protection() async throws {
         let copy = try folder.open()
         _ = try await copy.apply(Invented.add(uid))

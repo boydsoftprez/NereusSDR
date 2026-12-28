@@ -12,6 +12,8 @@
 // identifier; an unknown one is null, quietly (design V12).
 //
 // Modification history (NereusSDR):
+//   2026-12-27 - A folder search that hangs is given up on. J.J. Boyd
+//                 (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-23 - A helper that stops starting mid-search, and the Core
 //                 inside the Mac app. J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
@@ -23,6 +25,8 @@
 #include <QFile>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
+
+#include <cstdio>
 
 #include "core/AppSettings.h"
 #include "core/plugins/PluginHost.h"
@@ -184,6 +188,31 @@ private slots:
     }
 #endif
 
+    // This program is the helper that hangs (see main).
+    void aSearchThatHangsIsGivenUpOn()
+    {
+        PluginCatalog catalog;
+        configure(catalog);
+        QVERIFY(catalog.scanBlocking(true, 20000));
+        QVERIFY(!catalog.plugins().isEmpty());
+        const int read = catalog.describeRunsForTest();
+        catalog.setHelperPathForTest(QCoreApplication::applicationFilePath());
+        catalog.setListTimeoutMsForTest(200);
+        QVERIFY(catalog.scanBlocking(true, 5000));
+        QCOMPARE(catalog.failures().size(), 1);
+        QVERIFY(catalog.failures().first().module.isEmpty());
+        QCOMPARE(catalog.describeRunsForTest(), read);
+        QVERIFY(!catalog.plugins().isEmpty());   // what the last scan found stays
+        // And Rescan works again.
+        configure(catalog);
+        catalog.setListTimeoutMsForTest(PluginCatalog::kListTimeoutMs);
+        QVERIFY(catalog.scanBlocking(true, 20000));
+        QVERIFY(!catalog.plugins().isEmpty());
+        for (const auto& failure : catalog.failures()) {
+            QVERIFY(!failure.module.isEmpty());
+        }
+    }
+
     void missingHelperIsReportedAndKeepsTheCatalog()
     {
         PluginCatalog catalog;
@@ -195,5 +224,16 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(TestPluginScan)
+int main(int argc, char** argv)
+{
+    if (argc > 1 && QByteArrayView(argv[1]) == "--list") {
+        std::puts("{\"module\":\"/x/a.vst3\"}");
+        std::fflush(stdout);
+        QThread::sleep(30);
+        return 0;
+    }
+    QCoreApplication app(argc, argv);
+    TestPluginScan test;
+    return QTest::qExec(&test, argc, argv);
+}
 #include "tst_plugin_scan.moc"

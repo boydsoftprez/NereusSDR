@@ -508,13 +508,13 @@ import Testing
         return line.requests.contains { $0.contains(kind) }
     }
 
-    @Test("An answer the Core asks Wavelog about may take minutes")
+    @Test("An answer to a question may take minutes")
     func longAnswer() async throws {
         let question = try await gone()
         line.hold()
         let answering = Task { try await client.answer(question, .deleteHere) }
         #expect(await sent("\"choice\":\"deleteHere\""))
-        await clock.advance(by: 95_000)
+        await clock.advance(by: 899_000)
         line.letGo()
         try await answering.value
         await client.settled()
@@ -527,7 +527,7 @@ import Testing
         line.loseNext(1)
         let answering = Task { try await client.answer(question, .deleteHere) }
         #expect(await sent("\"choice\":\"deleteHere\""))
-        await clock.advance(by: 600_000)
+        await clock.advance(by: 900_000)
         await #expect(throws: LogbookError.refused(LogbookClient.mayBeWorkingText)) { try await answering.value }
         await client.settled()
         #expect(client.questions == 0, "the Core had done it")
@@ -557,6 +557,16 @@ import Testing
         #expect(try await client.photo("W1QRA") == nil)
         let state = try await client.service(ServiceRequest(service: "wavelog", action: .state))
         #expect(state.state == "ok" && state.signedIn == true && state.station == .number(3) && state.refused == [])
+        // Contacts deleted here go from Wavelog too, where it is on with a key that can delete.
+        #expect(client.hasWavelog)
+        #expect(await client.deletesInWavelog() == true)
+        let on = "{\"v\":2,\"type\":\"service\",\"ok\":true,\"service\":\"wavelog\",\"state\":\"ok\",\"enabled\":"
+        line.replaceNext(on + "true}")
+        #expect(await client.deletesInWavelog() == false, "a key that only adds")
+        line.replaceNext(on + "false,\"check\":{\"state\":\"done\",\"contacts\":[1]}}")
+        #expect(await client.deletesInWavelog() == false, "turned off")
+        line.replaceNext("{\"v\":2,\"type\":\"service\",\"ok\":false,\"reason\":\"No.\"}")
+        #expect(await client.deletesInWavelog() == nil)
         let test = try await client.service(ServiceRequest(service: "wavelog", action: .test, options: ["address": .text("https://log.example")]))
         #expect(test.stations == [ServiceStatus.Station(id: .number(3), name: "Invented shack")])
         line.replaceNext("{\"v\":2,\"type\":\"lookup\",\"ok\":false,\"signedIn\":false,\"found\":false,\"record\":{},\"reason\":\"QRZ is not set up on this Core.\"}")

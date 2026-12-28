@@ -5,6 +5,7 @@
 #include "core/AppSettings.h"
 
 #include <QDir>
+#include <QFileInfo>
 #include <QFile>
 #include <QJsonDocument>
 #include <QSaveFile>
@@ -26,6 +27,9 @@ namespace NereusSDR {
 namespace {
 
 constexpr auto kWavelog = "wavelog";
+#ifdef Q_OS_LINUX
+constexpr auto kSecretTool = "/usr/bin/secret-tool";
+#endif
 
 enum class Action { Read, Write, Delete };
 
@@ -103,7 +107,7 @@ bool accessStore(Action action, const QString& label, const QUuid& id, QByteArra
     // to tell the entries apart.
     args << "application" << "NereusSDR" << "wavelog" << account;
     QProcess tool;
-    tool.start(QStringLiteral("/usr/bin/secret-tool"), args);
+    tool.start(QString::fromLatin1(kSecretTool), args);
     if (action == Action::Write) { tool.write(data); }
     tool.closeWriteChannel();
     if (!tool.waitForFinished(5000) || tool.exitStatus() != QProcess::NormalExit
@@ -122,6 +126,16 @@ bool accessStore(Action action, const QString& label, const QUuid& id, QByteArra
 
 class RealSystemKeys final : public SignInStore::SystemKeys {
 public:
+    bool available() const override
+    {
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+        return true;
+#elif defined(Q_OS_LINUX)
+        return QFileInfo(QString::fromLatin1(kSecretTool)).isExecutable();
+#else
+        return false;
+#endif
+    }
     bool read(const QString& label, const QUuid& id, QByteArray& data) override
     {
         return accessStore(Action::Read, label, id, data);
@@ -280,6 +294,7 @@ private:
 
 class DesktopStore final : public SignInStore {
 public:
+    bool canWrite() const override { return systemKeys()->available(); }
     std::optional<SignIn> read(const QString& service) override
     {
         return both(startRead(service));

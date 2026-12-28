@@ -615,9 +615,17 @@ final class ReleaseTourUITests: XCTestCase {
                 .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: x, dy: to - window.minY)),
                        withVelocity: .fast, thenHoldForDuration: fling ? 0 : 0.1)
         }
+        // A page's grids are there only near the screen: one that glided past
+        // the element comes back up for it, in shorter steps.
+        var missing = 0
         for _ in 0..<40 {
             guard element.exists else {
-                drag(from: low, to: high)
+                missing += 1
+                if missing <= 10 {
+                    drag(from: low, to: high)
+                } else {
+                    drag(from: middle, to: middle + (low - high) / 2)
+                }
                 continue
             }
             let frame = element.frame

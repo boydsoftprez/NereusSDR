@@ -168,6 +168,12 @@ private slots:
         }
         QCOMPARE(said.count(QStringLiteral("Bypassed")), 1);
 
+        // A stage with nothing to read, as WDSP reports it, is a dash.
+        p.levels(-400.0, -6.5, -3.0, 2.1, 0.0);
+        QVERIFY2(!chainText().contains(QStringLiteral("400")), qPrintable(chainText()));
+        QCOMPARE(chainText().count(QStringLiteral("--\n")), 1);
+        QVERIFY(p.lights()->textForTest(Lev).startsWith(QStringLiteral("Leveler: --\n")));
+
         // No newer reading: both go quiet, the bypassed stage stays bypassed.
         QTRY_COMPARE(p.lights()->stateForTest(Comp), State::Idle);
         QCOMPARE(p.lights()->stateForTest(Cfc), State::Off);

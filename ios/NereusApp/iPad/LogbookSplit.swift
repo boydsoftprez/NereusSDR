@@ -445,6 +445,7 @@ struct LogbookSplit<Notices: View>: View {
                     desk.stopSelecting()
                 } else {
                     desk.select()
+                    Task { await model.learnOfWavelog() }
                 }
             }
         }
@@ -506,8 +507,7 @@ struct LogbookSplit<Notices: View>: View {
                         Task { await desk.delete(in: model) }
                     }
                 } message: {
-                    Text(desk.ticked.count == 1 ? "It moves to Deleted here, on the Core and on every device. Undo brings it back."
-                        : "They move to Deleted here, on the Core and on every device. Undo brings them back.")
+                    Text(LogbookText.deleting(desk.ticked.count, wavelog: model.deletesInWavelog))
                 }
             } else {
                 Text(ContactsList.countText(model))

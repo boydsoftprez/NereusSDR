@@ -224,17 +224,20 @@ struct LogPanelFoot: View {
     let spot: () -> Void
 
     var body: some View {
-        HStack(spacing: 14) {
-            PttButton(transmit: config.transmit, linkUp: config.linkUp, mode: .hold(diameter: EntrySheet.pttDiameter),
-                      holdObserver: config.holdObserver)
-            if let study = config.study {
-                StationSpotRow(study: study, identifier: "entry.spot", missing: config.model.missing, press: spot) { logButton }
-            } else {
-                logButton
+        VStack(spacing: 0) {
+            HoldPttStop(transmit: config.transmit)
+            HStack(spacing: 14) {
+                PttButton(transmit: config.transmit, linkUp: config.linkUp, mode: .hold(diameter: EntrySheet.pttDiameter),
+                          holdObserver: config.holdObserver)
+                if let study = config.study {
+                    StationSpotRow(study: study, identifier: "entry.spot", missing: config.model.missing, press: spot) { logButton }
+                } else {
+                    logButton
+                }
             }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
         .frame(maxWidth: .infinity)
         .background(ChromeColours.panel)
         .overlay(alignment: .top) {

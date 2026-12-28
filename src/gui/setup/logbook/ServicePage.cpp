@@ -390,16 +390,7 @@ void LocationTable::fill(const QVector<Row>& rows, const QVector<Choice>& choice
 
 // ---- a page ------------------------------------------------------------------------
 
-QString ServicePage::thisMachine()
-{
-#if defined(Q_OS_MAC)
-    return tr("this Mac");
-#elif defined(Q_OS_WIN)
-    return tr("this PC");
-#else
-    return tr("this computer");
-#endif
-}
+QString ServicePage::thisMachine() { return tr("this computer"); }
 
 QString ServicePage::runsOnCore(bool remote) { return remote ? tr("Runs on the Core") : tr("Runs on this computer"); }
 QString ServicePage::runsHere(bool remote) { return remote ? tr("Runs on %1").arg(thisMachine()) : tr("Runs on this computer"); }
@@ -457,9 +448,13 @@ QString ServicePage::signInBlocked(const QString& service) const
     if (const QString why = blocked(service); !why.isEmpty()) { return why; }
     const QJsonValue can = stateOf(service).value("canSignIn");
     if (can.toBool()) { return {}; }
-    // The Wavelog part of a Core only runs when there is a safe place.
-    return can.isBool() || service == u"wavelog" ? tr("This Core has no safe place to keep a sign-in.")
-                                                 : tr("This service is not ready in this version.");
+    const QString noPlace = tr("This Core has no safe place to keep a sign-in.");
+    if (can.isBool()) { return noPlace; }
+    if (service != u"wavelog") { return tr("This service is not ready in this version."); }
+    // Wavelog does not run there. The Core's QRZ part, which keeps its sign-in
+    // in the same place, knows whether there is one.
+    const QJsonValue place = stateOf(QStringLiteral("qrz")).value("canSignIn");
+    return place.isBool() && !place.toBool() ? noPlace : tr("Wavelog is not running on this Core.");
 }
 
 QString ServicePage::reasonIn(const QJsonObject& answer)

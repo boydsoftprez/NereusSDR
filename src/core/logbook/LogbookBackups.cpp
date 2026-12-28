@@ -122,7 +122,9 @@ void LogbookBackups::makeNightly(bool onlyIfOld)
                 folder.remove(name);
             }
             for (const File& file : files()) {
-                if ((file.kind == Kind::Nightly || file.kind == Kind::Weekly) && file.entry.at.secsTo(now) <= kDaySeconds) {
+                // One from a clock that was ahead says nothing about today.
+                const qint64 age = file.entry.at.secsTo(now);
+                if ((file.kind == Kind::Nightly || file.kind == Kind::Weekly) && age >= 0 && age <= kDaySeconds) {
                     say({});
                     return QString();
                 }
@@ -425,7 +427,7 @@ QString LogbookBackups::makeNow(LogbookStore& store, Kind kind, const QDateTime&
     if (kind == Kind::Nightly) {
         const QVector<File> before = files();
         const bool first = std::none_of(before.cbegin(), before.cend(), [&now](const File& file) {
-            return (file.kind == Kind::Nightly || file.kind == Kind::Weekly)
+            return (file.kind == Kind::Nightly || file.kind == Kind::Weekly) && file.entry.at <= now
                 && weekOf(file.entry.at, now.timeZone()) == weekOf(now, now.timeZone());
         });
         if (first) { kind = Kind::Weekly; }
@@ -456,18 +458,21 @@ QString LogbookBackups::makeNow(LogbookStore& store, Kind kind, const QDateTime&
         if (!store.checkForDamage()) { return store.upgradeNotice(); }
         return notMade(QString::fromLatin1(kNotMade));
     }
-    removeOld({id, keep});
+    removeOld({id, keep}, now);
     say({});
     return {};
 }
 
 // Only after a new backup was made and checked.
-void LogbookBackups::removeOld(const QStringList& keep)
+void LogbookBackups::removeOld(const QStringList& keep, const QDateTime& now)
 {
     QDir folder(m_folder);
     const QVector<File> all = files();
     const auto keepOnly = [&](int count, std::initializer_list<Kind> kinds) {
         for (const File& file : all) {
+            // One from a clock that was ahead takes no other's place, and stays
+            // until its day has come.
+            if (file.entry.at > now) { continue; }
             if (std::find(kinds.begin(), kinds.end(), file.kind) == kinds.end() || count-- > 0
                 || keep.contains(file.entry.id)) {
                 continue;

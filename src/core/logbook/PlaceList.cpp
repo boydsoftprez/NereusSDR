@@ -104,6 +104,7 @@ constexpr int kOneOddIn = 20;
 // A list may lose this many of the one before it.
 constexpr int kOneGoneIn = 10;
 
+QString damagedFile() { return QStringLiteral("The file is damaged or not complete."); }
 QString notRead() { return QStringLiteral("The list on this Core could not be read. It is damaged."); }
 
 } // namespace
@@ -114,7 +115,7 @@ std::shared_ptr<const PlaceTable> PlaceTable::read(const QByteArray& csv, const 
         if (problem) { *problem = why; }
         return std::shared_ptr<const PlaceTable>();
     };
-    const QString damaged = QStringLiteral("The file is damaged or not complete.");
+    const QString damaged = damagedFile();
     qsizetype at = csv.startsWith("\xEF\xBB\xBF") ? 3 : 0;
     QList<QByteArray> fields;
     bool broken = false;
@@ -323,11 +324,22 @@ void PlaceList::whenRead(std::function<void()> then)
 
 void PlaceList::take(const QByteArray& csv, std::function<void(QString)> done)
 {
+    take([csv] { return csv; }, std::move(done));
+}
+
+void PlaceList::take(std::function<QByteArray()> unpack, std::function<void(QString)> done)
+{
     // Against the list in use, so that one is read first.
-    whenRead([this, csv, done = std::move(done)] {
-        m_pool.start([this, csv, done, had = m_table ? m_table->size() : 0] {
+    whenRead([this, unpack = std::move(unpack), done = std::move(done)] {
+        m_pool.start([this, unpack, done, had = m_table ? m_table->size() : 0] {
             QString problem;
-            std::shared_ptr<const PlaceTable> table = PlaceTable::read(csv, m_format, &problem);
+            const QByteArray csv = unpack();
+            std::shared_ptr<const PlaceTable> table;
+            if (csv.isEmpty()) {
+                problem = damagedFile();
+            } else {
+                table = PlaceTable::read(csv, m_format, &problem);
+            }
             // These lists only grow.
             if (table && table->size() < had - had / kOneGoneIn) {
                 table.reset();

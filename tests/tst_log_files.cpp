@@ -136,6 +136,24 @@ private slots:
         QCOMPARE(LogFiles::plan(store, "No contacts here").fresh, 0);
     }
 
+    // No time is made up for a contact: 12:34 may have become "34".
+    void aTimeThatIsNoneIsNotImported()
+    {
+        QTemporaryDir dir;
+        LogbookStore store;
+        QVERIFY(store.open(dir.filePath("log.sqlite")));
+        const auto at = [](const QByteArray& time) {
+            return "<CALL:5>W1QRA <QSO_DATE:8>20250601 <TIME_ON:" + QByteArray::number(time.size()) + '>' + time + " <BAND:3>20m <MODE:2>CW <EOR>\n";
+        };
+        for (const char* time : {"", "1", "12", "123", "12345", "1234567", "2500", "126000", "12:34"}) {
+            const ImportPlan plan = LogFiles::plan(store, at(time));
+            QVERIFY2(plan.unreadable == 1 && plan.toAdd.isEmpty() && plan.toAddToo.isEmpty(), time);
+            QCOMPARE(plan.items.size(), 1);
+        }
+        QCOMPARE(LogFiles::plan(store, "<CALL:5>W1QRA <QSO_DATE:8>20250601 <BAND:3>20m <MODE:2>CW <EOR>\n").unreadable, 1);
+        for (const char* time : {"1234", "123400", "0000"}) { QVERIFY2(LogFiles::plan(store, at(time)).fresh == 1, time); }
+    }
+
     // What the log keeps byte for byte goes out the same way.
     void aRecordThatIsNotUtf8IsWrittenAnew()
     {

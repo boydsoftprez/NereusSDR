@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // no-port-check: NereusSDR-original tests of logging contacts from WSJT-X.
+#include "MainThreadHold.h"
 #include "core/AppSettings.h"
 #include "core/WsjtxClient.h"
 #include "core/logbook/WsjtxLogging.h"
@@ -11,7 +12,9 @@
 #include "models/logbook/ActivationInProgress.h"
 #include "models/logbook/ContactInProgress.h"
 
+#include <QDir>
 #include <QLabel>
+#include <QLockFile>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QTemporaryDir>
@@ -434,6 +437,84 @@ private slots:
         QTRY_COMPARE(window.logging.held().size(), 1);
         Window later(&desk.log, desk.list());
         QCOMPARE(later.logging.held().size(), 1);
+    }
+
+    // Another window, or a program that hangs, has the list. This one neither
+    // waits for it nor writes over it.
+    void aListInUseIsChangedLater()
+    {
+        automatic(false);
+        Desk desk;
+        const auto inFile = [&desk] {
+            QFile file(desk.list());
+            return file.open(QIODevice::ReadOnly) ? file.readAll().count("\"uid\"") : 0;
+        };
+        Window first(&desk.log, desk.list());
+        first.hear(wsjtxLogged({}));
+        QTRY_COMPARE(first.logging.held().size(), 1);
+        {
+            Window window(&desk.log, desk.list(), {60000, 0});
+            QLockFile lock(desk.list() + ".lock");
+            QVERIFY(lock.tryLock(0));
+            NereusSDR::Test::MainThreadHold hold;
+            WsjtxContact second;
+            second.call = "K2ABCD";
+            window.hear(wsjtxLogged(second));
+            QTRY_COMPARE(window.logging.held().size(), 2);
+            const double worst = hold.worstMs();
+            QVERIFY2(worst < 400, qPrintable(QString::number(worst)));
+            QCOMPARE(inFile(), 1);
+            window.logging.skip(first.logging.held().first().uid);
+            QCOMPARE(window.logging.held().size(), 1);
+            QCOMPARE(inFile(), 1);
+            // The other one puts one more in meanwhile.
+            QFile file(desk.list());
+            QVERIFY(file.open(QIODevice::ReadWrite));
+            QByteArray json = file.readAll();
+            QVERIFY(json.contains("}]"));
+            json.replace("}]", "},{\"uid\":\"" + QUuid::createUuid().toByteArray(QUuid::WithoutBraces)
+                                   + "\",\"adif\":\"<CALL:6>K5ABCD <QSO_DATE:8>20261222 <TIME_ON:6>120000 <EOR>\",\"why\":\"\"}]");
+            QVERIFY(file.seek(0) && file.write(json) == json.size());
+            file.close();
+            lock.unlock();
+            QTRY_COMPARE_WITH_TIMEOUT(window.logging.held().size(), 2, 10000);
+        }
+        Window later(&desk.log, desk.list());
+        QStringList calls;
+        for (const auto& one : later.logging.held()) { calls << one.entry.call; }
+        calls.sort();
+        QCOMPARE(calls, QStringList({"K2ABCD", "K5ABCD"}));
+        // Closed while it still waits: the contact is not lost.
+        {
+            Window window(&desk.log, desk.list(), {60000, 0});
+            QLockFile lock(desk.list() + ".lock");
+            QVERIFY(lock.tryLock(0));
+            WsjtxContact third;
+            third.call = "K3ABCD";
+            window.hear(wsjtxLogged(third));
+            QTRY_COMPARE(window.logging.held().size(), 3);
+            lock.unlock();
+        }
+        QCOMPARE(inFile(), 3);
+    }
+
+    void aListThatCannotBeReadIsPutAside()
+    {
+        automatic(false);
+        Desk desk;
+        const QByteArray damaged = "{\"held\":[{\"uid\":3},";
+        QFile file(desk.list());
+        QVERIFY(file.open(QIODevice::WriteOnly) && file.write(damaged) == damaged.size());
+        file.close();
+        Window window(&desk.log, desk.list());
+        window.hear(wsjtxLogged({}));
+        QTRY_COMPARE(window.logging.held().size(), 1);
+        const QStringList aside = QDir(desk.dir.path()).entryList({"waiting.json.unreadable-*"}, QDir::Files);
+        QCOMPARE(aside.size(), 1);
+        QFile kept(desk.dir.filePath(aside.first()));
+        QVERIFY(kept.open(QIODevice::ReadOnly));
+        QCOMPARE(kept.readAll(), damaged);
+        QCOMPARE(Window(&desk.log, desk.list()).logging.held().size(), 1);
     }
 
     void saysWhenItIsSilent()
