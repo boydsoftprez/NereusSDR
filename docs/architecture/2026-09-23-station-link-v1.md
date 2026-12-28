@@ -5552,12 +5552,14 @@ that did not negotiate results, or wrote without a `writeId`, also gets its
 requested properties back in that `delta`. Both go to the writer alone.
 
 **Echo per writer** (iPhone app plan Task 72; the several-devices design,
-ruling 5.7). What a write changes, the property written and any side effect
-on another object (two slices on one receiver share its noise blanker, so
-a change to one's blanker changes the other's), never comes back to the
-writer as a `delta`: the writer has its `property.result` and the readback
-above. Every other device's session receives each change as an ordinary
-`delta`. With one device on the Core nothing on its wire changes. The
+ruling 5.7). What a write changes on the object it names never comes back
+to the writer as an echo: the writer has its `property.result` and the
+readback above. What it changes on another object is no echo, and reaches
+the writer as an ordinary `delta` with the Core's next batch, as it does
+every other device (two slices on one receiver share its noise blanker, so
+a change to one's blanker changes the other's; a tune to another band
+changes the band in the writer's own `connectedDevices` entry, and the
+receive filter `radio` reports). Tuning within a band changes neither. The
 station's tests `tst_station_multi_session` and `tst_mirror_view` hold it
 to this; the several-client fixtures of later tasks (`two-devices` and
 after) carry it on the wire.
@@ -9165,7 +9167,7 @@ its minor and its capabilities, as before.
 | --- | --- |
 | `command.result`, `property.result`, `settings.reject` | the session that asked, only |
 | `confirm.request`, `notice` | the one device they are for, only with `sessionHolderVersion` 1; a notice for an away device waits for its return (section 7.5) |
-| `delta`, `object.create`, `object.destroy` | every session holding the object; a device's own write is not echoed to it (section 7.3). A `slice:<id>` only to the session of the device that owns it; a `marker:<id>` to every session with `sessionHolderVersion` 1 but that one (section 7.1) |
+| `delta`, `object.create`, `object.destroy` | every session holding the object; a device's own write is not echoed to it, but what the write changes on another object is sent to it too (section 7.3). A `slice:<id>` only to the session of the device that owns it; a `marker:<id>` to every session with `sessionHolderVersion` 1 but that one (section 7.1) |
 | `settings.value` | every session, with the writer's `origin` (section 8.1) |
 | a write's readback of its side effects on the written object | the writer, only (section 7.3) |
 | `capabilities` | each session its own, with its own share of the display budget (section 6.4) |
