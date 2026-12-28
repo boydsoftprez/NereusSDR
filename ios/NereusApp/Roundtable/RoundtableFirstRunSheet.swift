@@ -67,7 +67,9 @@ struct RoundtableFirstRunSheet: View {
                         .accessibilityIdentifier("roundtableFirstRunTitle")
                     Spacer(minLength: 0)
                     if coversPtt {
+                        // The title is at the sheet's very edge: the pill stands clear of it.
                         SheetStop()
+                            .padding(.vertical, 12)
                     }
                 }
                 Text(Self.intro)
