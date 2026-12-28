@@ -2073,6 +2073,7 @@ warren@wpratt.com
 #include <QCloseEvent>
 #include <QMoveEvent>
 #include <QResizeEvent>
+#include <QScopeGuard>
 #include <QEvent>
 #include <QHelpEvent>
 #include <QMouseEvent>
@@ -3504,9 +3505,11 @@ void MainWindow::applyBandStackRecall()
     if (!local) {
         // Core alone moves the DDC; this is the window's own view, as
         // followRemoteSliceFrequency moves it.
+        const double centerBefore = host->receiveCenterFrequency();
         if (!host->moveParkedReceiveView(viewHz, spanHz)) {
             host->setDisplayWindowPreservingHistory(viewHz, spanHz);
         }
+        noteRemotePanView(host, slice->sliceIndex(), centerBefore);
     } else if (!clickTune) {
         host->setDisplayWindowClamped(viewHz, spanHz);
     } else if (m_radioModel->requestStreamCentre(sliceId, std::round(viewHz))) {
@@ -4351,7 +4354,9 @@ void MainWindow::showSliceOnItsPan(SliceModel* slice)
     // A view that already holds the slice is the operator's: it stays.
     if (!offScreen()) { return; }
     if (!m_radioModel->ownsLocalDsp()) {
+        const double centerBefore = sw->receiveCenterFrequency();
         followRemoteSliceFrequency(sw, hz);
+        noteRemotePanView(sw, id, centerBefore);
         return;
     }
     applyStreamWindowToPan(panId, slice->streamIndex());
@@ -5536,8 +5541,11 @@ void MainWindow::refreshSliceChooser()
             && !markerOnlyPlacement(it.key())) {
             if (SliceModel* slice = m_radioModel->sliceById(it.key());
                 slice && !slice->panKey().isEmpty()) {
-                initializeOwnedPanView(qobject_cast<SpectrumWidget*>(flag->parentWidget()),
-                                       slice->frequency());
+                if (auto* host = qobject_cast<SpectrumWidget*>(flag->parentWidget())) {
+                    const double centerBefore = host->receiveCenterFrequency();
+                    initializeOwnedPanView(host, slice->frequency());
+                    noteRemotePanView(host, it.key(), centerBefore);
+                }
             }
         }
         // TX badge take: what the badge offers follows the slice's access.
@@ -7231,7 +7239,9 @@ VfoWidget* MainWindow::createSliceFlag(SliceModel* slice, SpectrumWidget* sw)
     // reused views and additional cohosted flags therefore stay where they are.
     if (sliceAccessClient() && windowControlsSlice(sliceIndex)
         && !slice->panKey().isEmpty() && !markerOnlyPlacement(sliceIndex)) {
+        const double centerBefore = sw->receiveCenterFrequency();
         initializeOwnedPanView(sw, slice->frequency());
+        noteRemotePanView(sw, sliceIndex, centerBefore);
     }
 
     VfoWidget* newFlag = sw->addVfoWidget(sliceIndex);
@@ -7541,7 +7551,9 @@ VfoWidget* MainWindow::createSliceFlag(SliceModel* slice, SpectrumWidget* sw)
                 host->setEdgeMarkedSlice(pendingSlice->sliceIndex(), true);
                 host->refreshSliceFlags();
             } else {
+                const double centerBefore = host->receiveCenterFrequency();
                 followRemoteSliceFrequency(host, hz);
+                noteRemotePanView(host, pendingSlice->sliceIndex(), centerBefore);
             }
         }, Qt::QueuedConnection);
     };
@@ -7585,6 +7597,11 @@ VfoWidget* MainWindow::createSliceFlag(SliceModel* slice, SpectrumWidget* sw)
             host->refreshSliceFlags();
             return;
         }
+        // Whichever way below the view goes to the slice, band zoom included.
+        const auto noteView = qScopeGuard(
+            [this, host, id = slice->sliceIndex(), before = host->receiveCenterFrequency()] {
+                noteRemotePanView(host, id, before);
+            });
         // On a pan that is not the slice's own, the demodulator shift comes
         // from the slice's own stream, never from this pan's view: that pan
         // shows another stream, and its geometry would put the slice off
@@ -7636,9 +7653,6 @@ VfoWidget* MainWindow::createSliceFlag(SliceModel* slice, SpectrumWidget* sw)
         };
         if (!m_radioModel->ownsLocalDsp()) {
             followRemoteSliceFrequency(host, hz);
-            if (!qFuzzyCompare(host->receiveCenterFrequency(), center)) {
-                m_remotePanSlice.insert(panIdOfSpectrum(host), slice->sliceIndex());
-            }
             return;
         }
         if (host->ctunEnabled() && offScreen && !foreignHost) {
@@ -8593,6 +8607,16 @@ void MainWindow::showOwnStreamOnPan(const QString& panId, const QList<int>& gain
     }
 }
 
+void MainWindow::noteRemotePanView(const SpectrumWidget* pan, int sliceId, double centerBefore)
+{
+    if (!pan || !m_radioModel || m_radioModel->ownsLocalDsp()
+        || qFuzzyCompare(pan->receiveCenterFrequency(), centerBefore)) {
+        return;
+    }
+    const QString panId = panIdOfSpectrum(pan);
+    if (!panId.isEmpty()) { m_remotePanView[panId].madeFor = sliceId; }
+}
+
 void MainWindow::followRemotePanSlice(const QString& panId, int closedId)
 {
     if (m_shuttingDown || !m_panStack || !m_radioModel || m_radioModel->ownsLocalDsp()) { return; }
@@ -8601,34 +8625,38 @@ void MainWindow::followRemotePanSlice(const QString& panId, int closedId)
     const int id = applet ? applet->activeSliceIndex() : -1;
     const SliceModel* slice = id >= 0 ? m_radioModel->sliceById(id) : nullptr;
     if (!sw || !slice) {
-        m_remotePanSlice.remove(panId);
+        m_remotePanView.remove(panId);
         return;
     }
     if (markerOnlyPlacement(id)) { return; }
-    const int madeFor = m_remotePanSlice.value(panId, -1);
-    if (closedId < 0) {
-        if (madeFor == id) { return; }
-        if (madeFor < 0 && applet->associatedSlices().size() < 2) {
-            // A pan's first slice is placed as it arrives
-            // (initializeOwnedPanView and the panKeyChanged handler).
-            m_remotePanSlice.insert(panId, id);
-            return;
-        }
+    RemotePanView& view = m_remotePanView[panId];
+    const bool first = view.own < 0;
+    const bool ownChanged = view.own != id;
+    view.own = id;
+    if (first && applet->associatedSlices().size() < 2) {
+        // A pan's first slice is placed as it arrives
+        // (initializeOwnedPanView and the panKeyChanged handler).
+        view.madeFor = id;
+        return;
     }
+    // With the pan's own slice the same, only the close of the slice the view
+    // was made for moves it: a view the operator dragged stays.
+    const bool madeForClosed = closedId >= 0 && view.madeFor == closedId;
+    if (!ownChanged && !madeForClosed) { return; }
 
     const double hz = slice->frequency();
     const double span = sw->receiveBandwidth();
     // The receiver's center, as the Core states it with the slice.
     const double receiverHz = hz - slice->shiftOffsetHz();
     if (std::abs(hz - sw->receiveCenterFrequency()) <= span / 2.0) {
-        const SliceModel* before = m_radioModel->sliceById(madeFor);
+        const SliceModel* before = m_radioModel->sliceById(view.madeFor);
         const bool sameReceiver = before
             ? before->streamIndex() == slice->streamIndex()
             : std::abs(sw->ddcCenterFrequency() - receiverHz) < 1.0;
-        if (sameReceiver) { m_remotePanSlice.insert(panId, id); }
-        if (sameReceiver || closedId < 0 || madeFor != closedId) { return; }
+        if (sameReceiver || view.madeFor < 0) { view.madeFor = id; }
+        if (sameReceiver || !madeForClosed) { return; }
     }
-    m_remotePanSlice.insert(panId, id);
+    view.madeFor = id;
 
     // The other band's own zoom is put back below, if it has one.
     sw->clearBandZoom();
@@ -13489,6 +13517,7 @@ void MainWindow::buildUI()
             // and accepted Core crops, exactly as a newly owned flag does.
             if (dest && !m_radioModel->ownsLocalDsp()
                 && !markerOnlyPlacement(idx)) {
+                const double centerBefore = dest->receiveCenterFrequency();
                 if (sliceAccessClient() && windowControlsSlice(idx)) {
                     initializeOwnedPanView(dest, slice->frequency());
                 }
@@ -13500,6 +13529,7 @@ void MainWindow::buildUI()
                 } else {
                     followRemoteSliceFrequency(dest, slice->frequency());
                 }
+                noteRemotePanView(dest, idx, centerBefore);
             }
             // Phase 3F Sub-Epic I Task 9: the slice now feeds a different
             // pan, so the FFT topology has to follow. Unconditional: the
