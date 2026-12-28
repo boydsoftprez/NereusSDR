@@ -121,7 +121,7 @@ private struct DrivingWheelStep: View {
         .disabled(!(DrivingRoadPage.opens(.steps) && linkUp && model.enabled(.step) && !steps.isEmpty
                     && entry?.listening == false))
         .accessibilityLabel("Step")
-        .accessibilityValue(label)
+        .accessibilityValue(DrivingSpeech.value(label))
         .accessibilityHint(older ? ConnectionFlow.needsNewerCoreText : entry?.ownerLine ?? "")
         .accessibilityIdentifier("drivingWheelStep")
     }

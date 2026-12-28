@@ -443,6 +443,13 @@ struct RootView: View {
             if let driving = model.drivingModel() {
                 DrivingTab(app: model, main: model.main, flow: flow, driving: driving)
                     .onReceive(driving.$locked) { drivingLocked = $0 }
+                    #if DEBUG
+                    .overlay(alignment: .topLeading) {
+                        if let log = UITestBand.drivingKeyLog {
+                            UITestKeyLog.Label(log: log)
+                        }
+                    }
+                    #endif
             }
         case .setup:
             SetupTab(app: model, flow: flow, router: setupRouter)

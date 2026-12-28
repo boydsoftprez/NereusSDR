@@ -5,6 +5,7 @@ import Combine
 import Foundation
 import NereusBand
 import QuartzCore
+import UIKit
 
 /// The Driving page's state (R-IOS-68): which of its pages shows, the lock,
 /// and what each control may do now. It holds the page's other models, and it
@@ -26,7 +27,8 @@ final class DrivingModel: ObservableObject {
         case ptt, stop, volume, mute, tune, wheel, bandView, band, slice, step, settings, tabs
     }
 
-    /// The wheel closes this long after its last touch.
+    /// The wheel closes this long after its last touch. While VoiceOver runs
+    /// it stays: reaching Step or Done by swipes takes longer than that.
     static let wheelIdle: Duration = .seconds(4)
     /// How long "Hold to unlock" is held; the view times it.
     static let unlockHold: Duration = .milliseconds(800)
@@ -52,6 +54,7 @@ final class DrivingModel: ObservableObject {
     private let settings: PhoneSettings
     private let haptics: DialHaptics
     private let clock: any Clock<Duration>
+    private let voiceOver: @MainActor () -> Bool
     /// This phone's transmit, as the whole app knows it.
     private let radio: TransmitModel
     /// The page the open one was opened from and closes to: the wheel under
@@ -66,13 +69,15 @@ final class DrivingModel: ObservableObject {
 
     /// `clock` times the wheel's closing, a move of transmit and the wait for a new slice. `wheelClock`
     /// is the wheel's motion; tests give their own and turn it by hand
-    /// (`wheelDrivesItself` false).
+    /// (`wheelDrivesItself` false). `voiceOver` says whether VoiceOver runs now.
     init(main: MainScreenModel, settings: PhoneSettings, haptics: DialHaptics,
          clock: any Clock<Duration> = ContinuousClock(),
-         wheelClock: @escaping () -> TimeInterval = { CACurrentMediaTime() }, wheelDrivesItself: Bool = true) {
+         wheelClock: @escaping () -> TimeInterval = { CACurrentMediaTime() }, wheelDrivesItself: Bool = true,
+         voiceOver: @escaping @MainActor () -> Bool = { UIAccessibility.isVoiceOverRunning }) {
         self.settings = settings
         self.haptics = haptics
         self.clock = clock
+        self.voiceOver = voiceOver
         radio = main.transmit
         station = DrivingStation(main: main)
         band = DrivingBand(station: station)
@@ -363,12 +368,12 @@ final class DrivingModel: ObservableObject {
         }
     }
 
-    /// The wait ended: the wheel closes, unless it was touched meanwhile.
+    /// The wait ended: the wheel closes, unless it was touched meanwhile or VoiceOver runs.
     private func idleOver() {
         guard let idle, idle.isOver() else {
             return
         }
-        if tuning.wheelHeld || tuning.spinner.isCoasting {
+        if tuning.wheelHeld || tuning.spinner.isCoasting || voiceOver() {
             touchedWheel()
         } else {
             closeWheel()

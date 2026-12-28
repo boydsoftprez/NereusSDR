@@ -211,6 +211,35 @@ struct DrivingModelTests {
         #expect(await Eventually.holds { rig.page.page == .road })
     }
 
+    @Test("while VoiceOver runs the timer does not close the wheel; Done, the lock and keying do")
+    func voiceOverKeepsTheWheel() async throws {
+        let rig = try await Rig()
+        let voiceOver = VoiceOver()
+        let page = rig.newPage { voiceOver.running }
+        page.open(.wheel)
+        for _ in 0..<3 {
+            await rig.pass(.seconds(4))
+        }
+        #expect(page.page == .wheel)
+        page.close()
+        #expect(page.page == .road)
+        page.open(.wheel)
+        page.lock()
+        #expect(page.page == .road)
+        page.unlock()
+        page.open(.wheel)
+        await rig.onAir(true)
+        #expect(page.page == .road)
+        await rig.onAir(false)
+        page.open(.wheel)
+        await rig.pass(.seconds(4))
+        #expect(page.page == .wheel)
+        // Turned off, the wheel closes at the end of the next wait.
+        voiceOver.running = false
+        await rig.pass(.seconds(4))
+        #expect(await Eventually.holds { page.page == .road })
+    }
+
     @Test("a finger resting on the wheel keeps it open")
     func heldWheelStays() async throws {
         let rig = try await Rig()
@@ -361,14 +390,16 @@ struct DrivingModelTests {
         }
 
         private static func page(_ app: AppModel, _ recorder: DialTests.Recorder, _ clock: HandClock,
-                                 _ wheelClock: DialTests.TestClock) -> DrivingModel {
+                                 _ wheelClock: DialTests.TestClock,
+                                 voiceOver: @escaping @MainActor () -> Bool = { false }) -> DrivingModel {
             DrivingModel(main: app.main, settings: app.phoneSettings,
                          haptics: DialHaptics(generator: recorder, clock: { wheelClock.now }), clock: clock,
-                         wheelClock: { wheelClock.now }, wheelDrivesItself: false)
+                         wheelClock: { wheelClock.now }, wheelDrivesItself: false,
+                         voiceOver: voiceOver)
         }
 
-        func newPage() -> DrivingModel {
-            Self.page(app, recorder, clock, wheelClock)
+        func newPage(voiceOver: @escaping @MainActor () -> Bool = { false }) -> DrivingModel {
+            Self.page(app, recorder, clock, wheelClock, voiceOver: voiceOver)
         }
 
         /// The radio goes on the air for this phone, or off it.
@@ -394,6 +425,11 @@ struct DrivingModelTests {
             page.tuning.wheelReleased()
             #expect(page.tuning.spinner.isCoasting)
         }
+    }
+
+    @MainActor
+    private final class VoiceOver {
+        var running = true
     }
 
     /// Lets every queued main-actor turn run.

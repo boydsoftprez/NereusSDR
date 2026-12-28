@@ -204,7 +204,8 @@ private struct DrivingSlicePicks: View {
         }
         .buttonStyle(WorkspaceButtonStyle(lit ? .glass : .raised, radius: WorkspacePalette.panelRadius))
         .disabled(!linkUp)
-        .accessibilityLabel("Slice \(entry.slice.letter), \(entry.slice.frequencyText), \(band), \(entry.modeLabel)")
+        .accessibilityLabel("Slice \(entry.slice.letter), \(entry.slice.frequencyText), "
+            + (band == "--" ? "" : band + ", ") + entry.modeLabel)
         .accessibilityAddTraits(lit ? .isSelected : [])
         .accessibilityIdentifier("drivingSlicePick.\(entry.slice.letter)")
     }

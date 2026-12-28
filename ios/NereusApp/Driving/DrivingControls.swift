@@ -52,6 +52,17 @@ extension View {
     }
 }
 
+/// What VoiceOver says where the page draws less.
+enum DrivingSpeech {
+    /// Why a control the page's lock blocks does not act.
+    static let locked = "Locked"
+
+    /// A value in words: the two dashes stand for none.
+    static func value(_ text: String) -> String {
+        text == "--" ? "None" : text
+    }
+}
+
 /// A slice's letter on the Driving pages: dark on a light color and white on
 /// a dark one, whichever stands out more.
 struct DrivingSliceBadge: View {
@@ -136,7 +147,7 @@ struct DrivingChoiceRow<Trailing: View>: View {
                 .opacity(down == nil && up == nil ? WorkspacePalette.disabledOpacity : 1)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(accessibility)
-                .accessibilityValue(value)
+                .accessibilityValue(DrivingSpeech.value(value))
                 .accessibilityIdentifier(identifier)
             DrivingPressButton(up: true, accessibility: "\(accessibility) up", disabled: up == nil) { up?() }
                 .accessibilityIdentifier(identifier + "Up")
@@ -226,8 +237,9 @@ struct DrivingLevelRow<Leading: View, Trailing: View>: View {
             .opacity(usable ? 1 : WorkspacePalette.disabledOpacity)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(accessibility)
-            .accessibilityValue((sent.map(format) ?? "") + (limit.map { ", limit " + format($0) } ?? ""))
+            .accessibilityValue((sent.map(format) ?? "None") + (limit.map { ", limit " + format($0) } ?? ""))
             .accessibilityAdjustableAction { step(up: $0 == .increment) }
+            .disabled(!usable)
             .accessibilityIdentifier(identifier)
             DrivingPressButton(up: true, accessibility: "\(accessibility) up", disabled: !usable) { step(up: true) }
                 .accessibilityIdentifier(identifier + "Up")

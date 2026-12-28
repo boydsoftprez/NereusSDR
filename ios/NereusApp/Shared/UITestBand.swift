@@ -21,6 +21,8 @@
 // J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 // 2026-12-25: The release pictures' Core (UITestReleaseTour). J.J. Boyd
 // (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-27: Driving Mode plan Task 11, the record of what keyed, for the
+// Driving tab's lock test. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-12-22: Station logbook plan Task 34, an invented log for the iPad's keyboard tests.
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
@@ -214,6 +216,7 @@ enum UITestBand {
         let tour = UITestReleaseTour(environment)
         // The Driving tab tunes slice A; the other keyed tests keep its frequency.
         let driving = keyed && app.phoneSettings.drivingMode
+        drivingKeyLog = driving ? UITestKeyLog() : nil
         app.useBandFixturePropertySender { [weak mirror] write in
             guard write.properties.count == 1, let entry = write.properties.first,
                   tour != nil || write.key == "slice:0" && entry.name == "afGain"
@@ -512,6 +515,14 @@ enum UITestBand {
                                                                    properties: write.properties))))
                 }
             case .commandInvoke(let invoke) where keyed && ["tx.key", "tx.unkey"].contains(invoke.verb):
+                if activates {
+                    Task { @MainActor in
+                        // The app sends each in several copies, with one id: the Core does it once.
+                        if drivingKeyIds.insert(invoke.id).inserted {
+                            drivingKeyLog?.record(invoke.verb)
+                        }
+                    }
+                }
                 // The Core keys this device (epoch 1) and releases it.
                 let values: [LinkMessage.PropertyEntry]? = invoke.verb == "tx.key"
                     ? [.init(name: "epoch", value: .i64(1))] : nil
@@ -688,6 +699,9 @@ enum UITestBand {
     @MainActor static var holdLog: UITestHoldLog?
     /// With ``roundtableArgument``: every ask to key, for the swipes' never-key tests.
     @MainActor static var keyLog: UITestKeyLog?
+    /// Every `tx.key` and `tx.unkey` the Core got with Driving Mode on, read on the Driving tab.
+    @MainActor static var drivingKeyLog: UITestKeyLog?
+    @MainActor private static var drivingKeyIds: Set<UInt32> = []
 
     /// Three invented contacts.
     @MainActor

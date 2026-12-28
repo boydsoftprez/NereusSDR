@@ -172,7 +172,7 @@ struct DrivingTopRow: View {
         .disabled(!(DrivingRoadPage.opens(.slices) && model.enabled(.slice) && link.isUp))
         .pokesWhenLocked(model)
         .accessibilityLabel(entry.map { "Slice \($0.slice.letter), \($0.modeLabel)" } ?? "No slice")
-        .accessibilityHint("Opens the slices")
+        .accessibilityHint(model.locked ? DrivingSpeech.locked : "Opens the slices")
         .accessibilityIdentifier("drivingSlice")
     }
 
@@ -223,17 +223,27 @@ struct DrivingTopRow: View {
 }
 
 /// "Hold to unlock": it fills while a finger holds it, and unlocks once
-/// full. A tap on anything the lock blocks shakes it.
+/// full. A finger that slides off it has let go, and must come down again.
+/// A tap on anything the lock blocks shakes it.
 struct DrivingUnlockButton: View {
     @ObservedObject var model: DrivingModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var held = false
+    /// Whether the finger that came down is still on the button; nil without one.
+    @GestureState private var stayed: Bool?
+    @State private var filled = false
+    @State private var size = CGSize.zero
 
     static let title = "Hold to unlock"
     private static let seconds = Double(DrivingModel.unlockHold.components.seconds)
         + Double(DrivingModel.unlockHold.components.attoseconds) / 1e18
 
+    /// What the shake follows: with Reduce Motion nothing, so it never plays.
+    static func shake(_ count: Int, reduceMotion: Bool) -> Int {
+        reduceMotion ? 0 : count
+    }
+
     var body: some View {
+        let held = stayed == true
         HStack(spacing: 8) {
             Image(systemName: "lock.fill")
                 .font(.system(size: 20, weight: .semibold))
@@ -250,19 +260,27 @@ struct DrivingUnlockButton: View {
                 .overlay {
                     Rectangle()
                         .fill(ChromeColours.buttonOnAmberText.opacity(0.4))
-                        .scaleEffect(x: held ? 1 : 0, anchor: .leading)
+                        .scaleEffect(x: filled ? 1 : 0, anchor: .leading)
                         .clipShape(RoundedRectangle(cornerRadius: WorkspacePalette.chipRadius))
                 }
         }
         .contentShape(Rectangle())
-        .onLongPressGesture(minimumDuration: Self.seconds, maximumDistance: 60) {
-            model.unlock()
-        } onPressingChanged: { pressing in
-            withAnimation(.linear(duration: pressing ? Self.seconds : 0.12)) {
-                held = pressing
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+        .gesture(DragGesture(minimumDistance: 0).updating($stayed) { touch, stayed, _ in
+            stayed = stayed != false && CGRect(origin: .zero, size: size).contains(touch.location)
+        })
+        .onChange(of: held) { _, now in
+            withAnimation(.linear(duration: now ? Self.seconds : 0.12)) {
+                filled = now
             }
         }
-        .keyframeAnimator(initialValue: 0.0, trigger: reduceMotion ? 0 : model.shakes) { button, x in
+        .task(id: held) {
+            guard held, (try? await Task.sleep(for: DrivingModel.unlockHold)) != nil, !Task.isCancelled else {
+                return
+            }
+            model.unlock()
+        }
+        .keyframeAnimator(initialValue: 0.0, trigger: Self.shake(model.shakes, reduceMotion: reduceMotion)) { button, x in
             button.offset(x: x)
         } keyframes: { _ in
             LinearKeyframe(-5, duration: 0.08)
@@ -323,7 +341,7 @@ private struct DrivingFrequency: View {
         .pokesWhenLocked(model)
         .accessibilityLabel("Frequency")
         .accessibilityValue(slice?.frequencyText ?? "None")
-        .accessibilityHint(!usable ? reason ?? "" : open ? "Closes the tuning wheel" : "Opens the tuning wheel")
+        .accessibilityHint(model.locked ? DrivingSpeech.locked : !usable ? reason ?? "" : open ? "Closes the tuning wheel" : "Opens the tuning wheel")
         .accessibilityIdentifier("drivingFrequency")
     }
 
@@ -367,6 +385,7 @@ private struct DrivingBandPart: View {
         DrivingBandView(band: model.band, station: model.station, tuning: tuning,
                         tunes: linkUp && model.enabled(.bandView) && reason == nil,
                         dimmed: !linkUp || transmit.transmittingHere)
+            .accessibilityHint(model.locked ? DrivingSpeech.locked : reason ?? "")
             .pokesWhenLocked(model)
             .overlay(alignment: .bottom) {
                 // A Core without steps says so on the arrows.
@@ -519,7 +538,8 @@ private struct DrivingDeck: View {
     }
 
     private func arrow(up: Bool, step: String, usable: Bool, hint: String?) -> some View {
-        DrivingHoldButton(label: up ? "Tune up" : "Tune down", value: step, hint: hint ?? "", enabled: usable,
+        DrivingHoldButton(label: up ? "Tune up" : "Tune down", value: step,
+                          hint: model.locked ? DrivingSpeech.locked : hint ?? "", enabled: usable,
                           act: { tuning.step(up: up) }) {
             face(icon: up ? "chevron.right" : "chevron.left", small: step)
         }
@@ -542,8 +562,8 @@ private struct DrivingDeck: View {
                     && entry?.listening == false))
         .pokesWhenLocked(model)
         .accessibilityLabel("Band")
-        .accessibilityValue(label)
-        .accessibilityHint(older ? ConnectionFlow.needsNewerCoreText : entry?.ownerLine ?? "")
+        .accessibilityValue(DrivingSpeech.value(label))
+        .accessibilityHint(model.locked ? DrivingSpeech.locked : older ? ConnectionFlow.needsNewerCoreText : entry?.ownerLine ?? "")
         .accessibilityIdentifier("drivingBandButton")
     }
 
@@ -556,7 +576,7 @@ private struct DrivingDeck: View {
     }
 
     private func volumeButton(up: Bool, level: String) -> some View {
-        DrivingHoldButton(label: up ? "Volume up" : "Volume down", value: level, hint: "",
+        DrivingHoldButton(label: up ? "Volume up" : "Volume down", value: DrivingSpeech.value(level), hint: "",
                           enabled: linkUp && volume.available, act: { [volume] in volume.press(up: up) }) {
             face(icon: up ? "plus" : "minus", small: "Volume")
         }
@@ -572,7 +592,7 @@ private struct DrivingDeck: View {
         }
         .buttonStyle(WorkspaceButtonStyle(muted ? .litAmber : .raised, radius: WorkspacePalette.panelRadius))
         .accessibilityLabel(muted ? "Muted" : "Mute")
-        .accessibilityValue("Volume " + level)
+        .accessibilityValue("Volume " + DrivingSpeech.value(level))
         .accessibilityHint(muted ? "Tap to hear" : "Silences this phone only")
         .accessibilityAddTraits(muted ? .isSelected : [])
         .accessibilityIdentifier("drivingMute")

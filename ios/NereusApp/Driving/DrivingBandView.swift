@@ -89,6 +89,8 @@ struct DrivingBandView: View {
                     .padding(.horizontal, 12)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(ChromeColours.cover)
+                    // A finger still tunes under the words, as the arrows do.
+                    .allowsHitTesting(false)
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: WorkspacePalette.panelRadius))
@@ -97,12 +99,13 @@ struct DrivingBandView: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Band view")
-        .accessibilityValue(empty ?? slice?.frequencyText ?? "No slice")
+        .accessibilityValue([slice?.frequencyText ?? "No slice", empty].compactMap(\.self).joined(separator: ". "))
         .accessibilityAdjustableAction { way in
             if tunes {
                 tuning?.step(up: way == .increment)
             }
         }
+        .disabled(!tunes)
         .accessibilityIdentifier("drivingBand")
     }
 

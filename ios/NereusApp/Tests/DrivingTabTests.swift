@@ -411,7 +411,10 @@ struct DrivingTabTests {
         #expect(window.element("drivingLock") == nil && window.element("drivingSettings") == nil)
         for id in ["drivingTuneUp", "drivingTuneDown", "drivingBandButton", "drivingFrequency", "drivingSlice"] {
             #expect(try !Self.usable(id, window), "\(id)")
+            #expect(window.element(id)?.accessibilityHint == "Locked", "\(id)")
         }
+        #expect(try !Self.usable("drivingBand", window) && window.element("drivingBand")?.accessibilityHint == "Locked")
+        #expect(DrivingUnlockButton.shake(3, reduceMotion: false) == 3 && DrivingUnlockButton.shake(3, reduceMotion: true) == 0)
         for id in ["drivingPtt", "drivingVolumeUp", "drivingVolumeDown", "drivingMute", "drivingUnlock"] {
             #expect(try Self.usable(id, window), "\(id)")
         }
