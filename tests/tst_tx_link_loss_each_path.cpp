@@ -44,6 +44,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-28: A release and a new press read after a cut, also with the
+//               Core's watch for a hold-up running, and one that is over.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-10-28: Run microphone-starvation cases in a separate test process
 //               so their real-time waits do not exhaust the aggregate
 //               120 s limit. Every case and timing assertion is retained.
@@ -141,6 +144,7 @@
 #include "core/safety/TransmitHolder.h"
 #include "core/AppSettings.h"
 #include "core/AudioEngine.h"
+#include "core/HeldLoopWatch.h"
 #include "core/MoxController.h"
 #include "core/IAudioBus.h"
 #include "core/RadioConnection.h"
@@ -1756,12 +1760,22 @@ private slots:
     void aReleaseAndANewKeyReadTogetherAreNotALostLink_data()
     {
         QTest::addColumn<bool>("voxArmed");
-        QTest::newRow("no VOX") << false;
-        QTest::newRow("with VOX armed") << true;
+        QTest::addColumn<bool>("watched");
+        QTest::newRow("no VOX") << false << false;
+        QTest::newRow("with VOX armed") << true << false;
+        // As a Core runs, with its watch for a hold-up: the new key, read
+        // late, first waits to see whether its release follows. It is still
+        // held, so it keys (the old press rule, 2026-12-26). That wait is
+        // over after the cut's catch-up, with VOX armed too.
+        QTest::newRow("no VOX, the hold-up watched") << false << true;
+        QTest::newRow("with VOX armed, the hold-up watched") << true << true;
     }
     void aReleaseAndANewKeyReadTogetherAreNotALostLink()
     {
         QFETCH(bool, voxArmed);
+        QFETCH(bool, watched);
+        HeldLoopWatch watch;
+        if (watched) { watch.start(); }
         CutRig rig;
         FeedPump pump(rig.h.station.remoteMicFeed());
         QVERIFY(rig.keyOnTheTxChannel(voxArmed));
@@ -1808,7 +1822,7 @@ private slots:
 
         // What must happen is awaited; the fixed wait is only for what must
         // not.
-        if (voxArmed) {
+        if (voxArmed && !watched) {
             // The kept stop, recorded as the station's and not as a lost link.
             QTRY_COMPARE_WITH_TIMEOUT(h.client.transmitState()->stopSerial(),
                                       stopSerialBefore + 1, 5000);
@@ -1832,6 +1846,51 @@ private slots:
         QCOMPARE(h.client.transmitState()->stopSerial(), stopSerialBefore);
         QCOMPARE(stopped.count(), 0);
         QVERIFY(h.station.moxController()->isMox());
+        h.remote.setMoxFromButton(false);
+        QTRY_VERIFY_WITH_TIMEOUT(!h.station.moxController()->isMox(), 5000);
+    }
+
+    // The same hold-up, and the new press is over too when the Core reads it:
+    // it keys nothing, then or later, and the next press keys.
+    void aPressThatIsOverNeverKeysAfterTheCut_data()
+    {
+        QTest::addColumn<bool>("watched");
+        QTest::newRow("the hold-up not watched") << false;
+        QTest::newRow("the hold-up watched") << true;
+    }
+    void aPressThatIsOverNeverKeysAfterTheCut()
+    {
+        QFETCH(bool, watched);
+        HeldLoopWatch watch;
+        if (watched) { watch.start(); }
+        CutRig rig;
+        FeedPump pump(rig.h.station.remoteMicFeed());
+        QVERIFY(rig.keyOnTheTxChannel());
+        Test::RemoteAudioSessionHarness& h = rig.h;
+        Test::LoopbackTransport* const windowEnd = h.stationLink->peerForTest();
+        QVERIFY(windowEnd != nullptr);
+        const std::size_t markBeforeNewKey = rig.conn.count();
+
+        windowEnd->setHoldsOutgoing(true);
+        h.remote.setMoxFromButton(false);
+        h.remote.setMoxFromButton(true);
+        h.remote.setMoxFromButton(false);
+        std::this_thread::sleep_for(std::chrono::milliseconds(3500));
+        const bool cutDuringHold = rig.conn.transmitCut();
+        windowEnd->setHoldsOutgoing(false);
+        QVERIFY2(cutDuringHold, "the guard did not cut while main was held");
+
+        QTRY_VERIFY_WITH_TIMEOUT(
+            commandsOf(h.stationLink, QStringLiteral("tx.key")) >= 2, 5000);
+        QTest::qWait(2000);
+        QVERIFY(!h.station.moxController()->isMox());
+        QVERIFY(!hasEntry(rig.conn.since(markBeforeNewKey), QStringLiteral("MOX on")));
+
+        h.remote.setMoxFromButton(true);
+        QTRY_VERIFY_WITH_TIMEOUT(
+            h.station.moxController()->isMox()
+                && hasEntry(rig.conn.since(markBeforeNewKey), QStringLiteral("MOX on")),
+            5000);
         h.remote.setMoxFromButton(false);
         QTRY_VERIFY_WITH_TIMEOUT(!h.station.moxController()->isMox(), 5000);
     }
@@ -2686,7 +2745,10 @@ int main(int argc, char** argv)
            QStringLiteral("aGuardsClockFollowsTheSameAnswerWithNoChannel")}},
          {QStringLiteral("stalled"),
           {QStringLiteral("aLiveChannelKeepsTheKeyWhenMainIsHeld"),
-           QStringLiteral("aReleaseReadAfterTheCutIsNotALostLink")}}});
+           QStringLiteral("aReleaseReadAfterTheCutIsNotALostLink")}},
+         {QStringLiteral("release_and_key"),
+          {QStringLiteral("aReleaseAndANewKeyReadTogetherAreNotALostLink"),
+           QStringLiteral("aPressThatIsOverNeverKeysAfterTheCut")}}});
     return arguments ? QTest::qExec(&test, *arguments) : 1;
 }
 #include "tst_tx_link_loss_each_path.moc"

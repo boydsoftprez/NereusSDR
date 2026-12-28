@@ -26,6 +26,10 @@
 //               RadioModel's TXBand port now loads and saves PWR on each
 //               transmit band change. J.J. Boyd (KG4VCF), AI-assisted via
 //               Anthropic Claude Code.
+//   2026-12-28: a band changed while keyed is the radio's and the panel's
+//               from the unkey on (approved for 2026.12.3), so the unkey
+//               is no longer expected to keep the old one. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "MultiDeviceHarness.h"
@@ -45,6 +49,7 @@
 #include "gui/HostingSliceActions.h"
 #include "gui/MainWindow.h"
 #include "gui/applets/TxApplet.h"
+#include "gui/applets/TxPowerSection.h"
 #include "models/Band.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
@@ -58,6 +63,12 @@ namespace {
 QSlider* powerSlider(TxApplet& applet)
 {
     return applet.findChild<QSlider*>(QStringLiteral("TxRfPowerSlider"));
+}
+
+QSlider* tunePowerSlider(TxApplet& applet)
+{
+    auto* const section = applet.findChild<TxPowerSection*>();
+    return section != nullptr ? section->tunePowerSlider() : nullptr;
 }
 
 QList<int> letterIds(const TxApplet& applet)
@@ -255,8 +266,9 @@ private slots:
     // Thetis never changes the TX band while MOX is on (console.cs
     // TXBand setter and SetTXBand, [2.10.3.6]MW0LGE): retuning the
     // transmit slice while transmitting leaves the band, the RF power the
-    // slider writes and the Core's tune power where they were. Nothing
-    // re-evaluates on the unkey; the next retune carries the band.
+    // slider writes and the Core's tune power where they were. The unkey
+    // carries the band (console.cs:29144, 29976-29979, 31681 [v2.10.3.15]):
+    // the next key uses the new band's power, and the panel shows it.
     void theBandHoldsWhileTransmitting()
     {
         RadioModel rm;
@@ -270,6 +282,10 @@ private slots:
         tx.setPowerForBand(Band::Band40m, 37);
         tx.setTunePowerForBand(Band::Band20m, 22);
         tx.setTunePowerForBand(Band::Band40m, 11);
+        tx.setLimitPowerForBand(Band::Band20m, 88);
+        tx.setLimitPowerForBand(Band::Band40m, 50);
+        tx.setLimitTunePowerForBand(Band::Band20m, 60);
+        tx.setLimitTunePowerForBand(Band::Band40m, 30);
         const int a = rm.addSlice(QStringLiteral("pan-0"));
         QVERIFY(a >= 0);
         rm.sliceById(a)->setFrequency(7100000.0);
@@ -280,6 +296,13 @@ private slots:
         QCOMPARE(applet.currentBand(), Band::Band40m);
         QCOMPARE(slider->value(), 37);
         QCOMPARE(tx.tunePowerForTxBand(), 11);
+        const QSlider* const tune = tunePowerSlider(applet);
+        QVERIFY(tune != nullptr);
+        const auto showsLimitsOf = [&](Band band) {
+            const QString name = QStringLiteral(" on %1.").arg(bandLabel(band));
+            return slider->toolTip().contains(name) && tune->toolTip().contains(name);
+        };
+        QVERIFY(showsLimitsOf(Band::Band40m));
 
         MoxController* mox = rm.moxController();
         QVERIFY(mox != nullptr);
@@ -293,16 +316,45 @@ private slots:
         slider->setValue(41);
         QCOMPARE(tx.powerForBand(Band::Band40m), 41);
         QCOMPARE(tx.powerForBand(Band::Band20m), 80);
+        QCOMPARE(tune->value(), 11);
+        QVERIFY(showsLimitsOf(Band::Band40m));
 
+        // Let go: the radio's power and the panel are the new band's, with
+        // no further tuning.
         mox->setMox(false);
         QTRY_VERIFY(!rm.isTransmitting());
-        QCOMPARE(applet.currentBand(), Band::Band40m);
-        QCOMPARE(tx.tunePowerForTxBand(), 11);
+        QCOMPARE(tx.power(), 80);
+        QCOMPARE(tx.tunePowerForTxBand(), 22);
+        QCOMPARE(applet.currentBand(), Band::Band20m);
+        QCOMPARE(slider->value(), 80);
+        QCOMPARE(tune->value(), 22);
+        QVERIFY(showsLimitsOf(Band::Band20m));
+        QCOMPARE(tx.powerForBand(Band::Band40m), 41);
 
         rm.sliceById(a)->setFrequency(14150000.0);
         QCOMPARE(applet.currentBand(), Band::Band20m);
         QCOMPARE(slider->value(), 80);
         QCOMPARE(tx.tunePowerForTxBand(), 22);
+
+        // Keyed again before the release is over: the radio never reads as
+        // receiving in between, and the new key is on the new band's power.
+        mox->setMox(true);
+        QTRY_COMPARE(mox->state(), MoxState::Tx);
+        rm.sliceById(a)->setFrequency(7100000.0);
+        QCOMPARE(applet.currentBand(), Band::Band20m);
+        QSignalSpy air(&rm, &RadioModel::transmittingChanged);
+        mox->setMox(false);
+        mox->setMox(true);
+        QCOMPARE(tx.power(), 41);
+        QCOMPARE(tx.tunePowerForTxBand(), 11);
+        QCOMPARE(applet.currentBand(), Band::Band40m);
+        QCOMPARE(slider->value(), 41);
+        QCOMPARE(tune->value(), 11);
+        QVERIFY(showsLimitsOf(Band::Band40m));
+        QCOMPARE(air.size(), 0);
+        mox->setMox(false);
+        QTRY_VERIFY(!rm.isTransmitting());
+        QCOMPARE(applet.currentBand(), Band::Band40m);
     }
 };
 

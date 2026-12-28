@@ -64,6 +64,9 @@
 //                                    logged contacts are worked out on
 //                                    another thread. AI-assisted via
 //                                    Anthropic Claude Code.
+//   2026-12-28  J.J. Boyd / KG4VCF  table(): the country table, waited for
+//                                    while it is being read. AI-assisted
+//                                    via Anthropic Claude Code.
 
 #pragma once
 
@@ -109,7 +112,7 @@ public:
     // when a table is loaded.
     bool ensureCtyDatLoaded();
     // The same without waiting for it, for a program that starts. Colors follow
-    // when it is there. A position that is asked for sooner waits.
+    // when it is there. A country or position that is asked for sooner waits.
     void loadCtyDatSoon();
 
     // Asynchronously parse an ADIF file; emits importFinished() when done.
@@ -174,6 +177,7 @@ private slots:
 private:
     // Band/mode helpers (same logic as AdifParser, but for live spot data)
     QString prefixOf(const QString& callsign) const;
+    const CtyDatParser& table() const;
     static QString freqToBand(double mhz);
     static QString normaliseMode(const QString& mode);
 

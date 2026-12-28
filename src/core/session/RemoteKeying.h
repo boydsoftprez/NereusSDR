@@ -108,6 +108,8 @@
 //               Anthropic Claude Code.
 //   2026-12-26: Old presses: setOldPressCheck. J.J. Boyd (KG4VCF),
 //               AI-assisted via Anthropic Claude Code.
+//   2026-12-28: keepWaitingKeysDuring. J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
 // =================================================================
 #pragma once
 
@@ -211,6 +213,12 @@ public:
     /// does any stop of the transmitter; a press still held keys then. A program's key goes at once, as before.
     void setOldPressCheck(std::function<bool()> mayBeOld) { m_mayBeOld = std::move(mayBeOld); }
     static constexpr int kOldPressMs = 50;
+
+    /// Runs `catchUp`, the model catching up with a cut of the transmitter
+    /// whose key its device has already released. That goes through Stop All
+    /// TX, but ends no key, so it is no stop for one that waits: that one was
+    /// pressed after the release.
+    void keepWaitingKeysDuring(const std::function<void()>& catchUp);
 
     /// The trigger names tx.key takes.
     static bool isTrigger(const QByteArray& trigger);
@@ -357,6 +365,7 @@ private:
     QHash<QByteArray, OldPress> m_oldPresses;
     QTimer m_oldPressTimer;
     bool m_stoppedWhileOld{false};
+    bool m_keepWaitingKeys{false};
     std::function<bool()> m_mayBeOld;
     quint64 m_waitGeneration{0};
     MicUplink m_mic;

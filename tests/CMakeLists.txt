@@ -10648,7 +10648,8 @@ if(TEST tst_tx_link_loss_each_path)
         RESOURCE_LOCK "tx-link-loss-each-path")
 endif()
 nereus_split_test(tst_tx_link_loss_each_path
-    ENV NEREUS_TX_LINK_LOSS_GROUP GROUPS starvation receipt_age stalled)
+    ENV NEREUS_TX_LINK_LOSS_GROUP GROUPS starvation receipt_age stalled
+    release_and_key)
 # iPhone app plan Task 39 (D14, R-IOS-13, R-IOS-21): the Core's transmit
 # meter pump, and the mirrored `txState` object (TransmitState): who keyed,
 # the time left, the meters ten times a second while keyed, and why the Core
@@ -12566,8 +12567,10 @@ if(Qt6WebSockets_FOUND)
     # out once. Four entries, each case its own window as before: the test's
     # main() deals the functions in turn to the rest, _part2, _part3 and
     # _part4 (the limit is not raised).
+    # 2026-12-28: the calibration cases of 2026.12.3 added 32 windows, 24 in
+    # one entry, which timed out; their rows have three entries of their own.
     nereus_split_test(tst_hot_key_transmit ENV NEREUS_HOT_KEY_TRANSMIT_GROUP
-        GROUPS part2 part3 part4)
+        GROUPS part2 part3 part4 calibration1 calibration2 calibration3)
 endif()
 nereus_add_test(tst_cw_soft_paddle)
 nereus_add_test(tst_hot_key_router fakes/RemoteWindowHarness.cpp)

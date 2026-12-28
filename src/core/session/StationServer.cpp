@@ -1,6 +1,10 @@
 // 2026-09-27: validate transmit-region writes and shared confirmations.
 // J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // Modification history (NereusSDR):
+//   2026-12-28 - A device that let go and pressed again while the Core was
+//                held up past the transmit cut keys again
+//                (finishTransmitCutOnMain). J.J. Boyd (KG4VCF), AI-assisted
+//                via Anthropic Claude Code.
 //   2026-12-27 - A window that writes a property hears what else the write
 //                changed on other objects (MirrorView::releaseSideEffects).
 //                J.J. Boyd (KG4VCF), AI-assisted via
@@ -12707,6 +12711,17 @@ void StationServer::finishTransmitCutOnMain(quint64 mediaEpoch, quint64 armSeria
     // cut was set, so stopping it makes the model agree with the radio.
     const QString sentence = RemoteTxWatchdog::stopMessage(
         deviceId.isEmpty() ? QStringLiteral("a device") : deviceNameForStop(deviceId));
+    // With no key down any more (an end-of-over tail is after the release),
+    // the catch-up ends none, so a key that waits was pressed after the
+    // release read above. It is not the lost link's, and it keys. Every real
+    // stop, tripQuiet's included, has dropped what waited before this.
+    const bool endsAKey = m_radioModel->anythingKeyed() && !m_radioModel->endOfOverTailActive();
+    if (m_remoteKeying && !endsAKey) {
+        m_remoteKeying->keepWaitingKeysDuring([radio = m_radioModel, sentence]() {
+            if (radio) { radio->catchUpTransmitCut(sentence); }
+        });
+        return;
+    }
     m_radioModel->catchUpTransmitCut(sentence);
 }
 

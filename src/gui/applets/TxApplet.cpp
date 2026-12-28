@@ -12,6 +12,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-28 - After a band change while transmitting, the panel shows and
+//                 sets the new band's limits from the unkey on, as the
+//                 radio does. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
+//                 Claude Code.
 //   2026-12-26 - Checked by software instead of a press, AMP and the
 //                 transmit slice letters act as pressed, and 2-TONE and
 //                 PS-A no longer stay lit when nothing took the request.
@@ -866,6 +870,13 @@ void TxApplet::wireControls()
         refreshTransmitSliceChoices();
         connect(m_model, &RadioModel::activeSliceChanged,
                 this, [this](int) { followTransmitSlice(); });
+        // The band held while transmitting is let go with the key, or when a
+        // key asked for during the release takes the new band's drive.
+        connect(m_model, &RadioModel::transmittingChanged, this, [this](bool on) {
+            if (!on) { takeTransmitSliceBand(); }
+        });
+        connect(m_model, &RadioModel::transmitBandChanged,
+                this, &TxApplet::takeTransmitSliceBand);
         if (TxSliceArbiter* arbiter = m_model->txSliceArbiter()) {
             connect(arbiter, &TxSliceArbiter::txBoundSliceChanged, this, [this](int, int) {
                 followTransmitSlice();
@@ -1781,9 +1792,10 @@ QString TxApplet::tooltipForMode(DSPMode mode)
 // From Thetis console.cs:6512-6513 [v2.10.3.15]
 //     //[2.10.3.6]MW0LGE no band change on TX fix
 //     if (MOX) return;
-// Nothing re-evaluates on the unkey; the next retune carries the band, as
-// in Thetis. A move of the binding is not gated: a keyed move unkeys
-// first (ruling 8.10).
+// The unkey carries the band, as in Thetis and in RadioModel's drive
+// (console.cs:29144, 29976-29979, 31681 [v2.10.3.15]; wireControls connects
+// it to takeTransmitSliceBand). A move of the binding is not gated: a keyed
+// move unkeys first (ruling 8.10).
 void TxApplet::followTransmitSlice()
 {
     SliceModel* slice = transmitSlice();
@@ -1808,20 +1820,27 @@ void TxApplet::followTransmitSlice()
         refreshTxFilterStatus();
     });
     m_txFreqConnection = connect(slice, &SliceModel::frequencyChanged,
-                                 this, [this](double hz) {
+                                 this, [this](double) {
         if (m_model && m_model->isTransmitting()) { return; }
-        const Band band = bandFromFrequency(hz);
-        m_txBand = band;
-        m_txBandKnown = true;
-        if (band != m_currentBand) {
-            setCurrentBand(band);
-        } else {
-            refreshPowerLimits();
-        }
+        takeTransmitSliceBand();
     });
     onMoxModeChanged(slice->dspMode());
     if (moved) {
         setCurrentBand(bandFromFrequency(slice->frequency()));
+    }
+}
+
+void TxApplet::takeTransmitSliceBand()
+{
+    const SliceModel* const slice = m_followedTxSlice.data();
+    if (!slice) { return; }
+    const Band band = bandFromFrequency(slice->frequency());
+    m_txBand = band;
+    m_txBandKnown = true;
+    if (band != m_currentBand) {
+        setCurrentBand(band);
+    } else {
+        refreshPowerLimits();
     }
 }
 

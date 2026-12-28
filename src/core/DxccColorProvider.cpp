@@ -86,6 +86,10 @@
 //                                    logged contacts are worked out on
 //                                    another thread. AI-assisted via
 //                                    Anthropic Claude Code.
+//   2026-12-28  J.J. Boyd / KG4VCF  A spot that comes while the country
+//                                    table is being read has its country,
+//                                    as it has its bearing. AI-assisted
+//                                    via Anthropic Claude Code.
 
 #include "DxccColorProvider.h"
 #include "AdifParser.h"
@@ -248,16 +252,24 @@ void DxccColorProvider::setEnabled(bool on)
     emit colorsChanged();
 }
 
+// While loadCtyDatSoon() is under way, a caller waits for its end. What a Core
+// says of a spot goes to its devices once, so "not known yet" would stay.
+const CtyDatParser& DxccColorProvider::table() const
+{
+    return m_ctySoon ? ContactFields::countryTable() : m_ctyParser;
+}
+
 // NereusSDR addition: a station at sea or in the air is in no country.
 QString DxccColorProvider::prefixOf(const QString& callsign) const
 {
-    return ContactFields::isAtSeaOrInTheAir(callsign) ? QString() : m_ctyParser.resolvePrimaryPrefix(callsign);
+    if (ContactFields::isAtSeaOrInTheAir(callsign)) { return {}; }
+    return table().resolvePrimaryPrefix(callsign);
 }
 
 std::optional<GeoPosition> DxccColorProvider::positionForCallsign(const QString& callsign) const
 {
     if (ContactFields::isAtSeaOrInTheAir(callsign)) { return std::nullopt; }
-    return (m_ctySoon ? ContactFields::countryTable() : m_ctyParser).positionForCallsign(callsign);
+    return table().positionForCallsign(callsign);
 }
 
 void DxccColorProvider::resolveLocal(QVector<QsoRecord>& records, DxccWorkedStatus& into)

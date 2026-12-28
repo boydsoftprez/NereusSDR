@@ -14,6 +14,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-28 - fitLongWords: TUNE fits its longest word in any font.
+//                 J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - AMP, beside TUNE: the output pins ticked for an amplifier
 //                 (RadioModel::requestOutputAmp). J.J. Boyd (KG4VCF),
 //                 AI-assisted via Anthropic Claude Code.
@@ -160,8 +162,13 @@ public:
     SectionParts& parts() { return m_parts; }
     const SectionParts& parts() const { return m_parts; }
 
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
 private:
     void buildUI(int rowSpacing);
+    // Room for TUNE's longest word in the font it has; VOICE is as wide.
+    void fitLongWords();
     // The margins this section gives itself.  The applet's own rows
     // give none, because the applet's column already has them; a copy
     // in a container has no column of its own, so it gives itself the

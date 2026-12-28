@@ -57,6 +57,9 @@
 //   2026-12-26: Old presses: a key read after the Core was held up waits
 //               for its release first (handleOldPress). J.J. Boyd (KG4VCF),
 //               AI-assisted via Anthropic Claude Code.
+//   2026-12-28: A key pressed after a release still keys when both were read
+//               after a cut (keepWaitingKeysDuring). J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "core/session/RemoteKeying.h"
@@ -164,11 +167,14 @@ RemoteKeying::RemoteKeying(RadioModel* model, TransmitHolder* holder, QObject* p
         // watchdog), also with nothing keyed; the emergency stop; and a
         // radio that is gone. Not the stops a change of holder makes when
         // the last holder's key is slow to come off: the waiting key may be
-        // the new holder's.
+        // the new holder's. Nor a cut's catch-up after the key's release
+        // (keepWaitingKeysDuring).
         connect(m_model, &RadioModel::stopAllTxRequested, this, [this]() {
+            if (m_keepWaitingKeys) { return; }
             if (!m_holder || !m_holder->isStoppingForTransfer()) { dropWaitingKeys(); }
         });
         connect(m_model, &RadioModel::transmitStopBegan, this, [this]() {
+            if (m_keepWaitingKeys) { return; }
             // During a transfer this is the unkey gate's, or follows a
             // stopAllTxRequested that has said whose stop it is.
             if (!m_holder || m_holder->state() != TransmitHolder::State::Transferring) {
@@ -588,6 +594,14 @@ void RemoteKeying::onOldPressTimer()
 bool RemoteKeying::pressMayBeOld() const
 {
     return m_mayBeOld ? m_mayBeOld() : HeldLoopWatch::programPressMayBeOld();
+}
+
+void RemoteKeying::keepWaitingKeysDuring(const std::function<void()>& catchUp)
+{
+    const QPointer<RemoteKeying> self(this);
+    const bool before = std::exchange(m_keepWaitingKeys, true);
+    catchUp();
+    if (self) { m_keepWaitingKeys = before; }
 }
 
 void RemoteKeying::dropWaitingKeys()

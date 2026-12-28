@@ -7,6 +7,8 @@
 //   2026-11-15 - J.J. Boyd (KG4VCF), hosted Linux CI: the test runs as four
 //                ctest entries (main() deals the functions), each case still
 //                on its own window. AI-assisted via Anthropic Claude Code.
+//   2026-12-28 - J.J. Boyd (KG4VCF): three more entries, for the rows of the
+//                calibration cases. AI-assisted via Anthropic Claude Code.
 // no-port-check: NereusSDR-original test.
 // What keys the radio from a hot key: hold to talk, MOX, TUNE and two-tone on
 // real local, hosting and remote windows. Nothing here keys a real radio.
@@ -326,6 +328,58 @@ struct WaitingTake {
     std::function<void()> endOfWait;
 };
 
+// A press made in a hold-up of 300 ms never keys, but it ends a PA gain
+// calibration as a press made now does, keyed or at a question.
+struct CalibrationPress {
+    QString id;
+    bool keyed;
+    bool late;
+    QString tag() const
+    {
+        return QStringLiteral("%1, %2, %3").arg(id, keyed ? QStringLiteral("keyed")
+                                                         : QStringLiteral("at a question"),
+                                                late ? QStringLiteral("late")
+                                                     : QStringLiteral("at once"));
+    }
+};
+
+// The rows, for the _data functions and for main(), which deals them out.
+QList<CalibrationPress> calibrationPresses()
+{
+    QList<CalibrationPress> rows;
+    for (const QString& id : {kMox, kTune, kTwoTone, kHold, QStringLiteral("panel MOX"),
+                              QStringLiteral("panel TUNE")}) {
+        for (const bool keyed : {true, false}) {
+            for (const bool late : {true, false}) {
+                rows.append({id, keyed, late});
+            }
+        }
+    }
+    return rows;
+}
+
+// A remote window's: no panel, and every press late.
+QList<CalibrationPress> calibrationPressesOnTheCore()
+{
+    QList<CalibrationPress> rows;
+    for (const QString& id : {kMox, kTune, kTwoTone, kHold}) {
+        for (const bool keyed : {true, false}) {
+            rows.append({id, keyed, true});
+        }
+    }
+    return rows;
+}
+
+void addRows(const QList<CalibrationPress>& rows)
+{
+    QTest::addColumn<QString>("id");
+    QTest::addColumn<bool>("keyed");
+    QTest::addColumn<bool>("late");
+    for (const CalibrationPress& row : rows) {
+        QTest::newRow(qPrintable(row.tag())) << row.id << row.keyed << row.late;
+    }
+}
+
 } // namespace
 
 class TestHotKeyTransmit final : public QObject {
@@ -612,23 +666,6 @@ private slots:
         QCOMPARE(heard, QStringList({QStringLiteral("take")}));
     }
 
-    // A press made in a hold-up of 300 ms never keys, but it ends a PA gain
-    // calibration as a press made now does, keyed or at a question.
-    static void calibrationPresses()
-    {
-        QTest::addColumn<QString>("id");
-        QTest::addColumn<bool>("keyed");
-        QTest::addColumn<bool>("late");
-        for (const QString& id : {kMox, kTune, kTwoTone, kHold, QStringLiteral("panel MOX"),
-                                  QStringLiteral("panel TUNE")}) {
-            for (const bool keyed : {true, false}) {
-                for (const bool late : {true, false}) {
-                    QTest::addRow("%s, %s, %s", qPrintable(id), keyed ? "keyed" : "at a question",
-                                  late ? "late" : "at once") << id << keyed << late;
-                }
-            }
-        }
-    }
     static void pressAndLetGo(MainWindow& window, const QString& id)
     {
         if (id.startsWith(QLatin1String("panel"))) {
@@ -642,7 +679,7 @@ private slots:
         window.hotKeyDispatcher()->release(id, kKeyboard);
     }
 
-    void aLatePressEndsACalibration_data() { calibrationPresses(); }
+    void aLatePressEndsACalibration_data() { addRows(calibrationPresses()); }
     void aLatePressEndsACalibration()
     {
         QFETCH(QString, id);
@@ -692,15 +729,7 @@ private slots:
         QVERIFY(!connection.moxCalls.contains(true));
     }
 
-    void aLatePressEndsACalibrationOnTheCore_data()
-    {
-        QTest::addColumn<QString>("id");
-        QTest::addColumn<bool>("keyed");
-        for (const QString& id : {kMox, kTune, kTwoTone, kHold}) {
-            QTest::addRow("%s, keyed", qPrintable(id)) << id << true;
-            QTest::addRow("%s, at a question", qPrintable(id)) << id << false;
-        }
-    }
+    void aLatePressEndsACalibrationOnTheCore_data() { addRows(calibrationPressesOnTheCore()); }
     void aLatePressEndsACalibrationOnTheCore()
     {
         QFETCH(QString, id);
@@ -1558,11 +1587,30 @@ int main(int argc, char** argv)
     // _part2, _part3 and _part4 (tests/CMakeLists.txt), so a new function
     // lands in one with no list to edit. Each case still builds its own
     // window.
+    // Hosted Linux CI, 2026-12-28: the two calibration functions are 32
+    // windows, 24 of them in one entry, which got through 29 windows in its
+    // 120 s. Their rows go in turn to _calibration1 to _calibration3.
     constexpr int kEntries = 4;
+    constexpr int kCalibrationEntries = 3;
     QList<NereusSDR::TestFunctionGroups::Group> groups{
-        {QStringLiteral("part2"), {}}, {QStringLiteral("part3"), {}}, {QStringLiteral("part4"), {}}};
+        {QStringLiteral("part2"), {}}, {QStringLiteral("part3"), {}}, {QStringLiteral("part4"), {}},
+        {QStringLiteral("calibration1"), {}}, {QStringLiteral("calibration2"), {}},
+        {QStringLiteral("calibration3"), {}}};
+    int row = 0;
+    const auto deal = [&](const QString& function,
+                          const QList<CalibrationPress>& presses) {
+        for (const CalibrationPress& press : presses) {
+            groups[kEntries - 1 + row++ % kCalibrationEntries].entries.append(
+                function + QLatin1Char(':') + press.tag());
+        }
+    };
+    const QString local = QStringLiteral("aLatePressEndsACalibration");
+    const QString onTheCore = QStringLiteral("aLatePressEndsACalibrationOnTheCore");
+    deal(local, calibrationPresses());
+    deal(onTheCore, calibrationPressesOnTheCore());
     int index = 0;
     for (const QString& name : NereusSDR::TestFunctionGroups::testFunctions(test.metaObject())) {
+        if (name == local || name == onTheCore) { continue; }
         // Every fourth stays in the rest, so the rest is never empty.
         const int slot = index++ % kEntries;
         if (slot > 0) {
