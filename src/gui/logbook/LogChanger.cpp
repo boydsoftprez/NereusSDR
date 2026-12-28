@@ -115,7 +115,7 @@ LogWork::LogWork(LogbookAccess* logbook) : QObject(logbook), m_logbook(logbook) 
 LogWork* LogWork::of(LogbookAccess* logbook)
 {
     if (!logbook) { return nullptr; }
-    auto* const known = logbook->findChild<LogWork*>(Qt::FindDirectChildrenOnly);
+    auto* const known = logbook->findChild<LogWork*>(QString(), Qt::FindDirectChildrenOnly);
     return known ? known : new LogWork(logbook);
 }
 

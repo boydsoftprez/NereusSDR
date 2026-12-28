@@ -4946,7 +4946,8 @@ void SessionCommandDispatcher::handleSetPowerLimit(const SessionMessage& invoke)
         && findUtf8Argument(invoke.arguments, "band", &bandName)
         && hasWireKind(invoke.arguments, "watts", MirrorWireKind::Int64)
         && findIntArgument(invoke.arguments, "watts", &watts) == ArgumentStatus::Ok;
-    const auto* const band = std::find_if(
+    // Not auto*: MSVC's array iterators are not pointers.
+    const auto band = std::find_if(
         kPerBandStateBands.cbegin(), kPerBandStateBands.cend(),
         [&bandName](Band value) { return bandKeyName(value) == bandName; });
     const bool tune = slider == QLatin1String("tune");

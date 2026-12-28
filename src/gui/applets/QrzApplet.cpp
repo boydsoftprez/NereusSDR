@@ -542,7 +542,15 @@ void QrzApplet::setCardOnly(bool on)
         setTabOrder(m_openPage, m_signOut);
     } else {
         form->insertWidget(0, m_signedInRow);
-        setTabOrder({m_signOut, m_change, m_offerUse, m_offerLater, m_call, m_lookupButton, m_clearButton, m_turnBeam, m_openPage});
+        // In pairs: the list form of setTabOrder() is not in Qt 6.4 (Ubuntu 24.04).
+        setTabOrder(m_signOut, m_change);
+        setTabOrder(m_change, m_offerUse);
+        setTabOrder(m_offerUse, m_offerLater);
+        setTabOrder(m_offerLater, m_call);
+        setTabOrder(m_call, m_lookupButton);
+        setTabOrder(m_lookupButton, m_clearButton);
+        setTabOrder(m_clearButton, m_turnBeam);
+        setTabOrder(m_turnBeam, m_openPage);
     }
     arrangeParts();
     if (m_call->text().trimmed().isEmpty() && m_resultPane->isHidden()) {

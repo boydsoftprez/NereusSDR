@@ -8,6 +8,7 @@
 #include "LogbookLayouts.h"
 #include "LogbookLinks.h"
 #include "LogbookLook.h"
+#include "LogbookPanel.h"
 #include "PanelArea.h"
 #include "ProblemStrip.h"
 #include "RunningBar.h"
