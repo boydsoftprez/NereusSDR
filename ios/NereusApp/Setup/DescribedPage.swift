@@ -499,7 +499,7 @@ struct DisplayV29Presentation: ViewModifier {
 
 /// Receive and transmit retain independent stop arrays. The editor uses the
 /// existing native stop controls, including locked end positions and 2–8 stops.
-private struct DisplayGradientEditor: View {
+struct DisplayGradientEditor: View {
     let main: MainScreenModel
     @ObservedObject var band: BandModel
     let editor: DisplaySheetModel.GradientEditor
@@ -553,6 +553,8 @@ private struct DisplayGradientEditor: View {
                     }.buttonStyle(.borderless).tint(WorkspacePalette.accentText)
                 } footer: { Text("Custom gradient, kept on this device.") }
             }
+            // The sheet covers its tab's TX pill, and PTT on the band.
+            .stopUnderTitleBar()
             .navigationTitle(editor == .receive ? "Receive gradient" : "Transmit gradient")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }

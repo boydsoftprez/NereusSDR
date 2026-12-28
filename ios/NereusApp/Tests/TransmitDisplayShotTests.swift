@@ -113,6 +113,47 @@ struct TransmitDisplayShotTests {
         }
     }
 
+    /// Setup's two sheets, which cover the tab's own TX pill and PTT.
+    @Test("the key backup and the gradient have Stop while keyed, and it unkeys")
+    func setupSheetsHaveStop() async throws {
+        let (model, station) = try await connected()
+        let transmit = model.main.transmit
+        let devices = DevicesModel(mirror: model.mirror, commands: model.commands, catalogFeed: model.main.catalogFeed,
+                                   thisDeviceId: { TransmitScreenTests.thisDeviceId })
+        let sheets: [(String, AnyView)] = [
+            ("sheet-stop-key-backup", AnyView(KeyBackupSheet(model: devices) {})),
+            ("sheet-stop-gradient", AnyView(DisplayGradientEditor(main: model.main, band: model.main.band, editor: .transmit))),
+        ]
+        for (name, sheet) in sheets {
+            transmit.tapPtt()
+            #expect(await settle { transmit.ptt.state.isKeyed })
+            await station.deliver(TransmitScreenTests.txStateDelta([.init(ordinal: 0, name: "keyed", value: .bool(true))]))
+            let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            let window = UIWindow(windowScene: scene)
+            window.frame = CGRect(x: 0, y: 0, width: 402, height: 720)
+            window.windowLevel = .alert + 1
+            window.rootViewController = ShotHosting.host(sheet.environment(\.sheetTransmit, transmit).preferredColorScheme(.dark))
+            window.isHidden = false
+            defer {
+                window.isHidden = true
+                window.rootViewController = nil
+            }
+            await ShotWait.laidOut(window)
+            let pill = try #require(IPadShotTests.element("txPill", in: window), "\(name): no TX pill")
+            if let directory = ProcessInfo.processInfo.environment["NEREUS_MAIN_SHOTS"], !directory.isEmpty {
+                let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+                    window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+                }
+                try image.pngData()?.write(to: URL(fileURLWithPath: directory).appendingPathComponent("\(name).png"))
+            }
+            #expect(pill.accessibilityActivate(), "\(name): Stop cannot be pressed")
+            #expect(await settle { transmit.ptt.state == .idle }, "\(name): Stop did not unkey")
+            #expect(await settle { IPadShotTests.element("txPill", in: window) == nil }, "\(name): the pill stays")
+            await station.deliver(TransmitScreenTests.txStateDelta([.init(ordinal: 0, name: "keyed", value: .bool(false))]))
+        }
+        await model.disconnect()
+    }
+
     @Test("the TX pill held reads Held in amber, light and dark")
     func heldPillShots() async throws {
         let (model, station) = try await connected()

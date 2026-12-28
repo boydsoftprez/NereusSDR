@@ -164,9 +164,9 @@ enum UITestBand {
     /// `resources/setup/display.json`), so the Display pill and Setup's eight
     /// Display pages show as they do with a Core.
     static let displayEnvironment = "NEREUS_UITEST_DISPLAY"
-    /// Beside ``argument``: the Core offers recordings (version 3), its
-    /// document the JSON this holds, so Setup > Recording settings shows as
-    /// it does with a Core.
+    /// Beside ``argument``: the Core offers recordings (version 3, or 4 with
+    /// the Digital Spectrum Recorder in it), its document the JSON this
+    /// holds, so Setup > Recording settings shows as it does with a Core.
     static let recordingsEnvironment = "NEREUS_UITEST_RECORDINGS"
     static let centreHz = 7_244_500.0
     static let spanHz = 48_000.0
@@ -200,6 +200,7 @@ enum UITestBand {
         }
         let roundtable = arguments.contains(roundtableArgument)
         let recordings = environment[recordingsEnvironment].flatMap { $0.isEmpty ? nil : $0 }
+        let recordingsVersion: Int64 = recordings?.contains(#""dsr":{"#) == true ? 4 : 3
         let bandStack = arguments.contains(bandStackArgument) ? environment[bandStackEnvironment].flatMap { path in
             FileManager.default.contents(atPath: path).flatMap { String(data: $0, encoding: .utf8) }
         } : nil
@@ -244,7 +245,7 @@ enum UITestBand {
           + (roundtable ? [.init(ordinal: 12, name: RoundtableModel.capabilityName, value: .i64(roundtableFrequency ? 2 : 1))] : [])
           + (bandSelect ? [.init(ordinal: 13, name: PanSheetModel.bandSelectCapability, value: .i64(1))] : [])
           + (bandStack == nil ? [] : [.init(ordinal: 14, name: BandStack.capability, value: .i64(1))])
-          + (recordings == nil ? [] : [.init(ordinal: 16, name: RecordingsClient.capabilityName, value: .i64(3))])
+          + (recordings == nil ? [] : [.init(ordinal: 16, name: RecordingsClient.capabilityName, value: .i64(recordingsVersion))])
           + (fx == nil ? [] : UITestFx.capabilities)
           + (monitor == nil ? [] : [.init(name: AmModulationReading.capabilityName, value: .i64(1)),
                                     .init(name: SsbModulationReading.capabilityName, value: .i64(1))])

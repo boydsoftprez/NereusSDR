@@ -311,7 +311,8 @@ struct RoundtableToolsPage: View {
             startedHere = false
         }
         .sheet(isPresented: $firstRunForm) {
-            RoundtableFirstRunSheet(roundtable: roundtable, callsign: stationCallsign, grid: stationGrid) {
+            RoundtableFirstRunSheet(roundtable: roundtable, callsign: stationCallsign, grid: stationGrid,
+                                    coversPtt: true) {
                 firstRunForm = false
                 startedHere = false
             }
@@ -571,9 +572,16 @@ struct RoundtablePathSettings: View {
                 Text("Distance and initial true bearing run from the identified talker to the reporter. Unknown identity or missing grids leave the path blank.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
+            // The sheet covers PTT.
+            .stopUnderTitleBar()
             .navigationTitle("Roundtable settings")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                        .accessibilityIdentifier("roundtablePathSettingsDone")
+                }
+            }
         }
         .preferredColorScheme(.dark)
         .presentationDetents([.medium, .large])
