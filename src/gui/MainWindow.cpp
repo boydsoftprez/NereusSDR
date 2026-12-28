@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-28 - Nothing the closing window owns signals it once it is
+//                being destroyed (~MainWindow). J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-12-28 - A remote window's pan goes to the slice that is left when
 //                the one it showed closes. J.J. Boyd (KG4VCF), AI-assisted
 //                via Anthropic Claude Code.
@@ -3150,6 +3153,18 @@ MainWindow::~MainWindow()
     delete std::exchange(m_remoteConnection, nullptr);
     delete std::exchange(m_stationClient, nullptr);
     if (m_panStack) { m_panStack->prepareShutdown(); }
+    // QWidget deletes the children after this, with their connections to this
+    // window still in place, and some of them signal as they stop: the
+    // WSJT-X listener, CAT, the dashboard. A slot of this window would then
+    // run on what is left of it.
+    const QList<QObject*> children = findChildren<QObject*>();
+    for (QObject* child : children) { QObject::disconnect(child, nullptr, this, nullptr); }
+    if (m_radioModel) {
+        // Parts of the model that have no parent, so they are not among them.
+        QObject::disconnect(&m_radioModel->transmitModel(), nullptr, this, nullptr);
+        QObject::disconnect(&m_radioModel->bandPlanManagerMutable(), nullptr, this, nullptr);
+        if (TxDisplayFeed* feed = m_radioModel->txDisplayFeed()) { QObject::disconnect(feed, nullptr, this, nullptr); }
+    }
 }
 
 bool MainWindow::desktopHosting() const
