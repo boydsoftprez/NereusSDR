@@ -59,6 +59,7 @@ private slots:
     void resolvesNewModeColor();
     void resolvesWorkedColor();
     void theStationLogGoesFirst();
+    void aSpotDuringTheLoadHasItsCountry();
 };
 
 void TestDxccColorProvider::initialStateReturnsDefaultColor()
@@ -159,6 +160,23 @@ void TestDxccColorProvider::resolvesWorkedColor()
     // 14.250 MHz USB -> 20m PHONE -> Worked -> dim-grey.
     const QColor c = provider.colorForSpot("W1AW", 14.250, "USB");
     QCOMPARE(c, provider.colorWorked);
+}
+
+// NereusSDR-original: a program that starts does not wait for the country table, but a spot that
+// comes meanwhile is not left without its country: a Core sends it once.
+void TestDxccColorProvider::aSpotDuringTheLoadHasItsCountry()
+{
+    DxccColorProvider provider;
+    QSignalSpy colors(&provider, &DxccColorProvider::colorsChanged);
+    provider.loadCtyDatSoon();
+    QCOMPARE(provider.statusForSpot(QStringLiteral("G4ABC"), 7.074, QStringLiteral("FT8")),
+             DxccStatus::NewDxcc);
+    QCOMPARE(provider.colorForSpot(QStringLiteral("G4ABC"), 7.074, QStringLiteral("FT8")),
+             provider.colorNewDxcc);
+    QCOMPARE(colors.size(), 0);   // the load has not reported yet
+    QTRY_COMPARE(colors.size(), 1);
+    QCOMPARE(provider.statusForSpot(QStringLiteral("G4ABC"), 7.074, QStringLiteral("FT8")),
+             DxccStatus::NewDxcc);
 }
 
 // NereusSDR-original: what the station log needs decides, and the contacts read
