@@ -207,6 +207,48 @@ private slots:
         QCOMPARE(model.rxDecodeModel()->decodes().first().mode, mode);
     }
 
+    // PSK Reporter gets the mode WSJT-X named, and nothing until it has named
+    // one. The client has no server here, so nothing can leave this computer.
+    void wsjtxDecodeIsReportedInItsMode_data()
+    {
+        QTest::addColumn<QString>("mode");
+        QTest::newRow("FT8") << QStringLiteral("FT8");
+        QTest::newRow("FT4") << QStringLiteral("FT4");
+        QTest::newRow("no status yet") << QString();
+    }
+    void wsjtxDecodeIsReportedInItsMode()
+    {
+        QFETCH(QString, mode);
+        RadioModel model;
+        PskReporterClient* const psk = model.pskReporter();
+        psk->setServerHost(QString());
+        QVERIFY(!psk->hasServerHost());
+        psk->setIdentity(QStringLiteral("Q0RX"), QStringLiteral("AA00aa"), QStringLiteral("test"));
+        psk->setAutoSendIntervalSec(PskReporterClient::kReportingIntervalSec);
+        QVERIFY(psk->isAutoSendActive());
+
+        if (!mode.isEmpty()) {
+            model.wsjtx()->processPacketForTest(Test::wsjtxPacket(1, [&](QDataStream& out) {
+                out << quint64(14080000);
+                Test::putText(out, mode);
+            }));
+        }
+        model.wsjtx()->processPacketForTest(Test::wsjtxPacket(2, [](QDataStream& out) {
+            out << quint8(1) << quint32(61680000) << qint32(5) << double(0.4) << quint32(1320);
+            Test::putText(out, QStringLiteral("~"));
+            Test::putText(out, QStringLiteral("CQ JA1MZK PM95"));
+            out << quint8(0) << quint8(0);
+        }));
+        QCOMPARE(model.rxDecodeModel()->decodes().size(), 1);
+
+        const QVector<DxSpot> queued = psk->parseDatagramForTest(psk->buildDatagramForTest());
+        QCOMPARE(queued.size(), mode.isEmpty() ? 0 : 1);
+        if (!mode.isEmpty()) {
+            QCOMPARE(queued.first().dxCall, QStringLiteral("JA1MZK"));
+            QCOMPARE(queued.first().comment, mode);  // the parser puts the mode there
+        }
+    }
+
     void wsjtxDecodeAppliesToRxDecodeModel()
     {
         RadioModel model;

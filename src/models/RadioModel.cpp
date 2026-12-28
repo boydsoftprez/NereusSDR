@@ -6621,15 +6621,19 @@ void RadioModel::onWsjtxSpotReceived(const DxSpot& spot)
     // Gated on PskReporterClient::isAutoSendActive() (the 5-min auto-
     // send timer being armed) — analogous to freedv-gui only putting
     // PskReporter in m_reporters[] when pskReporterEnabled is true.
-    // Mode string comes from the WSJT-X spot comment field (FT8/FT4/
-    // JS8/JT9/etc.) parsed by SpotTableModel::extractMode.
+    //
+    // The mode is the spot's own, from WSJT-X's last status message. Until
+    // one has named a mode there is none, and the decode is not reported:
+    // PSK Reporter's sender record must have a mode
+    // (https://pskreporter.info/pskdev.html, sender information records),
+    // freedv-gui's always has one (src/reporting/pskreporter.cpp:103-111
+    // [@77e793a]), and a guess would be a false public report.
+    const QString pskMode = SpotTableModel::modeOf(spot);
     if (m_pskReporter && m_pskReporter->isAutoSendActive()
-        && !spot.dxCall.isEmpty()) {
-        const QString mode =
-            SpotTableModel::extractMode(spot.comment);
+        && !spot.dxCall.isEmpty() && !pskMode.isEmpty()) {
         m_pskReporter->reportDecode(
             spot.dxCall,
-            mode.isEmpty() ? QStringLiteral("FT8") : mode,
+            pskMode,
             spot.freqMhz,
             spot.snr);
     }

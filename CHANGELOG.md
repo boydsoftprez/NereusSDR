@@ -172,6 +172,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - A WSJT-X address of 127.0.0.1 now listens on this computer only.
 - A spot from WSJT-X now has its mode. Clicking an FT8 spot on 40 meters sets
   DIGU; it set LSB.
+- **Fixed:** FT4 and other WSJT-X decodes were sent to PSK Reporter as FT8. They
+  now go with their own mode, and none is sent before WSJT-X has named its mode.
 - On a Linux Core, make the storage key before you save a sign-in. See the
   [README](README.md#shared-logbook-and-wavelog-on-a-paired-core).
 - If you used an earlier test build of the logbook: an older version cannot
