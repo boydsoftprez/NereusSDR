@@ -87,6 +87,8 @@ Added extended CAT commands for APF funtions - May 2017.
 
 // Ported from Thetis CAT/CATCommands.cs and console.cs [v2.10.3.15].
 // Modification history (NereusSDR):
+// 2026-12-28 - RIT and XIT writes stop at the slice's limit without an error.
+//              J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-10-22 - Filter writes answer against the pair the slice keeps after
 //              its minimum width and constraint (SliceModel::filterForRequest),
 //              so a clamped ZZSF/ZZFL/ZZFH/SH/SL write answers "" as Thetis's
@@ -1411,7 +1413,10 @@ CatCommandResult CatRxCommands::execute(const CatRequest& request, CatSessionCon
         const bool down=code == "RD" || code == "ZZRD" || code == "ZZXD";
         const qint64 desired=clear ? 0 : (request.suffix.isEmpty() ? qint64(old)+(down ? -kOffsetStep : kOffsetStep) : input);
         if (!clear && !request.suffix.isEmpty() && !parsed) { return error(); }
-        const int hz=int(std::clamp(desired,qint64(-kOffsetLimit),qint64(kOffsetLimit)));
+        // Ours stops at the slice's own limit, which is lower than Thetis's: a
+        // step or a value past it ends there without an error, as at Thetis's.
+        constexpr qint64 kLimit=std::min(kOffsetLimit,SliceModel::kRitXitLimitHz);
+        const int hz=int(std::clamp(desired,-kLimit,kLimit));
         const CatWriteToken write=token(xit ? "xitHz" : "ritHz"); if (!stillValid(write)) { return error(); }
         if (xit) { slice->setXitHz(hz); } else { slice->setRitHz(hz); }
         return stillValid(write) && (xit ? slice->xitHz() : slice->ritHz()) == hz ? silence() : error();
