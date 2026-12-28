@@ -15,6 +15,7 @@
 #include <QJsonArray>
 #include <QLocale>
 #include <QPointer>
+#include <QTimeZone>
 
 #include <atomic>
 #include <limits>
