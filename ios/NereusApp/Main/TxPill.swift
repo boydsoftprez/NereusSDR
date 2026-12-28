@@ -74,26 +74,35 @@ struct HoldPttStop: View {
 /// from key-down and Stop still ends everything.
 struct TxPill: View {
     @ObservedObject var transmit: TransmitModel
+    /// The Driving page's, as tall as the buttons it stands in for.
+    var large = false
+    /// The Driving page's Stop. With it the pill also stands for a key of
+    /// VOX's or CW's, and its clock counts from when this phone went on the air.
+    var stop: (() -> Void)?
 
     var body: some View {
-        if transmit.stoppable {
+        if transmit.stoppable || (stop != nil && transmit.sendingHere) {
             TimelineView(.periodic(from: .now, by: 1)) { _ in
                 Button {
-                    transmit.stopAll()
+                    if let stop {
+                        stop()
+                    } else {
+                        transmit.stopAll()
+                    }
                 } label: {
                     let held = transmit.holdShown
                     HStack(spacing: 6) {
                         Circle().fill(held ? ChromeColours.buttonOnAmberText : ChromeColours.pttEdge)
-                            .frame(width: 8, height: 8)
+                            .frame(width: large ? 10 : 8, height: large ? 10 : 8)
                         Text(Self.title(held: held, seconds: seconds))
-                            .font(.system(size: 12, weight: .bold, design: .monospaced))
+                            .font(.system(size: large ? 15 : 12, weight: .bold, design: .monospaced))
                             .foregroundStyle(held ? ChromeColours.buttonOnAmberText : ChromeColours.txPillText)
                         Text("Stop")
-                            .font(.system(size: 11, weight: .bold))
+                            .font(.system(size: large ? 15 : 11, weight: .bold))
                             .foregroundStyle(held ? ChromeColours.buttonOnAmberText : ChromeColours.txPillStop)
                     }
-                    .padding(.horizontal, 10)
-                    .frame(height: 30)
+                    .padding(.horizontal, large ? 14 : 10)
+                    .frame(height: large ? 44 : 30)
                     .background(held ? ChromeColours.buttonOnAmber : ChromeColours.txPill, in: Capsule())
                     .overlay(Capsule().strokeBorder(held ? ChromeColours.buttonOnAmberBorder : ChromeColours.txPillBorder,
                                                     lineWidth: 1))
@@ -133,6 +142,9 @@ struct TxPill: View {
     private var seconds: Int {
         if case .keyed(let since) = transmit.ptt.state {
             return Int((ContinuousClock.now - since).components.seconds)
+        }
+        if stop != nil {
+            return PttButton.keyedSeconds(since: transmit.onAirSince, fallback: Int(transmit.keyedForSeconds))
         }
         return Int(transmit.keyedForSeconds)
     }

@@ -137,12 +137,15 @@ final class TabBarUITests: XCTestCase {
         XCTAssertTrue(setup.waitForExistence(timeout: 30))
         setup.tap()
         app.buttons["About this app"].tap()
-        for _ in 0..<20 {
-            if app.buttons["AboutLicences"].isHittable { break }
-            app.swipeUp()
+        let licences = app.buttons["AboutLicences"]
+        // Less than a screen at a time, held still at the end: a swipe coasts, and can pass the row.
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+        let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+        for _ in 0..<40 where !licences.isHittable {
+            from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .default, thenHoldForDuration: 0.2)
         }
-        XCTAssertTrue(app.buttons["AboutLicences"].isHittable)
-        app.buttons["AboutLicences"].tap()
+        XCTAssertTrue(licences.isHittable)
+        licences.tap()
         for name in ["Opus", "libdatachannel", "libjuice", "libsrtp", "usrsctp", "plog", "Mbed TLS"] {
             XCTAssertTrue(app.staticTexts[name].waitForExistence(timeout: 10), "\(name) is not listed")
         }

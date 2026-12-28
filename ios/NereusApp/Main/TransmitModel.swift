@@ -54,6 +54,11 @@ final class TransmitModel: ObservableObject {
     @Published private(set) var ptt = PttController.Snapshot()
     /// The Core's transmit state as the PTT and the keyed view read it.
     @Published private(set) var report = TransmitStateReport()
+    /// Moves with each session of the link: what the Core said in an earlier one is over.
+    var snapshotIdentity: UInt64 { mirror.snapshotIdentity }
+    /// The slice the Core says transmit is bound to (`txSliceId`), -1 for
+    /// none; nil from a Core that does not send it.
+    @Published private(set) var txSliceId: Int?
     /// Display-only source selection; the radio readings and control paths stay separate.
     @Published private(set) var meterRule = TransmitMeterRule(radioForwardW: nil, radioSwr: nil)
     /// The radio's readings while keyed.
@@ -168,6 +173,8 @@ final class TransmitModel: ObservableObject {
     /// This phone transmits: its own key, or a VOX key of its own (the
     /// Core keyed and this phone holds transmit). The band's sound follows it.
     @Published private(set) var transmittingHere = false
+    /// When this phone went on the air, by its key, its VOX or its CW; nil off the air. Typed CW counts as one.
+    private(set) var onAirSince: ContinuousClock.Instant?
     /// The radio is on the air for someone else: another device, the
     /// radio's own PTT or the Core's own window. The holder's name as the
     /// PTT shows it ("Radio" for the radio's PTT), empty when the Core names
@@ -885,17 +892,70 @@ final class TransmitModel: ObservableObject {
 
     /// The PTT, and the TX panel's MOX.
     func tapPtt() {
+        guard asksToKey() else {
+            return
+        }
+        let controller = controller
+        Task { await controller.tap(trigger: TransmitVerb.screenTrigger) }
+    }
+
+    /// The PTT's key under `keyGuard`'s conditions (the Driving page): it
+    /// can only key. False when nothing was asked of the PTT, for the
+    /// reasons ``tapPtt()`` shows; else `ended` says whether `tx.key` went.
+    func keyPtt(guardedBy keyGuard: PttKeyGuard, ended: @escaping @MainActor (Bool) -> Void) -> Bool {
+        guard asksToKey() else {
+            return false
+        }
+        let controller = controller
+        Task { ended(await controller.key(guardedBy: keyGuard)) }
+        return true
+    }
+
+    /// Takes back a guarded key that has not gone to the Core.
+    func withdraw(_ keyGuard: PttKeyGuard) {
+        let controller = controller
+        Task { await controller.withdraw(keyGuard) }
+    }
+
+    /// The radio is on the air for this phone: its key, or its VOX.
+    var onAirHere: Bool { ptt.transmitting || (report.keyed && report.heldHere) }
+
+    /// ``onAirHere``, or the Core is sending this phone's typed CW and the
+    /// radio is not keyed for a moment, as between two characters.
+    var sendingHere: Bool { onAirHere || cwSendingHere }
+
+    /// Takes off what this phone has on the air: its typed CW, and its key,
+    /// else what keyed the radio for it without one (VOX, which stays armed,
+    /// or its CW). It can never key. `keyGuard`: a key on its way, withdrawn first.
+    func unkeyPtt(withdrawing keyGuard: PttKeyGuard? = nil) {
+        heldNote = nil
+        let onAir = report.keyed && report.heldHere
+        stopRemoteCw()
+        let controller = controller
+        let owner = microphoneOwner
+        let authority = CommandSendPermit(parents: [localStopAuthority])
+        Task {
+            if let keyGuard {
+                await controller.withdraw(keyGuard)
+            }
+            await controller.unkey(onAir: onAir, owner: owner, authority: authority)
+        }
+    }
+
+    /// Whether a tap goes to the PTT; when not, its reason shows, or the
+    /// voice message stops, or the take's question comes up.
+    private func asksToKey() -> Bool {
         #if DEBUG
         keyObserver?("tap")
         #endif
         if !ptt.transmitting, voiceMessageStop?() == true {
             // The message stops; nothing is sent to key.
             heldNote = nil
-            return
+            return false
         }
         guard offered else {
             heldNote = Self.noRemoteTransmitText
-            return
+            return false
         }
         switch ptt.state {
         case .heldElsewhere:
@@ -903,19 +963,18 @@ final class TransmitModel: ObservableObject {
             // comes up, as the TX button's does; the take never keys.
             if askToTake?(nil) == true {
                 heldNote = nil
-                return
+                return false
             }
             heldNote = permission?.reason
-            return
+            return false
         case .waiting:
             // Nothing is sent: taking transmit arrives with the Core's take (Task 77).
             heldNote = permission?.reason
-            return
+            return false
         default:
             heldNote = nil
         }
-        let controller = controller
-        Task { await controller.tap(trigger: TransmitVerb.screenTrigger) }
+        return true
     }
 
     // MARK: Press and hold (the Roundtable sheet's PTT)
@@ -1501,6 +1560,18 @@ final class TransmitModel: ObservableObject {
                                                           onLateOutcome: late)
                              }, onOutcome: { [weak self] in self?.noteWrite($0) },
                              readCurrent: { RxPanelModel.number(store.object(Self.transmitKey)?[property]) }, close: close)
+    }
+
+    /// One press of the Driving tab's TX width: the high edge moves 100 Hz
+    /// and the low edge stays.
+    func stepTxFilterHigh(up: Bool) {
+        guard settingsEditable(1), !inCw, let low = txFilterLowHz, let high = txFilterHighHz else {
+            return
+        }
+        let next = DrivingSteps.txHighEdge(from: high, lowHz: low, up: up)
+        if next != high {
+            write(Self.transmitKey, "filterHigh", .int(next))
+        }
     }
 
     /// Match RX (D81): the TX filter becomes the active slice's receive
@@ -2226,7 +2297,13 @@ final class TransmitModel: ObservableObject {
     }
 
     private func updateTransmittingHere() {
-        set(\.transmittingHere, ptt.transmitting || (report.keyed && report.heldHere))
+        if !sendingHere {
+            onAirSince = nil
+        } else if onAirSince == nil {
+            // The Core has counted already when the phone finds itself on the air, as after a lost link.
+            onAirSince = .now - .seconds(keyedForSeconds)
+        }
+        set(\.transmittingHere, onAirHere)
         let elsewhere = txStateOnAir && !transmittingHere && !report.heldHere
         set(\.onAirElsewhere, elsewhere ? (report.held ? report.holderLabel : "") : nil)
     }
@@ -2371,6 +2448,7 @@ final class TransmitModel: ObservableObject {
                 && slices.entries.contains { $0.id == txSliceId }
             set(\.radioOnAirSliceId, radioOnAir ? txSliceId : nil)
         }
+        set(\.txSliceId, state?["txSliceId"].whole.map(Int.init))
         txStateOnAir = next.keyed || state?["tuning"].flag == true || state?["twoTone"].flag == true
         if next != report {
             report = next

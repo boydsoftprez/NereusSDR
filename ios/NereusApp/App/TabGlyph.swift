@@ -47,6 +47,16 @@ struct TabGlyph: View {
                 (24, 10), (25, 20), (26, 21), (27, 20), (28, 16), (29, 21), (30, 20), (32, 21),
             ]
             path.addLines(trace.map { CGPoint(x: $0.0, y: $0.1) })
+        case .driving:
+            // A steering wheel: the rim, the hub and its three spokes.
+            path.addEllipse(in: CGRect(x: 5.5, y: 1.5, width: 25, height: 25))
+            path.addEllipse(in: CGRect(x: 14.5, y: 10.5, width: 7, height: 7))
+            for (from, to) in [(CGPoint(x: 5.5, y: 14), CGPoint(x: 14.5, y: 14)),
+                               (CGPoint(x: 21.5, y: 14), CGPoint(x: 30.5, y: 14)),
+                               (CGPoint(x: 18, y: 17.5), CGPoint(x: 18, y: 26.5))] {
+                path.move(to: from)
+                path.addLine(to: to)
+            }
         case .modes:
             path.addRoundedRect(in: CGRect(x: 7, y: 1.5, width: 22, height: 25), cornerSize: CGSize(width: 3, height: 3)) // kept-radius: glyph
             path.move(to: CGPoint(x: 7, y: 14))

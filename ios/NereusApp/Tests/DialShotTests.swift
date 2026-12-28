@@ -788,6 +788,11 @@ private struct SheetWalkRoot: View {
                     switch state.tab {
                     case .panadapter:
                         EmptyView()
+                    case .driving:
+                        if let driving = model.drivingModel() {
+                            DrivingTab(app: model, main: model.main,
+                                       flow: ConnectionFlow.live(app: model, kind: .phone), driving: driving)
+                        }
                     case .modes:
                         ModesTab(app: model, main: model.main, flow: flow)
                     case .tools:

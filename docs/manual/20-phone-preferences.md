@@ -62,6 +62,18 @@ or does not support that choice. Most groups belong to this phone; **Core** or
 **Both** badges identify settings with broader effect. Desktop controls with
 similar names may have another owner; see [desktop display procedures](10-customize.md).
 
+## Turn on Driving Mode
+
+Open **Setup > General > Navigation**. **Driving Mode** is the first row:
+**Adds a Driving tab with a few large controls and PTT, for use on the road**.
+It is off until you turn it on, and it is kept on this device only. It is not
+sent to the Core or to your other devices.
+
+With it on, a **Driving** tab stands second, after **Panadapter**. With it off
+there is no Driving tab. If the app was last on **Driving** and the switch is
+now off, it opens on **Panadapter**. See
+[Use the Driving page](07-iphone-operate.md#use-the-driving-page).
+
 ## Choose a tuning dial and touch behavior
 
 Open **Setup > General > Navigation**. The choices apply immediately on this
@@ -69,7 +81,7 @@ phone; they do not rearrange another device's controls.
 
 | Tuning dial | Where it appears and how to choose it |
 | --- | --- |
-| **Off** | Tune with the enabled band gestures. Dial haptics and direction settings are disabled until a dial is selected. |
+| **Off** | Tune with the enabled band gestures. Dial haptics and direction settings are disabled until a dial is selected or Driving Mode is on. |
 | **Knob on the waterfall** | Keep a knob opposite PTT on the main display. Useful when small corrections need to stay within reach. |
 | **Pop-up knob** | Tap the frequency to use a larger knob in its panel. |
 | **Thumbwheel** | Use the flat wheel along the bottom of the waterfall. |
@@ -80,6 +92,12 @@ dial itself before turning it. The slice keeps its own step on each band.
 each whole kHz** marks kHz boundaries. **Reverse dial direction** changes the
 direction that raises frequency. Compare the displayed frequency before and
 after a small movement to confirm the direction you expect.
+
+With **Driving Mode** on, these three settings work even with the dial **Off**,
+because the [Driving page](07-iphone-operate.md#use-the-driving-page) uses them
+for its tuning wheel and band view. The note under them then says **On the
+Driving page the firmer bump is on every tenth step.** The lock's bump follows
+the **Firmer bump** switch too.
 
 The **Touch** group controls separate gestures:
 
@@ -162,7 +180,7 @@ Open **Setup > General > Battery and sessions**. These are phone preferences.
 | Group | Choices and outcome |
 | --- | --- |
 | **Locked or in another app: Sound only** | While away from the app, stop requesting band images and retain sound. On return the band subscribes again. |
-| **Keep the screen on** | **Never**, **While charging**, or **Always**. Never still keeps it on while keyed; Always keeps it on while the band is showing. |
+| **Keep the screen on** | **Never**, **While charging**, or **Always**. Never still keeps it on while keyed; Always keeps it on while the band or the Driving tab is showing. |
 | **Sleep timer** | **Off**, **30 minutes**, **1 hour** or **2 hours**. A running timer shows **Disconnects at** followed by the end time. |
 | **In Low Power Mode, drop to Saver** | Limit the requested band to Saver quality when iOS Low Power Mode is on. |
 | **Slow the band when the phone is hot** | Reduce display work while iOS reports heat, returning as it cools. |

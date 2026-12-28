@@ -9,13 +9,13 @@ scope](verification.md) before treating these instructions as release acceptance
 
 This chapter assumes the iPhone is connected to the intended Core and the band is live. The phone shows the Core's panadapter and offers receive, tuning, and voice-transmit controls. The controls are arranged for touch, but each change still has an owner: many settings belong to the selected slice at the Core, while navigation, display presentation, and audio routing belong to this phone.
 
-The tab bar is ordered **Panadapter**, **Modes**, **Tools**, **Radio**, **Setup**. Use **Panadapter** for the live band and toolbar; **Modes** for the selected slice's receive/transmit page; **Tools** for the Core's offered tool list and phone pages such as connection performance; **Radio** for Core/link status, radio telemetry, accessories, and radio menu pages; and **Setup** for ownership-marked settings. Each tab has its own navigation stack. A tool or setup page may have a back control that returns to its parent list.
+The tab bar is ordered **Panadapter**, **Modes**, **Tools**, **Radio**, **Setup**. With [Driving Mode](#use-the-driving-page) on, **Driving** stands second, after **Panadapter**. Use **Panadapter** for the live band and toolbar; **Driving** for a few large controls and PTT on the road; **Modes** for the selected slice's receive/transmit page; **Tools** for the Core's offered tool list and phone pages such as connection performance; **Radio** for Core/link status, radio telemetry, accessories, and radio menu pages; and **Setup** for ownership-marked settings. Each tab has its own navigation stack. A tool or setup page may have a back control that returns to its parent list.
 
 ## Know the band screen and its panels
 
 In portrait, the band occupies the screen below the toolbar. The toolbar contains the **RX panel** button at left, **Sound**, active-slice selection, **Pan 1**, **Display**, the link chip, and the **TX panel** button at right. RX and TX panels slide over the band from opposite sides; opening one closes the other. Sheets such as **Pan 1** and **Display** also overlay the band and close when tapped again. In landscape the controls sit across the wide screen around the Core name and link; use the visible labels when their position shifts.
 
-On iPad, the five tabs show icon and name. RX/TX applets have a dedicated region rather than sliding drawer buttons. In portrait, the band spans the upper area and the **S-meter**, **RX**, and **TX** applets sit in columns below. In landscape, the band occupies the left side and those applets share a column on the right; the toolbar's corner control collapses or restores that column. The Panadapter toolbar still provides **Sound**, slice selection, **Pan 1**, **Display**, and link state. Select the visible **RX** or **TX** applet for those controls; PTT stays with the transmit controls. If an iPad is in a narrow multitasking window, it uses the phone layout. Turning the iPad changes layout, not receiver ownership or tuning scope.
+On iPad, the tabs show icon and name. RX/TX applets have a dedicated region rather than sliding drawer buttons. In portrait, the band spans the upper area and the **S-meter**, **RX**, and **TX** applets sit in columns below. In landscape, the band occupies the left side and those applets share a column on the right; the toolbar's corner control collapses or restores that column. The Panadapter toolbar still provides **Sound**, slice selection, **Pan 1**, **Display**, and link state. Select the visible **RX** or **TX** applet for those controls; PTT stays with the transmit controls. If an iPad is in a narrow multitasking window, it uses the phone layout. Turning the iPad changes layout, not receiver ownership or tuning scope.
 
 Tap the link chip for connection and performance details under **Tools**. It is useful when the display freezes or response feels delayed: distinguish a lost connection from a live connection with a slow path before changing radio settings.
 
@@ -28,6 +28,94 @@ Tap the link chip for connection and performance details under **Tools**. It is 
 | Display | Spectrum, waterfall, display extras and CTUN | Many presentation controls are this phone's Pan 1 state; Sizing, FFT size and Hz/bin change Core display settings for all devices, and Sizing (Auto, Hz/bin, or Fixed) decides which of the other two can be changed (in Auto, neither) |
 | TX panel | Quick transmit controls and status | Transmit belongs to the Core/radio; the panel reports refusals and active transmitter |
 | PTT | Check the label. **PTT Tap** toggles this phone's request. **PTT Hold** on the [Roundtable sheet](#read-roundtable-reports-without-retuning) releases the request when you lift your finger. | Look for red **TX** and a timer while keyed, or a reason if the Core refuses the request |
+
+## Use the Driving page
+
+**Driving** is one page of large controls and PTT for the road. It is off until you turn it on: open **Setup > General > Navigation** and switch on **Driving Mode**, the first row. The **Driving** tab then appears second, after **Panadapter**. See [turning on Driving Mode](20-phone-preferences.md#turn-on-driving-mode).
+
+Keep your attention on the road, and set up what you can before you drive.
+
+### The road page
+
+| Part | What it shows and does |
+|---|---|
+| Top row | The slice button (slice letter and an arrow), the mode button (mode and an arrow), the link dot, the lock and **Settings** |
+| Frequency | The slice's frequency, as large as fits. Tap it to open the tuning wheel. |
+| Meter | A signal bar from S1 to 60 over S9 with a peak mark, and the reading. Choose its units at **Setup > Display > Multimeter**, **Display units**; S-units are shown whole here, with no decimal. |
+| Band view | About 50 kHz of spectrum over its waterfall. Your frequency stays on the center line, in the slice's color, with the passband shaded. |
+| Six buttons | Tune down, band, tune up; volume down, mute, volume up |
+| **PTT** | The rest of the page. It reads **PTT** and **Tap · slice A**, naming the slice in view. |
+
+With the phone sideways, PTT fills the right edge, the meter sits beside the frequency and the six buttons make one row. On an iPad the same page is larger. The road page never scrolls.
+
+While this phone transmits, whether by **PTT**, VOX, CW or a voice message, the meter shows transmit power and SWR, PTT turns red with **TX** and the clock, and the **TX** pill with **Stop** takes the place of the link dot, lock and **Settings**. **Stop** and a tap on **PTT** both end the transmission. Tuning, the band view, band, mode and slice are grayed. Volume and mute still work.
+
+### Tune
+
+Every way of tuning on this page lands on a whole step. From 7.236.400 with a 1 kHz step, up goes to 7.237.000 and down goes to 7.236.000. The **Touch** settings for the Panadapter do not apply here.
+
+- **Arrows:** one step for each press. Hold one to repeat.
+- **Drag the band view:** the band moves with your finger, so dragging left tunes up.
+- **Tap the band view:** tunes to the step nearest your finger. With no band picture a tap does nothing.
+- **Tuning wheel:** tap the frequency. The wheel takes the place of the six buttons, and the frequency digits roll as you turn it. Rolling left tunes up, unless **Reverse dial direction** is on. A flick coasts on for a short way. **Step** opens the list of tuning steps.
+
+The wheel closes when you tap **Done** or the frequency again, after 4 seconds without a touch, when you lock the page, or when this phone transmits. It does not close on that timer while VoiceOver is running.
+
+The wheel and a drag give a light tick on each step and a firmer bump on each tenth step. A tap that tunes, and the lock going on or off, give one bump. The arrows give none. The [dial haptic switches](20-phone-preferences.md#choose-a-tuning-dial-and-touch-behavior) apply.
+
+Nothing you do on this page changes the Panadapter's zoom, except opening a band that was saved with a zoom of its own: the Panadapter then shows that zoom, as it does when you change band there. If the band view says that the picture is paused to save data, or that there is no picture from the Core, a tap on it does nothing. You can still drag it to tune, and the rest of the page still works.
+
+### Band, mode, volume and slices
+
+- **Band** opens one large button for each band the Core offers, with the current one lit. Another band opens that band. The lit one only closes the page.
+- **The mode button** opens **Mode**, with one large button for each mode the Core offers and the current one lit. Another mode changes the slice in view and closes the page. The lit one only closes the page. Changing mode does not move transmit. The button is grayed on a slice you only listen to. An asterisk marks an experimental mode.
+- **Volume** moves the slice's AF gain by 5 a press and repeats while held. On a slice you only listen to, it moves your own listening level.
+- **Mute** silences this phone only. The button turns amber and reads **Muted, Tap to hear**. Volume up also unmutes; volume down does not.
+- **The slice button** opens **Switch slice**, with a large tile for each slice this phone controls, showing its letter, frequency, band and mode. Tap one to bring it into view. Switching slices does not move transmit.
+- **+ New slice** adds a slice, puts it in view and opens the band page so you can choose its band. At the radio's slice limit it is grayed, with the reason.
+
+### Use PTT
+
+The whole **PTT** area is the button. Tap once to transmit and again to stop. A swipe across it does nothing.
+
+PTT transmits on the slice in view. If transmit is on another slice, the app moves it first, and it stays there afterward.
+
+| When you tap | What happens |
+|---|---|
+| This phone is transmitting | It stops. This always works, locked or not. If VOX or CW keyed the radio, the tap stops that transmission, and VOX stays on. |
+| The Core's voice keyer is sending your message, or waits to repeat it | The tap stops the message and takes the radio off the air. Nothing new transmits. |
+| You only listen to the slice in view, or there is no slice | Nothing transmits, and the page says why |
+| Another device has transmit | The app asks whether to take it, or says why it cannot. Taking it does not transmit; your next tap does. |
+| This phone has transmit, or nobody has | It takes transmit if needed, moves it to the slice in view, and transmits |
+
+VOX still keys the slice that has **TX**, which may not be the slice in view.
+
+The first **PTT** on a slice after you open the app checks with the Core first, and so does a tap after transmit may have moved. **PTT** reads **Moving to slice B** meanwhile. From your tap to on the air there is a limit of 2 seconds, the microphone included. If it runs out, nothing transmits and the page says why, such as **Transmit did not move to slice B. Tap PTT to try again.** A second tap, another slice in view, leaving the **Driving** tab or the app, opening the band, mode, slice or step page, a lost link, or another device taking transmit also cancels it. If the Core refuses, the page shows the Core's words.
+
+### Lock the page
+
+Tap the padlock to lock. Tuning, the wheel, the band view, band, mode, slice, **Settings** and the tab bar are grayed. **PTT**, **Stop**, volume and mute still work. To unlock, hold **Hold to unlock** for 0.8 seconds; it fills while you hold it. With VoiceOver, one action unlocks.
+
+The lock stays on while the screen sleeps, while you use another app and through a lost link. It is off when the app starts. It is not the slice's own lock.
+
+### Driving settings
+
+**Settings** holds what you change less often. Each row has a large **−** and **+**; hold one to repeat. You can also drag along a level's bar: the value moves by as far as you drag, and a tap on the bar changes nothing. **Noise**, **RX width** and **RF Power** are the largest.
+
+| Row | What it changes |
+|---|---|
+| **Noise** | **NB**, **ANF** and **SNB** switch directly; **NR** opens a large list of noise reductions |
+| **RX width** | The next narrower or wider filter preset for the mode |
+| **RF Power** | A twentieth of the range, up to the band's power limit |
+| **Step** | The slice's tuning step, through the Core's list |
+| **AGC-T** | The AGC threshold by 5; **AUTO** lets the Core set it |
+| **Mic gain** | The Core's mic gain by 1 dB |
+| **Tune Power** | A twentieth of the range, up to the band's power limit |
+| **TX width** | The TX filter's high edge by 100 Hz; **= RX** copies the receive filter |
+| **VOX** | The **VOX** button switches it; − and + change the level by 2 dB |
+| **Anti-VOX** | The **Anti-VOX** button switches it; − and + change the gain by 2 dB |
+
+A grayed row's reason is written below the last row. **Done** returns to the road page, and **PTT** stays at the bottom, or at the right when the phone or iPad is on its side. A larger phone held upright shows all ten rows; a smaller screen scrolls. These are the same settings as on **Modes** and the **TX panel**.
 
 ## Tune and select a slice
 
@@ -106,7 +194,7 @@ Open **Setup > General > Navigation**. Under **Tuning dial**, choose one of the 
 | **Pop-up knob** | Tapping a flag frequency raises a larger knob |
 | **Thumbwheel** | A flat wheel runs along the bottom of the waterfall |
 
-The step is selected on the dial itself. Each slice retains its own step for each band. When a dial is enabled, the flag-frequency tap opens that dial rather than the frequency number pad. Turn or drag the dial according to its gesture, watch the flag frequency, and listen for the tuned signal before continuing. **Haptic tick on each detent** and **Firmer bump on each whole kHz** provide touch feedback; **Reverse dial direction** reverses rotation. These haptic/direction options are disabled while the dial is Off.
+The step is selected on the dial itself. Each slice retains its own step for each band. When a dial is enabled, the flag-frequency tap opens that dial rather than the frequency number pad. Turn or drag the dial according to its gesture, watch the flag frequency, and listen for the tuned signal before continuing. **Haptic tick on each detent** and **Firmer bump on each whole kHz** provide touch feedback; **Reverse dial direction** reverses rotation. These haptic/direction options are disabled while the dial is Off, unless [Driving Mode](20-phone-preferences.md#turn-on-driving-mode) is on.
 
 ## Change receive settings in Modes
 

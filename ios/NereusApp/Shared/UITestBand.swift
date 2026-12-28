@@ -21,6 +21,8 @@
 // J.J. Boyd (KG4VCF), assisted by OpenAI Codex.
 // 2026-12-25: The release pictures' Core (UITestReleaseTour). J.J. Boyd
 // (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-27: Driving Mode plan Task 11, the record of what keyed, for the
+// Driving tab's lock test. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // 2026-12-22: Station logbook plan Task 34, an invented log for the iPad's keyboard tests.
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 
@@ -65,8 +67,10 @@ enum UITestBand {
     /// Beside ``argument``: a Core that lets this device transmit, with the
     /// link up for the PTT. Its `tx.key` is accepted (epoch 1) and its
     /// `tx.unkey` too, so a tap on PTT keys and a second unkeys as with a
-    /// Core, and the keyed meters show while keyed. The app keeps no
-    /// microphone with it, so nothing asks iOS for one.
+    /// Core, and the keyed meters show while keyed. Slice A also carries an
+    /// AGC-T that takes writes, for the Driving tab, and with Driving Mode on
+    /// its frequency and step take them too, and a slice can be made active. The app keeps no microphone with it, so
+    /// nothing asks iOS for one.
     static let keyedArgument = "-NereusKeyedFixture"
     /// The Core sends the modulation monitor for this mode, "AM" or "LSB",
     /// and slice A is in it, so the TX panel shows that monitor.
@@ -211,9 +215,14 @@ enum UITestBand {
         regionDocument = (json: bandStack ?? "", revision: 1)
         let roundtableFrequency = roundtable && arguments.contains(roundtableFrequencyArgument)
         let tour = UITestReleaseTour(environment)
+        // The Driving tab tunes slice A and sets its mode; the other keyed tests keep its frequency.
+        let driving = keyed && app.phoneSettings.drivingMode
+        drivingKeyLog = driving ? UITestKeyLog() : nil
         app.useBandFixturePropertySender { [weak mirror] write in
             guard write.properties.count == 1, let entry = write.properties.first,
                   tour != nil || write.key == "slice:0" && entry.name == "afGain"
+                    || keyed && write.key == "slice:0" && entry.name == "agcThreshold"
+                    || driving && write.key == "slice:0" && ["frequency", "stepHz", "dspMode"].contains(entry.name)
                     || twoPans && write.key.hasPrefix("slice:") && entry.name == "panKey"
                     || roundtableFrequency && write.key == "slice:0" && entry.name == "frequency" else {
                 throw LinkSendError.notConnected
@@ -306,7 +315,8 @@ enum UITestBand {
             .init(ordinal: 15, name: "signalStrengthDbm", value: .f64(-72)),
             .init(ordinal: 28, name: "sampleRateHz", value: .i64(192_000)),
             .init(ordinal: 35, name: "locked", value: .bool(false)),
-        ] + (bandMenu ? [.init(ordinal: 30, name: "band", value: .i64(3))] : [])
+        ] + (keyed ? [.init(ordinal: 44, name: "agcThreshold", value: .i64(-80))] : [])
+          + (bandMenu ? [.init(ordinal: 30, name: "band", value: .i64(3))] : [])
           + (twoPans ? [.init(ordinal: 36, name: "panKey", value: .utf8("pan-0"))] : []))))
         if let tour {
             mirror.apply(.delta(tour.slice))
@@ -390,7 +400,7 @@ enum UITestBand {
             app.recordings.handle(.stateChanged(.ready))
         }
         if bandMenu || keyed {
-            linkForBandMenu(app, keyed: keyed, takesRegion: general != nil, recordings: recordings,
+            linkForBandMenu(app, keyed: keyed, activates: driving, takesRegion: general != nil, recordings: recordings,
                             reports: roundtableFrequency && keyed ? app.records : nil)
         }
         tour?.link(app)
@@ -474,7 +484,7 @@ enum UITestBand {
     /// The settings proxy and the command client up as on a live link, and
     /// the Core's answers to what they send (``bandMenuArgument``).
     @MainActor
-    private static func linkForBandMenu(_ app: AppModel, keyed: Bool, takesRegion: Bool, recordings: String?,
+    private static func linkForBandMenu(_ app: AppModel, keyed: Bool, activates: Bool, takesRegion: Bool, recordings: String?,
                                         reports: RecordStreamClient?) {
         let settings = app.settings
         let mirror = app.mirror
@@ -483,6 +493,7 @@ enum UITestBand {
         let sliceVerb = PanSheetModel.addSliceVerb
         let notchAtSliceVerb = PanSheetModel.addNotchVerb
         let selectBandVerb = PanSheetModel.selectBandVerb
+        let activateVerb = BandSlicesModel.activateVerb
         app.useBandFixtureCommandSender { [weak app, weak settings, weak reports] message in
             switch message {
             case .settingsWrite(let write) where takesRegion && write.key == regionSetting:
@@ -505,6 +516,14 @@ enum UITestBand {
                                                                    properties: write.properties))))
                 }
             case .commandInvoke(let invoke) where keyed && ["tx.key", "tx.unkey"].contains(invoke.verb):
+                if activates {
+                    Task { @MainActor in
+                        // The app sends each in several copies, with one id: the Core does it once.
+                        if drivingKeyIds.insert(invoke.id).inserted {
+                            drivingKeyLog?.record(invoke.verb)
+                        }
+                    }
+                }
                 // The Core keys this device (epoch 1) and releases it.
                 let values: [LinkMessage.PropertyEntry]? = invoke.verb == "tx.key"
                     ? [.init(name: "epoch", value: .i64(1))] : nil
@@ -525,6 +544,18 @@ enum UITestBand {
                     await commands.handle(.message(.commandResult(.init(verb: invoke.verb, id: invoke.id,
                                                                         accepted: true, reason: "",
                                                                         affected: [], values: values))))
+                }
+            case .commandInvoke(let invoke) where activates && invoke.verb == activateVerb:
+                // The Core makes the slice this device's active one.
+                Task { @MainActor in
+                    await commands.handle(.message(.commandResult(.init(verb: invoke.verb, id: invoke.id, accepted: true,
+                                                                        reason: "", affected: []))))
+                    guard case .i64(let id)? = invoke.args.first?.value else { return }
+                    for slice in mirror.objects(ofClass: BandSlicesModel.sliceClass) {
+                        mirror.apply(.delta(.init(key: slice.key, properties: [
+                            .init(ordinal: 11, name: "active", value: .bool(slice.key == "slice:\(id)")),
+                        ])))
+                    }
                 }
             case .commandInvoke(let invoke) where keyed && invoke.verb == "tx.keepalive":
                 break
@@ -713,6 +744,9 @@ enum UITestBand {
     @MainActor static var holdLog: UITestHoldLog?
     /// With ``roundtableArgument``: every ask to key, for the swipes' never-key tests.
     @MainActor static var keyLog: UITestKeyLog?
+    /// Every `tx.key` and `tx.unkey` the Core got with Driving Mode on, read on the Driving tab.
+    @MainActor static var drivingKeyLog: UITestKeyLog?
+    @MainActor private static var drivingKeyIds: Set<UInt32> = []
 
     /// Three invented contacts.
     @MainActor

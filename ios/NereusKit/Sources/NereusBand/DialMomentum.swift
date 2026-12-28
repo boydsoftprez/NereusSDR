@@ -46,6 +46,13 @@ public struct DialFeel: Equatable, Sendable {
                                           sampleWindow: 0.1, stillBeforeRelease: 0.05,
                                           minimumTickInterval: 1.0 / 60)
 
+    /// The Driving page's wheel (R-IOS-64): the same dial with a top speed
+    /// of 7 rad/s, so the strongest flick runs on (7 - 0.5) / 2.5 = 2.6 rad,
+    /// 14.9 detents, and passes at most 15 steps.
+    public static let driving = DialFeel(friction: 2.5, minimumSpeed: 0.5, maximumSpeed: 7,
+                                         sampleWindow: 0.1, stillBeforeRelease: 0.05,
+                                         minimumTickInterval: 1.0 / 60)
+
     /// How long a coast from `speed` lasts, in seconds (none at or below the
     /// minimum speed).
     public func coastDuration(from speed: Double) -> Double {

@@ -102,7 +102,7 @@ final class SessionController: ObservableObject {
     private var linkUp = false
     private var hasConnectedWithinOwner = false
     private var inForeground = true
-    private var bandShowing = false
+    private(set) var bandShowing = false
     private var appliesScreen = false
     private var ticker: Task<Void, Never>?
     /// The operator's current listening intent. A transport or media owner
