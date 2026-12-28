@@ -29,7 +29,7 @@ struct SsbModMonitorSettingsSheet: View {
                     .foregroundStyle(ChromeColours.textBright)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 4)
-                // The sheet covers PTT: while this device transmits, Stop is here.
+                // The sheet covers PTT: the TX pill's Stop is here.
                 if let transmit {
                     TxPill(transmit: transmit)
                         .fixedSize()

@@ -154,6 +154,84 @@ struct TransmitDisplayShotTests {
         await model.disconnect()
     }
 
+    @Test("Stop shows for this phone's voice message and ends it, not for another device's message, a wait to repeat or VOX")
+    func stopForAVoiceMessage() async throws {
+        let app = AppModel()
+        let transmit = app.main.transmit
+        transmit.thisDeviceId = TransmitScreenTests.thisDeviceId
+        let sent = RecordingFlagTests.Sent()
+        app.useBandFixtureCommandSender { sent.add($0) }
+        app.mirror.apply(.hello(LinkMessage.Hello(major: 1, minor: 11, settingsSchema: 0, peer: "nereusd")))
+        app.mirror.apply(.capabilities(LinkMessage.Capabilities(properties: [
+            .init(ordinal: 0, name: "remoteTxVersion", value: .i64(1)),
+            .init(ordinal: 1, name: "txPermitted", value: .bool(true)),
+            .init(ordinal: 2, name: RecordingsClient.capabilityName, value: .i64(RecordingsClient.voiceKeyerVersion)),
+        ])))
+        app.mirror.apply(.objectCreate(LinkMessage.ObjectCreate(
+            key: "txState", className: "TransmitState",
+            properties: TransmitScreenTests.holder("", short: "", keyed: false))))
+        for state in [StationSession.State.receivingSnapshot, .ready] {
+            await app.commands.handle(.stateChanged(state))
+            app.recordings.handle(.stateChanged(state))
+        }
+        var revision: Int64 = 0
+        /// The Core keyed for `holder`, or not, with the message `device` has out, if any.
+        func core(holder: String, keyed: Bool, message device: String?, waitingMs: Int = 0) {
+            revision += 1
+            let sending: [String: Any]? = device.map {
+                ["n": 1, "positionMs": 500, "lengthMs": 4_000, "waitingMs": waitingMs, "by": "Shack", "deviceId": $0]
+            }
+            RecordingFlagTests.publish(RecordingFlagTests.document(sending: sending), mirror: app.mirror,
+                                       client: app.recordings, revision: revision)
+            app.mirror.apply(TransmitScreenTests.txStateDelta(
+                TransmitScreenTests.holder(holder, short: holder.isEmpty ? "" : "Shack", keyed: keyed)))
+        }
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 300, height: 200)
+        window.windowLevel = .alert + 1
+        window.rootViewController = ShotHosting.host(SheetStop().environment(\.sheetTransmit, transmit))
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        func pill() -> NSObject? { IPadShotTests.element("txPill", in: window) }
+        let mine = TransmitScreenTests.thisDeviceId
+
+        // This phone's message on the air, with nothing of the PTT's keyed: Stop ends it.
+        core(holder: mine, keyed: true, message: mine)
+        #expect(await settle { transmit.transmittingHere && pill() != nil })
+        #expect(transmit.ptt.state == .idle)
+        #expect(try #require(pill(), "no TX pill").accessibilityActivate())
+        #expect(await settle { sent.invokes.map(\.verb) == ["voiceKeyer.stop"] })
+        // Between repeats the radio is not keyed.
+        core(holder: "", keyed: false, message: mine, waitingMs: 3_000)
+        #expect(await settle { !transmit.transmittingHere && pill() == nil })
+        // Sent again, and over: Stop then sends nothing.
+        core(holder: mine, keyed: true, message: mine)
+        #expect(await settle { pill() != nil })
+        core(holder: "", keyed: false, message: nil)
+        #expect(await settle { !transmit.transmittingHere && pill() == nil })
+        transmit.stopAll()
+
+        // Another device's message.
+        core(holder: "shack-desktop", keyed: true, message: "shack-desktop")
+        #expect(await settle { transmit.onAirElsewhere != nil })
+        await ShotWait.laidOut(window)
+        #expect(!transmit.stoppable && pill() == nil)
+        transmit.stopAll()
+        // This phone's VOX, which Stop does not end, with no message or one waiting to repeat.
+        for message in [nil, mine] {
+            core(holder: mine, keyed: true, message: message, waitingMs: 3_000)
+            #expect(await settle { transmit.transmittingHere })
+            await ShotWait.laidOut(window)
+            #expect(!transmit.stoppable && pill() == nil)
+        }
+        await transmit.controller.settle()
+        #expect(sent.invokes.map(\.verb) == ["voiceKeyer.stop"], "Stop sent something else")
+    }
+
     @Test("the TX pill held reads Held in amber, light and dark")
     func heldPillShots() async throws {
         let (model, station) = try await connected()

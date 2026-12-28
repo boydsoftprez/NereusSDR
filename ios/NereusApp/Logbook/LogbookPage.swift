@@ -548,7 +548,7 @@ enum LogbookChrome {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
-                // The sheet covers PTT: while this device transmits, Stop is here.
+                // The sheet covers PTT: the TX pill's Stop is here.
                 if let transmit {
                     TxPill(transmit: transmit)
                         .fixedSize()

@@ -14,7 +14,8 @@ extension EnvironmentValues {
     @Entry var sheetTransmit: TransmitModel?
 }
 
-/// ``TxPill`` in the title row of a sheet that covers PTT: while this device transmits, Stop is there.
+/// ``TxPill`` in the title row of a sheet that covers PTT: while this device's key or voice message is on
+/// the air, Stop is there.
 struct SheetStop: View {
     @Environment(\.sheetTransmit) private var transmit
 
@@ -38,17 +39,19 @@ extension View {
     }
 }
 
-/// While a key of this phone's is on, every tab's title bar carries the TX
-/// pill (spec section 5.1 item 12, the board's `.txpill`): a red dot, TX
-/// and the transmission's clock, and Stop, which ends everything of this
-/// phone's on the air in one tap. While the Core holds RF off for the key
+/// While a key of this phone's is on, or its voice message is on the air,
+/// every tab's title bar carries the TX pill (spec section 5.1 item 12, the
+/// board's `.txpill`): a red dot, TX and the transmission's clock, and
+/// Stop, which ends it in one tap. It does not show for another device's
+/// transmission, nor for this phone's VOX, which only turning VOX off ends
+/// (``TransmitModel/stoppable``). While the Core holds RF off for the key
 /// (spec section 5.3) it reads "Held" in amber; the clock keeps counting
 /// from key-down and Stop still ends everything.
 struct TxPill: View {
     @ObservedObject var transmit: TransmitModel
 
     var body: some View {
-        if transmit.ptt.transmitting {
+        if transmit.stoppable {
             TimelineView(.periodic(from: .now, by: 1)) { _ in
                 Button {
                     transmit.stopAll()

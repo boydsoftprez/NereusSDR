@@ -201,6 +201,28 @@ final class KeyedPttUITests: XCTestCase {
         try unkeyInSheet(app, "time", done: app.buttons["dsr.timeCancel"])
     }
 
+    /// A voice message goes out with PTT not keyed, and the same sheet
+    /// covers what stops it: its Stop ends the message.
+    @MainActor
+    func testRecorderTimeSheetStopsAVoiceMessage() throws {
+        let app = launch(environment: ["NEREUS_UITEST_RECORDINGS": try Self.recorder(message: "CQ")])
+        let voice = app.buttons["voiceKeyer.voice"]
+        XCTAssertTrue(voice.waitForExistence(timeout: 30), "The band has no VOICE")
+        XCTAssertTrue(waitUntil { app.buttons["ptt"].isEnabled }, "The fixture's link is not up")
+        XCTAssertEqual(voice.label, "Voice keyer")
+        voice.tap()
+        let message = app.buttons["voiceKeyer.tile1"]
+        XCTAssertTrue(message.waitForExistence(timeout: 10), "VOICE did not open the messages")
+        message.tap()
+        XCTAssertTrue(waitUntil { voice.label == "Stop voice keyer" }, "The message did not go out")
+        XCTAssertFalse(app.buttons["ptt"].isSelected, "The message keyed PTT")
+        let clock = app.buttons["dsr.clock"]
+        XCTAssertTrue(waitUntil { clock.exists && clock.isHittable }, "The clock cannot be tapped")
+        clock.tap()
+        try unkeyInSheet(app, "time, voice message", done: app.buttons["dsr.timeCancel"])
+        XCTAssertTrue(waitUntil { voice.label == "Voice keyer" }, "Stop did not end the message")
+    }
+
     /// The same for the Roundtable's settings; and for its first question,
     /// which is a sheet of its own on an iPad.
     @MainActor
@@ -252,10 +274,14 @@ final class KeyedPttUITests: XCTestCase {
         try unkeyInSheet(app, "question", done: app.buttons["Set ANT1"], closes: false)
     }
 
-    /// A Core whose Digital Spectrum Recorder has kept the last two hours.
-    private static func recorder() throws -> String {
+    /// A Core whose Digital Spectrum Recorder has kept the last two hours,
+    /// with the voice keyer's message 1 recorded under the name `message`.
+    private static func recorder(message: String? = nil) throws -> String {
         let now = Int64(Date().timeIntervalSince1970 * 1000)
-        let slots: [[String: Any]] = (1...8).map { ["n": $0, "name": "", "lengthMs": 0, "empty": true] }
+        var slots: [[String: Any]] = (1...8).map { ["n": $0, "name": "", "lengthMs": 0, "empty": true] }
+        if let message {
+            slots[0] = ["n": 1, "name": message, "lengthMs": 60_000, "empty": false]
+        }
         let document: [String: Any] = [
             "version": 4,
             "slices": [["slice": 0, "state": "idle", "startUtc": "", "startedBy": "", "elapsedMs": 0, "myVoice": false]],
@@ -345,7 +371,7 @@ final class KeyedPttUITests: XCTestCase {
         if let directory = ProcessInfo.processInfo.environment["NEREUS_MAIN_SHOTS"], !directory.isEmpty {
             RunLoop.current.run(until: Date().addingTimeInterval(1))
             try app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: directory)
-                .appendingPathComponent("sheet-stop-\(sheet.replacingOccurrences(of: " ", with: "-")).png"))
+                .appendingPathComponent("sheet-stop-\(sheet.replacingOccurrences(of: ",", with: "").replacingOccurrences(of: " ", with: "-")).png"))
         }
         pill.tap()
         XCTAssertTrue(waitUntil { app.buttons.matching(identifier: "txPill").count == 0 }, "Stop in the \(sheet) sheet did not unkey")

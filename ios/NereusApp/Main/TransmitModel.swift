@@ -863,6 +863,16 @@ final class TransmitModel: ObservableObject {
     /// it did (recording design section 6.6, "tap it or PTT to stop").
     /// Set by the app to its voice keyer.
     var voiceMessageStop: (() -> Bool)?
+    /// Whether the voice keyer has this phone's message going out now, not
+    /// waiting to repeat it. Set by the app to its recordings client.
+    var voiceMessageOnAir: (() -> Bool)?
+
+    /// The TX pill's Stop has something of this phone's to end: its key
+    /// (PTT, TUNE, the tuner's tune), or its voice message on the air. Not
+    /// a VOX key: only turning VOX off ends that, which Stop does not do.
+    var stoppable: Bool {
+        ptt.transmitting || (transmittingHere && voiceMessageOnAir?() == true)
+    }
 
     /// The PTT, and the TX panel's MOX.
     func tapPtt() {
@@ -1060,9 +1070,11 @@ final class TransmitModel: ObservableObject {
         Task { await controller.tunerTuneEndedUnkeyed() }
     }
 
-    /// Stop, on the TX pill: everything of this phone's that is on ends.
+    /// Stop, on the TX pill: this phone's key ends, and its voice message,
+    /// as PTT stops it. VOX stays armed. It never keys.
     func stopAll() {
         stopRemoteCw()
+        _ = voiceMessageStop?()
         let controller = controller
         let owner = microphoneOwner
         let authority = CommandSendPermit(parents: [localStopAuthority])

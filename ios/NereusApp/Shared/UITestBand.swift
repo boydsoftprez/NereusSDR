@@ -390,7 +390,7 @@ enum UITestBand {
             app.recordings.handle(.stateChanged(.ready))
         }
         if bandMenu || keyed {
-            linkForBandMenu(app, keyed: keyed, takesRegion: general != nil,
+            linkForBandMenu(app, keyed: keyed, takesRegion: general != nil, recordings: recordings,
                             reports: roundtableFrequency && keyed ? app.records : nil)
         }
         tour?.link(app)
@@ -474,7 +474,7 @@ enum UITestBand {
     /// The settings proxy and the command client up as on a live link, and
     /// the Core's answers to what they send (``bandMenuArgument``).
     @MainActor
-    private static func linkForBandMenu(_ app: AppModel, keyed: Bool, takesRegion: Bool,
+    private static func linkForBandMenu(_ app: AppModel, keyed: Bool, takesRegion: Bool, recordings: String?,
                                         reports: RecordStreamClient?) {
         let settings = app.settings
         let mirror = app.mirror
@@ -483,7 +483,7 @@ enum UITestBand {
         let sliceVerb = PanSheetModel.addSliceVerb
         let notchAtSliceVerb = PanSheetModel.addNotchVerb
         let selectBandVerb = PanSheetModel.selectBandVerb
-        app.useBandFixtureCommandSender { [weak settings, weak reports] message in
+        app.useBandFixtureCommandSender { [weak app, weak settings, weak reports] message in
             switch message {
             case .settingsWrite(let write) where takesRegion && write.key == regionSetting:
                 Task { @MainActor in
@@ -528,6 +528,17 @@ enum UITestBand {
                 }
             case .commandInvoke(let invoke) where keyed && invoke.verb == "tx.keepalive":
                 break
+            case .commandInvoke(let invoke) where keyed && recordings != nil
+                && ["voiceKeyer.send", "voiceKeyer.stop"].contains(invoke.verb):
+                // The Core's voice keyer keys the radio as this device, and stops.
+                let sends = invoke.verb == "voiceKeyer.send"
+                Task { @MainActor [weak app] in
+                    await commands.handle(.message(.commandResult(.init(
+                        verb: invoke.verb, id: invoke.id, accepted: true, reason: "", affected: ["recordings"],
+                        values: sends ? [.init(name: "deviceId", value: .utf8(voiceDeviceId))] : nil))))
+                    guard let app, let recordings else { return }
+                    voiceMessage(on: sends, in: recordings, app)
+                }
             case .commandInvoke(let invoke) where invoke.verb.hasPrefix("rxPlugins."):
                 Task { @MainActor in
                     guard let fx = Self.fx else { return }
@@ -551,6 +562,39 @@ enum UITestBand {
         settings.handle(.message(.settingsSnapshot(.init(properties: takesRegion
             ? [.init(name: regionSetting, value: .utf8(regionAtStart))] : []))))
         Task { await commands.handle(.stateChanged(.ready)) }
+    }
+
+    /// This device, as the fixture's Core names it.
+    private static let voiceDeviceId = "ui-test-device"
+    @MainActor private static var recordingsRevision: Int64 = 1
+
+    /// Message 1 of the recordings `document` goes out from this device, or has ended.
+    @MainActor
+    private static func voiceMessage(on: Bool, in document: String, _ app: AppModel) {
+        guard var fields = (try? JSONSerialization.jsonObject(with: Data(document.utf8))) as? [String: Any],
+              var keyer = fields["voiceKeyer"] as? [String: Any] else {
+            return
+        }
+        let sending: [String: Any] = ["n": 1, "positionMs": 0, "lengthMs": 60_000, "waitingMs": 0,
+                                      "by": "This device", "deviceId": voiceDeviceId]
+        keyer["sending"] = on ? sending : NSNull()
+        fields["voiceKeyer"] = keyer
+        guard let json = try? JSONSerialization.data(withJSONObject: fields) else {
+            return
+        }
+        recordingsRevision += 1
+        let delta = LinkMessage.delta(.init(key: RecordingsDocument.objectKey, properties: [
+            .init(ordinal: 0, name: "json", value: .utf8(String(decoding: json, as: UTF8.self))),
+            .init(ordinal: 1, name: "revision", value: .i64(recordingsRevision)),
+        ]))
+        app.mirror.apply(delta)
+        app.recordings.handle(.message(delta))
+        app.mirror.apply(.delta(.init(key: "txState", properties: [
+            .init(ordinal: 0, name: "keyed", value: .bool(on)),
+            .init(name: "keyedForSeconds", value: .i64(on ? 4 : 0)),
+            .init(ordinal: 18, name: "holderDeviceId",
+                  value: .utf8(on ? app.main.transmit.thisDeviceId ?? voiceDeviceId : "")),
+        ])))
     }
 
     /// The listeners' readings of our transmission, once a second while PTT

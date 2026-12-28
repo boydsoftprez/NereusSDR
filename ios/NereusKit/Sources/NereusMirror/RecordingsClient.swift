@@ -123,6 +123,10 @@ public final class RecordingsClient {
     public private(set) var playbackRefusal: String?
     /// The Core's voice keyer sends this device's message, or waits to repeat it.
     public private(set) var voiceMessageSending = false
+    /// This device's message is going out now, not waiting to repeat.
+    public var voiceMessageOnAir: Bool {
+        voiceMessageSending && voiceKeyer?.sending?.waiting == false
+    }
     /// How many times the link has been lost. A screen that keeps
     /// something for this session (a LIVE owed, the past it drew) compares
     /// it to tell a reconnect or another Core from the same session.
