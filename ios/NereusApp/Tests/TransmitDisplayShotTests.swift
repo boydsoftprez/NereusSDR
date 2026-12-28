@@ -140,12 +140,7 @@ struct TransmitDisplayShotTests {
             }
             await ShotWait.laidOut(window)
             let pill = try #require(IPadShotTests.element("txPill", in: window), "\(name): no TX pill")
-            if let directory = ProcessInfo.processInfo.environment["NEREUS_MAIN_SHOTS"], !directory.isEmpty {
-                let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
-                    window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
-                }
-                try image.pngData()?.write(to: URL(fileURLWithPath: directory).appendingPathComponent("\(name).png"))
-            }
+            try Self.keep(window, name)
             #expect(pill.accessibilityActivate(), "\(name): Stop cannot be pressed")
             #expect(await settle { transmit.ptt.state == .idle }, "\(name): Stop did not unkey")
             #expect(await settle { IPadShotTests.element("txPill", in: window) == nil }, "\(name): the pill stays")
@@ -308,6 +303,89 @@ struct TransmitDisplayShotTests {
         transmit.stopAll()
         #expect(await settle { stops() == 2 * CwxModel.copies })
         #expect(sent.invokes.allSatisfy { [CwxModel.sendVerb, CwxModel.stopVerb].contains($0.verb) }, "Stop keyed")
+    }
+
+    /// The sheets with a press-and-hold PTT of their own, drawn with this phone's voice message on the air.
+    @Test("New contact upright, sideways and over the iPad's keyboard, and the Roundtable sheet, have Stop clear of PTT")
+    func sheetsWithTheirOwnPttHaveStop() async throws {
+        let defaults = try #require(UserDefaults(suiteName: "SheetStop-\(UUID().uuidString)"))
+        let model = AppModel(phoneSettings: PhoneSettings(defaults: defaults),
+                             displaySettings: BandDisplaySettingsStore(defaults: defaults))
+        let transmit = model.main.transmit
+        transmit.thisDeviceId = TransmitScreenTests.thisDeviceId
+        let station = try FakeStation(additions: [.remoteTx, .roundtable])
+        await model.connect(to: station.endpoint, trust: station.trust, authenticator: station.authenticator,
+                            transportFactory: station.transportFactory)
+        #expect(await station.waitUntilLive())
+        await station.deliver(.objectCreate(LinkMessage.ObjectCreate(
+            key: "txState", className: "TransmitState",
+            properties: TransmitScreenTests.holder(TransmitScreenTests.thisDeviceId, short: "iPhone", keyed: true))))
+        try await MainScreenShotTests.fill(station)
+        try await station.deliverRoundtable(RoundtableSheetTests.boardScene())
+        transmit.voiceMessageOnAir = { true }
+        #expect(await settle { transmit.stoppable && model.roundtable.room != nil })
+        #expect(!transmit.ptt.transmitting)
+        model.logEntry.call = "T8XX"
+
+        let entry = AnyView(EntrySheet(model: model.logEntry, transmit: transmit, slices: model.main.slices,
+                                       settings: model.phoneSettings, linkUp: true, opensKeyboard: false)
+            .background(ConnectChrome.sheetFill.ignoresSafeArea()))
+        let foot = AnyView(LogPanelFoot(config: LogPanelConfig(model: model.logEntry, transmit: transmit, slices: model.main.slices,
+                                                               settings: model.phoneSettings, linkUp: true),
+                                        log: {}, spot: {}))
+        let roundtable = AnyView(RoundtableSheet(roundtable: model.roundtable, transmit: transmit, slices: model.main.slices,
+                                                 detent: .constant(.full), bandHeight: 640, dialOn: false, linkUp: true,
+                                                 fullHeight: 640, stationCallsign: "", stationGrid: "",
+                                                 firstRunNoteSeen: .constant(true), close: {}, back: {}))
+        let sheets: [(name: String, view: AnyView, size: CGSize, others: [String])] = [
+            ("new-contact", entry, CGSize(width: 402, height: 802), ["ptt", "entry.log"]),
+            ("new-contact-sideways", entry, CGSize(width: 750, height: 380), ["ptt", "entry.log", "entry.close"]),
+            ("new-contact-sideways-se", entry, CGSize(width: 667, height: 375), ["ptt", "entry.log", "entry.close"]),
+            ("new-contact-ipad-foot", foot, CGSize(width: AppletColumn.width, height: 130), ["ptt"]),
+            ("roundtable", roundtable, CGSize(width: 402, height: 640), ["ptt"]),
+        ]
+        let accessibility = SetupTypedEntryTests.applicationAccessibility()
+        SetupTypedEntryTests.setApplicationAccessibility(true)
+        defer { SetupTypedEntryTests.setApplicationAccessibility(accessibility) }
+        for sheet in sheets {
+            let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            let window = UIWindow(windowScene: scene)
+            window.frame = CGRect(origin: CGPoint(x: 0, y: 72), size: sheet.size)
+            window.windowLevel = .alert + 1
+            window.rootViewController = ShotHosting.host(sheet.view.preferredColorScheme(.dark))
+            window.isHidden = false
+            defer {
+                window.isHidden = true
+                window.rootViewController = nil
+            }
+            func frame(_ id: String) -> CGRect? {
+                IPadShotTests.element(id, in: window).map { window.convert($0.accessibilityFrame, from: window.screen.coordinateSpace) }
+            }
+            #expect(await settle { frame("txPill") != nil }, "\(sheet.name): no TX pill")
+            try await Task.sleep(for: .milliseconds(300))
+            await ShotWait.laidOut(window)
+            try Self.keep(window, "sheet-stop-\(sheet.name)")
+            let pill = try #require(frame("txPill"), "\(sheet.name): no TX pill")
+            #expect(window.bounds.contains(pill), "\(sheet.name): the pill at \(pill) is cut off")
+            for id in sheet.others {
+                let other = try #require(frame(id), "\(sheet.name): no \(id)")
+                #expect(!pill.intersects(other), "\(sheet.name): the pill at \(pill) is over \(id) at \(other)")
+            }
+        }
+        await model.disconnect()
+    }
+
+    /// Writes the window's picture where `NEREUS_MAIN_SHOTS` says, or else `NEREUS_MODES_SHOTS`, which ios.yml sets.
+    private static func keep(_ window: UIWindow, _ name: String) throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let directory = [environment["NEREUS_MAIN_SHOTS"], environment["NEREUS_MODES_SHOTS"]]
+            .compactMap({ $0 }).first(where: { !$0.isEmpty }) else {
+            return
+        }
+        let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        try image.pngData()?.write(to: URL(fileURLWithPath: directory).appendingPathComponent("\(name).png"))
     }
 
     @Test("the TX pill held reads Held in amber, light and dark")

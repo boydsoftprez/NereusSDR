@@ -390,8 +390,9 @@ final class KeyedPttUITests: XCTestCase {
 
     /// The sheet that just opened over a keyed PTT has the TX pill, clear of
     /// Done; Stop unkeys with the sheet still open, and PTT then reads so.
-    /// `closes` is false where Done leaves something else over PTT. With
-    /// `NEREUS_MAIN_SHOTS` set, the sheet with Stop on it is written there.
+    /// `closes` is false where Done leaves something else over PTT. The sheet
+    /// with Stop on it is kept with the test's results and, with
+    /// `NEREUS_MAIN_SHOTS` set, written there.
     @MainActor
     private func unkeyInSheet(_ app: XCUIApplication, _ sheet: String, done: XCUIElement, closes: Bool = true) throws {
         XCTAssertTrue(done.waitForExistence(timeout: 10), "The \(sheet) sheet did not open")
@@ -400,10 +401,15 @@ final class KeyedPttUITests: XCTestCase {
             return
         }
         XCTAssertFalse(pill.frame.intersects(done.frame), "The \(sheet) sheet's TX pill covers Done")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        let name = "sheet-stop-" + sheet.replacingOccurrences(of: ",", with: "").replacingOccurrences(of: " ", with: "-")
+        let shot = app.screenshot()
+        let picture = XCTAttachment(screenshot: shot)
+        picture.name = name
+        picture.lifetime = .keepAlways
+        add(picture)
         if let directory = ProcessInfo.processInfo.environment["NEREUS_MAIN_SHOTS"], !directory.isEmpty {
-            RunLoop.current.run(until: Date().addingTimeInterval(1))
-            try app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: directory)
-                .appendingPathComponent("sheet-stop-\(sheet.replacingOccurrences(of: ",", with: "").replacingOccurrences(of: " ", with: "-")).png"))
+            try shot.pngRepresentation.write(to: URL(fileURLWithPath: directory).appendingPathComponent("\(name).png"))
         }
         pill.tap()
         XCTAssertTrue(waitUntil { app.buttons.matching(identifier: "txPill").count == 0 }, "Stop in the \(sheet) sheet did not unkey")
