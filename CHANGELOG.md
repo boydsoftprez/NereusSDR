@@ -659,6 +659,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
   values when you tuned to another band. The other slice kept its old transmit
   antenna. The transmit filter did not follow a change into or out of RADE.
   The window now shows what the Core uses. This needs the Core updated.
+- **Fixed:** closing a slice on another band left a remote window's display on
+  that band, with no signals and no flag. It now goes to the slice that is left.
 - **Fixed:** sound in a remote window could drop out for a moment when the
   network delivered it late, even with sound still waiting to play. The window
   now covers the gap before playback runs dry.

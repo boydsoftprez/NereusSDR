@@ -9,6 +9,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-28 - followRemotePanSlice(), m_remotePanSlice. J.J. Boyd
+//                (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-27 - settlePanAfterKey(): a pan tuned while keyed. J.J. Boyd
 //                (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - Auto-connect keeps trying a radio that is still booting
@@ -1762,6 +1764,13 @@ private:
     /// subscriptions this routing pass added), and re-marks the pan's
     /// slices as shown or edge markers either way.
     void showOwnStreamOnPan(const QString& panId, const QList<int>& gained = {});
+    /// A remote window's half of showOwnStreamOnPan: when another slice has
+    /// become the pan's own and is out of view, the view, VFO and passband
+    /// go to that slice. A view that holds the slice stays, as in
+    /// showSliceOnItsPan, until the slice it was made for closes.
+    /// `closedId`: the slice that has just closed inside this pan's view.
+    /// Nothing is sent to the Core.
+    void followRemotePanSlice(const QString& panId, int closedId = -1);
 
     /// Re-derive the entire pan-to-stream topology from the current slice
     /// set. Cheap (one pass) and called on slice add / remove / migration
@@ -2298,6 +2307,8 @@ private:
     /// The stream each pan was last put on (showOwnStreamOnPan), so a
     /// routing pass moves a pan only when its own slice's stream changed.
     QHash<QString, int> m_panShownStream;
+    /// The slice each remote pan's view was made for (followRemotePanSlice).
+    QHash<QString, int> m_remotePanSlice;
     /// The pan keyed last, and whether its band zoom waits for the unkey.
     QString m_keyedDisplayPan;
     bool m_bandZoomWaitsForUnkey{false};
