@@ -1,5 +1,7 @@
 // no-port-check: NereusSDR-original content catalog and lossless meter adapter.
 // Modification history (NereusSDR):
+//   2026-12-28 - The logbook's panels start off (firstLaunchEntry).
+//                J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25 - "Text" and "Text box", two ready-made text overlays; the
 //                 reading item is now listed as "Text readout". Idea by Joe
 //                 Torrey (WD5Y). J.J. Boyd (KG4VCF), AI-assisted via
@@ -331,9 +333,9 @@ void ContainerContentRegistry::placeFirstLaunchApplet(QVector<ContentEntry>& con
 
 // CW transmit (R-CW-44): the CWX applet is placed hidden until asked for
 // (Tools > CWX, the status-bar CWX label, CAT ZZKO), as its registration
-// says. The SSB Mod Monitor, the Recordings panel, the Voice keyer and the
-// QRZ lookup start off and are one click away in the panels list. Every
-// other applet keeps its first-launch state.
+// says. The SSB Mod Monitor, the Recordings panel, the Voice keyer, the
+// QRZ lookup and the logbook's panels start off and are one click away in
+// the panels list. Every other applet keeps its first-launch state.
 ContentEntry ContainerContentRegistry::firstLaunchEntry(ContentEntry entry)
 {
     if (entry.typeId == QLatin1String("applet:cwx")
@@ -341,7 +343,8 @@ ContentEntry ContainerContentRegistry::firstLaunchEntry(ContentEntry entry)
         || entry.typeId == QLatin1String("applet:recordings")
         || entry.typeId == QLatin1String("applet:voice_keyer")
         || entry.typeId == QLatin1String("applet:qso_log")
-        || entry.typeId == QLatin1String("applet:qrz")) {
+        || entry.typeId == QLatin1String("applet:qrz")
+        || entry.typeId.startsWith(QLatin1String("logbook."))) {
         entry.visible = false;
     }
     return entry;
