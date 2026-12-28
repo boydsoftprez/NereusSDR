@@ -137,6 +137,9 @@ the time of writing nobody had tried them on the equipment they are meant for:
   move. Nobody has dragged it there by hand.
 - **The new controls and the slider fix on the iPhone and iPad** have not been
   tried on a real phone or radio.
+- **Driving Mode** has had PTT tried on an iPhone, with a radio on a dummy
+  load. Slices on two bands, VOX with **Stop**, taking transmit from another
+  device, and an iPad have not been tried on real equipment.
 - **macOS and Linux:** most of the new screens and the last fixes had been
   tried only on Windows.
 
@@ -753,11 +756,11 @@ an updated Core. With an older one they stay in place, grayed out, and say why.
 
 - **Driving Mode** adds a **Driving** tab for use on the road, with a large
   frequency display, a signal meter, a small band view you can drag or tap to
-  tune, a tuning wheel, buttons for band, mode, volume and slice, and a large **PTT**
-  that transmits on the slice in view. A lock leaves only PTT, **Stop**, volume and mute working, and
-  **Settings** holds noise, filter width, power, VOX and more. It is off until
-  you turn on **Driving Mode** in **Setup > General > Navigation**. Thanks to
-  Brian Sutton (W4KZO)
+  tune, a tuning wheel, buttons for band, mode, volume and slice, and a large
+  **PTT** that transmits on the slice in view. A lock leaves only PTT,
+  **Stop**, volume and mute working, and **Settings** holds noise, filter
+  width, power, VOX and more. It is off until you turn on **Driving Mode** in
+  **Setup > General > Navigation**. Thanks to Brian Sutton (W4KZO)
   ([#943](https://github.com/boydsoftprez/NereusSDR/pull/943)).
 - **Fixed:** on a busy phone or iPad, a quick drag on a slider could be lost,
   so RF Power or Tune could stay higher than where you let go. Sliders such as
