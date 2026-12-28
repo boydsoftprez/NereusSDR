@@ -96,12 +96,16 @@ void RecordStream::unsubscribe(Subscriber peer)
     m_subscribers.remove(peer);
 }
 
-QList<std::pair<RecordStream::Subscriber, RecordBatch>> RecordStream::takePending()
+QList<std::pair<RecordStream::Subscriber, RecordBatch>> RecordStream::takePending(
+    const std::function<bool(Subscriber)>& held)
 {
     QList<std::pair<Subscriber, RecordBatch>> out;
     for (auto it = m_subscribers.begin(); it != m_subscribers.end(); ++it) {
         Pending& pending = it.value();
         if (!pending.reset && pending.count() == 0) {
+            continue;
+        }
+        if (held && held(it.key())) {
             continue;
         }
         RecordBatch batch;

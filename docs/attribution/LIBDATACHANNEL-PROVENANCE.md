@@ -264,6 +264,27 @@ does the same for its RX channel map's lock, on Windows only. Drop or
 revisit this patch when the upstream pin or the MinGW toolchain changes,
 and check any shared mutex a new release adds.
 
+## Desktop/Core SCTP link state reader
+
+`cmake/patches/libdatachannel-sctp-link-state.cpp` adds
+`SctpTransport::linkState()` after `rtt()` in the build tree's copy of the
+pinned v0.24.5 `src/impl/sctptransport.cpp`, and
+`cmake/patches/libdatachannel-0008-declare-sctp-link-state.patch` declares it
+and `PeerConnection::sctpLinkState()` in `include/rtc/global.hpp`,
+`include/rtc/peerconnection.hpp`, `src/impl/sctptransport.hpp` and
+`src/peerconnection.cpp` (2026-12-28, J.J. Boyd (KG4VCF), AI-assisted via
+Anthropic Claude Code). Both are MPL-2.0 and carry those files' copyright
+lines and MPL notices byte for byte. The iOS copy does not take them.
+
+The reader makes the `SCTP_STATUS` call `rtt()` makes and keeps the other
+figures: the far end's free window, the congestion window, the resend
+timeout, chunks not acknowledged and received chunks not yet read. The Core
+reads them only while a control link is slow, for its log, to tell lost data
+(room at the far end, a congestion window of about one packet) from a far
+end that does not read (no room). Nothing is set or sent, and media
+connections never call it. `tst_data_channel_transport` reads them on a
+real pair whose path went dead. Drop them if a release gives these figures.
+
 ## Build wiring
 
 `ios/NereusKit/Package.swift` builds the copy as the C++17 target

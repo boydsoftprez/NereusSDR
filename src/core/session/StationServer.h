@@ -640,6 +640,10 @@
 //               cwSettings. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-11-04 - SSB Mod Monitor added. Brian Sutton (W4KZO),
 //                 AI-assisted via xAI Grok.
+//   2026-12-28: kMirrorBacklogLimit, flushViews(): a device on a slow link
+//               is sent no property changes on the timer until it catches
+//               up. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
+//               Code.
 // =================================================================
 
 #include "core/NereusCoreExport.h"
@@ -758,6 +762,10 @@ public:
     /// (design addendum section 7), and without a flush cadence that is
     /// roughly 250 messages for one keypress.
     static constexpr int kDefaultDeltaFlushMs = 50;
+    /// With this many bytes waiting on a device's link, the timed flush
+    /// sends it nothing: its changes stay in its coalescer, newest value
+    /// only, instead of piling up as stale readings ahead of its answers.
+    static constexpr qint64 kMirrorBacklogLimit = 64 * 1024;
     static constexpr int kTakeoverAnswerMs = 60000;
 
     /// How long a connection has to complete the section 7.0 handshake
@@ -2096,6 +2104,8 @@ private:
                                  const QList<MirrorUpdate>& values);
     void scheduleRecordFlush();
     void flushRecordStreams();
+    // The delta timer: each session's changes, unless its link is behind.
+    void flushViews();
     // Parity Task 33: the CFC display read every 50 ms while it is wanted.
     void updateCfcCompressionPolling();
     void pollCfcCompression();

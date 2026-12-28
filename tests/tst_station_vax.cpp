@@ -11,6 +11,9 @@
 //   2026-09-28  J.J. Boyd / KG4VCF  Created (iPhone app plan Task 25,
 //                                    R-IOS-18). AI-assisted via Anthropic
 //                                    Claude Code.
+//   2026-12-28  J.J. Boyd / KG4VCF  A device on a slow link: the meters
+//                                    wait, the spots do not. AI-assisted via
+//                                    Anthropic Claude Code.
 // =================================================================
 
 #include <QtTest>
@@ -40,6 +43,7 @@
 #include "gui/applets/VaxApplet.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
+#include "models/SpotModel.h"
 
 #include "OperatorWording.h"
 
@@ -222,6 +226,20 @@ struct Device {
         // As write() does.
         QTest::qVerify(arrived, "arrived", "", __FILE__, __LINE__);
         return found;
+    }
+    // The callsign of every spot record this device received.
+    QStringList spotCalls() const
+    {
+        QStringList out;
+        for (const SessionMessage& message : messages()) {
+            if (message.kind == SessionMessageKind::RecordBatch
+                && message.recordBatch.stream == QLatin1String("spots")) {
+                for (const RecordUpsert& upsert : message.recordBatch.upserts) {
+                    out.append(upsert.fields.value(QStringLiteral("call")).toString());
+                }
+            }
+        }
+        return out;
     }
     // Every vaxLevels record this device received, oldest first.
     QList<QJsonObject> levelRecords() const
@@ -508,6 +526,54 @@ private slots:
             {textArg("stream", QString::fromLatin1(StationVax::kLevelsStream))});
         QVERIFY(left.accepted);
         QVERIFY(!m_server->vaxLevelsPollingForTest());
+    }
+
+    // A stream of the reading now waits for a device whose link is behind,
+    // which then gets the newest; a stream of kept records loses none.
+    void aSlowLinkWaitsForTheMetersAndLosesNoSpots()
+    {
+        double level = 0.1;
+        m_server->setVaxLevelReaderForTest([&](double* r, double* t) {
+            for (int i = 0; i < 4; ++i) {
+                r[i] = level;
+            }
+            *t = 0.0;
+        });
+        Device phone(m_server.get(), this, kVaxFeatures);
+        Device other(m_server.get(), this, kVaxFeatures);
+        QVERIFY(phone.ready());
+        QVERIFY(other.ready());
+        for (Device* device : {&phone, &other}) {
+            for (const QString& stream : {QString::fromLatin1(StationVax::kLevelsStream),
+                                          QStringLiteral("spots")}) {
+                const SessionMessage subscribed = device->invoke(
+                    "records.subscribe", {textArg("stream", stream), intArg("backlog", 1)});
+                QVERIFY2(subscribed.accepted, qPrintable(subscribed.reason));
+            }
+        }
+        m_server->pollVaxLevelsForTest();
+        QTRY_COMPARE(phone.levelRecords().size(), 1);
+        QTRY_COMPARE(other.levelRecords().size(), 1);
+
+        phone.station->setBacklogBytes(StationServer::kMirrorBacklogLimit);
+        QStringList calls;
+        for (int i = 1; i <= 3; ++i) {
+            level = 0.1 + 0.2 * i;
+            m_server->pollVaxLevelsForTest();
+            calls.append(QStringLiteral("W%1AW").arg(i));
+            m_core->spotModel()->applySpotStatus(
+                i, {{QStringLiteral("callsign"), calls.last()},
+                    {QStringLiteral("rx_freq"), QStringLiteral("14.2%10").arg(i)}});
+            QTRY_COMPARE(other.levelRecords().size(), 1 + i);
+            QTRY_COMPARE(phone.spotCalls(), calls);
+        }
+        QCOMPARE(other.spotCalls(), calls);
+        QCOMPARE(phone.levelRecords().size(), 1);
+
+        phone.station->setBacklogBytes(0);
+        QTRY_COMPARE(phone.levelRecords().size(), 2);
+        QCOMPARE(phone.levelRecords().last(), other.levelRecords().last());
+        QCOMPARE(phone.spotCalls(), calls);
     }
 
     void newWordingIsPlain()

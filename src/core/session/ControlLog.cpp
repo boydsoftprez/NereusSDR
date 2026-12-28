@@ -249,9 +249,8 @@ void ControlLog::flushFolds(const QString& who, PeerState& state, bool all)
     }
 }
 
-QString ControlLog::linkText(SessionTransport* transport, const PeerInfo& peer) const
+QString ControlLog::linkText(const SessionLinkDiagnostics& link, const PeerInfo& peer) const
 {
-    const SessionLinkDiagnostics link = transport->linkDiagnostics();
     QString text;
     switch (link.buffer) {
     case SessionLinkDiagnostics::Buffer::DataChannel:
@@ -266,6 +265,21 @@ QString ControlLog::linkText(SessionTransport* transport, const PeerInfo& peer) 
     }
     if (link.sctpRttMs) {
         text += QStringLiteral(", SCTP rtt %1 ms").arg(*link.sctpRttMs);
+    }
+    if (link.sctpPeerWindowBytes) {
+        text += QStringLiteral(", far end's free window %1 bytes").arg(*link.sctpPeerWindowBytes);
+    }
+    if (link.sctpCongestionWindowBytes) {
+        text += QStringLiteral(", congestion window %1 bytes").arg(*link.sctpCongestionWindowBytes);
+    }
+    if (link.sctpResendTimeoutMs) {
+        text += QStringLiteral(", resend timeout %1 ms").arg(*link.sctpResendTimeoutMs);
+    }
+    if (link.sctpUnackedChunks) {
+        text += QStringLiteral(", %1 chunks unacknowledged").arg(*link.sctpUnackedChunks);
+    }
+    if (link.sctpWaitingChunks) {
+        text += QStringLiteral(", %1 received chunks waiting to be read").arg(*link.sctpWaitingChunks);
     }
     if (link.tcpRttUs) {
         text += QStringLiteral(", TCP rtt %1 ms").arg(milliseconds(*link.tcpRttUs));
@@ -342,7 +356,7 @@ void ControlLog::checkLink(SessionTransport* transport, const PeerInfo& peer, Pe
         << QStringLiteral("Control link for %1%2: %3; %4%5")
                .arg(device(peer),
                     changed ? QStringLiteral(" (changed)") : QString(), path,
-                    linkText(transport, peer), noDelay);
+                    linkText(transport->linkDiagnostics(), peer), noDelay);
 }
 
 void ControlLog::inbound(SessionTransport* transport, const PeerInfo& peer,
@@ -384,7 +398,7 @@ void ControlLog::inbound(SessionTransport* transport, const PeerInfo& peer,
                                     ? QStringLiteral("%1 ms between their receipts")
                                           .arg(milliseconds(*receiptUs - *state.lastReceiptUs))
                                     : QStringLiteral("receipt times not measured on this link"),
-                                linkText(transport, peer));
+                                linkText(transport->linkDiagnostics(), peer));
             }
         }
     }
@@ -535,7 +549,7 @@ void ControlLog::answer(SessionTransport* transport, const PeerInfo& peer,
                             : QStringLiteral("refused (") + safeText(message.reason)
                                   + QLatin1Char(')'),
                         QString::number(handledMs),
-                        slow ? QStringLiteral("; ") + linkText(transport, peer) : QString());
+                        slow ? QStringLiteral("; ") + linkText(transport->linkDiagnostics(), peer) : QString());
         return;
     }
     QStringList properties;
@@ -586,7 +600,7 @@ void ControlLog::answer(SessionTransport* transport, const PeerInfo& peer,
                         : QStringLiteral("refused (") + refused.join(QStringLiteral("; "))
                               + QLatin1Char(')'),
                     QString::number(handledMs),
-                    slow ? QStringLiteral("; ") + linkText(transport, peer) : QString());
+                    slow ? QStringLiteral("; ") + linkText(transport->linkDiagnostics(), peer) : QString());
 }
 
 void ControlLog::tick(SessionTransport* transport, const PeerInfo& peer)
@@ -611,6 +625,54 @@ void ControlLog::tickCore()
     flushCoreSkipped();
 }
 
+void ControlLog::linkBacklog(SessionTransport* transport, const PeerInfo& peer, qint64 bytes,
+                             qint64 limit)
+{
+    if (bytes < limit) {
+        const auto state = m_peers.find(transport);
+        if (state != m_peers.end() && state->slowSinceMs >= 0) {
+            endSlowLink(peer, *state, QStringLiteral("cleared"));
+        }
+        return;
+    }
+    const qint64 at = now();
+    PeerState& state = m_peers[transport];
+    if (state.slowSinceMs < 0) {
+        state.slowSinceMs = at;
+        state.slowLoggedMs = -1;
+        state.slowPeakBytes = 0;
+    }
+    state.slowPeakBytes = std::max(state.slowPeakBytes, bytes);
+    const bool due = state.slowLoggedMs < 0 ? at - state.slowSinceMs >= kSlowLinkAfterMs
+                                            : at - state.slowLoggedMs >= kSlowLinkEveryMs;
+    if (!due) {
+        return;
+    }
+    state.slowLoggedMs = at;
+    // Not takeLine()'s: a busy log must not lose the one line that says why
+    // a link stalled, and there is at most one per device in this window.
+    qCInfo(lcControlLog).noquote()
+        << QStringLiteral("Control link slow for %1: %2 bytes or more waiting for %3 ms; %4")
+               .arg(device(peer))
+               .arg(limit)
+               .arg(at - state.slowSinceMs)
+               .arg(linkText(transport->slowLinkDiagnostics(), peer));
+}
+
+void ControlLog::endSlowLink(const PeerInfo& peer, PeerState& state, const QString& how)
+{
+    if (state.slowLoggedMs >= 0) {
+        qCInfo(lcControlLog).noquote()
+            << QStringLiteral("Control link slow for %1 %2 after %3 ms, at most %4 bytes waiting")
+                   .arg(device(peer), how)
+                   .arg(now() - state.slowSinceMs)
+                   .arg(state.slowPeakBytes);
+    }
+    state.slowSinceMs = -1;
+    state.slowLoggedMs = -1;
+    state.slowPeakBytes = 0;
+}
+
 void ControlLog::closed(SessionTransport* transport, const PeerInfo& peer)
 {
     // The device's keepalive state stays (a device has one entry, and its
@@ -626,6 +688,9 @@ void ControlLog::closed(SessionTransport* transport, const PeerInfo& peer)
     const QString who = device(peer);
     flushFolds(who, *state, true);
     flushSkipped(who, *state);
+    if (state->slowSinceMs >= 0) {
+        endSlowLink(peer, *state, QStringLiteral("ended with its connection"));
+    }
     m_peers.erase(state);
 }
 
@@ -712,7 +777,7 @@ void ControlLog::keepalive(const QByteArray& deviceId, KeepaliveChannel channel,
     }
     QString link = QStringLiteral("no control session known");
     if (transport != nullptr) {
-        link = QStringLiteral("control link: ") + linkText(transport, peer);
+        link = QStringLiteral("control link: ") + linkText(transport->linkDiagnostics(), peer);
     }
     qCInfo(lcControlLog).noquote()
         << QStringLiteral("Keepalive gap from %1 on %2: %3 ms between two keepalives as the "
@@ -742,7 +807,7 @@ void ControlLog::watchdogStopped(const QByteArray& deviceId, SessionTransport* t
                   .arg(state->lastInName)
                   .arg(at - state->lastInMs)
             : QStringLiteral("no control message taken on this connection");
-        control += QStringLiteral("; control link: ") + linkText(transport, peer);
+        control += QStringLiteral("; control link: ") + linkText(transport->linkDiagnostics(), peer);
     }
     qCInfo(lcControlLog).noquote()
         << QStringLiteral("Transmit watchdog stop for %1: %2; %3; %4")

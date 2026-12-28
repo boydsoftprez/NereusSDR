@@ -1,0 +1,112 @@
+// --- From include/rtc/global.hpp ---
+/**
+ * Copyright (c) 2020-2021 Paul-Louis Ageneau
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
+// --- From include/rtc/peerconnection.hpp ---
+/**
+ * Copyright (c) 2019 Paul-Louis Ageneau
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
+// --- From src/impl/sctptransport.hpp ---
+/**
+ * Copyright (c) 2019-2021 Paul-Louis Ageneau
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
+// --- From src/peerconnection.cpp ---
+/**
+ * Copyright (c) 2019 Paul-Louis Ageneau
+ * Copyright (c) 2020 Filip Klembara (in2core)
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
+libdatachannel v0.24.5: declare a reader of the SCTP link's state
+
+MPL-2.0, like the four files above. Modification history (NereusSDR):
+2026-12-28, J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+
+PeerConnection::rtt() gives one figure of usrsctp's SCTP_STATUS. The Core's
+log of a slow control link needs the rest of it, to tell lost data from a
+far end that does not read. This declares SctpLinkState and
+PeerConnection::sctpLinkState(), which asks the SCTP transport as rtt()
+does. The transport's own reader is
+cmake/patches/libdatachannel-sctp-link-state.cpp. Nothing is set or sent, and
+nothing in the library calls it.
+
+--- a/include/rtc/global.hpp
++++ b/include/rtc/global.hpp
+@@ -51,6 +51,16 @@ struct SctpSettings {
+ 
+ RTC_CPP_EXPORT void SetSctpSettings(SctpSettings s);
+ 
++// NereusSDR: what usrsctp says of an association now (SCTP_STATUS). Read only.
++struct SctpLinkState {
++	std::chrono::milliseconds rtt;
++	std::chrono::milliseconds retransmitTimeout;
++	uint32_t peerWindow;       // bytes the peer can still take, less what is in flight
++	uint32_t congestionWindow; // in bytes
++	uint32_t unackedChunks;    // sent, not acknowledged
++	uint32_t pendingChunks;    // received, not yet handed to the application
++};
++
+ // Optional global preload and cleanup
+ RTC_CPP_EXPORT void Preload();
+ RTC_CPP_EXPORT std::shared_future<void> Cleanup();
+--- a/include/rtc/peerconnection.hpp
++++ b/include/rtc/peerconnection.hpp
+@@ -14,6 +14,7 @@
+ #include "configuration.hpp"
+ #include "datachannel.hpp"
+ #include "description.hpp"
++#include "global.hpp"
+ #include "reliability.hpp"
+ #include "track.hpp"
+ 
+@@ -130,6 +131,7 @@ public:
+ 	size_t bytesSent();
+ 	size_t bytesReceived();
+ 	optional<std::chrono::milliseconds> rtt();
++	optional<SctpLinkState> sctpLinkState(); // NereusSDR
+ };
+ 
+ RTC_CPP_EXPORT std::ostream &operator<<(std::ostream &out, PeerConnection::State state);
+--- a/src/impl/sctptransport.hpp
++++ b/src/impl/sctptransport.hpp
+@@ -59,6 +59,7 @@ public:
+ 	size_t bytesSent();
+ 	size_t bytesReceived();
+ 	optional<std::chrono::milliseconds> rtt();
++	optional<SctpLinkState> linkState(); // NereusSDR
+ 
+ private:
+ 	// Order seems wrong but these are the actual values
+--- a/src/peerconnection.cpp
++++ b/src/peerconnection.cpp
+@@ -408,6 +408,12 @@ optional<std::chrono::milliseconds> PeerConnection::rtt() {
+ 	return sctpTransport ? sctpTransport->rtt() : nullopt;
+ }
+ 
++// NereusSDR
++optional<SctpLinkState> PeerConnection::sctpLinkState() {
++	auto sctpTransport = impl()->getSctpTransport();
++	return sctpTransport ? sctpTransport->linkState() : nullopt;
++}
++
+ CertificateFingerprint PeerConnection::remoteFingerprint() {
+ 	return impl()->remoteFingerprint();
+ }

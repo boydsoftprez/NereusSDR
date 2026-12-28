@@ -791,7 +791,7 @@ Total tracked files: **7395**
 - `third_party/fftw3/lib/libfftw3f-3.a`
 - `third_party/fftw3/lib/libfftw3f-3.def`
 
-## nereussdr-original (4111)
+## nereussdr-original (4113)
 
 - `.claude/commands/triage.md`
 - `.gitattributes`
@@ -827,7 +827,9 @@ Total tracked files: **7395**
 - `cmake/patches/libdatachannel-0005-defer-dtls-startup.patch`
 - `cmake/patches/libdatachannel-0006-recheck-pool-queue-while-idle.patch`
 - `cmake/patches/libdatachannel-0007-lock-shared-mutexes-once-when-made.patch`
+- `cmake/patches/libdatachannel-0008-declare-sctp-link-state.patch`
 - `cmake/patches/libdatachannel-keep-remote-description-first.cpp`
+- `cmake/patches/libdatachannel-sctp-link-state.cpp`
 - `cmake/patches/libdatachannel-set-dtls-mtu-before-incoming.cpp`
 - `cmake/patches/libjuice-0001-give-turn-allocations-back.patch`
 - `cmake/patches/libjuice-0002-bounded-turn-release-lifecycle.patch`

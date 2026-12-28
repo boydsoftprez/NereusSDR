@@ -29,6 +29,10 @@
 //   * (for DaemonMediaController) the media connection's selected pair;
 //   * a transmit watchdog stop, with the channel and age of the last
 //     keepalive and the control state it happened in;
+//   * a slow link: the bytes waiting stay at or over a limit for
+//     kSlowLinkAfterMs, then every kSlowLinkEveryMs, with the link's own
+//     figures (which tell lost data from a far end that does not read), and
+//     its end. These lines are few by their nature and are under no limit;
 //   * each transmit hold (RF held silent while the device stays keyed):
 //     when it starts, with the silence that started it, and when it ends,
 //     with its length and how it ended.
@@ -51,6 +55,8 @@
 //   2026-10-27: Remote transmit hold then cut, fix wave B: two more ends,
 //               "TUNE or two-tone started" and "a new key". J.J. Boyd
 //               (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-28: linkBacklog(), the slow link's lines. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include <QByteArray>
@@ -68,6 +74,7 @@ namespace NereusSDR {
 class MediaTunnel;
 class SessionTransport;
 struct MediaIcePath;
+struct SessionLinkDiagnostics;
 struct SessionMessage;
 
 class ControlLog {
@@ -102,6 +109,11 @@ public:
     /// A keepalive gap on one channel at or over this, while watched, is
     /// logged (the phone sends one every 100 ms).
     static constexpr qint64 kKeepaliveGapLogMs = 250;
+
+    /// A link whose backlog has been at or over its limit this long is
+    /// logged as slow, and again this often while it lasts.
+    static constexpr qint64 kSlowLinkAfterMs = 2000;
+    static constexpr qint64 kSlowLinkEveryMs = 5000;
 
     using Clock = std::function<qint64()>;
 
@@ -145,6 +157,10 @@ public:
     void tick(SessionTransport* transport, const PeerInfo& peer);
     /// Once per heartbeat for the Core-wide skipped count.
     void tickCore();
+    /// The bytes waiting on a device's link, looked at every flush: `limit`
+    /// or more is slow.
+    void linkBacklog(SessionTransport* transport, const PeerInfo& peer, qint64 bytes,
+                     qint64 limit);
     /// The connection ended: its counts and folded answers, then forgotten.
     void closed(SessionTransport* transport, const PeerInfo& peer);
     /// The transmit watchdog began watching `deviceId` (a key or VOX):
@@ -216,6 +232,11 @@ private:
         qint64 linkCheckedMs = -1;
         QString linkLogged;
         bool noDelayLogged = false;
+        /// When the backlog reached its limit (-1: it is under), when that
+        /// was last logged (-1: not yet) and the most it has been.
+        qint64 slowSinceMs = -1;
+        qint64 slowLoggedMs = -1;
+        qint64 slowPeakBytes = 0;
     };
     struct KeepaliveState {
         /// When each channel's last keepalive was received (-1: none).
@@ -234,7 +255,9 @@ private:
     void logFold(const QString& device, const Fold& fold);
     void checkLink(SessionTransport* transport, const PeerInfo& peer, PeerState& state,
                    bool always);
-    QString linkText(SessionTransport* transport, const PeerInfo& peer) const;
+    QString linkText(const SessionLinkDiagnostics& link, const PeerInfo& peer) const;
+    /// The end of a slow spell that was logged.
+    void endSlowLink(const PeerInfo& peer, PeerState& state, const QString& how);
     static QString device(const PeerInfo& peer);
     static QString describe(const SessionMessage& message, bool signedIn);
     static QString pendingKey(const SessionMessage& message);

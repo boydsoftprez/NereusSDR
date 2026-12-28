@@ -85,6 +85,11 @@
 #               the system sends from, so the IPv6 pair can pass stateful
 #               firewalls at both ends. J.J. Boyd (KG4VCF), with
 #               AI-assisted implementation via Anthropic Claude Code.
+#   2026-12-28: a reader of the SCTP link's state for the Core's log of a
+#               slow control link (libdatachannel-0008 and nereus_patch_
+#               libdatachannel_sctp_link_state()). It only reads. J.J. Boyd
+#               (KG4VCF), with AI-assisted implementation via Anthropic
+#               Claude Code.
 #
 # =================================================================
 
@@ -221,6 +226,17 @@ function(nereus_patch_libdatachannel_dtls_mtu_first dc_dir)
         "libdatachannel-set-dtls-mtu-before-incoming.cpp")
 endfunction()
 
+# The Core logs why a control link is slow. libdatachannel v0.24.5 gives one
+# figure of usrsctp's SCTP_STATUS, rtt(); the copy of
+# src/impl/sctptransport.cpp gains a reader of the others (the change and its
+# notice are cmake/patches/libdatachannel-sctp-link-state.cpp; its
+# declarations are libdatachannel-0008).
+function(nereus_patch_libdatachannel_sctp_link_state dc_dir)
+    _nereus_patch_libdatachannel_source("${dc_dir}" "src/impl/sctptransport.cpp"
+        "void SctpTransport::UpcallCallback(struct socket *, void *arg, int /* flags */) {\n"
+        "libdatachannel-sctp-link-state.cpp")
+endfunction()
+
 function(nereus_add_remote_media_dependency)
     if(TARGET LibDataChannel::LibDataChannelStatic)
         return()
@@ -319,6 +335,8 @@ function(nereus_add_remote_media_dependency)
         _nereus_apply_vendor_patch("${_dc_build_source}"
             "libdatachannel-0007-lock-shared-mutexes-once-when-made.patch")
     endif()
+    _nereus_apply_vendor_patch("${_dc_build_source}"
+        "libdatachannel-0008-declare-sctp-link-state.patch")
 
     # These are function-scope normal variables. They configure only the
     # nested project and leave the parent cache, BUILD_SHARED_LIBS, and later
@@ -378,6 +396,7 @@ function(nereus_add_remote_media_dependency)
 
     nereus_patch_libdatachannel_remote_description_first("${_dc_build_source}")
     nereus_patch_libdatachannel_dtls_mtu_first("${_dc_build_source}")
+    nereus_patch_libdatachannel_sctp_link_state("${_dc_build_source}")
 
     # Older nested projects can still materialize these implementation
     # options in the parent cache. They are not NereusSDR user options.

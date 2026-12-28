@@ -1189,6 +1189,34 @@ SessionLinkDiagnostics DataChannelTransport::linkDiagnostics() const
     return link;
 }
 
+SessionLinkDiagnostics DataChannelTransport::slowLinkDiagnostics() const
+{
+    SessionLinkDiagnostics link = linkDiagnostics();
+    if (!m_bridge) {
+        return link;
+    }
+    std::shared_ptr<rtc::PeerConnection> peer;
+    {
+        std::lock_guard lock(m_bridge->mutex);
+        peer = m_bridge->peer;
+    }
+    if (!peer) {
+        return link;
+    }
+    // The same SCTP_STATUS read as rtt() above, on this thread and with no
+    // lock held (cmake/patches/libdatachannel-sctp-link-state.cpp).
+    if (const auto state = peer->sctpLinkState()) {
+        link.sctpRttMs = static_cast<quint32>(std::max<qint64>(0, state->rtt.count()));
+        link.sctpPeerWindowBytes = state->peerWindow;
+        link.sctpCongestionWindowBytes = state->congestionWindow;
+        link.sctpResendTimeoutMs =
+            static_cast<quint32>(std::max<qint64>(0, state->retransmitTimeout.count()));
+        link.sctpUnackedChunks = state->unackedChunks;
+        link.sctpWaitingChunks = state->pendingChunks;
+    }
+    return link;
+}
+
 bool DataChannelTransport::sendRawFrameForTest(const QByteArray& frame)
 {
     if (!isOpen()) {

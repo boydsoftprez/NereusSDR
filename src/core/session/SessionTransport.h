@@ -55,6 +55,9 @@
 //   2026-11-05  J.J. Boyd / KG4VCF  deliveringMessageWaitUs() is also a
 //                                    session keepalive's age. AI-assisted
 //                                    via Anthropic Claude Code.
+//   2026-12-28  J.J. Boyd / KG4VCF  slowLinkDiagnostics(), a data channel's
+//                                    own SCTP figures while it is slow.
+//                                    AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include <QByteArray>
@@ -100,6 +103,19 @@ struct SessionLinkDiagnostics {
     std::optional<bool> noDelay;
     /// A data channel's SCTP round-trip estimate.
     std::optional<quint32> sctpRttMs;
+    // The rest of a data channel's SCTP figures (slowLinkDiagnostics()
+    // only).
+    /// Bytes the far end can still take, less what is in flight to it. 0:
+    /// it is not reading.
+    std::optional<quint32> sctpPeerWindowBytes;
+    /// About one packet after a loss.
+    std::optional<quint32> sctpCongestionWindowBytes;
+    std::optional<quint32> sctpResendTimeoutMs;
+    /// Sent, not yet acknowledged.
+    std::optional<quint32> sctpUnackedChunks;
+    /// Received here, not yet read: SCTP counts no chunks waiting to be
+    /// sent, which are in bufferedBytes.
+    std::optional<quint32> sctpWaitingChunks;
     // The kernel's TCP figures (Linux only).
     std::optional<quint32> tcpRttUs;
     std::optional<quint32> tcpUnacked;
@@ -185,6 +201,9 @@ public:
         link.bufferedBytes = backlogBytes();
         return link;
     }
+    /// linkDiagnostics() with what a link can say of why it is slow. Read
+    /// only while it is. For the log only.
+    virtual SessionLinkDiagnostics slowLinkDiagnostics() const { return linkDiagnostics(); }
     /// Control logging lane: while textReceived() is being emitted, how
     /// long (microseconds) the message waited between the transport's
     /// receipt of it off the network and its delivery on this thread.

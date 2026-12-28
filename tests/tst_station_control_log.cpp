@@ -21,6 +21,9 @@
 //   2026-10-27  J.J. Boyd / KG4VCF  Fix wave B: the "TUNE or two-tone
 //                                    started" and "a new key" ends.
 //                                    AI-assisted via Anthropic Claude Code.
+//   2026-12-28  J.J. Boyd / KG4VCF  A slow link: its lines, and the timed
+//                                    flush holding for it. AI-assisted via
+//                                    Anthropic Claude Code.
 // =================================================================
 
 #include <QtTest>
@@ -42,6 +45,7 @@
 #include "fakes/LoopbackTransport.h"
 #include "fakes/UpgradedCoreToken.h"
 #include "models/RadioModel.h"
+#include "models/TransmitModel.h"
 
 using namespace NereusSDR;
 using NereusSDR::Test::LoopbackTransport;
@@ -65,8 +69,11 @@ std::unique_ptr<RadioModel> makeStationRadioModel()
 // A transport whose link figures a test sets.
 class ProbeTransport : public LoopbackTransport {
 public:
-    using LoopbackTransport::LoopbackTransport;
-    qint64 backlogBytes() const override { return 1234; }
+    explicit ProbeTransport(const QString& description, QObject* parent = nullptr)
+        : LoopbackTransport(description, parent)
+    {
+        setBacklogBytes(1234);
+    }
     SessionLinkDiagnostics linkDiagnostics() const override
     {
         if (diagnostics) {
@@ -74,9 +81,15 @@ public:
         }
         return LoopbackTransport::linkDiagnostics();
     }
+    SessionLinkDiagnostics slowLinkDiagnostics() const override
+    {
+        ++slowReads;
+        return linkDiagnostics();
+    }
     std::optional<qint64> deliveringMessageWaitUs() const override { return waitUs; }
     std::optional<NetworkPathSnapshot> networkPathSnapshot() const override { return path; }
 
+    mutable int slowReads = 0;
     std::optional<SessionLinkDiagnostics> diagnostics;
     std::optional<qint64> waitUs;
     std::optional<NetworkPathSnapshot> path;
@@ -149,6 +162,22 @@ struct Device {
             SessionMessage message;
             if (SessionMessages::decode(wire, &message)) {
                 out.append(message);
+            }
+        }
+        return out;
+    }
+    // Every value the station's timed flush sent for one property.
+    QList<double> deltas(const QByteArray& object, const QByteArray& name) const
+    {
+        QList<double> out;
+        for (const SessionMessage& message : messages()) {
+            if (message.kind != SessionMessageKind::Delta || message.objectKey != object) {
+                continue;
+            }
+            for (const MirrorUpdate& update : message.updates) {
+                if (update.name == name) {
+                    out.append(update.value.toDouble());
+                }
             }
         }
         return out;
@@ -949,6 +978,123 @@ private slots:
         const QString line = log.lines(QStringLiteral("Control log for ")).first();
         QVERIFY2(line.contains(QStringLiteral(": 3 control messages with their answers and 0 gaps")),
                  qPrintable(line));
+    }
+
+    // A slow link is logged after 2 s, every 5 s while it lasts and when it
+    // clears, with its own figures, whatever else the log has used up. Its
+    // figures are read only for those lines.
+    void aSlowLinkSaysWhyItIsSlow()
+    {
+        constexpr qint64 kLimit = StationServer::kMirrorBacklogLimit;
+        QCOMPARE(kLimit, qint64(65536));
+        ProbeTransport transport(QStringLiteral("probe"));
+        SessionLinkDiagnostics dc;
+        dc.buffer = SessionLinkDiagnostics::Buffer::DataChannel;
+        dc.bufferedBytes = 70000;
+        dc.sctpRttMs = 84;
+        dc.sctpPeerWindowBytes = 120000;
+        dc.sctpCongestionWindowBytes = 904;
+        dc.sctpResendTimeoutMs = 3200;
+        dc.sctpUnackedChunks = 75;
+        dc.sctpWaitingChunks = 0;
+        transport.diagnostics = dc;
+        ControlLog log;
+        log.setClock([this]() { return m_nowMs; });
+        LogCapture capture;
+        const auto slow = [&capture]() {
+            return capture.lines(QStringLiteral("Control link slow for "));
+        };
+        // Under the limit, and over it for under 2 s: nothing.
+        log.linkBacklog(&transport, signedInPeer(), kLimit - 1, kLimit);
+        m_nowMs += 10000;
+        log.linkBacklog(&transport, signedInPeer(), kLimit - 1, kLimit);
+        log.linkBacklog(&transport, signedInPeer(), kLimit, kLimit);
+        m_nowMs += 1999;
+        log.linkBacklog(&transport, signedInPeer(), 90000, kLimit);
+        QCOMPARE(slow().size(), 0);
+        log.linkBacklog(&transport, signedInPeer(), 100, kLimit);
+        QCOMPARE(slow().size(), 0);
+        QCOMPARE(transport.slowReads, 0);
+
+        // The device's and the Core's own limits are used up first.
+        log.linkBacklog(&transport, signedInPeer(), kLimit, kLimit);
+        m_nowMs += 2000;
+        for (int i = 0; i < 2 * ControlLog::kCoreLinesPerSecond; ++i) {
+            log.inbound(&transport, signedInPeer(QByteArray::number(i)), command("control.a", 1));
+            log.watchdogStopped(QByteArray::number(i), nullptr, signedInPeer(), false, 400);
+        }
+        log.linkBacklog(&transport, signedInPeer(), 70000, kLimit);
+        QCOMPARE(slow(), QStringList{QStringLiteral(
+                             "Control link slow for abcd: 65536 bytes or more waiting for 2000 "
+                             "ms; control data channel buffer 70000 bytes, SCTP rtt 84 ms, far "
+                             "end's free window 120000 bytes, congestion window 904 bytes, "
+                             "resend timeout 3200 ms, 75 chunks unacknowledged, 0 received "
+                             "chunks waiting to be read")});
+        m_nowMs += 4999;
+        log.linkBacklog(&transport, signedInPeer(), 95000, kLimit);
+        QCOMPARE(slow().size(), 1);
+        m_nowMs += 1;
+        log.linkBacklog(&transport, signedInPeer(), 80000, kLimit);
+        QCOMPARE(slow().size(), 2);
+        QCOMPARE(transport.slowReads, 2);
+        m_nowMs += 500;
+        log.linkBacklog(&transport, signedInPeer(), kLimit - 1, kLimit);
+        log.linkBacklog(&transport, signedInPeer(), 0, kLimit);
+        QCOMPARE(slow().size(), 3);
+        QCOMPARE(slow().last(),
+                 QStringLiteral("Control link slow for abcd cleared after 7500 ms, at most "
+                                "95000 bytes waiting"));
+
+        // A link that closes while slow says how long it was.
+        log.linkBacklog(&transport, signedInPeer(), kLimit, kLimit);
+        m_nowMs += 2000;
+        log.linkBacklog(&transport, signedInPeer(), kLimit, kLimit);
+        log.closed(&transport, signedInPeer());
+        QCOMPARE(slow().size(), 5);
+        QCOMPARE(slow().last(),
+                 QStringLiteral("Control link slow for abcd ended with its connection after "
+                                "2000 ms, at most 65536 bytes waiting"));
+    }
+
+    // While a device's link is behind, the timed flush sends it nothing and
+    // everybody else as ever; answers, results and pings still go to it.
+    // Then it gets the last value, once.
+    void aSlowLinkIsSentOnlyTheLastValue()
+    {
+        Device phone(m_server.get(), this);
+        Device other(m_server.get(), this);
+        QVERIFY(phone.ready());
+        QVERIFY(other.ready());
+        // An object every device sees (a slice is only its own device's).
+        const QByteArray object = QByteArrayLiteral("transmit");
+        const QByteArray power = QByteArrayLiteral("power");
+        LogCapture log;
+        phone.station->setBacklogBytes(StationServer::kMirrorBacklogLimit);
+        phone.app->clearReceived();
+        other.app->clearReceived();
+        const int pings = phone.app->pingsSeen();
+        const int last = 40;
+        for (int watts = last - 9; watts <= last; ++watts) {
+            m_core->transmitModel().setPower(watts);
+        }
+        QTRY_COMPARE(other.deltas(object, power), QList<double>{last});
+        QVERIFY(phone.invoke(QByteArrayLiteral("control.held"), 71));
+        QVERIFY(phone.write(object, {MirrorUpdate{0, "noSuchProperty", MirrorWireKind::Bool,
+                                                 QVariant(true)}}, 72));
+        m_server->setHeartbeatIntervalMs(20);
+        QTRY_VERIFY(phone.app->pingsSeen() > pings);
+        QCOMPARE(phone.app->receivedKinds().count(QByteArrayLiteral("delta")), 0);
+
+        // The clock of the log runs: the station's own timer reaches it.
+        m_nowMs += ControlLog::kSlowLinkAfterMs;
+        QTRY_COMPARE(log.lines(QStringLiteral("Control link slow for ")).size(), 1);
+
+        phone.station->setBacklogBytes(StationServer::kMirrorBacklogLimit - 1);
+        QTRY_COMPARE(phone.deltas(object, power), QList<double>{last});
+        QTRY_COMPARE(log.lines(QStringLiteral("Control link slow for ")).size(), 2);
+        // The next change goes as ever, so nothing was sent twice before it.
+        m_core->transmitModel().setPower(last + 1);
+        QTRY_COMPARE(phone.deltas(object, power), (QList<double>{last, last + 1}));
     }
 
 private:

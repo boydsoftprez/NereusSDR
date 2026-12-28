@@ -64,7 +64,21 @@ shared mutexes is locked and unlocked once in its owner's constructor, so
 that on Windows (MinGW-w64) two threads never take its first lock at the
 same moment, when one of them would run without the lock.
 
-The five numbered patches are applied by cmake/NereusRemoteMedia.cmake to
+Modification (MPL-2.0 section 3.1): NereusSDR adds a reader of an SCTP
+association's state (its round trip, resend timeout, windows and chunk
+counts, as usrsctp's SCTP_STATUS gives them), which the Core's log uses to
+say why a control link is slow. It only reads. The declarations are
+cmake/patches/libdatachannel-0008-declare-sctp-link-state.patch, applied to
+include/rtc/global.hpp, include/rtc/peerconnection.hpp,
+src/impl/sctptransport.hpp and src/peerconnection.cpp. The reader is
+cmake/patches/libdatachannel-sctp-link-state.cpp, which
+cmake/NereusRemoteMedia.cmake puts in after SctpTransport::rtt() in a copy
+of src/impl/sctptransport.cpp in the build tree
+(nereus_patch_libdatachannel_sctp_link_state). It carries that file's
+MPL-2.0 notice at the top and is licensed under the Mozilla Public License
+2.0, not under NereusSDR's GPLv3.
+
+The six numbered patches are applied by cmake/NereusRemoteMedia.cmake to
 build-owned copies of the pinned source. Their changes are licensed under
 MPL-2.0, like the covered files they modify; those files retain their
 upstream notices. The exact patches are supplied with NereusSDR's source

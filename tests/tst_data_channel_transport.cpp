@@ -21,6 +21,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-28: A slow link's SCTP figures. J.J. Boyd (KG4VCF), AI-assisted
+//               via Anthropic Claude Code.
 //   2026-09-27: Start the short heartbeat test deadline after sign-in.
 //               J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 //   2026-09-26: original implementation for NereusSDR by J.J. Boyd
@@ -731,6 +733,37 @@ private slots:
         pair.answerer->sendText(patterned(6 * 1024 * 1024));
         QVERIFY2(pair.answerer->backlogBytes() > 0,
                  "ordinary control must report the data channel's queued bytes");
+    }
+
+    // A link whose path went dead with data waiting: SCTP's own figures say
+    // so (data unacknowledged, a far end that had room), and they are read
+    // only when asked for.
+    void aSlowLinkTellsItsSctpFigures()
+    {
+        UdpHop hop;
+        QVERIFY(hop.bound());
+        auto offerer = std::make_unique<DataChannelTransport>();
+        auto answerer = std::make_unique<DataChannelTransport>();
+        QVERIFY(startPairThroughHop(offerer.get(), answerer.get(), hop));
+        QVERIFY(waitFor([&] { return offerer->isOpen() && answerer->isOpen(); }, 15000));
+        hop.setMode(UdpHop::Mode::Drop);
+        for (int i = 0; i < 4; ++i) {
+            answerer->sendText(patterned(static_cast<qsizetype>(kStationCap) - 64));
+        }
+        const SessionLinkDiagnostics plain = answerer->linkDiagnostics();
+        QVERIFY(plain.sctpRttMs.has_value());
+        QVERIFY(!plain.sctpPeerWindowBytes.has_value());
+        QVERIFY(!plain.sctpUnackedChunks.has_value());
+
+        const SessionLinkDiagnostics slow = answerer->slowLinkDiagnostics();
+        QCOMPARE(slow.buffer, SessionLinkDiagnostics::Buffer::DataChannel);
+        QVERIFY(slow.bufferedBytes >= 64 * 1024);
+        QVERIFY(slow.sctpRttMs.has_value());
+        QVERIFY(slow.sctpPeerWindowBytes.has_value() && *slow.sctpPeerWindowBytes > 0);
+        QVERIFY(slow.sctpCongestionWindowBytes.has_value() && *slow.sctpCongestionWindowBytes > 0);
+        QVERIFY(slow.sctpResendTimeoutMs.has_value() && *slow.sctpResendTimeoutMs >= 200);
+        QVERIFY(slow.sctpUnackedChunks.has_value() && *slow.sctpUnackedChunks > 0);
+        QCOMPARE(slow.sctpWaitingChunks, std::optional<quint32>(0));
     }
 
     void watchRequiresDedicatedIceAndRefusesOrdinaryCandidates()

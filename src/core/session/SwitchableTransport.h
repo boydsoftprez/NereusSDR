@@ -61,6 +61,8 @@
 //               deliveringMessageWaitUs() from the connection in use, for
 //               the Core's log only. J.J. Boyd (KG4VCF), AI-assisted via
 //               Anthropic Claude Code.
+//   2026-12-28: slowLinkDiagnostics() from the connection in use. J.J.
+//               Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "core/session/SessionTransport.h"
@@ -150,6 +152,10 @@ public:
     SessionLinkDiagnostics linkDiagnostics() const override
     {
         return m_sendOn ? m_sendOn->linkDiagnostics() : SessionLinkDiagnostics{};
+    }
+    SessionLinkDiagnostics slowLinkDiagnostics() const override
+    {
+        return m_sendOn ? m_sendOn->slowLinkDiagnostics() : SessionLinkDiagnostics{};
     }
     /// The connection whose message is being delivered says.
     std::optional<qint64> deliveringMessageWaitUs() const override

@@ -95,6 +95,9 @@
 //   2026-10-22: setDirectCandidateDelayForTest() (test builds only), so
 //               a test can have the web relay's pair nominated first.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-28: slowLinkDiagnostics(), the SCTP link's own figures for the
+//               Core's log of a slow link. J.J. Boyd (KG4VCF), AI-assisted
+//               via Anthropic Claude Code.
 // =================================================================
 
 #include "core/session/IceConfiguration.h"
@@ -376,6 +379,7 @@ public:
     std::optional<SessionTransportTelemetry> telemetry() const override;
     std::optional<NetworkPathSnapshot> networkPathSnapshot() const override;
     SessionLinkDiagnostics linkDiagnostics() const override;
+    SessionLinkDiagnostics slowLinkDiagnostics() const override;
     std::optional<qint64> deliveringMessageWaitUs() const override { return m_deliveringWaitUs; }
 
     // ---- Test seams ----

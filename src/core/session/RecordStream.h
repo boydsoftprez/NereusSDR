@@ -34,6 +34,9 @@
 //   2026-09-26  J.J. Boyd / KG4VCF  Created (parity Task 19, R-IOS-25,
 //                                    R-R3-49). AI-assisted via Anthropic
 //                                    Claude Code.
+//   2026-12-28  J.J. Boyd / KG4VCF  takePending() can pass over a
+//                                    subscriber on a slow link. AI-assisted
+//                                    via Anthropic Claude Code.
 // =================================================================
 
 #include <QHash>
@@ -42,6 +45,7 @@
 #include <QString>
 #include <QStringList>
 
+#include <functional>
 #include <utility>
 
 namespace NereusSDR {
@@ -103,8 +107,10 @@ public:
     int subscriberCount() const { return static_cast<int>(m_subscribers.size()); }
 
     /// What each subscriber is owed since the last call, one batch each
-    /// (only subscribers with something to send), and clears it.
-    QList<std::pair<Subscriber, RecordBatch>> takePending();
+    /// (only subscribers with something to send), and clears it. One that
+    /// `held` says yes to is passed over and keeps what it is owed.
+    QList<std::pair<Subscriber, RecordBatch>> takePending(
+        const std::function<bool(Subscriber)>& held = {});
 
     /// For a test: how many changes wait for one subscriber (upserts plus
     /// removes), and whether they turned into a reset.

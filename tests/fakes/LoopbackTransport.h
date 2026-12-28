@@ -61,6 +61,9 @@
 //                                    that reports a message's wait as a
 //                                    data channel does. AI-assisted via
 //                                    Anthropic Claude Code.
+//   2026-12-28  J.J. Boyd / KG4VCF  setBacklogBytes(), a link behind on what
+//                                    it was given. AI-assisted via Anthropic
+//                                    Claude Code.
 // =================================================================
 
 #include <functional>
@@ -97,8 +100,13 @@ public:
     QString peerAddress() const override { return m_peerAddress; }
     std::optional<qint64> deliveringMessageWaitUs() const override { return m_deliveringWaitUs; }
     QByteArray peerCertificateSha256() const override { return m_peerCertificateSha256; }
+    qint64 backlogBytes() const override { return m_backlogBytes; }
 
     // ---- Test controls ----
+
+    /// What backlogBytes() reports: the bytes waiting on this end's link.
+    /// Nothing is delayed by it. Default 0.
+    void setBacklogBytes(qint64 bytes) { m_backlogBytes = bytes; }
 
     /// What peerAddress() reports (the far end's address, as the station
     /// sees it). Default empty, as a relayed connection reports.
@@ -188,6 +196,7 @@ private:
     QList<std::function<void()>> m_heldOutgoing;
     std::function<QByteArray(const QByteArray&)> m_rewriteIncoming;
     int m_pingsSeen = 0;
+    qint64 m_backlogBytes = 0;
     QString m_closeReason;
     QString m_peerAddress;
     QByteArray m_peerCertificateSha256;

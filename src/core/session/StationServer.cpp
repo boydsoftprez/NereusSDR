@@ -1271,6 +1271,10 @@
 //               on a direct or TURN pair; over the web relay, whose leg reads on
 //               main, not for a stall that began before the leg's read). J.J.
 //               Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-28: the timed flush and the record streams that carry only a
+//               current reading hold for a device whose link is behind, and
+//               the control log says why it is. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include "core/session/StationServer.h"
@@ -1854,6 +1858,17 @@ constexpr auto kLogbookRefusal = "Core logbook unavailable.";
 // device asks one thing at a time.
 constexpr int kMaxLogbookWaiting = 4;
 constexpr qint64 kLogbookBacklogLimit = 1024 * 1024;
+
+// The record streams of one record that is only the reading now: a newer one
+// makes an unsent one worthless.
+bool carriesCurrentReadingOnly(const QString& stream)
+{
+    return stream == QLatin1String(TransmitState::kCfcStream)
+        || stream == QLatin1String(StationVax::kLevelsStream)
+        || stream == ModMonitorRecord::streamName(0) || stream == ModMonitorRecord::streamName(1)
+        || stream == SsbModMonitorRecord::streamName(0)
+        || stream == SsbModMonitorRecord::streamName(1);
+}
 
 bool isLogbookMessage(const SessionMessage& message)
 {
@@ -5318,14 +5333,7 @@ StationServer::StationServer(RadioModel* radioModel, AppSettings& settings,
 
     m_deltaFlushTimer = new QTimer(this);
     m_deltaFlushTimer->setInterval(kDefaultDeltaFlushMs);
-    connect(m_deltaFlushTimer, &QTimer::timeout, this, [this]() {
-        // iPhone app Task 72: each session's own view, its own pending.
-        for (const QPointer<MirrorView>& view : attachedViews()) {
-            if (!view.isNull()) {
-                view->flush();
-            }
-        }
-    });
+    connect(m_deltaFlushTimer, &QTimer::timeout, this, &StationServer::flushViews);
 
     // iPhone app Task 71 (ruling 4.11): an away device's place frees when
     // its 180 s end. One timer for the next end, re-armed on every change.
@@ -17125,11 +17133,44 @@ void StationServer::scheduleRecordFlush()
     }
 }
 
+void StationServer::flushViews()
+{
+    // Copied: a send can end a session, which erases its peer.
+    const QList<SessionTransport*> transports = m_peers.keys();
+    for (SessionTransport* transport : transports) {
+        const auto peer = m_peers.constFind(transport);
+        if (peer == m_peers.cend()) {
+            continue;
+        }
+        const qint64 backlog = transport->backlogBytes();
+        m_controlLog.linkBacklog(transport, controlLogPeer(*peer), backlog, kMirrorBacklogLimit);
+        if (backlog >= kMirrorBacklogLimit || peer->sessionDeviceId.isEmpty()
+            || peer->view.isNull() || !peer->view->isAttached()) {
+            continue;
+        }
+        // iPhone app Task 72: each session's own view, its own pending.
+        const QPointer<MirrorView> view = peer->view;
+        view->flush();
+    }
+}
+
 void StationServer::flushRecordStreams()
 {
+    // A stream that carries only a current reading waits for a peer whose
+    // link is behind, which then gets the newest. The others keep records
+    // the peer has to have, so they are sent as ever.
+    bool waiting = false;
+    const auto held = [this, &waiting](RecordStream::Subscriber subscriber) {
+        auto* transport = static_cast<SessionTransport*>(const_cast<void*>(subscriber));
+        const bool behind = m_peers.contains(transport)
+            && transport->backlogBytes() >= kMirrorBacklogLimit;
+        waiting = waiting || behind;
+        return behind;
+    };
     for (auto& [name, stream] : m_recordStreams) {
-        Q_UNUSED(name);
-        for (const auto& [subscriber, batch] : stream->takePending()) {
+        const auto pending = carriesCurrentReadingOnly(name) ? stream->takePending(held)
+                                                             : stream->takePending();
+        for (const auto& [subscriber, batch] : pending) {
             // The subscriber is the peer's connection, still attached
             // (dropPeer unsubscribes it before it goes).
             auto* transport = static_cast<SessionTransport*>(const_cast<void*>(subscriber));
@@ -17147,6 +17188,9 @@ void StationServer::flushRecordStreams()
     }
     if (m_ssbModMonitor) {
         m_ssbModMonitor->flushed();
+    }
+    if (waiting) {
+        scheduleRecordFlush();
     }
 }
 

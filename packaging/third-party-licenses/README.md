@@ -92,7 +92,7 @@ directory, or when a text file here is named by no row.
 | PortAudio | FetchContent `portaudio` | v19.7.0 | desktop packages and the Core | `portaudio.txt`, `portaudio-notices.txt` |
 | Steinberg ASIO SDK | `third_party/asiosdk`, the release archive `ASIO-SDK_2.3.4_2025-10-15.zip` copied unchanged (SHA-256 in `third_party/asiosdk/VERSION.txt`), built as `asiosdk_host` on Windows only | 2.3.4 | Windows packages (the mic helper) | `asiosdk.txt`, `asiosdk-notices.txt` |
 | zlib | FetchContent `zlib` on Windows; the system library elsewhere | v1.3.1 on Windows | Windows packages | `zlib.txt` |
-| libdatachannel | FetchContent `nereus_libdatachannel`, with build-owned source copies changed by `cmake/patches/libdatachannel-keep-remote-description-first.cpp`, `libdatachannel-set-dtls-mtu-before-incoming.cpp`, `libdatachannel-0003-retain-juice-agent-through-turn-release.patch`, `libdatachannel-0004-retain-ice-lifetime-anchor.patch`, `libdatachannel-0005-defer-dtls-startup.patch`, `libdatachannel-0006-recheck-pool-queue-while-idle.patch` and `libdatachannel-0007-lock-shared-mutexes-once-when-made.patch` in the same directory | v0.24.5 | desktop packages and the Core | `libdatachannel.txt`, `libdatachannel-notices.txt` |
+| libdatachannel | FetchContent `nereus_libdatachannel`, with build-owned source copies changed by `cmake/patches/libdatachannel-keep-remote-description-first.cpp`, `libdatachannel-set-dtls-mtu-before-incoming.cpp`, `libdatachannel-sctp-link-state.cpp`, `libdatachannel-0003-retain-juice-agent-through-turn-release.patch`, `libdatachannel-0004-retain-ice-lifetime-anchor.patch`, `libdatachannel-0005-defer-dtls-startup.patch`, `libdatachannel-0006-recheck-pool-queue-while-idle.patch`, `libdatachannel-0007-lock-shared-mutexes-once-when-made.patch` and `libdatachannel-0008-declare-sctp-link-state.patch` in the same directory | v0.24.5 | desktop packages and the Core | `libdatachannel.txt`, `libdatachannel-notices.txt` |
 | libjuice | FetchContent `nereus_libjuice`, with build-owned source copies changed by `cmake/patches/libjuice-0001-give-turn-allocations-back.patch`, `libjuice-0002-bounded-turn-release-lifecycle.patch`, `libjuice-0003-keep-poll-worker-with-retained-agents.patch`, `libjuice-0004-dual-stack-owns-ipv4-port-on-macos.patch` and `libjuice-0005-offer-kernel-source-per-ipv6-prefix.patch` in the same directory | 3c40a3545b6b1b62c7adee7f8f2bd58aa290afd6 | desktop packages and the Core | `libjuice.txt`, `libjuice-notices.txt` |
 | plog | FetchContent `nereus_plog` | 94899e0b926ac1b0f4750bfbd495167b4a6ae9ef | desktop packages and the Core | `plog.txt` |
 | usrsctp | FetchContent `nereus_usrsctp` | fec583d54493f879d2ae44a743423bf8a04371ab | desktop packages and the Core | `usrsctp.txt`, `usrsctp-notices.txt` |
@@ -237,7 +237,7 @@ the §6(b) fallback.
   `SOURCE-OFFER.txt` §3).
 - libdatachannel and libjuice: MPL-2.0 covered files, without an applied
   Exhibit B incompatible-secondary-license notice in the pinned sources.
-  In the desktop/Core build, libdatachannel carries five NereusSDR changes.
+  In the desktop/Core build, libdatachannel carries nine NereusSDR changes.
   `src/peerconnection.cpp` is
   compiled with `cmake/patches/libdatachannel-keep-remote-description-first.cpp`
   in place of two of its lines (a remote description is kept before the ICE
@@ -247,7 +247,11 @@ the §6(b) fallback.
   is set before incoming records are taken). Three numbered patches retain
   a closing ICE agent through bounded release, keep its application
   resource alive until the agent destroys its socket, and start DTLS on the
-  peer's processor instead of inside the ICE Connected callback. Each
+  peer's processor instead of inside the ICE Connected callback. A fourth
+  has an idle pool worker look at its queue again, and a fifth, in MinGW
+  builds only, locks each shared mutex once when it is made.
+  `cmake/patches/libdatachannel-sctp-link-state.cpp`, declared by a sixth,
+  adds a reader of the SCTP link's state for the Core's log. Each
   change is part of its
   covered file and is licensed under MPL-2.0 (section 3.1), with that
   file's notice at its top; `libdatachannel.txt` describes them.
