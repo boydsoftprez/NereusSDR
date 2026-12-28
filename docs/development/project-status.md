@@ -7,8 +7,7 @@ verbatim from `CLAUDE.md` as of commit 86a1b20d6.
 
 ## Current status
 
-<!-- RELEASE DAY: replace RELEASE-DATE below with the date, as YYYY-MM-DD. -->
-The desktop and Core are at **2026.12.3**, released RELEASE-DATE. See the
+The desktop and Core are at **2026.12.3**, released 2026-12-28. See the
 [release summary](../MASTER-PLAN.md), [upgrade checklist](../guides/upgrading-to-2026.12.3.md)
 and [release notes](../../CHANGELOG.md). iPhone and iPad builds ship separately.
 

@@ -1,7 +1,6 @@
 # Changelog
 
-<!-- RELEASE DAY: replace RELEASE-DATE below with the date, as YYYY-MM-DD. -->
-## [2026.12.3] - RELEASE-DATE
+## [2026.12.3] - 2026-12-28
 
 Update the desktop and Core together. See the
 [upgrade checklist](https://github.com/boydsoftprez/NereusSDR/blob/v2026.12.3/docs/guides/upgrading-to-2026.12.3.md)
