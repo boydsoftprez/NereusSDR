@@ -44,6 +44,8 @@ extension View {
 struct HoldPttStop: View {
     @ObservedObject var transmit: TransmitModel
     var row = true
+    /// The space under the row, where a line follows it.
+    var below: CGFloat = 0
 
     var body: some View {
         if transmit.stoppable, !transmit.ptt.transmitting {
@@ -52,6 +54,7 @@ struct HoldPttStop: View {
                     .fixedSize()
                     .padding(.horizontal, 12)
                     .padding(.top, 8)
+                    .padding(.bottom, below)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 TxPill(transmit: transmit)

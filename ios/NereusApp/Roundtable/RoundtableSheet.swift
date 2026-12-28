@@ -326,7 +326,7 @@ struct RoundtableSheet: View {
                     .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.space)).minY } action: { roomTop = $0 }
                 if !(dialOn && keyed) {
                     VStack(spacing: 0) {
-                        HoldPttStop(transmit: transmit)
+                        HoldPttStop(transmit: transmit, below: 8)
                         RoundtableComposer(roundtable: roundtable, leadingWidth: dialOn ? 0
                                            : (compactLandscape ? 44 + 8 : PttButton.holdDiameter + PttButton.holdClearance),
                                            compact: compactLandscape) {

@@ -341,7 +341,7 @@ struct TransmitDisplayShotTests {
             ("new-contact", entry, CGSize(width: 402, height: 802), ["ptt", "entry.log"]),
             ("new-contact-sideways", entry, CGSize(width: 750, height: 380), ["ptt", "entry.log", "entry.close"]),
             ("new-contact-sideways-se", entry, CGSize(width: 667, height: 375), ["ptt", "entry.log", "entry.close"]),
-            ("new-contact-ipad-foot", foot, CGSize(width: AppletColumn.width, height: 130), ["ptt"]),
+            ("new-contact-ipad-foot", foot, CGSize(width: AppletColumn.width, height: 190), ["ptt"]),
             ("roundtable", roundtable, CGSize(width: 402, height: 640), ["ptt"]),
         ]
         let accessibility = SetupTypedEntryTests.applicationAccessibility()
