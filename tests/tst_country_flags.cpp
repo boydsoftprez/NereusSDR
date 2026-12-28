@@ -87,7 +87,7 @@ private slots:
                     const QString what = name + u' ' + one.qualifiedName() + u'=' + one.value().left(60);
                     QVERIFY2(!one.name().startsWith(u"on", Qt::CaseInsensitive), qPrintable(what));
                     QVERIFY2(one.name() != u"href" || one.value().startsWith(u'#'), qPrintable(what));
-                    QVERIFY2(!outside.matchView(one.value()).hasMatch(), qPrintable(what));
+                    QVERIFY2(!outside.match(one.value().toString()).hasMatch(), qPrintable(what));
                 }
             }
             QVERIFY2(!xml.hasError(), qPrintable(name + u' ' + xml.errorString()));

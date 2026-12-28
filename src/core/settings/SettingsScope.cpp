@@ -797,7 +797,9 @@ bool isModelOwnedNotchSettingsKey(QStringView rawKey)
         QStringLiteral("^notch(?:count|globalenabled|autoincrease"
                        "|(?:0|[1-9][0-9]*)(?:center|width|active))$"),
         QRegularExpression::CaseInsensitiveOption);
-    return kNotchKey.matchView(rawKey).hasMatch();
+    // toString(): matchView() is not in Qt 6.4 (Ubuntu 24.04), and match() of
+    // a view is deprecated in newer Qt.
+    return kNotchKey.match(rawKey.toString()).hasMatch();
 }
 
 bool isModelOwnedStepAttenuatorSettingsKey(QStringView rawKey)
