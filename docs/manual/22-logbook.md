@@ -508,6 +508,8 @@ meters. The TX panel still shows power and SWR. Where there is no room for
 
 **Tools > Logbook** has **Contacts**, **Activate**, **Awards** and **Map**.
 Search or filter by band. Open a contact to **Edit** or **Delete contact**.
+Before a contact is deleted, a question says when it is deleted from Wavelog
+too.
 **Changes** lists what changed, with **Undo**.
 
 On **Activate**, enter the park or summit and the **Grid** there, then tap

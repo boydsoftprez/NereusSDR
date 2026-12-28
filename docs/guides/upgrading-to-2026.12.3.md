@@ -281,10 +281,16 @@ compare them with a power you know. See
 - A Hermes Lite 2 with the **N2ADR** filter off now keeps the output pins you
   set yourself.
 - Closing a slice could leave the radio on that slice's receive antenna. It
-  now goes back to the antenna shown on the first slice that is left.
+  now goes back to the antenna shown on the first slice that is left, and stays
+  where it is while another open slice is listening on that antenna.
 - A remote window could show an old value after a change made in that same
   window, such as **RF Power** and **Tune Power** after you tuned to another
   band. It now shows what the Core uses. This needs the Core updated.
+- Closing a slice on another band could leave a remote window's display on that
+  band, with no signals. It now goes to the slice that is left.
+- A spot from WSJT-X now has its mode, so clicking an FT8 spot on 40 meters
+  sets DIGU. FT4 and other decodes are no longer reported to PSK Reporter as
+  FT8.
 
 ## Containers
 
@@ -347,7 +353,8 @@ test.
   that does not answer.
 - **The transmit fixes** above, and what a remote window shows when the Core
   stops a key, have not been tried on a radio.
-- **The receive antenna after closing a slice** has not been tried on a radio.
+- **The receive antenna after closing a slice**, and a remote window's display
+  after it, have not been tried on a radio.
 - **FX audio plugins.** A plugin has run on a Windows Core and on a Linux Core
   (arm64) with a real radio, on an earlier build. The finished code has not.
   The iPhone and iPad FX controls have not been used with a real Core and

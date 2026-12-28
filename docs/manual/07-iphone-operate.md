@@ -190,9 +190,11 @@ This procedure is for voice operation when the Core and radio support it and thi
 While this device transmits, every tab but the radio screen, which has PTT
 itself, shows a red **TX** mark in its title bar with a clock and **Stop**.
 Sheets that cover PTT show it too, such as FX, Diversity, the monitor
-settings and the logbook's **Edit** and **Spot**. **Stop** ends everything this
-device has on the air. The system's own share sheet covers PTT and cannot
-show the mark.
+settings, the recorder's **Go to a time** and the logbook's **Edit** and
+**Spot**, and so do the Core's own questions. **Stop** ends everything this
+device has on the air. A menu, or a delete or rename question, does not hold a
+**Stop**: close it, then use PTT or **Stop**. The system's own share sheet,
+file picker and color picker cannot show the mark.
 
 The **TX panel** has **RF Power** and **Tune Pwr** sliders, in the radio's own units. They are grayed, with the reason under them, when the Core will not let this phone change them. If the connected Core describes **Setup > Transmit > Power**, that page has more: read its control labels, units, range, help and ownership tag, change only a control the Core offers, and confirm the Core's resulting readback. A shared-change sheet means other devices or slices will be affected.
 
@@ -245,6 +247,8 @@ With a Core that has the station logbook, tap **LOG** on the radio screen, or
 open **Tools > Logbook**. The phone keeps its own copy of the log and works
 with no signal. See [the logbook on iPhone and iPad](22-logbook.md#iphone-and-ipad).
 The logbook is new in 2026.12.3.
+Before you delete a contact, the question says when it is deleted from Wavelog
+too.
 
 ## Turn the antenna with the Rotor page
 
