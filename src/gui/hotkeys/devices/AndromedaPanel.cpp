@@ -976,7 +976,8 @@ QWidget* AndromedaPanel::createSettings(QWidget* parent)
             display->addWidget(scroller);
             pages->insert(id, scroller);
         };
-        const auto addTarget = [=](QAbstractButton* button, int id, const QString& title, const QRect& rect, int shiftedId = 0) {
+        // Named, not [=]: MSVC then looks for this in the enclosing lambda, which has none.
+        const auto addTarget = [addAssignment, panel, display, pages](QAbstractButton* button, int id, const QString& title, const QRect& rect, int shiftedId = 0) {
             addAssignment(id, title, shiftedId);
             button->setObjectName(QStringLiteral("andromedaTarget:%1").arg(id));
             button->setAccessibleName(title);
