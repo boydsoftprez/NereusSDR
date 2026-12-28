@@ -696,6 +696,10 @@ the time of writing nobody had tried them on the equipment they are meant for:
   disconnected network drive on Windows. The fix is for every platform, and
   only Windows has been tried. The drive list now fills in when the drives
   answer.
+- **Fixed on Windows:** the installer now lets the Core that keeps running
+  after you close the window receive data from the radio. Only NereusSDR itself
+  was let through the Windows firewall, so that Core could find the radio and
+  hear nothing. Uninstalling removes the permission.
 - **Fixed on Windows:** a remote window could damage its own memory when its
   microphone closed, which can crash it later.
 - **Fixed on Windows:** NereusSDR could crash while closing, after it had run
