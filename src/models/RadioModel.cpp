@@ -20,6 +20,11 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-28 - Closing a slice leaves the receive antenna alone while
+//                another open slice is on its band
+//                (settleReceiveAntennaAfterClose).
+//                J.J. Boyd (KG4VCF), AI-assisted via
+//                Anthropic Claude Code.
 //   2026-12-27 - After a slice closes, the receive antenna is the first
 //                receiver's again (followFirstReceiverAntenna).
 //                J.J. Boyd (KG4VCF), AI-assisted via
@@ -20198,7 +20203,7 @@ void RadioModel::removeSliceImpl(int sliceId, bool persist, bool mayCloseLast, b
         closeRemarkSequence();
         applyActiveSlices();
         if (!currentVictim()) { return; }
-        followFirstReceiverAntenna();
+        settleReceiveAntennaAfterClose();
         if (!currentVictim()) { return; }
     } else if (m_activeSlice == slice) {
         // Clear the active flag before reassigning. The deleted slice's flag
@@ -28856,9 +28861,55 @@ void RadioModel::crossBandForSlice(SliceModel* slice, Band newBand)
     }
 }
 
-// A closed slice may be the one that last took the station to its band. The
-// relays then go back to the first receiver's band, as Thetis always routes
-// RX1's:
+// After a slice closes. Thetis has one receiver that owns the antenna, RX1, and
+// always routes its band (the cite below). Here the relay follows the band last
+// tuned, which any slice may be on. So ours differs: while a slice that is left
+// is on the band whose receive antenna is on the relay, nothing moves, or that
+// slice would lose its antenna to a close it had no part in. With none left
+// there, the first receiver's band is routed as Thetis routes RX1's.
+void RadioModel::settleReceiveAntennaAfterClose()
+{
+    const auto sliceOn = [this](Band band) {
+        return std::any_of(m_slices.cbegin(), m_slices.cend(), [band](const SliceModel* slice) {
+            return bandFromFrequency(slice->frequency()) == band;
+        });
+    };
+    const Band applied = m_keptRxAntennaBand.value_or(m_lastBand);
+    if (!sliceOn(applied)) {
+        followFirstReceiverAntenna();
+    } else if (!sliceOn(m_lastBand)) {
+        // Only a kept antenna gets here: the slice that tuned away from it has
+        // closed. Another may have tuned away before it and still show the
+        // kept antenna; the station is then on that one's band, as it was.
+        // With none, the antenna is no longer kept, only in use.
+        const QString keptLabel = receiveAntennaLabel(applied);
+        const auto away = std::find_if(m_slices.cbegin(), m_slices.cend(),
+                                       [&](const SliceModel* slice) {
+            return slice->rxAntenna() == keptLabel
+                && receiveAntennaDiffers(applied, bandFromFrequency(slice->frequency()));
+        });
+        if (away != m_slices.cend()) {
+            m_lastBand = bandFromFrequency((*away)->frequency());
+        } else {
+            m_lastBand = applied;
+            m_keptRxAntennaBand.reset();
+        }
+    }
+    // Another slice may have chosen this band's antenna since: every slice on
+    // the band names the one in use.
+    const Band inUse = m_keptRxAntennaBand.value_or(m_lastBand);
+    const SkuUiProfile sku = skuUiProfileFor(m_hardwareProfile.model);
+    const QString label = SliceModel::rxAntennaLabelFor(m_alexController, inUse, &sku);
+    const QList<SliceModel*> slices = m_slices;
+    for (SliceModel* const slice : slices) {
+        if (bandFromFrequency(slice->frequency()) == inUse) {
+            slice->setRxAntenna(label);
+        }
+    }
+}
+
+// The closed slice was the last on the band whose antenna is on the relay. The
+// relays go back to the first receiver's band, as Thetis always routes RX1's:
 // From Thetis console.cs:31713-31717 [v2.10.3.15] txtVFOAFreq_LostFocus
 //   undoXVTRantennaModify(0);
 //   Alex.getAlex().UpdateAlexAntSelection(RX1Band, _mox, alex_ant_ctrl_enabled, false);
@@ -28889,9 +28940,6 @@ void RadioModel::followFirstReceiverAntenna()
     if (!m_alexRoutingTx && (wasKept || band != before)) {
         applyAlexAntennaForBand(band);
     }
-    // Another slice may have chosen this band's antenna since.
-    const SkuUiProfile sku = skuUiProfileFor(m_hardwareProfile.model);
-    first->setRxAntenna(SliceModel::rxAntennaLabelFor(m_alexController, band, &sku));
 }
 
 void RadioModel::followKeyedTransmitSlice(const SliceModel* slice, Band band)
