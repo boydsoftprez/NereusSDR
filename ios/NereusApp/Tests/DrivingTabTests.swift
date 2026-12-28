@@ -394,6 +394,7 @@ struct DrivingTabTests {
         }
         #expect(try !Self.usable("drivingTuneUp", window) && !Self.usable("drivingTuneDown", window))
         #expect(try !Self.usable("drivingBandButton", window) && !Self.usable("drivingSlice", window))
+        #expect(try !Self.usable("drivingMode", window))
         #expect(try Self.usable("drivingVolumeUp", window) && Self.usable("drivingMute", window))
         #expect(try #require(window.element("drivingMeter")).accessibilityLabel == "Transmit power")
         surface.begin(at: CGPoint(x: 2, y: 2))
@@ -505,7 +506,7 @@ struct DrivingTabTests {
         try await Self.press("drivingLock", window)
         #expect(rig.page.locked)
         #expect(window.element("drivingLock") == nil && window.element("drivingSettings") == nil)
-        for id in ["drivingTuneUp", "drivingTuneDown", "drivingBandButton", "drivingFrequency", "drivingSlice"] {
+        for id in ["drivingTuneUp", "drivingTuneDown", "drivingBandButton", "drivingFrequency", "drivingSlice", "drivingMode"] {
             #expect(try !Self.usable(id, window), "\(id)")
             #expect(window.element(id)?.accessibilityHint == "Locked", "\(id)")
         }
@@ -529,7 +530,7 @@ struct DrivingTabTests {
         await rig.loseLink()
         await window.drawn()
         for id in ["drivingPtt", "drivingTuneUp", "drivingTuneDown", "drivingVolumeUp", "drivingVolumeDown",
-                   "drivingBandButton", "drivingSlice", "drivingFrequency"] {
+                   "drivingBandButton", "drivingSlice", "drivingMode", "drivingFrequency"] {
             #expect(try !Self.usable(id, window), "\(id)")
         }
         #expect(try #require(window.element("drivingPtt")).accessibilityValue == "PTT, No link")
@@ -557,6 +558,7 @@ struct DrivingTabTests {
         #expect(try !Self.usable("drivingTuneUp", window) && !Self.usable("drivingBandButton", window))
         #expect(window.element("drivingReason")?.accessibilityLabel == owner)
         #expect(try #require(window.element("drivingBandButton")).accessibilityHint == owner)
+        #expect(try !Self.usable("drivingMode", window) && #require(window.element("drivingMode")).accessibilityHint == owner)
         await window.close()
         await rig.end()
     }
@@ -896,12 +898,179 @@ struct DrivingTabTests {
         await rig.end()
     }
 
-    @Test("a lost link grays every button of the three pages, and Close still closes", .timeLimit(.minutes(2)))
+    // MARK: The mode page
+
+    /// The mode writes the Core received: each slice's key and mode.
+    private static func modeWrites(_ rig: Rig) async -> [String] {
+        await rig.settled()
+        return rig.fake.messages.flatMap { message -> [String] in
+            guard case .propertyWrite(let write) = message else { return [] }
+            return write.properties.filter { $0.name == "dspMode" }.map { "\(write.key) \($0.value)" }
+        }
+    }
+
+    private static func wrote(_ slice: Int, _ mode: Int64) -> String {
+        "slice:\(slice) \(LinkMessage.PropertyValue.enumeration(mode))"
+    }
+
+    /// The Core's catalogue again, changed.
+    static func catalogue(_ rig: Rig, _ change: (inout [String: Any]) -> Void) async throws {
+        let json = try #require(MainScreenTests.catalogueJSON())
+        var object = try #require(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        change(&object)
+        let changed = String(decoding: try JSONSerialization.data(withJSONObject: object), as: UTF8.self)
+        await rig.fake.deliver(.delta(LinkMessage.Delta(key: "catalog", properties: [
+            .init(ordinal: 0, name: "json", value: .utf8(changed)),
+            .init(ordinal: 1, name: "revision", value: .i64(3)),
+        ])))
+    }
+
+    @Test("the mode page: the Core's modes in its order; another is one write for the slice in view, the lit one only closes",
+          .timeLimit(.minutes(2)))
+    func modePage() async throws {
+        let rig = try await Rig()
+        let window = try await DrivingWindow(rig, screen: Self.upright)
+        await window.drawn()
+        let letter = try #require(window.element("drivingSlice"))
+        #expect(letter.accessibilityLabel == "Slice A" && letter.accessibilityHint == "Opens the slices")
+        let button = try #require(window.element("drivingMode"))
+        #expect(button.accessibilityLabel == "Mode, LSB" && button.accessibilityHint == "Opens the modes")
+        try await Self.press("drivingMode", window)
+        #expect(rig.page.page == .modes && window.element("drivingPtt") == nil)
+        let modes = try #require(rig.station.slices.catalog?.offeredModes)
+        try #require(modes.count == 16)
+        let frames = try modes.map { try #require(window.element("drivingModePick.\($0.label)"), "\($0.label)").accessibilityFrame }
+        for (one, next) in zip(frames, frames.dropFirst()) {
+            #expect(next.minY > one.minY || (next.minY == one.minY && next.minX > one.minX), "out of the Core's order")
+        }
+        #expect(try modes.filter { try Self.lit("drivingModePick.\($0.label)", window) }.map(\.label) == ["LSB"])
+        #expect(window.element("drivingModePick.RADE2-U")?.accessibilityLabel == "RADE2-U (Experimental)")
+        try await Self.press("drivingModePick.USB", window)
+        #expect(rig.page.page == .road)
+        #expect(await Self.modeWrites(rig) == [Self.wrote(0, 1)])
+        await Self.accept(rig)
+        await window.drawn()
+        #expect(window.element("drivingMode")?.accessibilityLabel == "Mode, USB")
+
+        try await Self.press("drivingMode", window)
+        try await Self.press("drivingModePick.USB", window)
+        #expect(rig.page.page == .road)
+        #expect(await Self.modeWrites(rig).count == 1, "the lit mode sent something")
+
+        // From Settings, and back there.
+        try await Self.press("drivingSettings", window)
+        try await Self.press("drivingMode", window)
+        try await Self.press("drivingModePick.RADE2-U", window)
+        #expect(rig.page.page == .settings)
+        #expect(await Self.modeWrites(rig) == [Self.wrote(0, 1), Self.wrote(0, 14)])
+        await Self.accept(rig)
+        await window.drawn()
+        #expect(window.element("drivingMode")?.accessibilityLabel == "Mode, RADE2-U (Experimental)")
+        // Off the page a pick does nothing.
+        rig.page.pickMode(1)
+        #expect(await Self.modeWrites(rig).count == 2)
+        #expect(await Self.asked(rig, BandSlicesModel.activateVerb).isEmpty)
+        #expect(rig.order.isEmpty, "a mode moved transmit or keyed")
+        await window.close()
+        await rig.end()
+    }
+
+    @Test("a refused mode: the Core's words show on the road page, and the button reads the old mode", .timeLimit(.minutes(2)))
+    func refusedMode() async throws {
+        let rig = try await Rig()
+        let window = try await DrivingWindow(rig, screen: Self.upright)
+        await window.drawn()
+        try await Self.press("drivingMode", window)
+        try await Self.press("drivingModePick.AM", window)
+        #expect(await Self.modeWrites(rig) == [Self.wrote(0, 6)])
+        guard case .propertyWrite(let write)? = rig.fake.messages.last(where: {
+            if case .propertyWrite = $0 { return true }
+            return false
+        }), let id = write.writeId else {
+            Issue.record("no write")
+            return
+        }
+        await rig.fake.deliver(.propertyResult(LinkMessage.PropertyResult(key: write.key, writeId: id, results: [
+            .init(property: "dspMode", accepted: false, reason: "This radio cannot do that.",
+                  value: .init(ordinal: 2, name: "dspMode", value: .enumeration(0))),
+        ])))
+        #expect(await Eventually.holds { rig.station.slices.refusal?.text == "This radio cannot do that." })
+        await window.drawn()
+        #expect(rig.page.page == .road && window.element("drivingMode")?.accessibilityLabel == "Mode, LSB")
+        try window.write("road-refused-402-upright", folder: "modes")
+        await window.close()
+        await rig.end()
+    }
+
+    @Test("two pans, transmit on slice A: a mode goes to the slice in view alone, and transmit stays", .timeLimit(.minutes(2)))
+    func modeOnTwoPans() async throws {
+        let rig = try await Rig(inView: 1, onAir: 0, pans: 2)
+        rig.page.open(.modes)
+        rig.page.pickMode(6)
+        #expect(rig.page.page == .road)
+        #expect(await Self.modeWrites(rig) == [Self.wrote(1, 6)])
+        await Self.accept(rig)
+        rig.page.open(.slices)
+        rig.page.pickSlice(0)
+        #expect(await Eventually.holds { rig.station.inView?.id == 0 })
+        await rig.settled()
+        rig.page.open(.modes)
+        rig.page.pickMode(1)
+        #expect(await Self.modeWrites(rig) == [Self.wrote(1, 6), Self.wrote(0, 1)])
+        #expect(rig.order.isEmpty, "a mode moved transmit or keyed")
+        await rig.end()
+    }
+
+    @Test("the mode button is grayed while transmit moves, and reads two dashes with no slice", .timeLimit(.minutes(2)))
+    func modeGates() async throws {
+        let rig = try await Rig(inView: 1)
+        let window = try await DrivingWindow(rig, screen: Self.upright)
+        await window.drawn()
+        #expect(try Self.usable("drivingMode", window))
+        rig.driving.tap()
+        #expect(rig.driving.moving != nil)
+        await window.drawn()
+        #expect(try !Self.usable("drivingMode", window) && !Self.usable("drivingSlice", window))
+        rig.driving.cancel()
+        for id in [0, 1] {
+            await rig.fake.deliver(.objectDestroy(LinkMessage.ObjectDestroy(key: "slice:\(id)", className: "SliceModel")))
+        }
+        #expect(await Eventually.holds { rig.station.inView == nil })
+        await window.drawn()
+        #expect(try !Self.usable("drivingMode", window) && Self.usable("drivingSlice", window))
+        #expect(window.element("drivingMode")?.accessibilityLabel == "Mode, none")
+        #expect(window.element("drivingSlice")?.accessibilityLabel == "No slice")
+        try window.write("road-noslice-402-upright", folder: "modes")
+        #expect(await Self.modeWrites(rig).isEmpty)
+        await window.close()
+        await rig.end()
+    }
+
+    @Test("a Core that offers no modes: the page says so and nothing can be tapped", .timeLimit(.minutes(2)))
+    func noModes() async throws {
+        let rig = try await Rig()
+        try await Self.catalogue(rig) { $0["modes"] = [Any]() }
+        #expect(await Eventually.holds { rig.station.slices.catalog?.offeredModes.isEmpty == true })
+        let window = try await DrivingWindow(rig, screen: Self.upright)
+        await window.drawn()
+        try await Self.press("drivingMode", window)
+        #expect(rig.page.page == .modes)
+        #expect(window.element("drivingNote")?.accessibilityLabel == "Needs a newer Core")
+        #expect(window.element("drivingModePick.LSB") == nil)
+        rig.page.pickMode(0)
+        #expect(rig.page.page == .modes)
+        #expect(await Self.modeWrites(rig).isEmpty)
+        await window.close()
+        await rig.end()
+    }
+
+    @Test("a lost link grays every button of the four pages, and Close still closes", .timeLimit(.minutes(2)))
     func pagesWithNoLink() async throws {
         let rig = try await Rig()
         let window = try await DrivingWindow(rig, screen: Self.upright)
         await rig.loseLink()
         for (page, id) in [(DrivingModel.Page.band, "drivingBandPick.40"), (.steps, "drivingStepPick.100"),
+                           (.modes, "drivingModePick.LSB"),
                            (.slices, "drivingNewSlice")] {
             rig.page.open(page)
             await window.drawn()
@@ -920,7 +1089,7 @@ struct DrivingTabTests {
         await window.drawn()
         try await Self.press("drivingSettings", window)
         #expect(rig.page.page == .settings)
-        for id in ["drivingRfPower", "drivingAgc", "drivingPtt", "drivingSlice"] {
+        for id in ["drivingRfPower", "drivingAgc", "drivingPtt", "drivingSlice", "drivingMode"] {
             #expect(window.element(id) != nil, "\(id)")
         }
         try await Self.press("drivingDone", window)

@@ -33,7 +33,7 @@ struct DrivingTab: View {
             case .road, .wheel:
                 // The wheel stands on the road page, in place of its six buttons.
                 DrivingRoadPage(app: app, main: main, flow: flow, model: driving)
-            case .band, .slices, .steps:
+            case .band, .modes, .slices, .steps:
                 DrivingPicker(app: app, main: main, model: driving)
             }
         }
@@ -49,7 +49,7 @@ struct DrivingTab: View {
     }
 }
 
-/// The page of large buttons that is open: the bands, the slices or the steps.
+/// The page of large buttons that is open: the bands, the modes, the slices or the steps.
 private struct DrivingPicker: View {
     @ObservedObject var app: AppModel
     let main: MainScreenModel
@@ -59,6 +59,7 @@ private struct DrivingPicker: View {
         let linkUp = app.connection == .connected
         switch model.page {
         case .band: DrivingBandPage(main: main, model: model, linkUp: linkUp)
+        case .modes: DrivingModePage(main: main, model: model, linkUp: linkUp)
         case .slices: DrivingSlicePage(main: main, model: model, linkUp: linkUp)
         case .steps: DrivingStepPage(main: main, model: model, linkUp: linkUp)
         case .road, .wheel, .settings: EmptyView()

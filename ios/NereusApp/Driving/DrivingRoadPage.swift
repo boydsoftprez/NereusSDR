@@ -19,9 +19,9 @@ struct DrivingRoadPage: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The page's own pages that are made. The frequency opens the wheel,
-    /// Band the band page, the slice button the slice page and the wheel's
-    /// Step the step page; a control whose page is not here is grayed.
-    static let built: Set<DrivingModel.Page> = [.settings, .wheel, .band, .slices, .steps]
+    /// Band the band page, the slice's letter the slice page, its mode the mode
+    /// page and the wheel's Step the step page; a control whose page is not here is grayed.
+    static let built: Set<DrivingModel.Page> = [.settings, .wheel, .band, .modes, .slices, .steps]
 
     init(app: AppModel, main: MainScreenModel, flow: ConnectionFlow, model: DrivingModel) {
         self.app = app
@@ -111,8 +111,8 @@ struct DrivingRoadPage: View {
 
 // MARK: The top row
 
-/// The slice button, the link dot, the lock and Settings. While this phone
-/// transmits, by PTT, VOX or CW, the TX pill stands for all but the slice button; locked, "Hold
+/// The slice button, the mode button, the link dot, the lock and Settings. While this phone
+/// transmits, by PTT, VOX or CW, the TX pill stands for all but the slice and mode buttons; locked, "Hold
 /// to unlock" stands for the lock and Settings; on the Settings page, Done does.
 struct DrivingTopRow: View {
     @ObservedObject var model: DrivingModel
@@ -126,22 +126,33 @@ struct DrivingTopRow: View {
     static let height: CGFloat = 44
 
     var body: some View {
-        HStack(spacing: 10) {
-            sliceButton
-            Spacer(minLength: 0)
-            if transmit.ptt.transmitting || (link.isUp && transmit.transmittingHere) {
-                TxPill(transmit: transmit, large: true) { model.stopTransmitting() }
-            } else {
-                LinkChip(link: link, core: core)
-                if settings {
-                    done
-                } else if model.locked {
-                    DrivingUnlockButton(model: model)
+        HStack(spacing: 0) {
+            // The mode's name alone gives way: the letter and what stands at the right keep their sizes.
+            HStack(spacing: 8) {
+                sliceButton
+                    .fixedSize()
+                    .layoutPriority(1)
+                modeButton
+            }
+            Spacer(minLength: 6)
+                .layoutPriority(-1)
+            HStack(spacing: 10) {
+                if transmit.ptt.transmitting || (link.isUp && transmit.transmittingHere) {
+                    TxPill(transmit: transmit, large: true) { model.stopTransmitting() }
                 } else {
-                    lockButton
-                    settingsButton
+                    LinkChip(link: link, core: core)
+                    if settings {
+                        done
+                    } else if model.locked {
+                        DrivingUnlockButton(model: model)
+                    } else {
+                        lockButton
+                        settingsButton
+                    }
                 }
             }
+            .fixedSize()
+            .layoutPriority(1)
         }
         .frame(height: Self.height)
     }
@@ -151,29 +162,49 @@ struct DrivingTopRow: View {
         return Button {
             model.open(.slices)
         } label: {
-            HStack(spacing: 9) {
+            HStack(spacing: 6) {
                 if let entry {
                     DrivingSliceBadge(slice: entry.slice, size: 26, points: 16)
+                } else {
+                    Text("--")
+                        .font(.system(size: 20, weight: .bold))
                 }
-                Text(entry?.modeLabel ?? "--")
-                    .font(.system(size: 20, weight: .bold))
-                    .minimumScaleFactor(0.6)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(ChromeColours.textDim)
+                arrow
             }
-            .lineLimit(1)
-            .padding(.leading, 8)
-            .padding(.trailing, 12)
+            .padding(.horizontal, 8)
             .frame(height: Self.height)
             .contentShape(Rectangle())
         }
         .buttonStyle(WorkspaceButtonStyle(.raised))
         .disabled(!(DrivingRoadPage.opens(.slices) && model.enabled(.slice) && link.isUp))
         .pokesWhenLocked(model)
-        .accessibilityLabel(entry.map { "Slice \($0.slice.letter), \($0.modeLabel)" } ?? "No slice")
+        .accessibilityLabel(entry.map { "Slice \($0.slice.letter)" } ?? "No slice")
         .accessibilityHint(model.locked ? DrivingSpeech.locked : "Opens the slices")
         .accessibilityIdentifier("drivingSlice")
+    }
+
+    private var modeButton: some View {
+        let entry = station.inView
+        let label = entry.map(\.modeLabel).flatMap { $0.isEmpty ? nil : $0 }
+        return Button {
+            model.open(.modes)
+        } label: {
+            DrivingModeName(text: label.map(ModePicker.displayLabel) ?? "--", arrow: arrow)
+                .frame(height: Self.height)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(WorkspaceButtonStyle(.raised))
+        .disabled(!(DrivingRoadPage.opens(.modes) && model.enabled(.mode) && link.isUp && entry?.listening == false))
+        .pokesWhenLocked(model)
+        .accessibilityLabel("Mode, " + (label.map(ModePicker.spokenLabel) ?? "none"))
+        .accessibilityHint(model.locked ? DrivingSpeech.locked : entry?.ownerLine ?? "Opens the modes")
+        .accessibilityIdentifier("drivingMode")
+    }
+
+    private var arrow: some View {
+        Image(systemName: "chevron.down")
+            .font(.system(size: 13, weight: .bold))
+            .foregroundStyle(ChromeColours.textDim)
     }
 
     private var lockButton: some View {
@@ -219,6 +250,40 @@ struct DrivingTopRow: View {
             .padding(.horizontal, 16)
             .frame(height: Self.height)
             .contentShape(Rectangle())
+    }
+}
+
+/// The mode's name and its arrow on the mode button, as large as fits the room
+/// the row leaves it. Only where even small type does not fit, as "Offline"
+/// beside a long name on the narrowest phone, does the arrow give way.
+private struct DrivingModeName<Arrow: View>: View {
+    let text: String
+    let arrow: Arrow
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            name(20, side: 12, gap: 9)
+            name(20, side: 9, gap: 6)
+            ForEach([17, 15, 13, 12, 11, 10, 9.5], id: \.self) { points in
+                name(points, side: 8, gap: 4)
+            }
+            Text(text)
+                .font(.system(size: 13, weight: .bold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                .padding(.horizontal, 6)
+        }
+    }
+
+    private func name(_ points: CGFloat, side: CGFloat, gap: CGFloat) -> some View {
+        HStack(spacing: gap) {
+            Text(text)
+                .font(.system(size: points, weight: .bold))
+                .lineLimit(1)
+                .fixedSize()
+            arrow
+        }
+        .padding(.horizontal, side)
     }
 }
 

@@ -214,14 +214,14 @@ enum UITestBand {
         regionDocument = (json: bandStack ?? "", revision: 1)
         let roundtableFrequency = roundtable && arguments.contains(roundtableFrequencyArgument)
         let tour = UITestReleaseTour(environment)
-        // The Driving tab tunes slice A; the other keyed tests keep its frequency.
+        // The Driving tab tunes slice A and sets its mode; the other keyed tests keep its frequency.
         let driving = keyed && app.phoneSettings.drivingMode
         drivingKeyLog = driving ? UITestKeyLog() : nil
         app.useBandFixturePropertySender { [weak mirror] write in
             guard write.properties.count == 1, let entry = write.properties.first,
                   tour != nil || write.key == "slice:0" && entry.name == "afGain"
                     || keyed && write.key == "slice:0" && entry.name == "agcThreshold"
-                    || driving && write.key == "slice:0" && ["frequency", "stepHz"].contains(entry.name)
+                    || driving && write.key == "slice:0" && ["frequency", "stepHz", "dspMode"].contains(entry.name)
                     || twoPans && write.key.hasPrefix("slice:") && entry.name == "panKey"
                     || roundtableFrequency && write.key == "slice:0" && entry.name == "frequency" else {
                 throw LinkSendError.notConnected

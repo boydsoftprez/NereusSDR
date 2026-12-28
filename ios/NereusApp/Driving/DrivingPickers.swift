@@ -1,4 +1,4 @@
-// NereusSDR for iOS: the Driving tab's three pages of large buttons: choose a band, a slice or the tuning step
+// NereusSDR for iOS: the Driving tab's four pages of large buttons: choose a band, a mode, a slice or the tuning step
 // SPDX-License-Identifier: GPL-3.0-or-later WITH AdditionRef-NereusSDR-AppStore-permission
 
 import NereusBand
@@ -48,6 +48,45 @@ private struct DrivingBandPicks: View {
     }
 }
 
+/// "Mode" (R-IOS-65): one button for each mode the Core offers, in its
+/// order, the slice in view's lit. What a tap does is ``DrivingModel/pickMode(_:)``.
+struct DrivingModePage: View {
+    @ObservedObject var main: MainScreenModel
+    @ObservedObject var model: DrivingModel
+    private let linkUp: Bool
+
+    init(main: MainScreenModel, model: DrivingModel, linkUp: Bool = true) {
+        self.main = main
+        self.model = model
+        self.linkUp = linkUp
+    }
+
+    var body: some View {
+        DrivingModePicks(model: model, station: model.station, slices: model.station.slices, linkUp: linkUp)
+    }
+}
+
+private struct DrivingModePicks: View {
+    @ObservedObject var model: DrivingModel
+    @ObservedObject var station: DrivingStation
+    /// Its catalogue holds the modes.
+    @ObservedObject var slices: BandSlicesModel
+    let linkUp: Bool
+
+    var body: some View {
+        let entry = station.inView
+        let modes = slices.catalog?.offeredModes ?? []
+        let reason = !linkUp ? DrivingPickerLayout.noLinkText
+            : entry == nil ? DrivingTuning.noSliceText
+            : entry?.ownerLine ?? (modes.isEmpty ? CatalogFeed.needsNewerCoreText : nil)
+        DrivingWordPicks(title: "Mode", model: model, reason: reason, picks: modes.map { mode in
+            DrivingWordPicks.Pick(id: mode.id, words: ModePicker.displayLabel(mode.label),
+                                  spoken: ModePicker.spokenLabel(mode.label), lit: entry?.mode == mode.id,
+                                  identifier: "drivingModePick.\(mode.label)") { model.pickMode(mode.id) }
+        })
+    }
+}
+
 /// "Step" (R-IOS-64): one button for each of the Core's tuning steps, the
 /// slice in view's lit. What a tap does is ``DrivingModel/pickStep(_:)``.
 struct DrivingStepPage: View {
@@ -92,6 +131,8 @@ private struct DrivingWordPicks: View {
     struct Pick: Identifiable {
         let id: Int
         let words: String
+        /// What VoiceOver says for them, where it is not the words themselves.
+        var spoken: String?
         let lit: Bool
         let identifier: String
         let act: @MainActor () -> Void
@@ -120,6 +161,7 @@ private struct DrivingWordPicks: View {
             }
             .buttonStyle(WorkspaceButtonStyle(pick.lit ? .glass : .raised, radius: WorkspacePalette.panelRadius))
             .disabled(reason != nil)
+            .accessibilityLabel(pick.spoken ?? pick.words)
             .accessibilityAddTraits(pick.lit ? .isSelected : [])
             .accessibilityHint(reason ?? "")
             .accessibilityIdentifier(pick.identifier)
@@ -337,7 +379,7 @@ struct DrivingPickerLayout {
 
     static let noLinkText = "No link"
 
-    /// Bands and steps.
+    /// Bands, modes and steps.
     static let words = DrivingPickerLayout(
         columnsUpright: 3, columnsWide: 4, wideOnEveryIPad: false,
         least: { $0.sideways && !$0.large ? DrivingRoadLayout.smallestButtonSideways : DrivingRoadLayout.smallestButton },

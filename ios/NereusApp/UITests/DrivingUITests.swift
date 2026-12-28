@@ -189,6 +189,33 @@ final class DrivingUITests: XCTestCase {
         XCTAssertEqual(keys(app), "none", "something keyed")
     }
 
+    /// The mode page under a finger: a mode closes it, and the button reads it.
+    @MainActor
+    func testTheModePage() {
+        let app = launch()
+        app.otherElements["Sections"].buttons["Driving"].tap()
+        let mode = app.buttons["drivingMode"]
+        XCTAssertTrue(mode.waitForExistence(timeout: 10))
+        XCTAssertTrue(waitUntil { mode.isEnabled }, "the mode button is grayed")
+        XCTAssertEqual(mode.label, "Mode, LSB")
+        XCTAssertEqual(app.buttons["drivingSlice"].label, "Slice A")
+        mode.tap()
+        let usb = app.buttons["drivingModePick.USB"]
+        XCTAssertTrue(usb.waitForExistence(timeout: 5), "the mode page did not open")
+        XCTAssertTrue(app.buttons["drivingModePick.LSB"].isSelected && !usb.isSelected)
+        XCTAssertFalse(app.buttons["drivingPtt"].exists)
+        usb.tap()
+        XCTAssertTrue(mode.waitForExistence(timeout: 5), "a mode did not close its page")
+        XCTAssertTrue(waitUntil { mode.label == "Mode, USB" }, "the button reads \(mode.label)")
+        mode.tap()
+        XCTAssertTrue(usb.waitForExistence(timeout: 5))
+        XCTAssertTrue(usb.isSelected)
+        app.buttons["drivingPageClose"].tap()
+        XCTAssertTrue(app.buttons["drivingTuneUp"].waitForExistence(timeout: 5), "Close did not close the page")
+        XCTAssertEqual(mode.label, "Mode, USB")
+        XCTAssertEqual(keys(app), "none", "something keyed")
+    }
+
     /// Locked, only PTT, volume, mute and "Hold to unlock" answer a finger.
     @MainActor
     func testTheLockLeavesOnlyPttVolumeAndMute() {
@@ -214,7 +241,7 @@ final class DrivingUITests: XCTestCase {
             XCTAssertTrue(app.otherElements["Sections"].buttons["Driving"].isSelected, "\(after) left the tab")
             XCTAssertTrue(unlock.exists, "\(after) unlocked")
         }
-        for id in ["drivingFrequency", "drivingBand", "drivingTuneDown", "drivingBandButton", "drivingTuneUp", "drivingSlice"] {
+        for id in ["drivingFrequency", "drivingBand", "drivingTuneDown", "drivingBandButton", "drivingTuneUp", "drivingSlice", "drivingMode"] {
             // By kind: a grayed button's own text answers to its identifier too.
             center(id == "drivingBand" ? app.descendants(matching: .any)[id] : app.buttons[id]).tap()
             expectNothingMoved("a tap on \(id)")

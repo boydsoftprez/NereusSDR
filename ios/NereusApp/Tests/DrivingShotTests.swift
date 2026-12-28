@@ -60,7 +60,7 @@ struct DrivingShotTests {
         }
         try window.write("road-\(state.rawValue)-\(screen)")
 
-        var ids = ["drivingSlice", "drivingFrequency", "drivingMeter", "drivingBand", "drivingTuneDown",
+        var ids = ["drivingSlice", "drivingMode", "drivingFrequency", "drivingMeter", "drivingBand", "drivingTuneDown",
                    "drivingBandButton", "drivingTuneUp", "drivingVolumeDown", "drivingMute", "drivingVolumeUp", "drivingPtt"]
         ids += state == .transmitting ? ["txPill"] : state == .locked ? ["drivingUnlock"] : ["drivingLock", "drivingSettings"]
         let safe = window.safeFrame
@@ -91,7 +91,7 @@ struct DrivingShotTests {
         let window = try await DrivingWindow(rig, screen: screen)
         window.feed()
         await window.drawn()
-        let kept = ["drivingPtt", "drivingMeter", "drivingBand", "drivingFrequency", "drivingSlice"]
+        let kept = ["drivingPtt", "drivingMeter", "drivingBand", "drivingFrequency", "drivingSlice", "drivingMode"]
         func frames() throws -> [CGRect] {
             try kept.map { try #require(window.element($0), "\($0)").accessibilityFrame }
         }
@@ -125,11 +125,12 @@ struct DrivingShotTests {
     }
 
     enum Picker: String, CaseIterable, Sendable {
-        case bands, steps, one, four, eight
+        /// `modes` as most Cores offer them, `moreModes` with the two experimental ones.
+        case bands, modes, moreModes, steps, one, four, eight
     }
 
-    /// The band, step and slice pages: every button large enough, and what does not fit is reached by scrolling.
-    @Test("the band, slice and step pages on each screen", arguments: Picker.allCases, DrivingScreen.all)
+    /// The band, mode, step and slice pages: every button large enough, and what does not fit is reached by scrolling.
+    @Test("the band, mode, slice and step pages on each screen", arguments: Picker.allCases, DrivingScreen.all)
     func pickers(_ picker: Picker, _ screen: DrivingScreen) async throws {
         let rig = try await DrivingTransmitTests.Rig()
         await rig.fake.deliver(.delta(LinkMessage.Delta(key: "slice:0", properties: [
@@ -142,7 +143,7 @@ struct DrivingShotTests {
         let count = switch picker {
         case .one: 1
         case .eight: 8
-        case .bands, .steps, .four: 4
+        case .bands, .modes, .moreModes, .steps, .four: 4
         }
         if count == 1 {
             await rig.fake.deliver(.objectDestroy(LinkMessage.ObjectDestroy(key: "slice:1", className: "SliceModel")))
@@ -157,10 +158,16 @@ struct DrivingShotTests {
             rig.station.controlled.count == count && rig.station.inView?.stepHz == 1_000 && rig.station.inView?.band == 3
                 && rig.model.main.pan.sliceLimitReached == (count == 8)
         })
-        rig.page.open(picker == .bands ? .band : picker == .steps ? .steps : .slices)
+        if picker == .modes {
+            try await DrivingTabTests.catalogue(rig) { $0["radeV2Enabled"] = false }
+        }
+        let offered = picker == .modes ? 14 : 16
+        #expect(await Eventually.holds { rig.station.slices.catalog?.offeredModes.count == offered })
+        let modes = picker == .modes || picker == .moreModes
+        rig.page.open(modes ? .modes : picker == .bands ? .band : picker == .steps ? .steps : .slices)
         let window = try await DrivingWindow(rig, screen: screen)
         await window.drawn()
-        try window.write("\(picker.rawValue)-\(screen)", folder: "pickers")
+        try window.write("\(picker.rawValue)-\(screen)", folder: modes ? "modes" : "pickers")
 
         let safe = window.safeFrame
         let scroll = try #require(window.scrollViews.first)
@@ -168,6 +175,8 @@ struct DrivingShotTests {
         switch picker {
         case .bands:
             ids = try #require(rig.station.slices.catalog?.bands).map { "drivingBandPick.\($0.label)" }
+        case .modes, .moreModes:
+            ids = try #require(rig.station.slices.catalog?.offeredModes).map { "drivingModePick.\($0.label)" }
         case .steps:
             ids = try #require(rig.station.slices.catalog?.tuneSteps).map { "drivingStepPick.\(Int($0.hz))" }
         case .one, .four, .eight:
@@ -180,9 +189,9 @@ struct DrivingShotTests {
         }
         let close = try #require(window.element("drivingPageClose")).accessibilityFrame
         #expect(safe.contains(close) && close.height >= 44)
-        // The bands and a few slices need no scrolling.
+        // The bands, the modes and a few slices need no scrolling.
         let scrolls = scroll.contentSize.height > scroll.bounds.height + 1
-        if picker == .bands || picker == .one || (picker == .four && !screen.sideways) {
+        if picker == .bands || modes || picker == .one || (picker == .four && !screen.sideways) {
             #expect(!scrolls, "\(picker) scrolls")
         }
         if screen.description == "small-upright-default", picker == .eight {
@@ -196,6 +205,65 @@ struct DrivingShotTests {
         if scrolls {
             try window.write("\(picker.rawValue)-end-\(screen)", folder: "pickers")
         }
+        await window.close()
+        await rig.end()
+    }
+
+    /// Whatever the mode is called, the row fits, and only the mode's name gives way.
+    @Test("the top row with short and long modes, locked, on the air and with the link lost, on each screen",
+          arguments: DrivingScreen.all)
+    func topRow(_ screen: DrivingScreen) async throws {
+        let rig = try await DrivingTransmitTests.Rig()
+        let window = try await DrivingWindow(rig, screen: screen)
+        window.feed()
+        let looked = ["402-upright", "small-upright-default"].contains(screen.description)
+        var kept: [String: CGFloat] = [:]
+        func check(_ state: String, _ name: String, _ right: [String]) throws {
+            let safe = window.safeFrame.insetBy(dx: -0.5, dy: -0.5)
+            var edge = safe.minX
+            for id in ["drivingSlice", "drivingMode"] + right {
+                let frame = try #require(window.element(id), "\(id) is not on the page").accessibilityFrame
+                #expect(safe.contains(frame), "\(state) \(name): \(id) at \(frame) leaves \(safe)")
+                #expect(abs(frame.height - 44) < 0.5, "\(id) is \(frame.height) high")
+                #expect(frame.minX >= edge, "\(state) \(name): \(id) lies over the one before it")
+                edge = frame.maxX + 5
+                if id == "drivingMode" {
+                    #expect(frame.width >= 44, "\(state) \(name): \(frame.width) wide")
+                } else {
+                    #expect(abs(frame.width - kept[id, default: frame.width]) < 0.5, "\(state) \(name): \(id) changed its size")
+                    kept[id] = frame.width
+                }
+            }
+            if state == "ready" && name == "LSB" || looked || state == "lost" && screen.description == "small-sideways-default" {
+                try window.write("road-\(state)-\(name)-\(screen)", folder: "modes")
+            }
+        }
+        let modes: [(id: Int64, name: String)] = [(0, "LSB"), (12, "RADE-U"), (14, "RADE2-U")]
+        func set(_ mode: (id: Int64, name: String)) async {
+            await rig.fake.deliver(.delta(LinkMessage.Delta(key: "slice:0", properties: [
+                .init(ordinal: 2, name: "dspMode", value: .enumeration(mode.id)),
+            ])))
+            #expect(await Eventually.holds { rig.station.inView?.modeLabel == mode.name })
+        }
+        for mode in modes {
+            await set(mode)
+            await window.drawn()
+            try check("ready", mode.name, ["drivingLock", "drivingSettings"])
+            rig.page.lock()
+            await window.drawn()
+            try check("locked", mode.name, ["drivingUnlock"])
+            rig.page.unlock()
+            await rig.onAir(true)
+            #expect(await Eventually.holds { rig.transmit.transmittingHere })
+            await window.drawn()
+            try check("onair", mode.name, ["txPill"])
+            await rig.onAir(false)
+            #expect(await Eventually.holds { !rig.transmit.transmittingHere })
+        }
+        await rig.loseLink()
+        await window.drawn()
+        #expect(await Eventually.holds { rig.linkLost })
+        try check("lost", "RADE2-U", ["drivingLock", "drivingSettings"])
         await window.close()
         await rig.end()
     }
@@ -244,7 +312,7 @@ struct DrivingShotTests {
         try window.write("settings-\(state.rawValue)-\(screen)", folder: "settings")
 
         let safe = window.safeFrame.insetBy(dx: -0.5, dy: -0.5)
-        for id in ["drivingPtt", "drivingSlice", state == .transmitting ? "txPill" : "drivingDone"] {
+        for id in ["drivingPtt", "drivingSlice", "drivingMode", state == .transmitting ? "txPill" : "drivingDone"] {
             let frame = try #require(window.element(id), "\(id)").accessibilityFrame
             #expect(safe.contains(frame), "\(id) at \(frame) leaves \(safe)")
         }
@@ -324,7 +392,7 @@ struct DrivingVoxShotTests {
         await window.drawn()
         try window.write("\(page)-vox-\(name)", folder: "fixes")
         let safe = window.safeFrame.insetBy(dx: -0.5, dy: -0.5)
-        for id in ["drivingPtt", "drivingSlice", "txPill"] {
+        for id in ["drivingPtt", "drivingSlice", "drivingMode", "txPill"] {
             let frame = try #require(window.element(id), "\(id)").accessibilityFrame
             #expect(safe.contains(frame), "\(id) at \(frame) leaves \(safe)")
         }

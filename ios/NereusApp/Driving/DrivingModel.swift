@@ -20,11 +20,11 @@ import UIKit
 @MainActor
 final class DrivingModel: ObservableObject {
     enum Page: Equatable {
-        case road, wheel, band, slices, steps, settings
+        case road, wheel, band, modes, slices, steps, settings
     }
 
     enum Control: CaseIterable {
-        case ptt, stop, volume, mute, tune, wheel, bandView, band, slice, step, settings, tabs
+        case ptt, stop, volume, mute, tune, wheel, bandView, band, mode, slice, step, settings, tabs
     }
 
     /// The wheel closes this long after its last touch. While VoiceOver runs
@@ -58,7 +58,7 @@ final class DrivingModel: ObservableObject {
     /// This phone's transmit, as the whole app knows it.
     private let radio: TransmitModel
     /// The page the open one was opened from and closes to: the wheel under
-    /// the step page, Settings under the slice page. Nil for the road page.
+    /// the step page, Settings under the slice or mode page. Nil for the road page.
     private var under: Page?
     private var idle: DrivingIdle?
     private var idleTimer: Task<Void, Never>?
@@ -107,7 +107,7 @@ final class DrivingModel: ObservableObject {
             return true
         case .tune, .wheel, .bandView, .band:
             return !locked && !radio.transmittingHere
-        case .slice:
+        case .mode, .slice:
             return !locked && !radio.transmittingHere && transmit.moving == nil
         case .step, .settings, .tabs:
             return !locked
@@ -127,16 +127,16 @@ final class DrivingModel: ObservableObject {
         }
         // These cover PTT, so nothing may key under them: a move of transmit
         // and a key that waits for the microphone end here.
-        if next == .band || next == .slices || next == .steps {
+        if [.band, .modes, .slices, .steps].contains(next) {
             transmit.cancel()
         }
         note = nil
-        let over = (next == .steps && page == .wheel) || (next == .slices && page == .settings)
+        let over = (next == .steps && page == .wheel) || ((next == .slices || next == .modes) && page == .settings)
         show(next, over: over ? page : nil)
     }
 
     /// Closes the open page: the step page to the wheel it was opened from,
-    /// the slice page to Settings where it was, any other to the road page.
+    /// the slice and mode pages to Settings where they were, any other to the road page.
     func close() {
         if let under, mayShow(under) {
             show(under)
@@ -150,6 +150,7 @@ final class DrivingModel: ObservableObject {
         case .road: true
         case .wheel: enabled(.wheel)
         case .band: enabled(.band)
+        case .modes: enabled(.mode)
         case .slices: enabled(.slice)
         case .steps: enabled(.step)
         case .settings: enabled(.settings)
@@ -193,7 +194,7 @@ final class DrivingModel: ObservableObject {
         radio.unkeyPtt()
     }
 
-    // MARK: Picking a band, a slice or a step
+    // MARK: Picking a band, a mode, a slice or a step
 
     // None of these moves transmit: a slice only comes into view, and PTT
     // alone names it to the Core (``DrivingTransmit``).
@@ -214,6 +215,19 @@ final class DrivingModel: ObservableObject {
         if !band.lit {
             hear(controls.sheet.$note.eraseToAnyPublisher(), controls.bandStack.$note.eraseToAnyPublisher())
             _ = controls.sheet.pressBand(id, stack: controls.bandStack)
+        }
+        close()
+    }
+
+    /// A mode's button: one write of the slice in view's mode, as from the
+    /// Modes tab. The lit one only closes the page.
+    func pickMode(_ id: Int) {
+        guard page == .modes, let entry = station.inView, !entry.listening,
+              station.slices.catalog?.offeredModes.contains(where: { $0.id == id }) == true else {
+            return
+        }
+        if entry.mode != id {
+            station.slices.setMode(id, sliceId: entry.id)
         }
         close()
     }

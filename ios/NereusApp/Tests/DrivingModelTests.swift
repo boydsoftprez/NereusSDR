@@ -18,7 +18,7 @@ import Testing
 struct DrivingModelTests {
     private static let phoneId = "phone-id"
     private static let panadapter = TuneGestures.View(centerHz: 7_200_000, spanHz: 192_000)
-    private static let pages: [DrivingModel.Page] = [.road, .wheel, .band, .slices, .steps, .settings]
+    private static let pages: [DrivingModel.Page] = [.road, .wheel, .band, .modes, .slices, .steps, .settings]
 
     // MARK: What a control may do
 
@@ -38,7 +38,7 @@ struct DrivingModelTests {
         #expect(DrivingModel.Control.allCases.allSatisfy { rig.page.enabled($0) })
     }
 
-    @Test("while this phone transmits, tuning, the wheel, the band view, band and slice are disabled")
+    @Test("while this phone transmits, tuning, the wheel, the band view, band, mode and slice are disabled")
     func transmittingControls() async throws {
         let rig = try await Rig()
         var told = 0
@@ -47,10 +47,10 @@ struct DrivingModelTests {
         await rig.onAir(true)
         #expect(told > 0)
         for control in DrivingModel.Control.allCases {
-            let grayed = [DrivingModel.Control.tune, .wheel, .bandView, .band, .slice].contains(control)
+            let grayed = [DrivingModel.Control.tune, .wheel, .bandView, .band, .mode, .slice].contains(control)
             #expect(rig.page.enabled(control) == !grayed, "\(control)")
         }
-        for page in [DrivingModel.Page.wheel, .band, .slices] {
+        for page in [DrivingModel.Page.wheel, .band, .modes, .slices] {
             rig.page.open(page)
             #expect(rig.page.page == .road, "\(page)")
         }
@@ -80,7 +80,7 @@ struct DrivingModelTests {
         #expect(rig.page.page == .road)
     }
 
-    @Test("the slice page opened from Settings goes back there; going on the air and leaving still end on the road page")
+    @Test("the slice and mode pages opened from Settings go back there; going on the air and leaving still end on the road page")
     func slicesOverSettings() async throws {
         let rig = try await Rig()
         func open() {
@@ -93,6 +93,12 @@ struct DrivingModelTests {
         #expect(rig.page.page == .settings)
         rig.page.close()
         #expect(rig.page.page == .road)
+        rig.page.open(.settings)
+        rig.page.open(.modes)
+        #expect(rig.page.page == .modes)
+        rig.page.close()
+        #expect(rig.page.page == .settings)
+        rig.page.close()
         // The slice in view: its button only closes the page.
         open()
         rig.page.pickSlice(0)
@@ -296,7 +302,7 @@ struct DrivingModelTests {
 
     /// VOX and CW key with no tap on PTT; it and Stop must then be on the screen.
     @Test("when this phone goes on the air every page without PTT closes to the road page, and Settings stays",
-          arguments: [[.wheel], [.wheel, .steps], [.steps], [.band], [.slices], [.settings]] as [[DrivingModel.Page]])
+          arguments: [[.wheel], [.wheel, .steps], [.steps], [.band], [.modes], [.settings, .modes], [.slices], [.settings]] as [[DrivingModel.Page]])
     func onTheAir(_ opened: [DrivingModel.Page]) async throws {
         let rig = try await Rig()
         opened.forEach { rig.page.open($0) }
