@@ -17,6 +17,8 @@
 //   2026-09-30: sliceHolderDevice() (desktop listening lane). J.J. Boyd
 //               (KG4VCF), with AI-assisted implementation via Anthropic
 //               Claude Code.
+//   2026-12-28: Transverters (VHF0-VHF13): a slice's bandName. J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
 // =================================================================
 
 // 2026-10-01: Authenticated Core address inventory and reconnect learning.
@@ -42,6 +44,7 @@ RemoteDeviceSlice sliceFrom(const QJsonObject& o)
     slice.sliceId = o.value(QStringLiteral("sliceId")).toInt(-1);
     slice.letter = o.value(QStringLiteral("letter")).toString();
     slice.band = o.value(QStringLiteral("band")).toInt(-1);
+    slice.bandName = o.value(QStringLiteral("bandName")).toString();
     slice.mode = o.value(QStringLiteral("mode")).toInt(-1);
     slice.frequencyHz = o.value(QStringLiteral("frequencyHz")).toDouble(0.0);
     return slice;

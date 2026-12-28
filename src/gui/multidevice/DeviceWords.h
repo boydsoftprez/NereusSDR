@@ -16,6 +16,8 @@
 //               (KG4VCF), iPhone app plan Task 78 (R-IOS-02, R-IOS-07,
 //               R-IOS-30), with AI-assisted implementation via Anthropic
 //               Claude Code.
+//   2026-12-28: Transverters (VHF0-VHF13): a slice on one goes by its name.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 #include <QJsonObject>
@@ -32,13 +34,14 @@ namespace DeviceWords {
 QString frequency(double hz);
 /// "USB" from a slice's dspMode value; empty for an unknown one.
 QString mode(int dspMode);
-/// "20m" from a Band value; empty for an unknown one.
+/// "20m" from a Band value, "XVTR" for a transverter's; empty for an unknown
+/// one.
 QString band(int band);
 /// "Receiver 2" for streamIndex 1; empty for -1.
 QString receiver(int streamIndex);
 /// "under a minute", "5 minutes", "1 hour 5 minutes".
 QString duration(qint64 seconds);
-/// "B 20m" for a slice in a device's list.
+/// "B 20m" for a slice in a device's list, "B 144L" on a transverter.
 QString sliceShort(const RemoteDeviceSlice& slice);
 /// A slice named in a question or notice ({sliceId, letter, frequencyHz,
 /// mode, band}): "Slice B, 14.200 MHz USB".

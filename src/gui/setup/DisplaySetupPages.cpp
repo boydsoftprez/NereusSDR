@@ -7,6 +7,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-28 - Transverters (VHF0-VHF13): the per-band dB Max and dB Min
+//                name the transverter. J.J. Boyd (KG4VCF), AI-assisted via
+//                Claude Code.
 //   2026-12-15 - Waterfall > Overlays gains an RX Passband checkbox
 //                (DisplayShowRxPassband). Brian Sutton (W4KZO),
 //                AI-assisted via Anthropic Claude Code.
@@ -155,6 +158,7 @@
 #include "models/Band.h"
 #include "models/PanadapterModel.h"
 #include "models/RadioModel.h"
+#include "models/TransverterTable.h"
 #include "core/NoiseFloorTracker.h"
 #include "gui/ColorSwatchButton.h"
 #include "core/settings/PanDisplayKeys.h"
@@ -2648,6 +2652,9 @@ GridScalesPage::GridScalesPage(RadioModel* model, QWidget* parent)
                 applyBandSlot(m_bandModel);
             }
         });
+        // A transverter's band goes by its name.
+        connect(&model->transverterTable(), &TransverterTable::slotChanged, this,
+                [this]() { applyBandSlot(m_bandModel); });
     }
 }
 
@@ -2776,7 +2783,7 @@ void GridScalesPage::applyBandSlot(PanadapterModel* pan)
     if (!pan || !m_dbMaxSpin || !m_dbMinSpin || !m_editingBandLabel) { return; }
     const Band b = pan->band();
     const BandGridSettings slot = pan->perBandGrid(b);
-    const QString bandName = bandLabel(b);
+    const QString bandName = model() ? model()->transverterTable().bandName(b) : bandLabel(b);
     QSignalBlocker bMax(m_dbMaxSpin);
     QSignalBlocker bMin(m_dbMinSpin);
     m_dbMaxSpin->setValue(slot.dbMax);
@@ -4942,11 +4949,17 @@ void DisplayAssemblyPage::addMissingPictureRows()
     } else if (pageTitle() == QStringLiteral("Levels")) {
         QLabel* bandNote = noteFor(QStringLiteral("Spectrum scale"), QStringLiteral("setupBandScaleNote"));
         qobject_cast<QVBoxLayout*>(bandNote->parentWidget()->layout())->insertWidget(4, bandNote);
-        m_pictureRefreshers.append([this, bandNote]() {
+        const auto nameBand = [this, bandNote]() {
             PanadapterModel* band = bandGridModel();
             bandNote->setText(QStringLiteral("dB Max and dB Min are kept per band (%1). Manual or Track floor, Floor Offset and Keep range are the same on every band.")
-                .arg(band ? bandLabel(band->band()) : QStringLiteral("no band")));
-        });
+                .arg(!band ? QStringLiteral("no band")
+                     : model() ? model()->transverterTable().bandName(band->band())
+                               : bandLabel(band->band())));
+        };
+        m_pictureRefreshers.append(nameBand);
+        if (model()) {
+            connect(&model()->transverterTable(), &TransverterTable::slotChanged, bandNote, nameBand);
+        }
         QLabel* transmitNote = noteFor(QStringLiteral("While transmitting"), QStringLiteral("setupTransmitLevelsNote"));
         transmitNote->setText(QStringLiteral("A pan that transmits is drawn with the transmit scale and the transmit levels until it stops. Transmit Display →"));
     } else if (pageTitle() == QStringLiteral("Waterfall")) {

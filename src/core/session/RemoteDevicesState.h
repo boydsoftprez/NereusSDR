@@ -45,6 +45,8 @@
 //   2026-09-30: sliceHolderDevice(), the hosting desktop for the id
 //               "station" (desktop listening lane). J.J. Boyd (KG4VCF),
 //               with AI-assisted implementation via Anthropic Claude Code.
+//   2026-12-28: Transverters (VHF0-VHF13): a slice's bandName. J.J. Boyd (KG4VCF),
+//               AI-assisted via Claude Code.
 // =================================================================
 
 #include "core/NereusCoreExport.h"
@@ -61,11 +63,14 @@
 
 namespace NereusSDR {
 
-/// One slice named in a device's entry: `{sliceId, letter, band, mode}`.
+/// One slice named in a device's entry: `{sliceId, letter, band, mode}`, and
+/// `bandName` on a transverter.
 struct RemoteDeviceSlice {
     int sliceId = -1;
     QString letter;
     int band = -1;
+    /// The transverter's name on the Core; empty on any other band.
+    QString bandName;
     int mode = -1;
     /// Sent in session.held's entries (the slice's frequency now); 0 when
     /// the Core does not say.

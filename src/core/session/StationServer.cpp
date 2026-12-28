@@ -1,6 +1,8 @@
 // 2026-09-27: validate transmit-region writes and shared confirmations.
 // J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // Modification history (NereusSDR):
+//   2026-12-28 - Transverters (VHF0-VHF13): a device's slice on one carries its
+//                name. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-23 - Transverters (VHF0-VHF13): a PA profile is stored as it is
 //                sent. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22 - Transverters (VHF0-VHF13): a peer without them is sent the
@@ -1441,6 +1443,23 @@ struct StationServer::PendingRelayWatch {
 };
 
 namespace {
+
+// A slice in a device's entry (connectedDevices, session.held). A transverter
+// is named here: a window asked which device to replace has no table yet.
+QJsonObject deviceSliceJson(const RadioModel& model, const SliceModel& slice)
+{
+    const int id = slice.sliceIndex();
+    QJsonObject json{
+        {QStringLiteral("sliceId"), id},
+        {QStringLiteral("letter"), QString(QChar(QLatin1Char('A').unicode() + id))},
+        {QStringLiteral("band"), static_cast<int>(slice.band())},
+        {QStringLiteral("mode"), static_cast<int>(slice.dspMode())},
+    };
+    if (isTransverterBand(slice.band())) {
+        json.insert(QStringLiteral("bandName"), model.transverterTable().bandName(slice.band()));
+    }
+    return json;
+}
 
 // Slice control plan Task 10: the station device's stand-in transport.
 // Nothing is written to it: send() hands what is addressed to it to the
@@ -3083,13 +3102,7 @@ StationServer::StationServer(RadioModel* radioModel, AppSettings& settings,
             // Task 77: connectedDevices.transmittingOn.
             const SliceModel* slice = m_radioModel ? m_radioModel->txBoundSlice() : nullptr;
             if (holder->keyed && slice != nullptr) {
-                const int id = slice->sliceIndex();
-                state.transmittingOn = QJsonObject{
-                    {QStringLiteral("sliceId"), id},
-                    {QStringLiteral("letter"), QString(QChar(QLatin1Char('A').unicode() + id))},
-                    {QStringLiteral("band"), static_cast<int>(slice->band())},
-                    {QStringLiteral("mode"), static_cast<int>(slice->dspMode())},
-                };
+                state.transmittingOn = deviceSliceJson(*m_radioModel, *slice);
             }
         }
         return state;
@@ -5082,6 +5095,9 @@ StationServer::StationServer(RadioModel* radioModel, AppSettings& settings,
         });
         connect(radioModel, &RadioModel::sliceRemoved, m_connectedDevices.get(),
                 &ConnectedDevicesFacade::refresh);
+        // The list names a transverter's slices by its name.
+        connect(&radioModel->transverterTable(), &TransverterTable::slotChanged,
+                m_connectedDevices.get(), &ConnectedDevicesFacade::refresh);
         // iPhone app plan Task 77 (ruling 8.12): the holder's last slice
         // closing releases transmit; (ruling 5.4a) a new slice's TX mark.
         connect(radioModel, &RadioModel::sliceRemoved, this,
@@ -13117,12 +13133,7 @@ QJsonArray StationServer::listeningOn(const QByteArray& deviceId) const
         if (slice == nullptr) {
             continue;
         }
-        slices.append(QJsonObject{
-            {QStringLiteral("sliceId"), sliceId},
-            {QStringLiteral("letter"), QString(QChar(QLatin1Char('A').unicode() + sliceId))},
-            {QStringLiteral("band"), static_cast<int>(slice->band())},
-            {QStringLiteral("mode"), static_cast<int>(slice->dspMode())},
-        });
+        slices.append(deviceSliceJson(*m_radioModel, *slice));
     }
     return slices;
 }

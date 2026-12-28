@@ -142,6 +142,9 @@
 //                                    AI-assisted via Anthropic Claude Code.
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-28  J.J. Boyd / KG4VCF  A refused band press names the
+//                                    transverter. AI-assisted via Claude
+//                                    Code.
 //   2026-12-24  J.J. Boyd / KG4VCF  Transverters (VHF0-VHF13): the band
 //                                    stack's names for a transverter, the
 //                                    tuner's and Diversity's refusals on one
@@ -2230,6 +2233,8 @@ const QList<ReasonSource>& reasonSources()
           QStringLiteral("request.name"),
           // onBandButtonClicked: the band's own label ("40m").
           QStringLiteral("bandLabel(band)"),
+          // The operator's name for a transverter ("144H").
+          QStringLiteral("m_transverterTable.bandName(band)"),
           // And a transverter's name, as the operator typed it ("144H").
           QStringLiteral("transverter.name"),
           // ioBoardFaultReason: the board's fault code, a number.

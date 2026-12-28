@@ -11,6 +11,8 @@
 //               (KG4VCF), iPhone app plan Task 78 (R-IOS-02, R-IOS-07,
 //               R-IOS-30), with AI-assisted implementation via Anthropic
 //               Claude Code.
+//   2026-12-28: Transverters (VHF0-VHF13): a slice on one goes by its name.
+//               J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 // =================================================================
 
 #include "gui/multidevice/DeviceWords.h"
@@ -44,7 +46,10 @@ QString band(int value)
     if (value < 0 || value >= static_cast<int>(Band::Count)) {
         return {};
     }
-    return bandLabel(static_cast<Band>(value));
+    const Band band = static_cast<Band>(value);
+    // A transverter goes by its name (RemoteDeviceSlice::bandName); the
+    // band's own label is only a storage key.
+    return isTransverterBand(band) ? QStringLiteral("XVTR") : bandLabel(band);
 }
 
 QString receiver(int streamIndex)
@@ -74,7 +79,7 @@ QString duration(qint64 seconds)
 
 QString sliceShort(const RemoteDeviceSlice& slice)
 {
-    const QString b = band(slice.band);
+    const QString b = slice.bandName.isEmpty() ? band(slice.band) : slice.bandName;
     return b.isEmpty() ? slice.letter : QStringLiteral("%1 %2").arg(slice.letter, b);
 }
 

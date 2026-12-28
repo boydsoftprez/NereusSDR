@@ -12,6 +12,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-28 - Transverters (VHF0-VHF13): a refused band press names the
+//                transverter. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-23 - Transverters (VHF0-VHF13): on or off needs transmit
 //                permission; the PA rows' key. J.J. Boyd (KG4VCF), AI-assisted
 //                via Claude Code.
@@ -550,6 +552,22 @@ private slots:
         QVERIFY(facade->setSlot(k144H, edited));
         QTRY_COMPARE(shown.slot(k144H).rxGainDb, 22.0);
         QCOMPARE(table.slot(k144H).rxGainDb, 22.0);
+    }
+
+    void lockedSlice_refusesByTheTransvertersName()
+    {
+        Core core;
+        core.model->loadTransverterTable(kMac);
+        QVERIFY(core.model->transverterTable().setSlot(
+            k144H, transverter(QStringLiteral("144L"), 144.0, 116.0)));
+        SliceModel* const slice = core.model->sliceById(core.model->addSlice());
+        QVERIFY(slice);
+        slice->setLocked(true);
+        QSignalSpy ignored(core.model.get(), &RadioModel::bandClickIgnored);
+        core.model->onBandButtonClicked(slice, bandForTransverterSlot(k144H));
+        QCOMPARE(ignored.count(), 1);
+        QCOMPARE(ignored.at(0).at(1).toString(),
+                 QStringLiteral("Band 144L ignored: the slice is locked. Unlock it to change bands."));
     }
 
     // Why a slice does not hear its own jack, with the names.

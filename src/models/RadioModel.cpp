@@ -20,6 +20,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-28 - Transverters (VHF0-VHF13): a refused band press names the
+//                transverter. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-23 - Transverters (VHF0-VHF13): a tuner cycle asks again once the
 //                keying gate, which may move the transmit slice, admits it.
 //                J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
@@ -22742,7 +22744,7 @@ void RadioModel::onBandButtonClicked(SliceModel* slice, Band band)
         // band's slot. Full short-circuit is simpler and matches the
         // common user mental model of "lock = slice is inert".
         const QString reason = QStringLiteral("Band %1 ignored: the slice is locked. Unlock it to change bands.")
-                                   .arg(bandLabel(band));
+                                   .arg(m_transverterTable.bandName(band));
         qCDebug(lcConnection) << reason;
         emit bandClickIgnored(band, reason);
         return;
@@ -22820,7 +22822,7 @@ void RadioModel::onBandButtonClicked(SliceModel* slice, Band band)
             ? QStringLiteral("Band %1 ignored: transverter settings are not available")
                   .arg(bandLabel(band))
             : QStringLiteral("Band %1 ignored: it has no starting frequency")
-                  .arg(bandLabel(band));
+                  .arg(m_transverterTable.bandName(band));
         qCDebug(lcConnection) << reason;
         emit bandClickIgnored(band, reason);
         return;

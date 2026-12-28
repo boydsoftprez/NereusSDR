@@ -38,6 +38,9 @@
 // =================================================================
 //
 // Modification history (NereusSDR):
+//   2026-12-28 - Transverters (VHF0-VHF13): the HL2 strip's band is the
+//                transverter's name. J.J. Boyd (KG4VCF), AI-assisted via
+//                Claude Code.
 //   2026-09-30 - Unkeyed, the cross-band split now expects the 20 m receive
 //                pins instead of the N2ADR receive bypass (0x00): in Auto the
 //                HL2 pins follow the highest-frequency slice (JJ's ruling).
@@ -51,6 +54,7 @@
 // J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 #include <QtTest/QtTest>
 
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 
@@ -62,6 +66,7 @@
 #include "core/ReceiverManager.h"
 #include "core/settings/SettingsProxy.h"
 #include "core/TxSliceArbiter.h"
+#include "core/UnbuiltFeatureList.h"
 #include "core/accessories/N2adrPreset.h"
 #include "core/session/StationClient.h"
 #include "core/session/StationServer.h"
@@ -72,6 +77,7 @@
 #include "models/Band.h"
 #include "models/RadioModel.h"
 #include "models/SliceModel.h"
+#include "models/TransverterTable.h"
 
 using namespace NereusSDR;
 
@@ -291,6 +297,22 @@ private slots:
         QCOMPARE(ocTab.currentOcByteForTest(), quint8(0x52));
         QCOMPARE(ioTab.ocShownByteForTest(), 0x52);
         QCOMPARE(ioTab.ocBandTextForTest(), QStringLiteral("band=17m"));
+
+        // A transverter by its name, and by a new one.
+        Transverter transverter;
+        transverter.used = true;
+        transverter.name = QStringLiteral("144L");
+        transverter.beginMhz = 144.0;
+        transverter.endMhz = 146.0;
+        transverter.loMhz = 116.0;
+        UnbuiltFeatures::setBuiltForTest(UnbuiltFeature::Transverters, true);
+        const auto reset = qScopeGuard([] { UnbuiltFeatures::resetForTest(); });
+        QVERIFY(model.transverterTable().setSlot(0, transverter));
+        model.reportBandOutputsForTest(0x52, int(bandForTransverterSlot(0)), /*keyed=*/true);
+        QCOMPARE(ioTab.ocBandTextForTest(), QStringLiteral("band=144L"));
+        transverter.name = QStringLiteral("2ML");
+        QVERIFY(model.transverterTable().setSlot(0, transverter));
+        QCOMPARE(ioTab.ocBandTextForTest(), QStringLiteral("band=2ML"));
 
         // A matrix edit or a MOX change on its own changes nothing shown:
         // only the connection's next report does.
