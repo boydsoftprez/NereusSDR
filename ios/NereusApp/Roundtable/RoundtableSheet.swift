@@ -325,13 +325,16 @@ struct RoundtableSheet: View {
                 content
                     .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.space)).minY } action: { roomTop = $0 }
                 if !(dialOn && keyed) {
-                    RoundtableComposer(roundtable: roundtable, leadingWidth: dialOn ? 0
-                                       : (compactLandscape ? 44 + 8 : PttButton.holdDiameter + PttButton.holdClearance),
-                                       compact: compactLandscape) {
-                        if !dialOn {
-                            PttButton(transmit: transmit, linkUp: linkUp, mode: .hold(diameter: compactLandscape ? 44 : PttButton.holdDiameter),
-                                      holdObserver: holdObserver)
-                            Spacer().frame(width: compactLandscape ? 8 : PttButton.holdClearance)
+                    VStack(spacing: 0) {
+                        HoldPttStop(transmit: transmit)
+                        RoundtableComposer(roundtable: roundtable, leadingWidth: dialOn ? 0
+                                           : (compactLandscape ? 44 + 8 : PttButton.holdDiameter + PttButton.holdClearance),
+                                           compact: compactLandscape) {
+                            if !dialOn {
+                                PttButton(transmit: transmit, linkUp: linkUp, mode: .hold(diameter: compactLandscape ? 44 : PttButton.holdDiameter),
+                                          holdObserver: holdObserver)
+                                Spacer().frame(width: compactLandscape ? 8 : PttButton.holdClearance)
+                            }
                         }
                     }
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
@@ -441,6 +444,9 @@ struct RoundtableSheet: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
+        } else if asking {
+            HoldPttStop(transmit: transmit)
+                .padding(.bottom, 8)
         }
     }
 

@@ -860,6 +860,7 @@ struct EntrySheet: View {
                 }
             }
             Rectangle().fill(ChromeColours.panelEdge).frame(height: 1)
+            HoldPttStop(transmit: transmit)
             HStack(spacing: 14) {
                 ptt(Self.pttDiameter)
                 logRow
@@ -877,6 +878,7 @@ struct EntrySheet: View {
                     radioButton
                     fromMenu
                     Spacer(minLength: 0)
+                    HoldPttStop(transmit: transmit, row: false)
                 }
                 .padding(.top, 10)
                 ScrollView {

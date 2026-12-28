@@ -206,6 +206,42 @@ final class KeyedPttUITests: XCTestCase {
     @MainActor
     func testRecorderTimeSheetStopsAVoiceMessage() throws {
         let app = launch(environment: ["NEREUS_UITEST_RECORDINGS": try Self.recorder(message: "CQ")])
+        let voice = sendVoice(app)
+        let clock = app.buttons["dsr.clock"]
+        XCTAssertTrue(waitUntil { clock.exists && clock.isHittable }, "The clock cannot be tapped")
+        clock.tap()
+        try unkeyInSheet(app, "time, voice message", done: app.buttons["dsr.timeCancel"])
+        XCTAssertTrue(waitUntil { voice.label == "Voice keyer" }, "Stop did not end the message")
+    }
+
+    /// New contact and the phone's Roundtable sheet have PTT, press and
+    /// hold, which a tap does not stop a voice message with: Stop is over it.
+    @MainActor
+    func testSheetsWithTheirOwnPttStopAVoiceMessage() throws {
+        let phone = UIDevice.current.userInterfaceIdiom == .phone
+        for roundtable in phone ? [false, true] : [false] {
+            let app = launch(extra: [roundtable ? "-NereusRoundtableFixture" : "-NereusLogFixture"],
+                             environment: ["NEREUS_UITEST_RECORDINGS": try Self.recorder(message: "CQ")])
+            let voice = sendVoice(app)
+            if roundtable {
+                app.descendants(matching: .any)["roundtableLineA"].firstMatch.tap()
+                let note = app.buttons["roundtableFirstRunNoteOk"]
+                if note.waitForExistence(timeout: 3) {
+                    note.tap()
+                }
+                try unkeyInSheet(app, "Roundtable, voice message", done: app.buttons["roundtableClose"])
+            } else {
+                app.buttons[phone ? "logButton" : "bandColumn.log"].tap()
+                try unkeyInSheet(app, "New contact, voice message", done: app.buttons["entry.close"])
+            }
+            XCTAssertTrue(waitUntil { voice.exists && voice.label == "Voice keyer" }, "Stop did not end the message")
+            app.terminate()
+        }
+    }
+
+    /// Sends the voice keyer's message 1 from the band, and gives VOICE.
+    @MainActor
+    private func sendVoice(_ app: XCUIApplication) -> XCUIElement {
         let voice = app.buttons["voiceKeyer.voice"]
         XCTAssertTrue(voice.waitForExistence(timeout: 30), "The band has no VOICE")
         XCTAssertTrue(waitUntil { app.buttons["ptt"].isEnabled }, "The fixture's link is not up")
@@ -216,11 +252,7 @@ final class KeyedPttUITests: XCTestCase {
         message.tap()
         XCTAssertTrue(waitUntil { voice.label == "Stop voice keyer" }, "The message did not go out")
         XCTAssertFalse(app.buttons["ptt"].isSelected, "The message keyed PTT")
-        let clock = app.buttons["dsr.clock"]
-        XCTAssertTrue(waitUntil { clock.exists && clock.isHittable }, "The clock cannot be tapped")
-        clock.tap()
-        try unkeyInSheet(app, "time, voice message", done: app.buttons["dsr.timeCancel"])
-        XCTAssertTrue(waitUntil { voice.label == "Voice keyer" }, "Stop did not end the message")
+        return voice
     }
 
     /// The same for the Roundtable's settings; and for its first question,

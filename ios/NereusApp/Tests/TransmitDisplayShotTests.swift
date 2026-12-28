@@ -232,6 +232,84 @@ struct TransmitDisplayShotTests {
         #expect(sent.invokes.map(\.verb) == ["voiceKeyer.stop"], "Stop sent something else")
     }
 
+    @Test("Stop shows for this phone's typed CW and ends it as the CW page's Stop does, and not for another device's")
+    func stopForTypedCw() async throws {
+        let app = AppModel()
+        let transmit = app.main.transmit
+        transmit.thisDeviceId = TransmitScreenTests.thisDeviceId
+        let sent = RecordingFlagTests.Sent()
+        app.useBandFixtureCommandSender { sent.add($0) }
+        app.mirror.handle(.stateChanged(.receivingSnapshot))
+        app.mirror.apply(.authResult(.init(accepted: true, reason: "", retryable: false)))
+        app.mirror.apply(.hello(LinkMessage.Hello(major: 1, minor: 11, settingsSchema: 0, peer: "nereusd")))
+        app.mirror.apply(.capabilities(LinkMessage.Capabilities(properties: [
+            .init(ordinal: 0, name: "remoteTxVersion", value: .i64(1)),
+            .init(ordinal: 1, name: "txPermitted", value: .bool(true)),
+            .init(ordinal: 2, name: CwxModel.capability, value: .i64(CwxModel.version)),
+        ])))
+        app.mirror.apply(.objectCreate(LinkMessage.ObjectCreate(
+            key: "txState", className: "TransmitState",
+            properties: TransmitScreenTests.holder("", short: "", keyed: false))))
+        app.mirror.apply(.snapshotComplete)
+        app.mirror.handle(.stateChanged(.ready))
+        await app.commands.handle(.stateChanged(.ready))
+        /// The Core sends CW for `device`, or has ended it. Between characters it need not be keyed.
+        func core(_ device: String, epoch: Int64, active: Bool, keyed: Bool) {
+            app.mirror.apply(TransmitScreenTests.txStateDelta(
+                TransmitScreenTests.holder(device, short: "Shack", keyed: keyed) + [
+                    .init(ordinal: 54, name: "remoteCwDeviceId", value: .utf8(device)),
+                    .init(ordinal: 55, name: "remoteCwEpoch", value: .i64(epoch)),
+                    .init(ordinal: 56, name: "remoteCwActive", value: .bool(active)),
+                ]))
+        }
+        func stops() -> Int { sent.invokes.filter { $0.verb == CwxModel.stopVerb }.count }
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 300, height: 200)
+        window.windowLevel = .alert + 1
+        window.rootViewController = ShotHosting.host(SheetStop().environment(\.sheetTransmit, transmit))
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        func pill() -> NSObject? { IPadShotTests.element("txPill", in: window) }
+        let mine = TransmitScreenTests.thisDeviceId
+
+        // Another device's CW: no pill, and Stop sends nothing.
+        core("shack-desktop", epoch: 71, active: true, keyed: true)
+        #expect(await settle { transmit.onAirElsewhere != nil })
+        await ShotWait.laidOut(window)
+        #expect(!transmit.stoppable && pill() == nil)
+        transmit.stopAll()
+
+        // Typed on this phone's CW page: the pill stays between characters, and Stop ends it.
+        let cwx = CwxModel(mirror: app.mirror, commands: app.commands, lease: transmit.remoteCwLease)
+        #expect(await settle { cwx.reason == nil })
+        cwx.text = "CQ"
+        cwx.send()
+        #expect(await settle { sent.invokes.filter { $0.verb == CwxModel.sendVerb }.count == CwxModel.copies })
+        core(mine, epoch: 72, active: true, keyed: true)
+        #expect(await settle { transmit.transmittingHere && pill() != nil })
+        core(mine, epoch: 72, active: true, keyed: false)
+        #expect(await settle { !transmit.transmittingHere })
+        await ShotWait.laidOut(window)
+        #expect(stops() == 0, "Stop ended another device's CW")
+        #expect(try #require(pill(), "no TX pill between characters").accessibilityActivate())
+        #expect(await settle { stops() == CwxModel.copies })
+        #expect(!transmit.remoteCwLease.hasActivity)
+        core(mine, epoch: 72, active: false, keyed: false)
+        #expect(await settle { pill() == nil })
+
+        // Started before the app was opened again: Stop still ends it.
+        core(mine, epoch: 73, active: true, keyed: true)
+        #expect(await settle { pill() != nil })
+        #expect(!transmit.remoteCwLease.hasActivity)
+        transmit.stopAll()
+        #expect(await settle { stops() == 2 * CwxModel.copies })
+        #expect(sent.invokes.allSatisfy { [CwxModel.sendVerb, CwxModel.stopVerb].contains($0.verb) }, "Stop keyed")
+    }
+
     @Test("the TX pill held reads Held in amber, light and dark")
     func heldPillShots() async throws {
         let (model, station) = try await connected()

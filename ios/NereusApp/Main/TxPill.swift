@@ -14,8 +14,8 @@ extension EnvironmentValues {
     @Entry var sheetTransmit: TransmitModel?
 }
 
-/// ``TxPill`` in the title row of a sheet that covers PTT: while this device's key or voice message is on
-/// the air, Stop is there.
+/// ``TxPill`` in the title row of a sheet that covers PTT: while this device's key, voice message or typed CW
+/// is on the air, Stop is there.
 struct SheetStop: View {
     @Environment(\.sheetTransmit) private var transmit
 
@@ -39,8 +39,30 @@ extension View {
     }
 }
 
-/// While a key of this phone's is on, or its voice message is on the air,
-/// every tab's title bar carries the TX pill (spec section 5.1 item 12, the
+/// ``TxPill`` with a sheet's own press-and-hold PTT. A tap on that PTT ends a key of this device's, and shows
+/// it, but not a voice message or typed CW: only for those is Stop here. `row` gives it a line of its own over PTT.
+struct HoldPttStop: View {
+    @ObservedObject var transmit: TransmitModel
+    var row = true
+
+    var body: some View {
+        if transmit.stoppable, !transmit.ptt.transmitting {
+            if row {
+                TxPill(transmit: transmit)
+                    .fixedSize()
+                    .padding(.horizontal, 12)
+                    .padding(.top, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                TxPill(transmit: transmit)
+                    .fixedSize()
+            }
+        }
+    }
+}
+
+/// While a key of this phone's is on, or its voice message or typed CW is on
+/// the air, every tab's title bar carries the TX pill (spec section 5.1 item 12, the
 /// board's `.txpill`): a red dot, TX and the transmission's clock, and
 /// Stop, which ends it in one tap. It does not show for another device's
 /// transmission, nor for this phone's VOX, which only turning VOX off ends
