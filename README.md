@@ -63,6 +63,9 @@ for bug reports and feature requests that need tracking.
   width, and watch each transmit audio stage.
 - **iPhone and iPad.** Power limits and **AMP** come to the phone with the
   app's next build. Not yet tried on a real phone or radio.
+- **Driving Mode on iPhone and iPad.** A page of a few large controls and
+  **PTT** for the road, off until you turn it on. PTT has been tried on an
+  iPhone into a dummy load; the rest has not been tried on a radio.
 - **Pulsed tune.** **TUNE** can send short pulses, to keep an amplifier or a
   tuner cooler. Off until you turn it on. Not yet tried on a radio.
 - **Hear your transmit audio first.** **TX Audio Check** plays your processed
@@ -92,8 +95,8 @@ brought the VAX transmit level and noise gate fixes, the DX outputs that follow
 the band, the **AMP** button, pulsed tune, hearing your processed audio, the
 stage lights, the serial port foot switch, tuning a digit with the wheel and the
 filter behind the steadier PA readings, and much else. Brian Sutton (W4KZO)
-brought audio plugins on receive and the taller Roundtable inspector. Thanks
-also to Yuri (EU2AV) and Sigi (DH1KLM).
+brought audio plugins on receive, the Driving tab in the phone app and the
+taller Roundtable inspector. Thanks also to Yuri (EU2AV) and Sigi (DH1KLM).
 
 ## What's new in 2026.12.2
 
