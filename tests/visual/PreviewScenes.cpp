@@ -11,6 +11,10 @@
 // transmit scene refuses to run if one exists).
 //
 // Modification history (NereusSDR):
+//   2026-12-28: The rename box on Your Cores in each state, the settings of
+//               the rotor, Nereus band and web image items, and the flag's
+//               Mode tab in RADE2 and after it. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 //   2026-12-27: Scenes for receive plugins, RADE2, the PA readings and the
 //               longest logbook words. Every callsign in the scenes is made up.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -574,6 +578,8 @@
 #include "gui/setup/HardwarePage.h"
 #include "gui/setup/KnobsSetupPage.h"
 #include "core/recordings/dsr/DsrRingFile.h"
+#include "gui/setup/CoresSetupPage.h"
+#include "gui/setup/CoreSettingsContext.h"
 #include "gui/setup/DsrSetupPage.h"
 #include "gui/setup/RecordingsSetupPage.h"
 #include "gui/setup/TciLogWindow.h"
@@ -17057,6 +17063,221 @@ void appendFxScenes(QVector<Scene>& scenes)
     }
 }
 
+// ---- The two rows of the 2026.12.3 screen list that had no picture -------------
+
+// The Core's rename box on Setup > Your Cores, over a saved Core of its own.
+void sceneCoreRename(SceneContext& ctx, const QString& name, const QString& state, bool smallest)
+{
+    QTemporaryDir dir;
+    AppSettings settings(dir.filePath(QStringLiteral("cores.xml")));
+    CoreTargetStore store(settings);
+    constexpr int kIdentityBytes = 32;
+    const QByteArray identity(kIdentityBytes, 'a');
+    // The callsign part and the last part are 32 characters each at most.
+    const QString coreName = state == u"longest"
+        ? QStringLiteral("K1QSK/PORTABLE/HILLTOP/STATION/2/Hilltop-station-with-a-tall-mast")
+        : QStringLiteral("K1QSK/Hilltop");
+    SavedCoreTarget core;
+    core.id = QStringLiteral("hilltop");
+    core.label = QStringLiteral("K1QSK Hilltop Core");
+    core.connection.url = QStringLiteral("wss://192.168.1.40:4433");
+    core.lastRadioName = QStringLiteral("ANAN-7000DLE");
+    if (state != u"not-paired") {
+        core.connection.identityFingerprint = identity;
+        core.lastKnownCoreName = AuthenticatedCoreName{coreName, identity, 0};
+    }
+    if (!dir.isValid() || !store.load() || !store.upsert(core) || !store.select(core.id)) {
+        ctx.failure = QStringLiteral("%1: the saved Core was not stored").arg(name);
+        return;
+    }
+    const auto radio = releaseRadio(HPSDRModel::ANVELINAPRO3);
+    const auto dialog = releaseSetup(ctx, radio.get(), QStringLiteral("Your Cores"));
+    if (!dialog) { return; }
+    if (smallest) { dialog->resize(kSetupMinimumSize); }
+    CoreSettingsContext context;
+    if (state != u"not-connected" && state != u"not-paired") {
+        context.renameTargetId = core.id;
+        context.renamePairedIdentity = identity;
+        context.renameIncarnation = store.targetIncarnation(core.id);
+        context.renameEpoch = 1;
+        context.renameAvailable = state != u"older-core";
+        if (state == u"older-core") {
+            context.renameReason = IStationLink::deviceAdminUnavailableReason();
+        }
+    }
+    dialog->setCoreSettingsContext(context);
+    dialog->setCoreTargets(&store);
+    pump(kDialogSettleMs);
+    dropOldButtons();   // the page made before it had the saved Cores
+    auto* const page = dialog->findChild<CoresSetupPage*>();
+    auto* const rename = namedChild<QPushButton>(page, QStringLiteral("renameCore"));
+    auto* const input = namedChild<QLineEdit>(page, QStringLiteral("coreNameInput"));
+    auto* const save = namedChild<QPushButton>(page, QStringLiteral("saveCoreName"));
+    if (rename == nullptr || input == nullptr || save == nullptr) {
+        ctx.failure = QStringLiteral("%1: no rename box on the page").arg(name);
+        return;
+    }
+    const bool opens = state == u"open" || state == u"longest" || state == u"canceled";
+    if (rename->isEnabled() != (opens || state == u"ready")) {
+        ctx.failure = QStringLiteral("%1: Rename is %2").arg(name, rename->isEnabled() ? QStringLiteral("on") : QStringLiteral("gray"));
+        return;
+    }
+    if (opens) { rename->click(); }
+    if (state == u"canceled") {
+        // As the window says it when the rename ends before the Core answers.
+        // The request goes nowhere: nothing here is connected to a Core.
+        std::optional<CoreRenameRequest> request;
+        QObject::connect(page, &CoresSetupPage::renameRequested, page,
+                         [&request](const CoreRenameRequest& asked) { request = asked; });
+        input->setText(QStringLiteral("K1QSK/Lakeside"));
+        save->click();
+        if (!request) {
+            ctx.failure = QStringLiteral("%1: Save asked for nothing").arg(name);
+            return;
+        }
+        page->finishRename(*request, false,
+                           QStringLiteral("Rename canceled. A command already sent may still have happened on the Core."));
+    }
+    pump(kTabSettleMs);
+    clearScrollBarHover(dialog.get());
+    captureDialog(ctx, dialog.get(), name);
+}
+
+// `combo` with its list open, over `window`. The list is moved as the signal
+// text's Units list is (sceneParitySignalText), for the same reason.
+void shootComboList(SceneContext& ctx, const QString& name, QWidget* window, QComboBox* combo)
+{
+    const QSet<QWidget*> before = visiblePopups();
+    combo->showPopup();
+    pump(kFinalSettleMs);
+    QWidget* const popup = newPopup(before);
+    if (popup == nullptr) {
+        ctx.failure = QStringLiteral("%1: the list did not open").arg(name);
+        return;
+    }
+    popup->move(popup->pos() + globalOf(combo) - combo->mapToGlobal(QPoint(0, 0)));
+    pump(kFinalSettleMs);
+    appendPopupImages(ctx, name, window, {popup}, popup);
+    combo->hidePopup();
+    pump(kFinalSettleMs);
+}
+
+// The container items whose words changed: the rotor, the Nereus band
+// buttons and the web image, with their settings.
+void sceneContainerWords(SceneContext& ctx, const QString& name)
+{
+    ParityBuilt built;
+    const QVector<ParityBox> boxes = {
+        {QStringLiteral("Rotor"), DockEdge::Left, {{QStringLiteral("ROTATOR")}}},
+        {QStringLiteral("Band buttons"), DockEdge::Left, {{QStringLiteral("NEREUSBAND")}}},
+        {QStringLiteral("Web image"), DockEdge::Left, {{QStringLiteral("WEBIMAGE")}}},
+    };
+    if (!runParityWindow(ctx, boxes, {{DockEdge::Left, kParitySideStripPx}}, built)) { return; }
+    captureParityWindow(ctx, name);
+    const struct { const char* key; QStringList tips; } editors[] = {
+        {"rotor", {QStringLiteral("rotatorFullBackground"), QStringLiteral("rotatorAllowControl")}},
+        {"band", {QStringLiteral("nereusBandButtonTextColor")}},
+        {"web", {}}};
+    for (int i = 0; i < int(std::size(editors)) && ctx.failure.isEmpty(); ++i) {
+        ContainerSettingsDialog* const dialog = openParityDialog(ctx, built.containers.at(i));
+        ContentPropertyEditor* const editor = dialog != nullptr
+            ? selectParityEntry(ctx, dialog, built.entries.at(i).value(0)) : nullptr;
+        if (editor != nullptr) {
+            const QString image = name + QStringLiteral("--editor-") + QLatin1String(editors[i].key);
+            captureParityEditor(ctx, editor, image, boxes.at(i).name);
+            captureParityEditorTips(ctx, editor, image, boxes.at(i).name, editors[i].tips);
+            // The web image's ready-made addresses, in the list that names them.
+            for (QComboBox* combo : editor->findChildren<QComboBox*>()) {
+                if (combo->findText(QStringLiteral("Grayline 1")) < 0) { continue; }
+                scrollParityEditorTo(editor, combo);
+                shootComboList(ctx, image + QStringLiteral("-list"), dialog, combo);
+            }
+        }
+        closeParityDialog(dialog);
+        pump(kFinalSettleMs);
+    }
+}
+
+// The flag's Mode tab in and after RADE2, with every filter button inside it.
+void sceneFlagModeTab(SceneContext& ctx, const QString& name, DSPMode first, DSPMode then, bool olderCore)
+{
+    RadioModel older{RadioModel::Role::Remote};
+    VfoWidget* flag = nullptr;
+    QVector<PanPose> poses = defaultPoses();
+    poses[0].mode = first;
+    if (isRadeDspMode(first)) {
+        std::tie(poses[0].filterLo, poses[0].filterHi) = radeSlicePassband(first);
+    }
+    ctx.extraCrops = [&flag](SceneContext& c, QVector<CropRect>& crops, double dpr) {
+        addCrop(crops, QStringLiteral("flag"), c.window, flag, dpr);
+    };
+    const auto putBack = qScopeGuard([&] {
+        if (olderCore && flag != nullptr) { flag->setRadioModel(ctx.model); }
+        ctx.extraCrops = {};
+    });
+    runWindowScene(ctx, poses, 0, {}, [&](SceneContext& c) {
+        flag = flagA(c);
+        if (flag == nullptr) {
+            c.failure = QStringLiteral("no flag on slice A");
+            return;
+        }
+        if (olderCore) { flag->setRadioModel(&older); }
+        flag->showTab(VfoWidget::Tab::Mode);
+        dropOldButtons();
+        if (then != first) {
+            flag->sliceForTest()->setDspMode(then);
+            dropOldButtons();
+        }
+    });
+    if (!ctx.failure.isEmpty()) { return; }
+    int buttons = 0;
+    for (const QPushButton* button : flag->findChildren<QPushButton*>()) {
+        if (!button->property("filterLow").isValid()) { continue; }
+        ++buttons;
+        if (!flag->rect().contains(QRect(button->mapTo(flag, QPoint(0, 0)), button->size()))) {
+            ctx.failure = QStringLiteral("%1: the filter button \"%2\" is cut off").arg(name, button->text());
+            return;
+        }
+    }
+    ctx.notes.append(QStringLiteral("%1: %2 filter buttons, all inside the flag (%3x%4)")
+                         .arg(name).arg(buttons).arg(flag->width()).arg(flag->height()));
+    captureWindow(ctx, name);
+    // The list of modes this Core offers.
+    for (QComboBox* combo : flag->findChildren<QComboBox*>()) {
+        if (combo->findText(QStringLiteral("DIGU")) >= 0) {
+            shootComboList(ctx, name + QStringLiteral("-list"), ctx.window, combo);
+        }
+    }
+}
+
+void appendScreenListScenes(QVector<Scene>& scenes)
+{
+    for (const char* const state : {"ready", "not-connected", "not-paired", "older-core", "open", "longest", "canceled"}) {
+        for (const bool smallest : {false, true}) {
+            const QString name = QStringLiteral("dialog-setup-your-cores--rename-%1%2")
+                .arg(QLatin1String(state), smallest ? QStringLiteral("--min") : QString());
+            scenes.append({name, QStringLiteral("2v"), true,
+                           [name, state = QString::fromLatin1(state), smallest](SceneContext& ctx) {
+                sceneCoreRename(ctx, name, state, smallest);
+            }, true});
+        }
+    }
+    scenes.append({QStringLiteral("container-item-words"), QStringLiteral("2v"), false, [](SceneContext& ctx) {
+        sceneContainerWords(ctx, QStringLiteral("container-item-words"));
+    }, true});
+    const struct { const char* name; DSPMode first; DSPMode then; bool olderCore; } flags[] = {
+        {"flag-mode--rade2-u", DSPMode::RADE2_U, DSPMode::RADE2_U, false},
+        {"flag-mode--rade2-l", DSPMode::RADE2_L, DSPMode::RADE2_L, false},
+        {"flag-mode--rade2-u-to-usb", DSPMode::RADE2_U, DSPMode::USB, false},
+        {"flag-mode--rade2-l-to-lsb", DSPMode::RADE2_L, DSPMode::LSB, false},
+        {"flag-mode--older-core", DSPMode::RADE_U, DSPMode::RADE_U, true}};
+    for (const auto& f : flags) {
+        scenes.append({QString::fromLatin1(f.name), QStringLiteral("1"), false, [f](SceneContext& ctx) {
+            sceneFlagModeTab(ctx, QString::fromLatin1(f.name), f.first, f.then, f.olderCore);
+        }, true});
+    }
+}
+
 } // namespace
 
 void appendReleaseScenes(QVector<Scene>& scenes, bool setupPages)
@@ -17067,6 +17288,7 @@ void appendReleaseScenes(QVector<Scene>& scenes, bool setupPages)
     appendReleaseAccessoryScenes(added);
     appendReleaseWindowScenes(added);
     appendFxScenes(added);
+    appendScreenListScenes(added);
     for (const Scene& scene : std::as_const(added)) {
         if (scene.name.startsWith(QLatin1String("dialog-setup-")) == setupPages) { scenes.append(scene); }
     }
