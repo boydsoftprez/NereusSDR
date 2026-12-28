@@ -169,7 +169,7 @@ struct DrivingTopRow: View {
                     Text("--")
                         .font(.system(size: 20, weight: .bold))
                 }
-                arrow
+                DrivingOpensArrow()
             }
             .padding(.horizontal, 8)
             .frame(height: Self.height)
@@ -189,7 +189,7 @@ struct DrivingTopRow: View {
         return Button {
             model.open(.modes)
         } label: {
-            DrivingModeName(text: label.map(ModePicker.displayLabel) ?? "--", arrow: arrow)
+            DrivingModeName(text: label.map(ModePicker.displayLabel) ?? "--")
                 .frame(height: Self.height)
                 .contentShape(Rectangle())
         }
@@ -199,12 +199,6 @@ struct DrivingTopRow: View {
         .accessibilityLabel("Mode, " + (label.map(ModePicker.spokenLabel) ?? "none"))
         .accessibilityHint(model.locked ? DrivingSpeech.locked : entry?.ownerLine ?? "Opens the modes")
         .accessibilityIdentifier("drivingMode")
-    }
-
-    private var arrow: some View {
-        Image(systemName: "chevron.down")
-            .font(.system(size: 13, weight: .bold))
-            .foregroundStyle(ChromeColours.textDim)
     }
 
     private var lockButton: some View {
@@ -256,16 +250,18 @@ struct DrivingTopRow: View {
 /// The mode's name and its arrow on the mode button, as large as fits the room
 /// the row leaves it. Only where even small type does not fit, as "Offline"
 /// beside a long name on the narrowest phone, does the arrow give way.
-private struct DrivingModeName<Arrow: View>: View {
+private struct DrivingModeName: View {
     let text: String
-    let arrow: Arrow
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
             name(20, side: 12, gap: 9)
             name(20, side: 9, gap: 6)
-            ForEach([17, 15, 13, 12, 11, 10, 9.5], id: \.self) { points in
+            ForEach([17, 15, 13], id: \.self) { points in
                 name(points, side: 8, gap: 4)
+            }
+            ForEach([12, 11, 10, 9.5], id: \.self) { points in
+                name(points, side: 6, gap: 3, arrow: 10)
             }
             Text(text)
                 .font(.system(size: 13, weight: .bold))
@@ -275,15 +271,26 @@ private struct DrivingModeName<Arrow: View>: View {
         }
     }
 
-    private func name(_ points: CGFloat, side: CGFloat, gap: CGFloat) -> some View {
+    private func name(_ points: CGFloat, side: CGFloat, gap: CGFloat, arrow: CGFloat = 13) -> some View {
         HStack(spacing: gap) {
             Text(text)
                 .font(.system(size: points, weight: .bold))
                 .lineLimit(1)
                 .fixedSize()
-            arrow
+            DrivingOpensArrow(points: arrow)
         }
         .padding(.horizontal, side)
+    }
+}
+
+/// The arrow of a button that opens a page.
+private struct DrivingOpensArrow: View {
+    var points: CGFloat = 13
+
+    var body: some View {
+        Image(systemName: "chevron.down")
+            .font(.system(size: points, weight: .bold))
+            .foregroundStyle(ChromeColours.textDim)
     }
 }
 
