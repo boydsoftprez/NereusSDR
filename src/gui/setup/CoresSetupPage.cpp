@@ -3,10 +3,14 @@
 // 2026-10-02 J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
 // 2026-10-09 The saved Cores notice is not framed like a field when it stands
 // alone. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+// 2026-12-28 The selected Core can be read in the workspace look. J.J. Boyd
+// (KG4VCF), AI-assisted via Anthropic Claude Code.
 #include "CoresSetupPage.h"
 #include "ThisCorePage.h"
 #include "core/session/RemoteDevicesState.h"
 #include "core/security/StationLabel.h"
+#include "gui/styles/WorkspacePalette.h"
+#include "gui/styles/WorkspacePreview.h"
 #include "models/RadioModel.h"
 #include <QGridLayout>
 #include <QApplication>
@@ -546,9 +550,16 @@ void CoresSetupPage::refreshTargets()
         entryLayout->addWidget(subtitle);
         if (target.id == inspectedId) {
             selectedEntry = entry;
-            entry->setStyleSheet(QStringLiteral("QPushButton { background:#00b4d8; border:0; border-radius:0; padding:0; } QLabel { color:#0f0f1a; }"));
+            // Checked, so the workspace look draws the selection behind it
+            // and not a plain button; its words then take the selection's
+            // own text colour, where the dark one could not be read.
+            entry->setCheckable(true);
+            entry->setChecked(true);
+            const QString chosenText = WorkspacePreview::enabled()
+                ? QString::fromLatin1(Workspace::kGlassSelText) : QStringLiteral("#0f0f1a");
+            entry->setStyleSheet(QStringLiteral("QPushButton { background:#00b4d8; border:0; border-radius:0; padding:0; } QLabel { color:%1; }").arg(chosenText));
             for (QLabel* label : entry->findChildren<QLabel*>()) {
-                label->setStyleSheet(QStringLiteral("color:#0f0f1a; background:transparent; font-size:%1px;").arg(label == subtitle ? 11 : 12));
+                label->setStyleSheet(QStringLiteral("color:%1; background:transparent; font-size:%2px;").arg(chosenText).arg(label == subtitle ? 11 : 12));
             }
         } else {
             entry->setStyleSheet(QStringLiteral("QPushButton { background:#1a2a3a; border:0; border-radius:0; padding:0; }"));
