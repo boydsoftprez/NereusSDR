@@ -191,6 +191,7 @@ private slots:
         QCOMPARE(bench.sign(), kind);
         QCOMPARE(TqslOutcome::isSent(kind), sent);
         QVERIFY(!TqslOutcome::words(kind).isEmpty());
+        QVERIFY(!TqslOutcome::words(kind).contains(QLatin1String("cancelled")));
         QCOMPARE(TqslOutcome::named(TqslOutcome::nameOf(kind)), kind);
         QVERIFY(bench.isGone());
     }

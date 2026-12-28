@@ -3384,7 +3384,7 @@ private slots:
             : QPointF(widget->width() * 0.2, widget->height() * 0.2);
         const QPointF firstMove = scale ? grab - QPointF(30, 0) : grab + QPointF(300, 0);
         const QString hardReason = QStringLiteral(
-            "C-Tune cannot centre there while other receivers share this spectrum.");
+            "C-Tune cannot center there while other receivers share this spectrum.");
         const auto record = [&](const char* phase, int step) {
             const double captureCentre = latestContext.value(QStringLiteral("centreHz")).toDouble();
             const double captureSpan = latestContext.value(QStringLiteral("spanHz")).toDouble();

@@ -684,6 +684,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
   window stayed disconnected and gave no reason. Without the certificate
   fingerprint it still does not connect, but now says the connection failed,
   with the reason in the connection details.
+- **Fixed:** in **Setup > Cores > Your Cores**, the name of the selected Core
+  was black on a dark background. It now reads clearly.
 - The bottom of a remote window says **No Core name** when the Core has none,
   and shows the name to a window signed in with a token too. Both said "Core
   name not reported".

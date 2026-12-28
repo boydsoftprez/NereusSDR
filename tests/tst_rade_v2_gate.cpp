@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Modification history (NereusSDR):
+//   2026-12-28 — the same check for RADE2-L and LSB. J.J. Boyd (KG4VCF); AI-assisted via Claude Code.
 //   2026-12-24 — the flag fits its filter buttons after a mode change. J.J. Boyd (KG4VCF); AI-assisted via Claude Code.
 //   2026-10-12 — J.J. Boyd (KG4VCF); AI-assisted via OpenAI Codex.
 // no-port-check: NereusSDR-original.
@@ -295,7 +296,8 @@ private slots:
         vfo.showTab(VfoWidget::Tab::Mode);
         QTest::qWait(50);
         const int usbHeight = vfo.height();
-        for (const DSPMode mode : {DSPMode::RADE2_U, DSPMode::USB, DSPMode::RADE_U, DSPMode::USB}) {
+        for (const DSPMode mode : {DSPMode::RADE2_U, DSPMode::USB, DSPMode::RADE_U, DSPMode::USB,
+                                   DSPMode::RADE2_L, DSPMode::LSB}) {
             vfo.setMode(mode);
             QTest::qWait(50);
             QCOMPARE(vfo.height(), vfo.sizeHint().height());
@@ -305,8 +307,8 @@ private slots:
                 ++buttons;
                 QVERIFY(vfo.rect().contains(QRect(button->mapTo(&vfo, QPoint(0, 0)), button->size())));
             }
-            QCOMPARE(buttons, mode == DSPMode::USB ? 10 : 1);
-            if (mode == DSPMode::USB) { QCOMPARE(vfo.height(), usbHeight); }
+            QCOMPARE(buttons, isRadeDspMode(mode) ? 1 : 10);
+            if (!isRadeDspMode(mode)) { QCOMPARE(vfo.height(), usbHeight); }
             else { QVERIFY(vfo.height() < usbHeight); }
         }
     }

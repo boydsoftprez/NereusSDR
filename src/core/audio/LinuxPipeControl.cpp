@@ -189,7 +189,7 @@ public:
                 return true;
             }
             if (state != Pulse::PA_OPERATION_RUNNING) {
-                return fail(QStringLiteral("The audio server module query was cancelled."));
+                return fail(QStringLiteral("The audio server module query was canceled."));
             }
             if (!dispatch(elapsed)) {
                 return false;
@@ -229,7 +229,7 @@ public:
                 return true;
             }
             if (state != Pulse::PA_OPERATION_RUNNING) {
-                return fail(QStringLiteral("The audio server module unload was cancelled."));
+                return fail(QStringLiteral("The audio server module unload was canceled."));
             }
             if (!dispatch(elapsed)) {
                 return false;
