@@ -201,6 +201,60 @@ final class KeyedPttUITests: XCTestCase {
         try unkeyInSheet(app, "time", done: app.buttons["dsr.timeCancel"])
     }
 
+    /// A voice message goes out with PTT not keyed, and the same sheet
+    /// covers what stops it: its Stop ends the message.
+    @MainActor
+    func testRecorderTimeSheetStopsAVoiceMessage() throws {
+        let app = launch(environment: ["NEREUS_UITEST_RECORDINGS": try Self.recorder(message: "CQ")])
+        let voice = sendVoice(app)
+        let clock = app.buttons["dsr.clock"]
+        XCTAssertTrue(waitUntil { clock.exists && clock.isHittable }, "The clock cannot be tapped")
+        clock.tap()
+        try unkeyInSheet(app, "time, voice message", done: app.buttons["dsr.timeCancel"])
+        XCTAssertTrue(waitUntil { voice.label == "Voice keyer" }, "Stop did not end the message")
+    }
+
+    /// New contact and the phone's Roundtable sheet have PTT, press and
+    /// hold, which a tap does not stop a voice message with: Stop is over it.
+    @MainActor
+    func testSheetsWithTheirOwnPttStopAVoiceMessage() throws {
+        let phone = UIDevice.current.userInterfaceIdiom == .phone
+        for roundtable in phone ? [false, true] : [false] {
+            let app = launch(extra: [roundtable ? "-NereusRoundtableFixture" : "-NereusLogFixture"],
+                             environment: ["NEREUS_UITEST_RECORDINGS": try Self.recorder(message: "CQ")])
+            let voice = sendVoice(app)
+            if roundtable {
+                app.descendants(matching: .any)["roundtableLineA"].firstMatch.tap()
+                let note = app.buttons["roundtableFirstRunNoteOk"]
+                if note.waitForExistence(timeout: 3) {
+                    note.tap()
+                }
+                try unkeyInSheet(app, "Roundtable, voice message", done: app.buttons["roundtableClose"])
+            } else {
+                app.buttons[phone ? "logButton" : "bandColumn.log"].tap()
+                try unkeyInSheet(app, "New contact, voice message", done: app.buttons["entry.close"])
+            }
+            XCTAssertTrue(waitUntil { voice.exists && voice.label == "Voice keyer" }, "Stop did not end the message")
+            app.terminate()
+        }
+    }
+
+    /// Sends the voice keyer's message 1 from the band, and gives VOICE.
+    @MainActor
+    private func sendVoice(_ app: XCUIApplication) -> XCUIElement {
+        let voice = app.buttons["voiceKeyer.voice"]
+        XCTAssertTrue(voice.waitForExistence(timeout: 30), "The band has no VOICE")
+        XCTAssertTrue(waitUntil { app.buttons["ptt"].isEnabled }, "The fixture's link is not up")
+        XCTAssertEqual(voice.label, "Voice keyer")
+        voice.tap()
+        let message = app.buttons["voiceKeyer.tile1"]
+        XCTAssertTrue(message.waitForExistence(timeout: 10), "VOICE did not open the messages")
+        message.tap()
+        XCTAssertTrue(waitUntil { voice.label == "Stop voice keyer" }, "The message did not go out")
+        XCTAssertFalse(app.buttons["ptt"].isSelected, "The message keyed PTT")
+        return voice
+    }
+
     /// The same for the Roundtable's settings; and for its first question,
     /// which is a sheet of its own on an iPad.
     @MainActor
@@ -252,10 +306,14 @@ final class KeyedPttUITests: XCTestCase {
         try unkeyInSheet(app, "question", done: app.buttons["Set ANT1"], closes: false)
     }
 
-    /// A Core whose Digital Spectrum Recorder has kept the last two hours.
-    private static func recorder() throws -> String {
+    /// A Core whose Digital Spectrum Recorder has kept the last two hours,
+    /// with the voice keyer's message 1 recorded under the name `message`.
+    private static func recorder(message: String? = nil) throws -> String {
         let now = Int64(Date().timeIntervalSince1970 * 1000)
-        let slots: [[String: Any]] = (1...8).map { ["n": $0, "name": "", "lengthMs": 0, "empty": true] }
+        var slots: [[String: Any]] = (1...8).map { ["n": $0, "name": "", "lengthMs": 0, "empty": true] }
+        if let message {
+            slots[0] = ["n": 1, "name": message, "lengthMs": 60_000, "empty": false]
+        }
         let document: [String: Any] = [
             "version": 4,
             "slices": [["slice": 0, "state": "idle", "startUtc": "", "startedBy": "", "elapsedMs": 0, "myVoice": false]],
@@ -332,8 +390,9 @@ final class KeyedPttUITests: XCTestCase {
 
     /// The sheet that just opened over a keyed PTT has the TX pill, clear of
     /// Done; Stop unkeys with the sheet still open, and PTT then reads so.
-    /// `closes` is false where Done leaves something else over PTT. With
-    /// `NEREUS_MAIN_SHOTS` set, the sheet with Stop on it is written there.
+    /// `closes` is false where Done leaves something else over PTT. The sheet
+    /// with Stop on it is kept with the test's results and, with
+    /// `NEREUS_MAIN_SHOTS` set, written there.
     @MainActor
     private func unkeyInSheet(_ app: XCUIApplication, _ sheet: String, done: XCUIElement, closes: Bool = true) throws {
         XCTAssertTrue(done.waitForExistence(timeout: 10), "The \(sheet) sheet did not open")
@@ -342,10 +401,15 @@ final class KeyedPttUITests: XCTestCase {
             return
         }
         XCTAssertFalse(pill.frame.intersects(done.frame), "The \(sheet) sheet's TX pill covers Done")
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        let name = "sheet-stop-" + sheet.replacingOccurrences(of: ",", with: "").replacingOccurrences(of: " ", with: "-")
+        let shot = app.screenshot()
+        let picture = XCTAttachment(screenshot: shot)
+        picture.name = name
+        picture.lifetime = .keepAlways
+        add(picture)
         if let directory = ProcessInfo.processInfo.environment["NEREUS_MAIN_SHOTS"], !directory.isEmpty {
-            RunLoop.current.run(until: Date().addingTimeInterval(1))
-            try app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: directory)
-                .appendingPathComponent("sheet-stop-\(sheet.replacingOccurrences(of: " ", with: "-")).png"))
+            try shot.pngRepresentation.write(to: URL(fileURLWithPath: directory).appendingPathComponent("\(name).png"))
         }
         pill.tap()
         XCTAssertTrue(waitUntil { app.buttons.matching(identifier: "txPill").count == 0 }, "Stop in the \(sheet) sheet did not unkey")

@@ -65,8 +65,10 @@ struct ConfirmationLayer: View {
                 .accessibilityLabel("Cancel")
                 .accessibilityAddTraits(.isButton)
             VStack(alignment: .trailing, spacing: 8) {
-                // The question covers PTT and the tabs' TX pill.
+                // The question covers PTT and the tabs' TX pill. The pill is
+                // see-through: on a face of its own over the screen.
                 SheetStop()
+                    .background(ChromeColours.bar, in: Capsule())
                     .padding(.trailing, 12)
                 sheet()
             }

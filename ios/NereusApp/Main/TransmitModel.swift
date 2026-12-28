@@ -863,6 +863,25 @@ final class TransmitModel: ObservableObject {
     /// it did (recording design section 6.6, "tap it or PTT to stop").
     /// Set by the app to its voice keyer.
     var voiceMessageStop: (() -> Bool)?
+    /// Whether the voice keyer has this phone's message going out now, not
+    /// waiting to repeat it. Set by the app to its recordings client.
+    var voiceMessageOnAir: (() -> Bool)?
+
+    /// The Core is sending this phone's typed CW (a text or a memory).
+    private var cwSendingHere: Bool {
+        guard keyedReadingsCurrent, let thisDeviceId, let cw = report.remoteCw else {
+            return false
+        }
+        return cw.active && cw.deviceId == thisDeviceId
+    }
+
+    /// The TX pill's Stop has something of this phone's to end: its key
+    /// (PTT, TUNE, the tuner's tune), its voice message on the air, or its
+    /// typed CW. Not a VOX key: only turning VOX off ends that, which Stop
+    /// does not do.
+    var stoppable: Bool {
+        ptt.transmitting || (transmittingHere && voiceMessageOnAir?() == true) || cwSendingHere
+    }
 
     /// The PTT, and the TX panel's MOX.
     func tapPtt() {
@@ -1060,9 +1079,12 @@ final class TransmitModel: ObservableObject {
         Task { await controller.tunerTuneEndedUnkeyed() }
     }
 
-    /// Stop, on the TX pill: everything of this phone's that is on ends.
+    /// Stop, on the TX pill: this phone's key ends, its voice message, as
+    /// PTT stops it, and its typed CW, as the CW page's Stop does. VOX stays
+    /// armed. It never keys.
     func stopAll() {
         stopRemoteCw()
+        _ = voiceMessageStop?()
         let controller = controller
         let owner = microphoneOwner
         let authority = CommandSendPermit(parents: [localStopAuthority])
@@ -1073,7 +1095,8 @@ final class TransmitModel: ObservableObject {
     /// session. Mic-only loss deliberately does not call this all-content off.
     @discardableResult
     private func stopRemoteCw() -> Task<Void, Never>? {
-        let wanted = remoteCwLease.hasActivity
+        // The Core may be sending what this app started before it was opened again.
+        let wanted = remoteCwLease.hasActivity || cwSendingHere
         remoteCwLease.stop()
         guard wanted, let commands, mirror.capabilityVersion("remoteCwVersion") >= 1 else { return nil }
         let authority = remoteCwLease.releaseAuthority

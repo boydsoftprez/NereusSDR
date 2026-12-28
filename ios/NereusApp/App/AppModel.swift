@@ -1333,13 +1333,16 @@ final class AppModel: ObservableObject {
     /// sender is this phone by the device id the transmit model knows,
     /// and while the Core sends this phone's voice message the PTT keeps
     /// its keepalives going, so the Core's watchdog does not cut the
-    /// message (the Task 15 kit's rule).
+    /// message (the Task 15 kit's rule). The TX pill asks it whether the
+    /// message is on the air.
     static func recordingsClient(mirror: MirrorStore, commands: CommandClient,
                                  transmit: TransmitModel) -> RecordingsClient {
         let ptt = transmit.controller
-        return RecordingsClient(mirror: mirror, commands: commands,
-                                thisDeviceId: { [weak transmit] in transmit?.thisDeviceId },
-                                voiceMessageSending: { sending in await ptt.setVoiceMessageSending(sending) })
+        let client = RecordingsClient(mirror: mirror, commands: commands,
+                                      thisDeviceId: { [weak transmit] in transmit?.thisDeviceId },
+                                      voiceMessageSending: { sending in await ptt.setVoiceMessageSending(sending) })
+        transmit.voiceMessageOnAir = { [weak client] in client?.voiceMessageOnAir ?? false }
+        return client
     }
 
     /// The voice keyer as the app wires it: its messages dim while this
