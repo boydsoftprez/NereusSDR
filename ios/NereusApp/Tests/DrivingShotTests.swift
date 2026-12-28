@@ -354,6 +354,23 @@ struct DrivingShotTests {
         await rig.end()
     }
 
+    @Test("the road page in S-units with the decimal point on: the reading is whole")
+    func sUnits() async throws {
+        let upright = try #require(DrivingScreen.all.first { $0.description == "402-upright" })
+        let rig = try await DrivingTransmitTests.Rig()
+        rig.model.main.sMeter.chooseUnit(.sUnits)
+        rig.model.main.sMeter.setShowDecimal(true)
+        #expect(await Eventually.holds { rig.model.main.meterReadout == SMeterReadout(unit: .sUnits, showDecimal: true) })
+        let window = try await DrivingWindow(rig, screen: upright)
+        window.feed()
+        await window.drawn()
+        let value = try #require(window.element("drivingMeter")?.accessibilityValue)
+        #expect(value.hasPrefix("S") && !value.contains("."), "\(value)")
+        try window.write("road-sunits-402-upright", folder: "modes")
+        await window.close()
+        await rig.end()
+    }
+
     @Test("the road page's words for a slice it cannot tune")
     func others() async throws {
         let upright = try #require(DrivingScreen.all.first { $0.description == "402-upright" })

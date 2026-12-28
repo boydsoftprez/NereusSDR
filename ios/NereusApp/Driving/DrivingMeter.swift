@@ -7,7 +7,7 @@ import SwiftUI
 
 /// The road page's meter (R-IOS-63). Receiving, a bar from S1 to 60 over S9
 /// with a mark at the peak, which holds a second and then falls, and the
-/// reading in the operator's unit. While this phone transmits, the power the
+/// reading in the operator's unit, S-units always whole. While this phone transmits, the power the
 /// app's keyed meters show, with the SWR under it.
 ///
 /// Its own view, so a reading ten times a second draws only this again.
@@ -44,6 +44,7 @@ struct DrivingMeter: View {
     }
 
     private var receiving: some View {
+        let readout = Self.shown(self.readout)
         let dbm = linkUp ? entry.flatMap { level($0, readings[$0.id]) } : nil
         let words = Self.words(dbm.flatMap { readout.text(dbm: $0, meter: meter) } ?? (linkUp ? readout.noReadingText : "--"))
         return TimelineView(.animation(minimumInterval: 0.1, paused: !onScreen || dbm == nil || UITestCalm.on)) { _ in
@@ -70,6 +71,12 @@ struct DrivingMeter: View {
                    fill: rule.scaleTopW > 0 ? min((rule.forwardW ?? 0) / rule.scaleTopW, 1) : 0, peak: nil, line: nil,
                    colour: ChromeColours.txRed, reading: power, under: swr)
             .modifier(Spoken(label: "Transmit power", value: power + ", " + swr))
+    }
+
+    /// The operator's readout as this page shows it: S-units whole, whatever
+    /// "Show decimal point in readouts" says, and the other units as it says.
+    static func shown(_ readout: SMeterReadout) -> SMeterReadout {
+        readout.unit == .sUnits ? SMeterReadout(unit: .sUnits, showDecimal: false) : readout
     }
 
     // MARK: The scales

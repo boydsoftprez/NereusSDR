@@ -41,7 +41,7 @@ Keep your attention on the road, and set up what you can before you drive.
 |---|---|
 | Top row | The slice button (slice letter and an arrow), the mode button (mode and an arrow), the link dot, the lock and **Settings** |
 | Frequency | The slice's frequency, as large as fits. Tap it to open the tuning wheel. |
-| Meter | A signal bar from S1 to 60 over S9 with a peak mark, and the reading |
+| Meter | A signal bar from S1 to 60 over S9 with a peak mark, and the reading. Choose its units at **Setup > Display > Multimeter**, **Display units**; S-units are shown whole here, with no decimal. |
 | Band view | About 50 kHz of spectrum over its waterfall. Your frequency stays on the center line, in the slice's color, with the passband shaded. |
 | Six buttons | Tune down, band, tune up; volume down, mute, volume up |
 | **PTT** | The rest of the page. It reads **PTT** and **Tap · slice A**, naming the slice in view. |

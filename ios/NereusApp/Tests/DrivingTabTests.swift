@@ -1382,6 +1382,25 @@ struct DrivingTabTests {
         #expect(units.value == "S9+13" && units.unit == nil)
     }
 
+    /// Without a digit after the point a glance reads the S-unit; the phone's
+    /// "Show decimal point in readouts" sets the other units only.
+    @Test("S-units are whole on the Driving page whatever the decimal setting says; dBm and uV follow it")
+    func wholeSUnits() throws {
+        let meter = try IPadLayoutTests.meters().sMeter
+        for decimal in [true, false] {
+            let shown = DrivingMeter.shown(SMeterReadout(unit: .sUnits, showDecimal: decimal))
+            for (dbm, words) in [(-71.6, "S9+13"), (-85, "S9"), (-103.5, "S5"), (-140, "S0")] {
+                #expect(shown.text(dbm: dbm, meter: meter) == words && shown.spoken(dbm: dbm, meter: meter) == words)
+            }
+            for unit in [SMeterUnit.dBm, .microvolts] {
+                let readout = SMeterReadout(unit: unit, showDecimal: decimal)
+                #expect(DrivingMeter.shown(readout) == readout)
+            }
+        }
+        let dbm = try #require(DrivingMeter.shown(SMeterReadout(unit: .dBm, showDecimal: true)).text(dbm: -71.6, meter: meter))
+        #expect(DrivingMeter.words(dbm).value == "-71.6" && DrivingMeter.words(dbm).unit == "dBm")
+    }
+
     // MARK: Inside
 
     private func connected() async throws -> (AppModel, FakeStation) {

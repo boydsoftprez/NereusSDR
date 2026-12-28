@@ -64,7 +64,7 @@ Top to bottom, upright:
 | --- | --- |
 | Top row | The slice button (letter in its color, arrow), the mode button (mode, arrow), the link dot, the lock and Settings. Both buttons are 44 points high. A long mode name gets smaller type; the rest of the row keeps its size. |
 | Frequency | As large as fits. A tap opens the wheel (section 6.2). |
-| S-meter | A bar from S1 to +60 with a peak marker, and the reading in words. |
+| S-meter | A bar from S1 to +60 with a peak marker, and the reading in words. S-units are shown whole, whatever "Show decimal point in readouts" says; dBm and uV follow that setting. |
 | Band view | About 50 kHz of spectrum over its waterfall, with the slice's frequency on a fixed center line in the slice's color and its passband shaded. |
 | Six buttons | Tune down, band, tune up. Volume down, mute, volume up. |
 | PTT | The rest of the height: "PTT", and "Tap · slice A". |
