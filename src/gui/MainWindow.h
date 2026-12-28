@@ -9,7 +9,7 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
-//   2026-12-28 - followRemotePanSlice(), m_remotePanSlice. J.J. Boyd
+//   2026-12-28 - followRemotePanSlice(), m_remotePanView. J.J. Boyd
 //                (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-27 - settlePanAfterKey(): a pan tuned while keyed. J.J. Boyd
 //                (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -1767,10 +1767,14 @@ private:
     /// A remote window's half of showOwnStreamOnPan: when another slice has
     /// become the pan's own and is out of view, the view, VFO and passband
     /// go to that slice. A view that holds the slice stays, as in
-    /// showSliceOnItsPan, until the slice it was made for closes.
+    /// showSliceOnItsPan, until the slice it was made for closes. With the
+    /// own slice the same, a view the operator dragged off it stays too.
     /// `closedId`: the slice that has just closed inside this pan's view.
     /// Nothing is sent to the Core.
     void followRemotePanSlice(const QString& panId, int closedId = -1);
+    /// Every move of a remote pan's view to a slice is noted here, with the
+    /// receive center the pan had before it. Does nothing if it did not move.
+    void noteRemotePanView(const SpectrumWidget* pan, int sliceId, double centerBefore);
 
     /// Re-derive the entire pan-to-stream topology from the current slice
     /// set. Cheap (one pass) and called on slice add / remove / migration
@@ -2307,8 +2311,13 @@ private:
     /// The stream each pan was last put on (showOwnStreamOnPan), so a
     /// routing pass moves a pan only when its own slice's stream changed.
     QHash<QString, int> m_panShownStream;
-    /// The slice each remote pan's view was made for (followRemotePanSlice).
-    QHash<QString, int> m_remotePanSlice;
+    /// A remote pan's view (followRemotePanSlice): the slice it was last
+    /// moved to (noteRemotePanView), and the pan's own slice at that check.
+    struct RemotePanView {
+        int madeFor{-1};
+        int own{-1};
+    };
+    QHash<QString, RemotePanView> m_remotePanView;
     /// The pan keyed last, and whether its band zoom waits for the unkey.
     QString m_keyedDisplayPan;
     bool m_bandZoomWaitsForUnkey{false};
