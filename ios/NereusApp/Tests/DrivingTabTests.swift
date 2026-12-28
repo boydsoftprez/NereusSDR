@@ -316,6 +316,31 @@ struct DrivingTabTests {
         await rig.end()
     }
 
+    @Test("volume on a slice this phone only listens to moves this phone's own level, never the slice's AF gain",
+          .timeLimit(.minutes(2)))
+    func listenedVolume() async throws {
+        let rig = try await Rig()
+        await rig.fake.deliver(SeveralDevicesScreenTests.access(0, incarnation: 40, controller: "shack-desktop", revision: 12))
+        await rig.setCapabilities([SliceAccess.capability: .i64(2)])
+        rig.model.main.slices.thisDeviceId = "phone-id"
+        #expect(await Eventually.holds { rig.station.inView?.listening == true })
+        let slices = rig.station.slices
+        slices.setListenLevel(0, level: 0.4, muted: false)
+        let window = try await DrivingWindow(rig, screen: Self.upright)
+        await window.drawn()
+        func percent() -> Int { Int((slices.listenLevel(0).level * 100).rounded()) }
+        try #require(percent() == 40)
+        try await Self.press("drivingVolumeUp", window)
+        #expect(percent() == 45)
+        #expect(window.element("drivingVolumeUp")?.accessibilityValue == "45")
+        try await Self.press("drivingVolumeDown", window)
+        try await Self.press("drivingVolumeDown", window)
+        #expect(percent() == 35)
+        #expect(await Self.written(rig, "afGain").isEmpty)
+        await window.close()
+        await rig.end()
+    }
+
     @Test("a held button acts at once, again after half a second and then every 0.13 s, until it is let go")
     func repeats() async {
         let clock = HandClock()
@@ -374,6 +399,77 @@ struct DrivingTabTests {
         surface.begin(at: CGPoint(x: 2, y: 2))
         surface.lift()
         #expect(await Eventually.holds { !rig.fake.keyed })
+        await window.close()
+        await rig.end()
+    }
+
+    @Test("on the air by VOX or CW: both pages show PTT red with the clock, and Stop; Stop and a tap on PTT each end it, with VOX left on",
+          .timeLimit(.minutes(2)), arguments: [DrivingModel.Page.road, .settings], [false, true])
+    func onTheAirWithoutPtt(_ page: DrivingModel.Page, byStop: Bool) async throws {
+        let rig = try await Rig()
+        rig.page.open(page)
+        let window = try await DrivingWindow(rig, screen: Self.upright)
+        await window.drawn()
+        #expect(window.element("txPill") == nil)
+        // The Core has counted 75 seconds of it, as when the app comes back to a key already on.
+        await rig.fake.deliver(TransmitScreenTests.txStateDelta([
+            .init(ordinal: 0, name: "keyed", value: .bool(true)),
+            .init(ordinal: 27, name: "keyedForSeconds", value: .i64(75)),
+        ]))
+        #expect(await Eventually.holds { rig.transmit.transmittingHere })
+        await window.drawn()
+        #expect(rig.transmit.ptt.state == .idle && rig.page.page == page)
+        let ptt = try #require(window.element("drivingPtt"))
+        #expect(ptt.accessibilityTraits.contains(.selected))
+        #expect(ptt.accessibilityValue?.hasPrefix("TX, 1:") == true, "\(ptt.accessibilityValue ?? "")")
+        let pill = try #require(window.element("txPill"))
+        #expect(pill.accessibilityLabel?.hasPrefix("Transmitting, 1:") == true, "\(pill.accessibilityLabel ?? "")")
+        for id in ["drivingLock", "drivingSettings", "drivingDone"] {
+            #expect(window.element(id) == nil, "\(id)")
+        }
+
+        if byStop {
+            #expect(pill.accessibilityActivate())
+        } else {
+            let surface = try #require(window.views(PttTapView.self).first)
+            surface.begin(at: CGPoint(x: 20, y: 20))
+            surface.lift()
+        }
+        await rig.settled()
+        #expect(rig.unkeys == 1)
+        await rig.expectKeys(0)
+        #expect(!rig.fake.messages.contains {
+            if case .propertyWrite(let write) = $0 { return write.key == TransmitModel.transmitKey }
+            return false
+        }, "VOX was switched")
+        await rig.onAir(false)
+        #expect(await Eventually.holds { !rig.transmit.transmittingHere })
+        await window.drawn()
+        #expect(window.element("txPill") == nil)
+        #expect(window.element("drivingPtt")?.accessibilityValue == "PTT, Tap \u{B7} slice A")
+        await window.close()
+        await rig.end()
+    }
+
+    @Test("a receive-only Core: PTT is dimmed and stays in its place", .timeLimit(.minutes(2)))
+    func receiveOnly() async throws {
+        let rig = try await Rig()
+        let window = try await DrivingWindow(rig, screen: Self.upright)
+        await window.drawn()
+        let frame = try #require(window.element("drivingPtt")).accessibilityFrame
+        let corner = CGPoint(x: frame.minX + 24, y: frame.midY)
+        let bright = Pixels.colour(window.image(), at: corner)
+        await rig.setCapabilities(["txPermitted": .bool(false),
+                                   "txRefusalReason": .utf8("This Core is set to receive only."),
+                                   "txRefusalCode": .utf8(TransmitTakeModel.receiveOnlyCode)])
+        #expect(await Eventually.holds { rig.transmit.permission?.code == TransmitTakeModel.receiveOnlyCode })
+        await window.drawn()
+        // The same face, so only the dimming can change its color.
+        #expect(rig.transmit.ptt.state == .idle)
+        let dimmed = Pixels.colour(window.image(), at: corner)
+        #expect(dimmed.red < bright.red * 0.8, "\(bright) became \(dimmed)")
+        #expect(try #require(window.element("drivingPtt")).accessibilityFrame == frame)
+        #expect(try Self.usable("drivingPtt", window))
         await window.close()
         await rig.end()
     }

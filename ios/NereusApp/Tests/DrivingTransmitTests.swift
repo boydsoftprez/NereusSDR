@@ -216,6 +216,50 @@ struct DrivingTransmitTests {
         await rig.end()
     }
 
+    @Test("Stop while on the air by VOX: a key still waiting for the microphone never follows, and Stop never keys")
+    func stopNeverKeys() async throws {
+        let rig = try await Rig()
+        try await rig.nameInView()
+        // Off the air there is nothing to stop.
+        rig.page.stopTransmitting()
+        await rig.expectKeys(0)
+        #expect(rig.unkeys == 0)
+
+        let gate = rig.holdMicrophone()
+        rig.driving.tap()
+        #expect(await Eventually.holds { gate.waiting > 0 })
+        await rig.onAir(true)
+        rig.page.stopTransmitting()
+        gate.open()
+        await rig.expectKeys(0)
+        #expect(rig.unkeys == 1)
+        // The key ended by itself just before Stop.
+        await rig.onAir(false)
+        #expect(await Eventually.holds { rig.transmit.ptt.state == .idle })
+        rig.page.stopTransmitting()
+        await rig.expectKeys(0)
+        #expect(rig.unkeys == 1)
+
+        // A key of the PTT's own ends as on every other tab.
+        try await rig.tapAndKey()
+        rig.page.stopTransmitting()
+        #expect(await Eventually.holds { !rig.fake.keyed && rig.transmit.ptt.state == .idle })
+        await rig.expectKeys(1)
+        await rig.end()
+    }
+
+    @Test("Stop while a voice message sends stops the message and nothing else")
+    func stopEndsTheMessage() async throws {
+        let rig = try await Rig()
+        await rig.onAir(true)
+        var stops = 0
+        rig.transmit.voiceMessageStop = { stops += 1; return true }
+        rig.page.stopTransmitting()
+        await rig.expectKeys(0)
+        #expect(stops == 1 && rig.unkeys == 0)
+        await rig.end()
+    }
+
     @Test("a tap while a voice message sends stops the message and keys nothing", arguments: [false, true])
     func stopsTheMessage(onAir: Bool) async throws {
         let rig = try await Rig(inView: 1)

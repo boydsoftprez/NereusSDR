@@ -16,9 +16,9 @@ import NereusLink
 /// While the page shows, the pan's view is borrowed: the band is asked for
 /// 50 kHz centered on the slice, never as a zoom made by hand, so the
 /// Panadapter's saved zoom stays. When the page goes, or a slice on another
-/// pan comes into view, the pan gets back the view it had. A slice that has
-/// left that view meanwhile is centered at that view's width, as the band
-/// itself does when a slice leaves its view.
+/// pan comes into view, the pan gets back the view it had
+/// (``BandModel/ownView(sliceHz:sampleRateHz:)``). A band stack's saved spot
+/// opened meanwhile brings its own view, and that is what the pan gets back.
 ///
 /// Nothing is asked for while the band is keyed or the recorder shows the
 /// past: a view owed then goes back as soon as that ends.
@@ -40,16 +40,10 @@ final class DrivingBand: ObservableObject {
     private(set) var columns = 201
     private(set) var rows = 60
 
-    /// A pan's view while the page has it: `earlier` is what the pan had,
-    /// nil when it had none yet.
-    private struct Loan {
-        let pan: PanBand
-        let earlier: TuneGestures.View?
-    }
-
     private let clock: any LinkClock
     private var shown = false
-    private var loans: [ObjectIdentifier: Loan] = [:]
+    /// The pans whose view the page has, by their band, which keeps the view itself (``BandModel/loan``).
+    private var loans: [ObjectIdentifier: PanBand] = [:]
     private var watches: Set<AnyCancellable> = []
     private var bandWatches: [ObjectIdentifier: AnyCancellable] = [:]
     private var syncQueued = false
@@ -127,6 +121,9 @@ final class DrivingBand: ObservableObject {
         return Self.noPictureText
     }
 
+    /// There is a picture: a tap has something to aim at.
+    var hasPicture: Bool { emptyText == nil && band.state.frame != nil }
+
     /// The view's size in picture columns and rows.
     func resize(columns: Int, rows: Int) {
         guard columns > 0, rows > 0, columns != self.columns || rows != self.rows else {
@@ -149,7 +146,8 @@ final class DrivingBand: ObservableObject {
             let key = ObjectIdentifier(band)
             if loans[key] == nil {
                 let had = band.view
-                loans[key] = Loan(pan: target, earlier: had.spanHz > 0 ? had : nil)
+                loans[key] = target
+                band.loan = BandModel.Loan(view: had.spanHz > 0 ? had : nil)
             }
             // Within what the slice's receiver can show, as the band's own asks are.
             let limits = band.spanLimits(sampleRateHz: entry.sampleRateHz)
@@ -168,40 +166,27 @@ final class DrivingBand: ObservableObject {
     /// Gives back every borrowed view but `kept`'s; a band that is keyed or
     /// showing the past keeps its loan until that ends.
     private func giveBack(keeping kept: BandModel?) {
-        for (key, loan) in loans where loan.pan.band !== kept {
-            guard main.panStack.band(for: loan.pan.pan).band === loan.pan.band else {
+        for (key, pan) in loans where pan.band !== kept {
+            guard main.panStack.band(for: pan.pan).band === pan.band else {
                 // The pan closed.
                 loans[key] = nil
+                pan.band.loan = nil
                 continue
             }
-            guard !isBusy(loan.pan.band) else {
+            guard !isBusy(pan.band) else {
                 continue
             }
+            let slice = pan.slices.active
+            let view = pan.band.ownView(sliceHz: slice?.slice.frequencyHz, sampleRateHz: slice?.sampleRateHz)
             loans[key] = nil
-            if let view = Self.returned(loan) {
-                loan.pan.band.requestView(view)
+            pan.band.loan = nil
+            if let view {
+                pan.band.requestView(view)
             }
         }
     }
 
     private var main: MainScreenModel { station.main }
-
-    /// The view the pan goes back to: the one it had while its slice is
-    /// still in it, else the slice in the middle at that width (or at the
-    /// width the band would open at when it had no view yet).
-    private static func returned(_ loan: Loan) -> TuneGestures.View? {
-        let slice = loan.pan.slices.active
-        if let earlier = loan.earlier {
-            guard let hz = slice?.slice.frequencyHz, abs(hz - earlier.centerHz) > earlier.spanHz / 2 else {
-                return earlier
-            }
-            return TuneGestures.View(centerHz: hz, spanHz: earlier.spanHz)
-        }
-        guard let slice, let span = loan.pan.band.settings.rxViewSpanHz ?? slice.sampleRateHz else {
-            return nil
-        }
-        return TuneGestures.View(centerHz: slice.slice.frequencyHz, spanHz: span)
-    }
 
     /// The band's view is not the page's to move: this phone transmits, the
     /// band shows its transmit display, or the recorder shows the past.
@@ -214,7 +199,7 @@ final class DrivingBand: ObservableObject {
     /// Follows the band shown and every band still owed its view. A band
     /// sends ``BandModel/draws`` after each change, a frame or a key alike.
     private func watchBands() {
-        var bands = loans.values.map(\.pan.band)
+        var bands = loans.values.map(\.band)
         if shown {
             bands.append(band)
         }

@@ -173,6 +173,8 @@ final class TransmitModel: ObservableObject {
     /// This phone transmits: its own key, or a VOX key of its own (the
     /// Core keyed and this phone holds transmit). The band's sound follows it.
     @Published private(set) var transmittingHere = false
+    /// When this phone went on the air, by its key, its VOX or its CW; nil off the air.
+    private(set) var onAirSince: ContinuousClock.Instant?
     /// The radio is on the air for someone else: another device, the
     /// radio's own PTT or the Core's own window. The holder's name as the
     /// PTT shows it ("Radio" for the radio's PTT), empty when the Core names
@@ -2270,7 +2272,13 @@ final class TransmitModel: ObservableObject {
     }
 
     private func updateTransmittingHere() {
-        set(\.transmittingHere, ptt.transmitting || (report.keyed && report.heldHere))
+        if !onAirHere {
+            onAirSince = nil
+        } else if onAirSince == nil {
+            // The Core has counted already when the phone finds itself on the air, as after a lost link.
+            onAirSince = .now - .seconds(keyedForSeconds)
+        }
+        set(\.transmittingHere, onAirHere)
         let elsewhere = txStateOnAir && !transmittingHere && !report.heldHere
         set(\.onAirElsewhere, elsewhere ? (report.held ? report.holderLabel : "") : nil)
     }

@@ -292,7 +292,8 @@ struct DrivingLevelRow<Leading: View, Trailing: View>: View {
 
 /// The page's PTT, one large rectangle: one tap keys and the next unkeys
 /// (``DrivingTransmit``), with the band's PTT's words and looks, and its rule
-/// that a swipe never keys. Its second line names the slice a tap keys.
+/// that a swipe never keys. Its second line names the slice a tap keys. It
+/// also looks keyed while VOX or CW has this phone on the air, as a tap ends that.
 struct DrivingPtt: View {
     let driving: DrivingTransmit
     @ObservedObject var transmit: TransmitModel
@@ -309,11 +310,14 @@ struct DrivingPtt: View {
     static let identifier = "drivingPtt"
     static let noLinkText = "No link"
 
-    /// `letter` is the slice in view's, nil without one.
+    /// `letter` is the slice in view's, nil without one. `onAir`: on the air with no key of the PTT's.
     static func words(_ ptt: PttController.Snapshot, clock: String, moving: DrivingTransmit.Moving?, letter: String?,
-                      linkUp: Bool) -> PttButton.Words {
+                      linkUp: Bool, onAir: Bool = false) -> PttButton.Words {
         guard linkUp else {
             return PttButton.Words(label: "PTT", sub: noLinkText)
+        }
+        if onAir {
+            return PttButton.Words(label: "TX", sub: clock)
         }
         if let moving {
             return PttButton.Words(label: "PTT", sub: "Moving to slice \(moving.letter)")
@@ -330,6 +334,9 @@ struct DrivingPtt: View {
         linkUp && transmit.offered && transmit.permission?.code != TransmitTakeModel.receiveOnlyCode
     }
 
+    /// VOX or CW has this phone on the air, and the PTT has no key of its own.
+    private var onAir: Bool { linkUp && transmit.transmittingHere && !transmit.ptt.transmitting }
+
     var body: some View {
         // The page stays alive behind the other tabs, and there this bar would
         // lie over the band's PTT: its accessibility button stays in the tree
@@ -343,7 +350,7 @@ struct DrivingPtt: View {
     }
 
     private var bar: some View {
-        let look = linkUp && moving != nil ? .waiting : PttButton.look(transmit.ptt)
+        let look: PttButton.Look = onAir ? .keyed : linkUp && moving != nil ? .waiting : PttButton.look(transmit.ptt)
         return TimelineView(.periodic(from: .now, by: 1)) { _ in
             let words = words
             VStack(spacing: 0) {
@@ -385,10 +392,10 @@ struct DrivingPtt: View {
     }
 
     private var words: PttButton.Words {
-        let seconds = PttButton.keyedSeconds(since: PttButton.keyedSince(transmit.ptt),
+        let seconds = PttButton.keyedSeconds(since: onAir ? transmit.onAirSince : PttButton.keyedSince(transmit.ptt),
                                              fallback: Int(transmit.keyedForSeconds))
         return Self.words(transmit.ptt, clock: PttButton.clock(seconds: seconds), moving: moving,
-                          letter: station.inView?.slice.letter, linkUp: linkUp)
+                          letter: station.inView?.slice.letter, linkUp: linkUp, onAir: onAir)
     }
 
     private static func text(_ look: PttButton.Look) -> Color {

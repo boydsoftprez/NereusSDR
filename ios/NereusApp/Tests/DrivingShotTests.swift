@@ -303,6 +303,36 @@ struct DrivingShotTests {
     }
 }
 
+/// R-IOS-63 and R-IOS-67: on the air with no key of the PTT's.
+@Suite("Driving page pictures by VOX", .serialized, .timeLimit(.minutes(5)))
+@MainActor
+struct DrivingVoxShotTests {
+    @Test("the road and Settings pages on the air by VOX", arguments: [DrivingModel.Page.road, .settings],
+          ["402-upright", "402-sideways"])
+    func onTheAir(_ page: DrivingModel.Page, _ name: String) async throws {
+        let screen = try #require(DrivingScreen.all.first { $0.description == name })
+        let rig = try await DrivingTransmitTests.Rig()
+        await DrivingTabTests.live(rig)
+        rig.page.open(page)
+        let window = try await DrivingWindow(rig, screen: screen)
+        window.feed()
+        await rig.fake.deliver(TransmitScreenTests.txStateDelta([
+            .init(ordinal: 0, name: "keyed", value: .bool(true)), .init(ordinal: 27, name: "keyedForSeconds", value: .i64(12)),
+            .init(ordinal: 9, name: "forwardPowerWatts", value: .f64(82)), .init(name: "swr", value: .f64(1.3)),
+        ]))
+        #expect(await Eventually.holds { rig.transmit.transmittingHere && rig.transmit.meterRule.forwardW == 82 })
+        await window.drawn()
+        try window.write("\(page)-vox-\(name)", folder: "fixes")
+        let safe = window.safeFrame.insetBy(dx: -0.5, dy: -0.5)
+        for id in ["drivingPtt", "drivingSlice", "txPill"] {
+            let frame = try #require(window.element(id), "\(id)").accessibilityFrame
+            #expect(safe.contains(frame), "\(id) at \(frame) leaves \(safe)")
+        }
+        await window.close()
+        await rig.end()
+    }
+}
+
 /// The Driving tab over the tab bar in a window of one screen's size and safe area.
 @MainActor
 final class DrivingWindow {
@@ -393,18 +423,22 @@ final class DrivingWindow {
 
     var scrollViews: [UIScrollView] { views(UIScrollView.self) }
 
+    /// The window as it is drawn now.
+    func image() -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = screen.iPad ? 1 : 2
+        return UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+    }
+
     func write(_ name: String, folder: String = "road") throws {
         guard let directory = ProcessInfo.processInfo.environment["NEREUS_DRIVING_SHOTS"], !directory.isEmpty else {
             return
         }
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = screen.iPad ? 1 : 2
-        let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
-            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
-        }
         let folder = URL(fileURLWithPath: directory).appendingPathComponent(folder)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try image.pngData()?.write(to: folder.appendingPathComponent("\(name).png"))
+        try image().pngData()?.write(to: folder.appendingPathComponent("\(name).png"))
     }
 
     func close() async {

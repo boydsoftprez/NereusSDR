@@ -112,7 +112,7 @@ struct DrivingRoadPage: View {
 // MARK: The top row
 
 /// The slice button, the link dot, the lock and Settings. While this phone
-/// transmits the TX pill stands for all but the slice button; locked, "Hold
+/// transmits, by PTT, VOX or CW, the TX pill stands for all but the slice button; locked, "Hold
 /// to unlock" stands for the lock and Settings; on the Settings page, Done does.
 struct DrivingTopRow: View {
     @ObservedObject var model: DrivingModel
@@ -129,8 +129,8 @@ struct DrivingTopRow: View {
         HStack(spacing: 10) {
             sliceButton
             Spacer(minLength: 0)
-            if transmit.ptt.transmitting {
-                TxPill(transmit: transmit, large: true)
+            if transmit.ptt.transmitting || (link.isUp && transmit.transmittingHere) {
+                TxPill(transmit: transmit, large: true) { model.stopTransmitting() }
             } else {
                 LinkChip(link: link, core: core)
                 if settings {

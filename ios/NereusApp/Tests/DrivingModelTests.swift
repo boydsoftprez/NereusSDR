@@ -5,8 +5,10 @@ import Combine
 import Foundation
 import NereusBand
 import NereusLink
+import NereusMedia
 import NereusMirror
 @testable import NereusSDR
+import SwiftUI
 import Testing
 
 /// R-IOS-68. A move of transmit against the lock and the page's going is in
@@ -167,6 +169,40 @@ struct DrivingModelTests {
         rig.wheelClock.now += 1
         rig.page.unlock()
         #expect(rig.recorder.impacts.count == 2)
+    }
+
+    @Test("locked during a drag on the band view, the finger's next moves and a tap tune nothing")
+    func lockDuringADrag() async throws {
+        let rig = try await Rig()
+        let page = rig.page
+        page.appeared()
+        rig.app.main.band.receive(.context(try #require(BandFlagShotTests.context())))
+        rig.app.main.band.receive(.displayFrame(DisplayFrame(
+            endpointId: 1, contextGeneration: 1, encoderSequence: 1, producerTimestamp: 1, isKeyframe: true,
+            waterfallAdvance: true, minDbm: -160, maxDbm: 0, traceDbm: [-90, -90], waterfallDbm: [-90, -90], wideDbm: [])))
+        #expect(await Eventually.holds { page.band.hasPicture })
+        var dragged: CGFloat?
+        /// The view's finger, as the page draws the view now.
+        func finger() -> DrivingBandFinger {
+            DrivingBandFinger(dragged: Binding(get: { dragged }, set: { dragged = $0 }), band: page.band,
+                              tuning: page.tuning, tunes: page.enabled(.bandView) && page.tuning.reason == nil, width: 400)
+        }
+        func hz() -> Double? { rig.app.main.slices.active?.slice.frequencyHz }
+        finger().move(to: -40)
+        #expect(hz() == 7_241_000)
+        let before = finger()
+        page.lock()
+        // A move that was on its way when the lock went on, then one after the view has heard of it.
+        before.move(to: -80)
+        #expect(hz() == 7_241_000)
+        finger().lift()
+        finger().move(to: -120)
+        finger().move(to: -160)
+        finger().tap(atX: 100)
+        #expect(hz() == 7_241_000 && dragged == nil)
+        page.unlock()
+        finger().tap(atX: 100)
+        #expect(hz() == 7_229_000)
     }
 
     // MARK: The wheel's timer

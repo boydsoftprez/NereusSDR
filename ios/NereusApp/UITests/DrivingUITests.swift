@@ -265,8 +265,9 @@ final class DrivingUITests: XCTestCase {
         XCTAssertEqual(keys(app), "tx.key,tx.unkey")
     }
 
-    /// Held, an arrow and a volume button repeat until the finger lifts; the
-    /// band view follows a drag and a tap by whole steps.
+    /// Held, an arrow and a volume button repeat until the finger lifts. With
+    /// no band picture the band view follows a drag by whole steps, and a tap
+    /// on it does nothing.
     @MainActor
     func testHeldButtonsRepeatAndTheBandViewTunes() {
         let app = launch()
@@ -305,9 +306,8 @@ final class DrivingUITests: XCTestCase {
         let before = hertz(app)
         XCTAssertEqual(before % 100, 0)
         picture.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)).tap()
-        XCTAssertTrue(waitUntil(timeout: 3) { abs(Double(self.hertz(app)) - (Double(before) - 12_500)) <= 300 },
-                      "a tap a quarter in went from \(before) to \(hertz(app))")
-        XCTAssertEqual(hertz(app) % 100, 0)
+        Thread.sleep(forTimeInterval: 0.6)
+        XCTAssertEqual(hertz(app), before, "a tap tuned with no picture to aim at")
         XCTAssertEqual(keys(app), "none", "something keyed")
     }
 

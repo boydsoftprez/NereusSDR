@@ -137,8 +137,10 @@ struct NavigationPage: View {
 
     /// The line under those rows.
     static func dialNote(dial: DialKind, drivingMode: Bool) -> String {
-        let note = dial == .off ? dialOffNote : stepNote
-        return drivingMode ? note + " " + drivingBumpNote : note
+        guard drivingMode else {
+            return dial == .off ? dialOffNote : stepNote
+        }
+        return dial == .off ? drivingBumpNote : stepNote + " " + drivingBumpNote
     }
 
     static let swipeResetTitle = "Reset swipes to defaults"

@@ -24,12 +24,19 @@ struct TxPill: View {
     @ObservedObject var transmit: TransmitModel
     /// The Driving page's, as tall as the buttons it stands in for.
     var large = false
+    /// The Driving page's Stop. With it the pill also stands for a key of
+    /// VOX's or CW's, and its clock counts from when this phone went on the air.
+    var stop: (() -> Void)?
 
     var body: some View {
-        if transmit.ptt.transmitting {
+        if transmit.ptt.transmitting || (stop != nil && transmit.transmittingHere) {
             TimelineView(.periodic(from: .now, by: 1)) { _ in
                 Button {
-                    transmit.stopAll()
+                    if let stop {
+                        stop()
+                    } else {
+                        transmit.stopAll()
+                    }
                 } label: {
                     let held = transmit.holdShown
                     HStack(spacing: 6) {
@@ -83,6 +90,9 @@ struct TxPill: View {
     private var seconds: Int {
         if case .keyed(let since) = transmit.ptt.state {
             return Int((ContinuousClock.now - since).components.seconds)
+        }
+        if stop != nil {
+            return PttButton.keyedSeconds(since: transmit.onAirSince, fallback: Int(transmit.keyedForSeconds))
         }
         return Int(transmit.keyedForSeconds)
     }

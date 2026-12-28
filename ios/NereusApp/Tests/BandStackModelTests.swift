@@ -49,7 +49,7 @@ struct BandStackModelTests {
     }
 
     /// A stack on one band whose `lastRecall` is the given one.
-    private static func document(seq: Int, sliceId: Int = 0, applyView: Bool = true, centerHz: Int64 = 7_240_000,
+    static func document(seq: Int, sliceId: Int = 0, applyView: Bool = true, centerHz: Int64 = 7_240_000,
                                  spanHz: Int64 = 48_000, note: String = "", expiryBatch: String = "",
                                  expiryCount: Int = 0) -> String {
         """

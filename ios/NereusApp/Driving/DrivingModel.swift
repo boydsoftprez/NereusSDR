@@ -175,6 +175,22 @@ final class DrivingModel: ObservableObject {
         }
     }
 
+    /// The TX pill's Stop on this page: what Stop ends on every tab, and a
+    /// key of VOX's or CW's or a voice message too, as a tap on PTT ends
+    /// them. VOX stays armed. Unlike the tap it can never key, so a Stop
+    /// just after the key has ended does nothing.
+    func stopTransmitting() {
+        radio.refresh()
+        // A key still waiting for the microphone may not follow.
+        transmit.cancel()
+        if !radio.ptt.transmitting, radio.voiceMessageStop?() == true {
+            return
+        }
+        radio.stopAll()
+        // Nothing more for a key of the PTT's; Stop alone leaves VOX's on.
+        radio.unkeyPtt()
+    }
+
     // MARK: Picking a band, a slice or a step
 
     // None of these moves transmit: a slice only comes into view, and PTT

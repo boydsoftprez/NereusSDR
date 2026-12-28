@@ -113,7 +113,8 @@ struct DrivingModeSwitchTests {
         #expect(!NavigationPage.dialRowsLive(dial: .off, drivingMode: false))
         #expect(NavigationPage.dialRowsLive(dial: .off, drivingMode: true))
         #expect(NavigationPage.dialNote(dial: .off, drivingMode: false) == NavigationPage.dialOffNote)
-        #expect(NavigationPage.dialNote(dial: .off, drivingMode: true).hasSuffix(bump))
+        // The rows work, so nothing says to pick a dial first.
+        #expect(NavigationPage.dialNote(dial: .off, drivingMode: true) == bump)
         for dial in DialKind.allCases where dial != .off {
             #expect(NavigationPage.dialRowsLive(dial: dial, drivingMode: false))
             #expect(NavigationPage.dialRowsLive(dial: dial, drivingMode: true))
@@ -152,8 +153,17 @@ struct DrivingModeSwitchTests {
 
     // MARK: Pictures
 
-    @Test("pictures of the tab bar with the switch off and on, at both phone shapes and on an iPad")
+    @Test("with the switch off the tab bar has its five tabs in order, named and placed as without Driving Mode; pictures of it off and on")
     func bars() async throws {
+        let accessibility = SetupTypedEntryTests.applicationAccessibility()
+        SetupTypedEntryTests.setApplicationAccessibility(true)
+        defer { SetupTypedEntryTests.setApplicationAccessibility(accessibility) }
+        // Each tab in the window, in points: its left and right edges, and the row's top and bottom.
+        let places: [String: (tabs: [ClosedRange<CGFloat>], row: ClosedRange<CGFloat>)] = [
+            "upright": ([11.3...69, 103.7...137.3, 185...217, 265.3...297.3, 345.7...377.7], 113...154),
+            "sideways": ([183...284, 318...390.7, 424.7...489, 522.7...589, 623...691.3], 96...122),
+            "ipad": ([71.7...144.3, 219...261.3, 355.3...389, 486.3...522, 617.3...654.7], 74.3...120),
+        ]
         for on in [false, true] {
             for (name, width, sideways, iPad) in [("upright", 402.0, false, false), ("sideways", 874.0, true, false),
                                                   ("ipad", 744.0, false, true)] {
@@ -166,6 +176,21 @@ struct DrivingModeSwitchTests {
                 defer { hide(window) }
                 await ShotWait.laidOut(window)
                 try write("tabbar-\(name)-\(on ? "on" : "off")", window)
+                let items = tabs(in: window).map(\.element)
+                guard !on else {
+                    #expect(items.count == 6)
+                    continue
+                }
+                #expect(items.map(\.accessibilityLabel) == ["Panadapter", "Modes", "Tools", "Radio", "Setup"], "\(name)")
+                let place = try #require(places[name])
+                for (item, across) in zip(items, place.tabs) {
+                    let frame = item.accessibilityFrame
+                    let wanted = CGRect(x: across.lowerBound, y: place.row.lowerBound,
+                                        width: across.upperBound - across.lowerBound,
+                                        height: place.row.upperBound - place.row.lowerBound)
+                    #expect(frame.insetBy(dx: -0.5, dy: -0.5).contains(wanted)
+                        && wanted.insetBy(dx: -0.5, dy: -0.5).contains(frame), "\(name): \(frame), not \(wanted)")
+                }
             }
         }
     }

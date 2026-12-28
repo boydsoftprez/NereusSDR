@@ -547,10 +547,12 @@ final class BandStackModel: ObservableObject {
         let alone = !slices.entries.contains { other in
             other.id != entry.id && !other.listening && BandSlicesModel.sameReceiver(other, entry)
         }
-        if let view = Self.recalledView(recall, frequencyHz: entry.slice.frequencyHz, current: band.view, alone: alone,
+        // While the Driving page has the pan's view, the recall is for the view the pan gets back.
+        let current = band.ownView(sliceHz: entry.slice.frequencyHz, sampleRateHz: entry.sampleRateHz) ?? band.view
+        if let view = Self.recalledView(recall, frequencyHz: entry.slice.frequencyHz, current: current, alone: alone,
                                         clickTune: band.settings.ctun,
                                         spanLimits: band.spanLimits(sampleRateHz: entry.sampleRateHz)) {
-            band.requestView(view)
+            band.requestOwnView(view)
         }
     }
 
@@ -611,11 +613,13 @@ final class BandStackModel: ObservableObject {
 
     /// The pan's view as the Core saves it. It is left out while the band
     /// shows the transmit view, or none yet, and the entry keeps its own.
+    /// While the Driving page has the view, it is the one the pan gets back.
     private var viewArguments: [CommandArgument] {
-        guard let band, !band.keyedView else {
+        guard let band, !band.keyedView, band.loan == nil || band.loan?.view != nil,
+              let view = band.ownView(sliceHz: slices.active?.slice.frequencyHz,
+                                      sampleRateHz: slices.active?.sampleRateHz) else {
             return []
         }
-        let view = band.view
         guard view.centerHz.isFinite, view.spanHz.isFinite, view.centerHz > 0, view.spanHz > 0 else {
             return []
         }

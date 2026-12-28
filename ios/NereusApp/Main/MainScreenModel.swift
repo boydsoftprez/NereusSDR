@@ -354,13 +354,13 @@ final class MainScreenModel: ObservableObject {
                 return
             }
             if away {
-                self.homeView = self.band.requestedView
+                self.homeView = self.band.loan.map(\.view) ?? self.band.requestedView
             } else {
                 // Any way back to the phone's own band: the pan's own split returns.
                 self.band.setJumpedShareFloor(nil)
                 if let view = self.homeView {
                     self.homeView = nil
-                    self.band.requestView(view)
+                    self.band.requestOwnView(view)
                 }
             }
         }.store(in: &watches)

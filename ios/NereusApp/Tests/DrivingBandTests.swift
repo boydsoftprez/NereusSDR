@@ -126,6 +126,91 @@ struct DrivingBandTests {
         await rig.model.disconnect()
     }
 
+    @Test("with CTUN off the slice is centered at the earlier view's width, though it never left that view")
+    func ctunOff() async throws {
+        let rig = try await connected()
+        var settings = rig.band.settings
+        settings.ctun = false
+        rig.band.settings = settings
+        rig.small.appeared()
+        await rig.tune(7_237_000)
+        #expect(await settle { rig.band.requestedView == Self.small(7_237_000) })
+        rig.small.disappeared()
+        #expect(rig.band.requestedView == TuneGestures.View(centerHz: 7_237_000, spanHz: 192_000))
+        await rig.model.disconnect()
+    }
+
+    /// One pan's list holds both; the band goes to the other receiver's and comes back.
+    @Test("a slice on another receiver and back, on one pan: the Panadapter's view returns as it was",
+          arguments: [false, true])
+    func anotherReceiver(recalledThere: Bool) async throws {
+        let rig = try await connected(station: FakeStation(additions: [.all, .bandStack]))
+        let stack = rig.main.controls(for: .first).bandStack
+        await rig.core(0, [.init(ordinal: 27, name: "panKey", value: .utf8("pan-0"))])
+        await rig.core(1, [.init(ordinal: 27, name: "panKey", value: .utf8("pan-1")),
+                           .init(ordinal: 1, name: "frequency", value: .f64(14_200_000)),
+                           .init(ordinal: 28, name: "sampleRateHz", value: .i64(192_000))])
+        #expect(await settle {
+            rig.main.slices.entries.map(\.panKey) == ["pan-0", "pan-1"] && stack.availability == .ready
+                && rig.main.slices.entries.last?.slice.frequencyHz == 14_200_000
+        })
+        rig.small.appeared()
+        rig.station.show(1)
+        #expect(rig.main.slices.showingAnotherBand && rig.station.inView?.id == 1)
+        #expect(rig.band.requestedView == Self.small(14_200_000))
+        if recalledThere {
+            await rig.fake.deliverBandStack(BandStackModelTests.document(seq: 900, sliceId: 1, centerHz: 14_210_000))
+            #expect(await settle { stack.stack?.lastRecall.seq == 900 })
+        }
+        await quiet()
+        rig.station.show(0)
+        #expect(!rig.main.slices.showingAnotherBand && rig.station.inView?.id == 0)
+        await quiet()
+        #expect(rig.band.requestedView == Self.small(Self.sliceHz))
+        rig.small.disappeared()
+        #expect(rig.band.requestedView == Self.panadapter)
+        await rig.model.disconnect()
+    }
+
+    @Test("a band picked on the page: the Core gets the Panadapter's own view, never the page's, and a recall's view goes to the Panadapter")
+    func bandStackAndTheLoan() async throws {
+        let rig = try await connected(station: FakeStation(additions: [.all, .bandStack]), slices: 1)
+        let stack = rig.main.controls(for: .first).bandStack
+        let page = DrivingModel(main: rig.main, settings: rig.model.phoneSettings,
+                                haptics: DialHaptics(generator: DialTests.Recorder()))
+        await rig.core(0, [.init(ordinal: 14, name: "band", value: .enumeration(3))])
+        #expect(await settle {
+            stack.availability == .ready && stack.currentBand == "40m" && page.station.inView?.band == 3
+        })
+        func pick(_ band: Int, count: Int) async throws -> [String: LinkMessage.PropertyValue] {
+            page.open(.band)
+            page.pickBand(band)
+            #expect(await settle { rig.fake.bandStackCommands.count == count })
+            let sent = try #require(rig.fake.bandStackCommands.last)
+            #expect(sent.verb == "bandStack.press")
+            return Dictionary(sent.args.map { ($0.name, $0.value) }) { first, _ in first }
+        }
+        page.appeared()
+        #expect(rig.band.requestedView == Self.small(Self.sliceHz))
+        var sent = try await pick(5, count: 1)
+        #expect(sent["band"] == .utf8("20m"))
+        #expect(sent["viewCenterHz"] == .i64(7_200_000) && sent["viewSpanHz"] == .i64(192_000))
+
+        // The Core opens 20 m on its saved spot, 96 kHz wide.
+        await rig.core(0, [.init(ordinal: 1, name: "frequency", value: .f64(14_240_000)),
+                           .init(ordinal: 14, name: "band", value: .enumeration(5))])
+        await rig.fake.deliverBandStack(BandStackModelTests.document(seq: 900, centerHz: 14_230_000, spanHz: 96_000))
+        #expect(await settle { stack.stack?.lastRecall.seq == 900 && page.station.inView?.band == 5 })
+        await quiet()
+        #expect(rig.band.requestedView == Self.small(14_240_000))
+        // The next band leaves 20 m with the width it came with.
+        sent = try await pick(3, count: 2)
+        #expect(sent["viewCenterHz"] == .i64(14_230_000) && sent["viewSpanHz"] == .i64(96_000))
+        page.disappeared()
+        #expect(rig.band.requestedView == TuneGestures.View(centerHz: 14_230_000, spanHz: 96_000))
+        await rig.model.disconnect()
+    }
+
     @Test("while this phone transmits nothing is asked for; the view goes back once it stops")
     func nothingWhileTransmitting() async throws {
         let rig = try await connected()
@@ -205,6 +290,46 @@ struct DrivingBandTests {
         #expect(rig.small.emptyText == nil)
         await rig.clock.advance(by: 100)
         #expect(rig.small.emptyText == "No band picture from the Core.")
+        await rig.model.disconnect()
+    }
+
+    @Test("a tap tunes only where there is a picture: not before one, nor while it is paused or has stopped; a drag always does")
+    func tapNeedsAPicture() async throws {
+        let rig = try await connected()
+        let tuning = DrivingTuning(station: rig.station, settings: rig.model.phoneSettings,
+                                   haptics: DialHaptics(generator: DialTests.Recorder()))
+        await rig.core(0, [.init(ordinal: 6, name: "stepHz", value: .i64(1_000))])
+        #expect(await settle { rig.station.inView?.stepHz == 1_000 && tuning.reason == nil })
+        rig.small.appeared()
+        var dragged: CGFloat?
+        let finger = DrivingBandFinger(dragged: Binding(get: { dragged }, set: { dragged = $0 }), band: rig.small,
+                                       tuning: tuning, tunes: true, width: 400)
+        func hz() -> Double? { rig.main.slices.active?.slice.frequencyHz }
+        func drag(_ points: CGFloat) {
+            finger.move(to: points)
+            finger.lift()
+        }
+        rig.band.receive(.context(try #require(Self.context(center: 7_240_000, span: 100_000))))
+        finger.tap(atX: 300)
+        #expect(hz() == Self.sliceHz)
+        await rig.clock.advance(by: 3_000)
+        #expect(rig.small.emptyText == DrivingBand.noPictureText)
+        finger.tap(atX: 300)
+        #expect(hz() == Self.sliceHz)
+        // 40 of 400 points are 5 kHz.
+        drag(-40)
+        #expect(hz() == 7_241_000)
+
+        rig.band.receive(.displayFrame(Self.frame(strong: 400, of: 1_000)))
+        #expect(rig.small.hasPicture)
+        finger.tap(atX: 300)
+        #expect(hz() == 7_254_000)
+
+        rig.band.paused = true
+        finger.tap(atX: 300)
+        #expect(hz() == 7_254_000)
+        drag(40)
+        #expect(hz() == 7_249_000)
         await rig.model.disconnect()
     }
 
@@ -381,9 +506,12 @@ struct DrivingBandTests {
         var band: BandModel { model.main.band }
 
         func tune(_ hz: Double) async {
-            await fake.deliver(.delta(LinkMessage.Delta(key: "slice:0", properties: [
-                .init(ordinal: 1, name: "frequency", value: .f64(hz)),
-            ])))
+            await core(0, [.init(ordinal: 1, name: "frequency", value: .f64(hz))])
+        }
+
+        /// What the Core says of a slice.
+        func core(_ slice: Int, _ entries: [LinkMessage.PropertyEntry]) async {
+            await fake.deliver(.delta(LinkMessage.Delta(key: "slice:\(slice)", properties: entries)))
         }
     }
 
