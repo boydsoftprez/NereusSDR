@@ -31,7 +31,12 @@ struct TransmitScreenTests {
     /// This test's own lock, background time and idle timer.
     private let platform = TestPlatform()
     static let otherDeviceId = "macbook-device-id"
-    static let thisDeviceId = "this-phone-device-id"
+    /// This phone's id, and the same fingerprint as the Core writes it in `remoteCwDeviceId`.
+    static let thisDeviceId = "Pa5WAa9YPT-T0qcapLLmvXpmSLGYWiLSyDCdsj2rU_I"
+    static let thisFingerprintHex = "3dae5601af583d3f93d2a71aa4b2e6bd7a6648b1985a22d2c8309db23dab53f2"
+    /// Another device's, the same way.
+    static let desktopId = "dtEgvSWIwbtlH_ttk3-w0Dgmq5i2vT8wAfISdc2TJLE"
+    static let desktopFingerprintHex = "76d120bd2588c1bb651ffb6d937fb0d03826ab98b6bd3f3001f21275cd9324b1"
     static let timeOutText = "Transmit stopped after 3:00, the Core's time-out for phones and tablets."
 
     // MARK: The PTT
@@ -574,7 +579,7 @@ struct TransmitScreenTests {
         // The report precedes the command result; read owner/epoch/activity
         // together after the delta, independently of keyed and RF hold.
         mirror.apply(Self.txStateDelta([
-            .init(ordinal: 54, name: "remoteCwDeviceId", value: .utf8(Self.thisDeviceId)),
+            .init(ordinal: 54, name: "remoteCwDeviceId", value: .utf8(Self.thisFingerprintHex)),
             .init(ordinal: 55, name: "remoteCwEpoch", value: .i64(72)),
             .init(ordinal: 56, name: "remoteCwActive", value: .bool(true)),
         ] + Self.hold(held: true, reason: "link", serial: 0, lastMs: 0)))

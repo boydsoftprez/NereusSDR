@@ -22,7 +22,7 @@ import UIKit
 @Suite("Take transmit from the TX button", .serialized)
 @MainActor
 struct TransmitTakeTests {
-    static let phoneId = "phone-id"
+    static let phoneId = SeveralDevicesScreenTests.phoneId
     static let macBookId = SeveralDevicesScreenTests.macBookId
     static let holdsWords = "MacBook has the transmitter."
     static let notHolderWords = "Take transmit on this device first."

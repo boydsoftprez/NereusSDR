@@ -24,6 +24,9 @@
 // 2026-12-25: Power limits for each band (powerLimitsVersion 1), pulsed
 //   TUNE (pulsedTuneVersion 1) and the AMP button (outputPinsVersion 1).
 //   J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
+// 2026-12-28: The Core names typed CW's sender in hexadecimal; it is read in
+//   the form of this phone's own id. J.J. Boyd (KG4VCF), AI-assisted via
+//   Anthropic Claude Code.
 
 import Combine
 import Foundation
@@ -2429,7 +2432,10 @@ final class TransmitModel: ObservableObject {
             next.holderAway = state["holderAway"].flag ?? false
             next.holderTransferring = state["holderTransferring"].flag ?? false
             if mirror.capabilityVersion("remoteCwVersion") >= 2 {
-                next.remoteCw = .init(deviceId: state["remoteCwDeviceId"].text,
+                let sender = state["remoteCwDeviceId"].text.map {
+                    TransmitStateReport.RemoteCwActivity.deviceId(reported: $0)
+                }
+                next.remoteCw = .init(deviceId: sender,
                                       epoch: state["remoteCwEpoch"].whole,
                                       active: state["remoteCwActive"].flag)
             }

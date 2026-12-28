@@ -12,6 +12,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-28 - The Core's report of this window's own CW beside a request
+//                still waiting for its answer. J.J. Boyd (KG4VCF),
+//                AI-assisted via Anthropic Claude Code.
 //   2026-09-25 - Created for the desktop remote window's transmit
 //                (R-IOS-13, R-R3-42). J.J. Boyd (KG4VCF), AI-assisted via
 //                Anthropic Claude Code.
@@ -235,6 +238,111 @@ private slots:
              {1, "cwActive", MirrorWireKind::Bool, true}});
         QCOMPARE(client.remoteCwEpoch(), 0u);
         QVERIFY(!client.keepaliveRunning());
+    }
+
+    // The Core finishes one text as the next is on its way.
+    void aFinishedReportLeavesTheNextTextsAnswerDue()
+    {
+        Recorder core;
+        RemoteTransmitClient client(core.sender());
+        client.setAvailable(true);
+        client.setCwAvailable(true);
+        QSignalSpy ended(&client, &RemoteTransmitClient::cwActivityEnded);
+        const auto answer = [&client](quint32 id, qint64 epoch) {
+            client.commandFinished(id, "cw.send", true, {},
+                {{0, "cwEpoch", MirrorWireKind::Int64, epoch},
+                 {1, "cwActive", MirrorWireKind::Bool, true}});
+        };
+        answer(client.sendCwText(QStringLiteral("CQ")), 11);
+        client.setRemoteCwActivity(11, true); // the running text's own report
+        QCOMPARE(client.remoteCwEpoch(), 11u);
+        const quint32 next = client.sendCwText(QStringLiteral("TEST"));
+        client.setRemoteCwActivity(11, false);
+        QVERIFY(client.keepaliveRunning());
+        QCOMPARE(ended.size(), 0);
+        answer(next, 12);
+        QCOMPARE(client.remoteCwEpoch(), 12u);
+        QVERIFY(client.keepaliveRunning());
+
+        // Appended to a running text: the same activity goes on.
+        const quint32 append = client.sendCwText(QStringLiteral("K"));
+        client.setRemoteCwActivity(12, true);
+        answer(append, 12);
+        QCOMPARE(client.remoteCwEpoch(), 12u);
+
+        // The report first, then the answer.
+        const quint32 early = client.sendCwMemory(1);
+        client.setRemoteCwActivity(13, true);
+        QCOMPARE(client.remoteCwEpoch(), 13u);
+        client.commandFinished(early, "cw.memory", true, {},
+            {{0, "cwEpoch", MirrorWireKind::Int64, qint64{13}},
+             {1, "cwActive", MirrorWireKind::Bool, true}});
+        QCOMPARE(client.remoteCwEpoch(), 13u);
+
+        // The next is refused after the running one ended: all of it is over.
+        const quint32 no = client.sendCwText(QStringLiteral("K"));
+        client.setRemoteCwActivity(13, false);
+        QVERIFY(client.keepaliveRunning());
+        client.commandFinished(no, "cw.send", false, QStringLiteral("No."), {});
+        QCOMPARE(ended.size(), 1);
+        QCOMPARE(client.remoteCwEpoch(), 0u);
+        QVERIFY(!client.keepaliveRunning());
+    }
+
+    // A report of what a stop or a release ended lands after it.
+    void aLateReportNeitherRevivesStoppedCwNorSettlesTheNext()
+    {
+        Recorder core;
+        RemoteTransmitClient client(core.sender());
+        client.setAvailable(true);
+        client.setCwAvailable(true);
+        client.setCwPaddleAvailable(true);
+        const auto answer = [&client](quint32 id, const QByteArray& verb, qint64 epoch) {
+            client.commandFinished(id, verb, true, {},
+                {{0, "cwEpoch", MirrorWireKind::Int64, epoch},
+                 {1, "cwActive", MirrorWireKind::Bool, true}});
+        };
+        answer(client.sendCwText(QStringLiteral("CQ")), "cw.send", 21);
+        QVERIFY(client.stopCw() != 0);
+        client.setRemoteCwActivity(21, true);
+        QCOMPARE(client.remoteCwEpoch(), 0u);
+        QVERIFY(!client.keepaliveRunning());
+        const quint32 next = client.sendCwText(QStringLiteral("TEST"));
+        client.setRemoteCwActivity(21, true);
+        QCOMPARE(client.remoteCwEpoch(), 0u);
+        client.setRemoteCwActivity(21, false);
+        answer(next, "cw.send", 22);
+        QCOMPARE(client.remoteCwEpoch(), 22u);
+        QVERIFY(client.keepaliveRunning());
+        QVERIFY(client.stopCw() != 0);
+
+        // A quick second dot, with the first one's reports still on their way.
+        answer(client.setCwPaddle(true, false), "cw.paddle", 23);
+        QVERIFY(client.setCwPaddle(false, false) != 0);
+        const quint32 second = client.setCwPaddle(true, false);
+        client.setRemoteCwActivity(23, true);
+        client.setRemoteCwActivity(23, false);
+        QVERIFY(client.keepaliveRunning());
+        answer(second, "cw.paddle", 24);
+        QCOMPARE(client.remoteCwEpoch(), 24u);
+        QVERIFY(client.keepaliveRunning());
+
+        // Text right after a release may append to the same activity.
+        QVERIFY(client.setCwPaddle(false, false) != 0);
+        answer(client.sendCwText(QStringLiteral("K")), "cw.send", 24);
+        QCOMPARE(client.remoteCwEpoch(), 24u);
+        QVERIFY(client.keepaliveRunning());
+
+        // The link goes: a report of the old session changes nothing, and the
+        // next session's numbers may start again.
+        client.setAvailable(false);
+        client.setRemoteCwActivity(24, false);
+        client.setAvailable(true);
+        client.setCwAvailable(true);
+        client.setRemoteCwActivity(24, true);
+        QVERIFY(!client.keepaliveRunning());
+        answer(client.sendCwText(QStringLiteral("CQ")), "cw.send", 1);
+        QCOMPARE(client.remoteCwEpoch(), 1u);
     }
 
     void oldCoreStillAllowsCwStopAndKeyUp()

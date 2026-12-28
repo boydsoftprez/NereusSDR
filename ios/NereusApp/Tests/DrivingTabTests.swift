@@ -322,7 +322,7 @@ struct DrivingTabTests {
         let rig = try await Rig()
         await rig.fake.deliver(SeveralDevicesScreenTests.access(0, incarnation: 40, controller: "shack-desktop", revision: 12))
         await rig.setCapabilities([SliceAccess.capability: .i64(2)])
-        rig.model.main.slices.thisDeviceId = "phone-id"
+        rig.model.main.slices.thisDeviceId = DrivingTransmitTests.phoneId
         #expect(await Eventually.holds { rig.station.inView?.listening == true })
         let slices = rig.station.slices
         slices.setListenLevel(0, level: 0.4, muted: false)
@@ -556,7 +556,7 @@ struct DrivingTabTests {
         await Self.core(rig, [.init(ordinal: 35, name: "locked", value: .bool(false))])
         await rig.fake.deliver(SeveralDevicesScreenTests.access(0, incarnation: 40, controller: "shack-desktop", revision: 12))
         await rig.setCapabilities([SliceAccess.capability: .i64(2)])
-        rig.model.main.slices.thisDeviceId = "phone-id"
+        rig.model.main.slices.thisDeviceId = DrivingTransmitTests.phoneId
         #expect(await Eventually.holds { rig.station.inView?.listening == true })
         await window.drawn()
         let owner = try #require(rig.station.inView?.ownerLine)
@@ -738,7 +738,7 @@ struct DrivingTabTests {
         // Slice C is another device's; this phone listens to it.
         await rig.fake.deliver(SeveralDevicesScreenTests.access(2, incarnation: 40, controller: "shack-desktop", revision: 12))
         await rig.setCapabilities([SliceAccess.capability: .i64(2)])
-        rig.model.main.slices.thisDeviceId = "phone-id"
+        rig.model.main.slices.thisDeviceId = DrivingTransmitTests.phoneId
         #expect(await Eventually.holds { rig.station.slices.entries.contains { $0.id == 2 && $0.listening } })
         let window = try await DrivingWindow(rig, screen: Self.upright)
         await window.drawn()

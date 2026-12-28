@@ -50,6 +50,29 @@ let secureEnclaveIsUsable: Bool = {
         #expect(P256Wire.verify(signature: signature, over: message, spki: identity.publicKey))
     }
 
+    @Test func aFingerprintInHexIsTheSameDevicesId() throws {
+        let hex = "3dae5601af583d3f93d2a71aa4b2e6bd7a6648b1985a22d2c8309db23dab53f2"
+        let id = "Pa5WAa9YPT-T0qcapLLmvXpmSLGYWiLSyDCdsj2rU_I"
+        #expect(P256Wire.deviceId(fingerprintHex: hex) == id)
+        #expect(P256Wire.deviceId(fingerprintHex: hex.uppercased()) == id)
+        let key = try DeviceIdentity.load(store: InMemoryKeyStore())
+        let written = P256Wire.fingerprint(spki: key.publicKey).map { String(format: "%02x", $0) }.joined()
+        #expect(P256Wire.deviceId(fingerprintHex: written) == key.id)
+        let full = String(repeating: "\u{FF11}", count: 64)
+        let none = ["", id, "token:1", String(hex.dropLast()), hex + "0", String(hex.dropLast()) + "g",
+                    String(hex.dropLast(2)) + "+1", full]
+        for text in none {
+            #expect(P256Wire.deviceId(fingerprintHex: text) == nil)
+        }
+
+        typealias Activity = TransmitStateReport.RemoteCwActivity
+        #expect(Activity.deviceId(reported: hex) == id)
+        #expect(Activity.deviceId(reported: "").isEmpty)
+        for text in none.dropFirst() {
+            #expect(!Activity.deviceId(reported: text).isEmpty && Activity.deviceId(reported: text) != id)
+        }
+    }
+
     @Test func theInMemoryStoreMakesItsKeyOnce() throws {
         let store = InMemoryKeyStore()
         let first = try DeviceIdentity.load(store: store)

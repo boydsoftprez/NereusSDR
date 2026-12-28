@@ -6,6 +6,9 @@
 // 2026-11-16: Recording plan Task 15: the keepalive runs while the Core's
 //   voice keyer sends this device's message. J.J. Boyd (KG4VCF), AI-assisted
 //   via Claude Code.
+// 2026-12-28: The keepalive goes on when a beat falls while its CW authority
+//   is being replaced. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude
+//   Code.
 
 import Foundation
 import os
@@ -1309,7 +1312,13 @@ public actor PttController {
     }
 
     private func keepaliveTick(_ token: Int) async {
-        guard token == keepaliveToken, keepaliveWanted else {
+        guard token == keepaliveToken else {
+            return
+        }
+        guard keepaliveWanted else {
+            // The CW authority is revoked and its successor still on its way
+            // here. With no timer kept, the successor starts a new one.
+            keepaliveTimer = nil
             return
         }
         scheduleKeepalive(token)

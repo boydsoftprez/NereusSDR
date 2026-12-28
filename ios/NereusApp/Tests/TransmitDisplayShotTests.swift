@@ -249,10 +249,10 @@ struct TransmitDisplayShotTests {
         app.mirror.handle(.stateChanged(.ready))
         await app.commands.handle(.stateChanged(.ready))
         /// The Core sends CW for `device`, or has ended it. Between characters it need not be keyed.
-        func core(_ device: String, epoch: Int64, active: Bool, keyed: Bool) {
+        func core(_ device: (id: String, hex: String), epoch: Int64, active: Bool, keyed: Bool) {
             app.mirror.apply(TransmitScreenTests.txStateDelta(
-                TransmitScreenTests.holder(device, short: "Shack", keyed: keyed) + [
-                    .init(ordinal: 54, name: "remoteCwDeviceId", value: .utf8(device)),
+                TransmitScreenTests.holder(device.id, short: "Shack", keyed: keyed) + [
+                    .init(ordinal: 54, name: "remoteCwDeviceId", value: .utf8(device.hex)),
                     .init(ordinal: 55, name: "remoteCwEpoch", value: .i64(epoch)),
                     .init(ordinal: 56, name: "remoteCwActive", value: .bool(active)),
                 ]))
@@ -269,10 +269,11 @@ struct TransmitDisplayShotTests {
             window.rootViewController = nil
         }
         func pill() -> NSObject? { IPadShotTests.element("txPill", in: window) }
-        let mine = TransmitScreenTests.thisDeviceId
+        let mine = (id: TransmitScreenTests.thisDeviceId, hex: TransmitScreenTests.thisFingerprintHex)
+        let desktop = (id: TransmitScreenTests.desktopId, hex: TransmitScreenTests.desktopFingerprintHex)
 
         // Another device's CW: no pill, and Stop sends nothing.
-        core("shack-desktop", epoch: 71, active: true, keyed: true)
+        core(desktop, epoch: 71, active: true, keyed: true)
         #expect(await settle { transmit.onAirElsewhere != nil })
         await ShotWait.laidOut(window)
         #expect(!transmit.stoppable && pill() == nil)
@@ -302,6 +303,27 @@ struct TransmitDisplayShotTests {
         #expect(!transmit.remoteCwLease.hasActivity)
         transmit.stopAll()
         #expect(await settle { stops() == 2 * CwxModel.copies })
+        core(mine, epoch: 73, active: false, keyed: false)
+        #expect(await settle { pill() == nil })
+
+        // A memory waiting to repeat: the pill stays for as long as the Core reports the CW.
+        core(mine, epoch: 74, active: true, keyed: true)
+        #expect(await settle { transmit.transmittingHere && pill() != nil })
+        core(mine, epoch: 74, active: true, keyed: false)
+        #expect(await settle { !transmit.transmittingHere })
+        await ShotWait.laidOut(window)
+        #expect(transmit.stoppable && pill() != nil)
+        core(mine, epoch: 74, active: false, keyed: false)
+        #expect(await settle { !transmit.stoppable && pill() == nil })
+        transmit.stopAll()
+        // An id that is no fingerprint is never this phone's, its own id's text included.
+        core((id: mine.id, hex: mine.id), epoch: 75, active: true, keyed: false)
+        #expect(await settle { transmit.report.remoteCw?.epoch == 75 })
+        await ShotWait.laidOut(window)
+        #expect(!transmit.stoppable && pill() == nil)
+        transmit.stopAll()
+        await transmit.controller.settle()
+        #expect(stops() == 2 * CwxModel.copies)
         #expect(sent.invokes.allSatisfy { [CwxModel.sendVerb, CwxModel.stopVerb].contains($0.verb) }, "Stop keyed")
     }
 

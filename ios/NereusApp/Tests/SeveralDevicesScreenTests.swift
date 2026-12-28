@@ -431,7 +431,7 @@ struct SeveralDevicesScreenTests {
     // MARK: Taking control of a slice
 
     /// This phone's device id, as the Core's `access:<id>` names it.
-    static let phoneId = "phone-id"
+    static let phoneId = TransmitScreenTests.thisDeviceId
     static let transmittingWords = "Slice B is transmitting. Take control once it stops."
     static let firstKeyWords = "You took this slice from another device. Choose it for transmit first with its TX button."
 
@@ -1028,7 +1028,7 @@ struct SeveralDevicesScreenTests {
                      "transmittingForSeconds": .number(0), "listeningOn": .array([])])
         }
         var devices = [
-            device("phone-id", "JJ's iPhone", "iPhone", "phone", state: "listening"),
+            device(phoneId, "JJ's iPhone", "iPhone", "phone", state: "listening"),
             device(macBookId, "MacBook Pro", "MacBook", "computer", state: away == nil ? "listening" : "away",
                    away: away ?? 0, holds: true),
             device(iPadId, "iPad Pro", "iPad", "tablet", state: "listening"),

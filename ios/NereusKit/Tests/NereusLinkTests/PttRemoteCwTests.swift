@@ -93,6 +93,26 @@ import LinkSessionTestSupport
         await clock.advance(by: 300)
         #expect(await wire.records.count == 4)
     }
+
+    @Test func aBeatWhileTheAuthorityIsReplacedDoesNotEndTheKeepalive() async {
+        let wire = Wire()
+        let clock = ManualLinkClock()
+        let ptt = PttController(commands: wire, clock: clock)
+        await ptt.linkChanged(up: true)
+        let session = await ptt.sessionGeneration
+        let first = CommandSendPermit()
+        await ptt.setRemoteCwActivity(epoch: 44, session: session, authority: first)
+        first.revoke()
+        await clock.advance(by: 100)
+        #expect(await wire.records.count == 1)
+        await ptt.setRemoteCwActivity(epoch: 44, session: session, authority: CommandSendPermit())
+        await clock.advance(by: 100)
+        await clock.advance(by: 100)
+        #expect(await wire.records.map(\.cw) == [44, 44, 44])
+        await ptt.setRemoteCwActivity(epoch: nil, session: session)
+        #expect(await !ptt.snapshot.keepaliveRunning)
+    }
+
     @MainActor @Test func stoppedLeaseResultAndTupleCannotRenewReleasedMicOrReviveCw() async {
         let wire = Wire()
         let clock = ManualLinkClock()

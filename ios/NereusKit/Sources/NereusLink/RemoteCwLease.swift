@@ -3,6 +3,8 @@
 // no-port-check: NereusSDR-original.
 // Modification history (NereusSDR):
 // 2026-10-28: Remote CW v2 lease fencing. J.J. Boyd (KG4VCF), AI-assisted via OpenAI Codex.
+// 2026-12-28: A report that changes nothing leaves the running keepalive's
+//   authority alone. J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 
 /// Main-actor admission fences commands synchronously with Stop and session
 /// retirement. The existing PTT actor remains the sole heartbeat coordinator.
@@ -104,6 +106,7 @@ public final class RemoteCwLease {
     /// Read only a complete tuple from the current session's ordered mirror.
     public func observe(_ tuple: TransmitStateReport.RemoteCwActivity?, thisDeviceId: String?) {
         guard let tuple, let thisDeviceId else { return }
+        let before = heartbeatEpoch
         guard tuple.deviceId == thisDeviceId else {
             // A successor owner retires our content, including its pending
             // results. Its tuple can never become this phone's CW lease.
@@ -124,15 +127,20 @@ public final class RemoteCwLease {
             retiredThrough = max(retiredThrough, tuple.epoch)
             if epoch == tuple.epoch { epoch = nil }
         }
-        publish()
+        // Reports come with every change of the transmit state, as each time
+        // break-in keys the radio. Publishing revokes the keepalive under way.
+        if heartbeatEpoch != before { publish() }
     }
 
     public static func valid(_ epoch: Int64) -> Bool { epoch > 0 && epoch <= Int64(UInt32.max) }
 
+    /// What the keepalive carries: nil for none, zero while only a request waits.
+    private var heartbeatEpoch: Int64? { epoch ?? (pending.isEmpty ? nil : 0) }
+
     private func publish() {
         activityAuthority.revoke()
         activityAuthority = CommandSendPermit()
-        onActivity?(Activity(epoch: epoch ?? (pending.isEmpty ? nil : 0), session: session,
+        onActivity?(Activity(epoch: heartbeatEpoch, session: session,
                              authority: activityAuthority))
     }
 }

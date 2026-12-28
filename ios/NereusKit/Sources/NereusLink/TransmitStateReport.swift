@@ -51,6 +51,7 @@ public struct TransmitStateReport: Equatable, Sendable {
     public var remoteCw: RemoteCwActivity?
 
     public struct RemoteCwActivity: Equatable, Sendable {
+        /// The sender's id as this device writes its own (base64url).
         public let deviceId: String
         public let epoch: Int64
         public let active: Bool
@@ -61,6 +62,14 @@ public struct TransmitStateReport: Equatable, Sendable {
             self.deviceId = deviceId
             self.epoch = epoch
             self.active = active
+        }
+
+        /// `remoteCwDeviceId` as the Core reports it, the fingerprint in
+        /// hexadecimal, in the form of this device's own id. Empty stays
+        /// empty (nobody). Any other text is still another device's, in a
+        /// form no device id has.
+        public static func deviceId(reported text: String) -> String {
+            text.isEmpty ? "" : P256Wire.deviceId(fingerprintHex: text) ?? "unknown:" + text
         }
     }
 

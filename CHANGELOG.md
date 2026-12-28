@@ -435,6 +435,9 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - **Fixed:** after you changed band while transmitting, the panadapter could go
   back to the old band when you let go, with the slice's flag out of view. It
   now shows the new band at the zoom it had.
+- **Fixed in a remote window:** over a slow link, a dot or dash key held right
+  after a quick tap could stop sending after a moment. So could text sent right
+  after you stopped CW that had only just begun.
 - **Fixed in a remote window:** tuning while transmitting moved the display
   twice as far as the slice, so its flag could leave the view.
 - **Fixed:** tuning past a band edge while transmitting kept you on the air

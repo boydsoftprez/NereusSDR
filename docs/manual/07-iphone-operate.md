@@ -282,7 +282,10 @@ settings, the recorder's **Go to a time** and the logbook's **Edit** and
 **Spot**, and so do the Core's own questions. **Stop** ends this device's key,
 its voice message or its typed CW. It does not show for VOX: turn **VOX** off
 to end that. **New contact** and the **Roundtable** sheet have a PTT of their
-own, so the mark shows there only for a voice message or typed CW. A menu, or a delete or rename question, does not hold a
+own, so the mark shows there only for a voice message or typed CW. **Stop** goes away
+while a repeating voice message waits for its next turn, and the message then
+sends again unless you stop it where you started it or tap **PTT** on the radio
+screen. A menu, or a delete or rename question, does not hold a
 **Stop**: close it, then use PTT or **Stop**. The system's own share sheet,
 file picker and color picker cannot show the mark.
 

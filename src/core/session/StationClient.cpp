@@ -682,6 +682,9 @@
 //   2026-11-05: hot keys plan Task 4: this window's MOX key ending reaches
 //               the model. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //               Claude Code.
+//   2026-12-28: The Core names typed CW's sender in hexadecimal; it is
+//               compared in the form of this window's own id. J.J. Boyd
+//               (KG4VCF), AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 // 2026-10-01: Authenticated Core address inventory and reconnect learning.
@@ -788,6 +791,20 @@
 namespace NereusSDR {
 
 namespace {
+
+// A device id the Core writes in hexadecimal (`txState`'s remoteCwDeviceId) in
+// the form thisDeviceWireId() has, as StationServer::wireIdOf writes ids. Empty
+// for text that is not exactly hexadecimal bytes.
+QString wireIdFromHex(const QString& hex)
+{
+    const QByteArray text = hex.toLatin1();
+    const QByteArray raw = QByteArray::fromHex(text);
+    if (raw.isEmpty() || raw.toHex() != text) {
+        return {};
+    }
+    return raw.startsWith("token:") ? QString::fromLatin1(raw) : StationIdentity::toBase64Url(raw);
+}
+
 Q_LOGGING_CATEGORY(lcStationClient, "nereus.stationclient")
 
 constexpr const char* kRadioKey = "radio";
@@ -1412,7 +1429,7 @@ StationClient::StationClient(RadioModel* radioModel, SettingsProxy* settingsProx
     connect(m_transmitState, &TransmitState::remoteCwChanged, this, [this]() {
         QMetaObject::invokeMethod(this, [this]() {
         const QString self = thisDeviceWireId();
-        if (m_transmitState->remoteCwDeviceId() == self) {
+        if (!self.isEmpty() && wireIdFromHex(m_transmitState->remoteCwDeviceId()) == self) {
             m_remoteTransmit->setRemoteCwActivity(quint32(m_transmitState->remoteCwEpoch()),
                                                   m_transmitState->remoteCwActive());
         } else if (m_transmitState->remoteCwActive()

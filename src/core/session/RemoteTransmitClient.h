@@ -46,6 +46,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-28: The Core's report of this window's own CW: a finished or late
+//               one leaves the next request's answer due.
+//               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25: PA gain calibration: keepalives for a run of this window.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-22: setStartHold: no press is sent while the Core starts a
@@ -171,6 +174,8 @@ public:
     void setChannelCwKeepalive(CwKeepaliveSender sender) { m_channelCwKeepalive = std::move(sender); }
     void setAuxiliaryCwKeepalive(CwKeepaliveSender sender) { m_auxiliaryCwKeepalive = std::move(sender); }
     quint32 remoteCwEpoch() const { return m_cwEpoch; }
+    /// The Core's report (`txState`) of this window's CW activity. It never
+    /// settles a request: only that request's own answer does.
     void setRemoteCwActivity(quint32 epoch, bool active);
     void setCwReleaseAvailable(bool available) { m_cwReleaseAvailable = available; }
     void setCwPaddleAvailable(bool available) { m_cwPaddleAvailable = available; }
@@ -396,6 +401,10 @@ private:
     bool m_cwPaddleAvailable{false};
     bool m_cwReleaseAvailable{false};
     bool m_cwPending{false};
+    /// The activity under a waiting request ended; told if the request starts nothing.
+    bool m_cwEndedWhilePending{false};
+    void finishCwActivity();
+    void settleUnstartedCw(CwOwner before);
     std::function<QString()> m_startHold;
     /// Why a press that could not be sent was not, in plain words.
     QString notSentReason() const;

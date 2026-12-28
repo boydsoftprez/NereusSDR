@@ -18,7 +18,7 @@ import Testing
 @Suite("Driving PTT", .serialized, .timeLimit(.minutes(3)))
 @MainActor
 struct DrivingTransmitTests {
-    static let phoneId = "phone-id"
+    static let phoneId = SeveralDevicesScreenTests.phoneId
     static let macBookId = SeveralDevicesScreenTests.macBookId
     static let missed = "Transmit did not move to slice B. Tap PTT to try again."
 
@@ -370,7 +370,7 @@ struct DrivingTransmitTests {
         let request = lease.begin()
         await rig.fake.deliver(TransmitScreenTests.txStateDelta([
             .init(ordinal: 0, name: "keyed", value: .bool(true)),
-            .init(ordinal: 54, name: "remoteCwDeviceId", value: .utf8(Self.phoneId)),
+            .init(ordinal: 54, name: "remoteCwDeviceId", value: .utf8(TransmitScreenTests.thisFingerprintHex)),
             .init(ordinal: 55, name: "remoteCwEpoch", value: .i64(72)),
             .init(ordinal: 56, name: "remoteCwActive", value: .bool(true)),
         ]))
@@ -415,6 +415,45 @@ struct DrivingTransmitTests {
         #expect(window.element("txPill") == nil)
         #expect(window.element("drivingPtt")?.accessibilityTraits.contains(.selected) == false)
         await window.close()
+        await rig.end()
+    }
+
+    @Test("a CW memory waiting to repeat: a tap ends the CW and does not key, and once the Core has ended it a tap keys")
+    func tapInTheCwRepeatWait() async throws {
+        let rig = try await Rig()
+        try await rig.nameInView()
+        await rig.setCapabilities(["remoteCwVersion": .i64(2)])
+        #expect(await Eventually.holds { rig.model.mirror.capabilityVersion("remoteCwVersion") == 2 })
+        await rig.typedCw(active: true, keyed: true)
+        #expect(await Eventually.holds { rig.transmit.onAirHere })
+        await rig.typedCw(active: true, keyed: false)
+        #expect(await Eventually.holds { !rig.transmit.onAirHere })
+        #expect(rig.transmit.sendingHere)
+        rig.driving.tap()
+        #expect(await rig.sent("cw.stop"))
+        await rig.expectKeys(0)
+        #expect(rig.count("cw.stop") == 1 && rig.unkeys == 0)
+        await rig.typedCw(active: false, keyed: false)
+        #expect(await Eventually.holds { !rig.transmit.sendingHere })
+        rig.driving.tap()
+        #expect(await rig.keyed())
+        await rig.expectKeys(1)
+        #expect(rig.count("cw.stop") == 1)
+        await rig.end()
+    }
+
+    @Test("another device's typed CW is not this phone's: no Stop, and nothing of it is ended")
+    func anotherDevicesCw() async throws {
+        let rig = try await Rig()
+        await rig.setCapabilities(["remoteCwVersion": .i64(2)])
+        #expect(await Eventually.holds { rig.model.mirror.capabilityVersion("remoteCwVersion") == 2 })
+        await rig.typedCw(active: true, keyed: false, from: TransmitScreenTests.desktopFingerprintHex)
+        #expect(await Eventually.holds { rig.transmit.report.remoteCw?.active == true })
+        #expect(rig.transmit.report.remoteCw?.deviceId == TransmitScreenTests.desktopId)
+        #expect(!rig.transmit.sendingHere && !rig.transmit.stoppable)
+        rig.transmit.stopAll()
+        await rig.expectKeys(0)
+        #expect(rig.count("cw.stop") == 0)
         await rig.end()
     }
 
@@ -1128,11 +1167,12 @@ struct DrivingTransmitTests {
             #expect(await Eventually.holds { self.transmit.report.keyed == keyed })
         }
 
-        /// The Core sends this phone's typed CW, or has ended it, with the radio keyed or not for the moment.
-        func typedCw(active: Bool, keyed: Bool) async {
+        /// The Core sends this phone's typed CW, or `sender`'s (a fingerprint in hexadecimal), or has ended it,
+        /// with the radio keyed or not for the moment.
+        func typedCw(active: Bool, keyed: Bool, from sender: String = TransmitScreenTests.thisFingerprintHex) async {
             await fake.deliver(TransmitScreenTests.txStateDelta([
                 .init(ordinal: 0, name: "keyed", value: .bool(keyed)),
-                .init(ordinal: 54, name: "remoteCwDeviceId", value: .utf8(DrivingTransmitTests.phoneId)),
+                .init(ordinal: 54, name: "remoteCwDeviceId", value: .utf8(sender)),
                 .init(ordinal: 55, name: "remoteCwEpoch", value: .i64(72)),
                 .init(ordinal: 56, name: "remoteCwActive", value: .bool(active)),
             ]))
