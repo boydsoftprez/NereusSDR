@@ -1,5 +1,8 @@
 // no-port-check: NereusSDR-original. See TransverterFacade.h.
 // Modification history (NereusSDR):
+//   2026-12-28 - Transverters (VHF0-VHF13): a remote window is told when the
+//                link comes up or goes. J.J. Boyd (KG4VCF), AI-assisted via
+//                Claude Code.
 //   2026-12-23 - Transverters (VHF0-VHF13): on or off counts as a transmit
 //                setting. J.J. Boyd (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): created. J.J. Boyd (KG4VCF),
@@ -104,6 +107,16 @@ TransverterFacade::TransverterFacade(RadioModel* model)
     , m_model(model)
 {
     if (isRemote()) {
+        // The Core's values arrive before the link counts as ready, so its
+        // coming up is a change of its own; so is its loss.
+        m_reasonTold = unavailableReason();
+        connect(m_model, &RadioModel::stationLinkStateChanged, this, [this]() {
+            const QString now = unavailableReason();
+            if (now != m_reasonTold) {
+                m_reasonTold = now;
+                emit changed();
+            }
+        });
         return;
     }
     const TransverterTable& table = m_model->transverterTable();

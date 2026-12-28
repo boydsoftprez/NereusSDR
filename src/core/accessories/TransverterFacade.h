@@ -23,6 +23,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-28: changed() also when unavailableReason() does. J.J. Boyd
+//               (KG4VCF), AI-assisted via Claude Code.
 //   2026-12-22: Transverters (VHF0-VHF13): created. J.J. Boyd (KG4VCF),
 //               AI-assisted via Claude Code.
 // =================================================================
@@ -95,6 +97,7 @@ public:
     void restoreStationValues();
 
 signals:
+    /// The transverters, or why they cannot be changed here.
     void changed();
 
 private:
@@ -104,6 +107,7 @@ private:
 
     RadioModel* m_model;
     QString m_json;
+    QString m_reasonTold;   // unavailableReason() as last signaled
     quint32 m_revision{0};
     bool m_stationReady{false};
 };
