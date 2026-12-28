@@ -38,7 +38,7 @@ struct KindName {
 };
 constexpr KindName kKinds[] = {
     {Kind::Sent, "sent", "The contacts were sent."},
-    {Kind::Cancelled, "cancelled", "The signing was cancelled in TQSL."},
+    {Kind::Cancelled, "cancelled", "The signing was canceled in TQSL."},
     {Kind::Rejected, "rejected", "LoTW did not accept the signed contacts. Check your station location in TQSL."},
     {Kind::UnexpectedAnswer, "unexpected-answer", "LoTW sent TQSL an answer that it did not expect. NereusSDR keeps trying."},
     {Kind::ProgramError, "program-error", "TQSL stopped with an error. Open TQSL and check that it can sign with your station location."},

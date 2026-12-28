@@ -3551,7 +3551,7 @@ void SessionCommandDispatcher::handleRequestStreamCentre(const SessionMessage& i
     const int stream = slice ? slice->streamIndex() : -1;
     if (!m_radioModel->requestStreamCentre(sliceId, centreHz)) {
         emitResult(invoke.commandVerb, invoke.commandId, false,
-                   QStringLiteral("C-Tune cannot centre there while other receivers share this spectrum."), {});
+                   QStringLiteral("C-Tune cannot center there while other receivers share this spectrum."), {});
         return;
     }
     QList<QByteArray> affected;

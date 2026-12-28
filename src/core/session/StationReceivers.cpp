@@ -162,7 +162,7 @@ constexpr const char* kNoTakeBackReason = "That can no longer be taken back.";
 // Ruling 7.5 (iPhone app Task 75).
 constexpr const char* kExpiredReason = "That question has expired. Make the change again.";
 constexpr const char* kCentreRefusedReason =
-    "C-Tune cannot centre there while other receivers share this spectrum.";
+    "C-Tune cannot center there while other receivers share this spectrum.";
 constexpr const char* kPanNeedsReceiverReason =
     "All the radio's receivers are in use, so this panadapter cannot move to a receiver of its own.";
 // Ruling 10.2.

@@ -357,6 +357,9 @@ constexpr Entry kEntries[] = {
 // shown in the same words as before. None is written in the sources any
 // more (tst_operator_wording_sweep checks both ways).
 constexpr Entry kOlderCoreEntries[] = {
+    // Cores up to 2026.12.2 spell this one the British way.
+    {"C-Tune cannot centre there while other receivers share this spectrum.", nullptr,
+     "C-Tune cannot center there while other receivers share this spectrum."},
     // An older Core words these with "yet"; this app shows them without it.
     {"The receiver's spectrum is not ready yet.", "Refused: not ready",
      "The Core does not have this receiver's spectrum ready.", "Refused"},

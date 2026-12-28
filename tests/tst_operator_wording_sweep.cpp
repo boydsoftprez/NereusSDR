@@ -35,6 +35,8 @@
 // J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 // 2026-12-27: the refusal above 61.44 MHz. J.J. Boyd (KG4VCF), AI-assisted via
 // Anthropic Claude Code.
+// 2026-12-28: the C-Tune refusal in American spelling. J.J. Boyd (KG4VCF),
+// AI-assisted via Anthropic Claude Code.
 
 #include <QtTest/QtTest>
 
@@ -608,6 +610,16 @@ private slots:
         QCOMPARE(OperatorReasonText::forDisplay(QStringLiteral(
                      "Update this app to set up the Tuner Genius XL on this Core.")),
                  QStringLiteral("Update this app to set up the Tuner Genius on this Core."));
+    }
+
+    void theCTuneRefusalReadsInAmericanSpelling()
+    {
+        const QString shown = QStringLiteral(
+            "C-Tune cannot center there while other receivers share this spectrum.");
+        QCOMPARE(OperatorReasonText::forDisplay(shown), shown);
+        // As a Core up to 2026.12.2 sends it.
+        QCOMPARE(OperatorReasonText::forDisplay(QStringLiteral(
+                     "C-Tune cannot centre there while other receivers share this spectrum.")), shown);
     }
 
     void anUnknownReasonInUserWordsIsShownAsSent()
