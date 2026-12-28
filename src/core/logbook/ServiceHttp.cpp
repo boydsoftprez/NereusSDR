@@ -6,6 +6,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QIODevice>
 #include <QNetworkReply>
 #include <QPointer>
 #include <QStorageInfo>
@@ -33,6 +34,33 @@ int retryAfter(const QByteArray& header)
     }
     return int(std::clamp<qint64>(seconds, 0, kLongestRetryAfterSec));
 }
+
+// What a request brings, for one sending. When the connection ends without an
+// answer, Qt 6.8 sends the request again by itself, and a service that had
+// taken the contact would get it once more. It has to rewind this first, which
+// it cannot, so the request ends without an answer instead.
+// Not a QBuffer: Qt would take the bytes out of one and rewind those.
+class SentOnce final : public QIODevice {
+public:
+    SentOnce(QByteArray bytes, QObject* parent) : QIODevice(parent), m_bytes(std::move(bytes))
+    {
+        open(QIODevice::ReadOnly | QIODevice::Unbuffered);
+    }
+    qint64 size() const override { return m_bytes.size(); }
+    bool reset() override { return false; }
+
+protected:
+    qint64 readData(char* to, qint64 most) override
+    {
+        const qint64 count = std::min(most, m_bytes.size() - pos());
+        std::copy_n(m_bytes.constData() + pos(), count, to);
+        return count;
+    }
+    qint64 writeData(const char*, qint64) override { return -1; }
+
+private:
+    const QByteArray m_bytes;
+};
 
 } // namespace
 
@@ -80,9 +108,12 @@ QNetworkReply* ServiceHttp::start(const QNetworkRequest& asked, const QByteArray
     request.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);
     request.setTransferTimeout(m_timeoutMs);
     request.setRawHeader("Accept-Language", "en");
-    QNetworkReply* const reply = verb == "GET" ? m_network.get(request)
-        : verb == "POST"                       ? m_network.post(request, body)
-                                               : m_network.sendCustomRequest(request, verb, body);
+    // Asking twice changes nothing. Everything else goes once.
+    SentOnce* const once = verb == "GET" ? nullptr : new SentOnce(body, &m_network);
+    QNetworkReply* const reply = !once ? m_network.get(request)
+        : verb == "POST"              ? m_network.post(request, once)
+                                      : m_network.sendCustomRequest(request, verb, once);
+    if (once) { once->setParent(reply); }
     reply->setParent(&m_network);
     QTimer::singleShot(wholeMs, reply, &QNetworkReply::abort);
     return reply;
