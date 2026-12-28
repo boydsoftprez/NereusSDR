@@ -536,3 +536,41 @@ Four facts about transmit that Task 5 depends on:
   - With the desktop holding transmit: PTT asks first, taking it does not key, and the next tap does.
   - Locked: nothing but PTT, volume and mute answers, and holding unlocks.
 - [ ] **Step 5:** Report code, integration and device evidence separately, each as passed, pending or failed. A pull request, and GitHub's one full phone run when it is marked ready, wait for JJ's word.
+
+## Task 13: The mode button and the mode page
+
+Added 2026-12-28, after JJ's first try on his phone: "Needs a mode button for driving mode". He approved the mockup, which is now in the mockup file beside this plan.
+
+**Requirements:** R-IOS-65, which now reads "Band, mode, volume, mute and slices"; new decision DM15: "The slice button is two buttons. The letter opens the slices, the mode opens a page of every mode the Core offers. The six large buttons and PTT keep their sizes and places."
+
+**Files:**
+- Modify: `ios/NereusApp/Driving/DrivingRoadPage.swift` (`DrivingTopRow`: the slice button becomes two; `DrivingRoadPage.built`), `DrivingModel.swift` (a mode page, a mode control, its pick), `DrivingPickers.swift` (the mode page), `DrivingTab.swift` (shows it)
+- Test: `DrivingModelTests.swift`, `DrivingTabTests.swift`, `DrivingShotTests.swift` in `ios/NereusApp/Tests/`, `ios/NereusApp/UITests/DrivingUITests.swift`
+- Documents: the design beside this plan (sections 3, 5, 7, 10.2 and 12, the requirement table), `docs/architecture/2026-09-23-iphone-app-design.md` (R-IOS-65 and the decision table), `docs/manual/07-iphone-operate.md`, `CHANGELOG.md` if its entry lists the page's controls
+
+**Interfaces:**
+- Consumes: `BandSlicesModel.setMode(_:sliceId:)`, `StationCatalog.offeredModes`, `BandSlicesModel.Entry.mode`, `.modeLabel`, `.listening` and `.ownerLine`, `ModePicker.displayLabel(_:)` and `spokenLabel(_:)`, `DrivingWordPicks`, `CatalogFeed.needsNewerCoreText`.
+- Produces: `DrivingModel.Page.modes`, `DrivingModel.Control.mode`, `DrivingModel.pickMode(_ id: Int)`, `DrivingModePage`. Identifiers: `drivingSlice` (kept, on the letter), `drivingMode`, `drivingModePick.<label>`.
+
+**Acceptance:**
+- The top row reads letter with arrow, mode with arrow, then the link dot, lock and Settings as now. Both buttons are 44 points high. The letter opens the slices as before; the mode opens "Mode". On the Settings page's row they do the same.
+- With no slice in view the mode button reads "--" and is grayed.
+- The row fits without wrapping, overlap or anything cut off at every size `DrivingShotTests` covers, with LSB, with RADE-U, with RADE2-U*, locked, and on the air. A long mode name gets smaller type; the lock, Settings, "Hold to unlock" and Stop keep their size.
+- The mode page is the Band page's shape: title "Mode", Close, 3 columns upright and 4 sideways, every mode in `offeredModes` in the Core's order, the slice's lit, RADE2 names with the Modes tab's mark and spoken words. The usual 14 fit an iPhone 402 points wide without scrolling, upright and sideways. With more, or on a small phone, it scrolls as the Band page does.
+- A tap on a mode sends one `dspMode` write for the slice in view and for no other, also when that slice is on another pan than the toolbar's or is not the one with transmit, and closes the page as a band pick does. A tap on the lit mode writes nothing and closes.
+- Nothing here sends `tx.key`, moves transmit or changes the active slice beyond what is in view.
+- The mode button is grayed while this phone transmits, while transmit is moving, locked, or without a link; a tap on it while locked shakes the unlock button. A slice this phone only listens to: the button is grayed or its page is grayed with the owner's line, whichever the Band button does today. If this phone goes on the air by VOX with the page open, the page closes as Band's does.
+- A Core that offers no modes: the page says `CatalogFeed.needsNewerCoreText` and nothing can be tapped.
+- If the Core refuses the mode, the road page shows the refusal where a refused step or band shows it today.
+- VoiceOver: the letter says "Slice A", hint "Opens the slices"; the mode says "Mode, LSB", hint "Opens the modes", with the locked words when locked.
+- With Driving Mode off nothing changes.
+- Documents say the same as the app, in plain words, American spelling, no em-dashes or en-dashes.
+
+**Verification:** ordinary feature. Unit tests for the writes and the gates; one UI test that opens the page, picks a mode and sees the button read it; pictures. Suites: `DrivingModelTests`, `DrivingTabTests`, `DrivingRoadLayoutTests`, `DrivingUITests`. Hand check on JJ's phone stays pending.
+
+**Execution note (advisory):** opus. It keys nothing and does not touch `DrivingTransmit`, `TransmitModel` or `PttController`. Depends on Task 12.
+
+- [ ] **Step 1:** Write the tests for the write, the gates and the refusal.
+- [ ] **Step 2:** Build the two buttons and the page.
+- [ ] **Step 3:** Pictures at every size, looked at.
+- [ ] **Step 4:** The documents.
