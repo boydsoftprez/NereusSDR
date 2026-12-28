@@ -19,6 +19,9 @@
 //               so a busy computer cannot fail a case that is not about
 //               the helper's start.  J.J. Boyd (KG4VCF), AI-assisted via
 //               Anthropic Claude Code.
+//   2026-12-28: tuning out of the band ends two-tone; the refused press
+//               uses the different-band rule. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 // =================================================================
 
 #include <QtTest/QtTest>
@@ -759,9 +762,9 @@ private slots:
         twoTone->setTxChannel(nullptr);
     }
 
-    // A press refused while two-tone is live (here by the band plan after
-    // the VFO moves out of band) is not two-tone's key: two-tone keeps
-    // running on its own key, and input loss leaves it alone.
+    // A press refused while two-tone is live (here because another slice,
+    // on another band, was chosen meanwhile) is not two-tone's key: two-tone
+    // keeps running on its own key, and input loss leaves it alone.
     void refusedPressDuringLiveTwoToneKeepsTwoTone()
     {
         Rig rig(QStringLiteral("ready"));
@@ -777,10 +780,18 @@ private slots:
         QSignalSpy rejected(rig.mox(), &MoxController::moxRejected);
         QSignalSpy activeChanged(twoTone, &TwoToneController::twoToneActiveChanged);
 
-        rig.slice->setFrequency(4'500'000.0);
+        AppSettings::instance().setValue(
+            QString::fromLatin1(RadioModel::kPreventTxOnDifferentBandKey), QStringLiteral("True"));
+        const int other = rig.model->addSlice();
+        QVERIFY(rig.model->sliceById(other));
+        rig.model->sliceById(other)->setFrequency(7'150'000.0);
+        rig.model->setActiveSliceById(other);
+        QCOMPARE(rig.model->txBoundSlice(), rig.slice);
+        QCOMPARE(rejected.count(), 0);
         rig.mox()->setMox(true);
         QCOMPARE(rejected.count(), 1);
-        QVERIFY(rejected.at(0).at(0).toString() != kRefusal);
+        QVERIFY2(rejected.at(0).at(0).toString().contains(QStringLiteral("different band")),
+                 qPrintable(rejected.at(0).at(0).toString()));
         QVERIFY(twoTone->isActive());
         QCOMPARE(activeChanged.count(), 0);
         QVERIFY(rig.mox()->isMox());
@@ -792,11 +803,42 @@ private slots:
         QVERIFY(rig.mox()->isMox());
         QCOMPARE(aboutToEnd.count(), 0);
 
-        rig.slice->setFrequency(14'200'000.0);
         twoTone->setActive(false);
         QTRY_VERIFY_WITH_TIMEOUT(!rig.mox()->isMox(), 2000);
         QTest::qWait(300);
         QVERIFY(!twoTone->isActive());
+        twoTone->setTxChannel(nullptr);
+    }
+
+    // Tuned out of the band, two-tone does not stay on the air (2026-12-27):
+    // it ends at once and says why, and a press there keys nothing.
+    void tuningOutOfTheBandEndsTwoTone()
+    {
+        Rig rig(QStringLiteral("ready"));
+        rig.engine()->onMicSourceChanged(true);
+        QVERIFY(reachCaptureState(rig, QStringLiteral("ready")));
+        TwoToneController* const twoTone = rig.model->twoToneController();
+        twoTone->setTxChannel(&rig.tx);
+        twoTone->setSettleDelaysMs(0, 0);
+        twoTone->setActive(true);
+        QTest::qWait(50);
+        QVERIFY(twoTone->isActive());
+        QVERIFY(rig.mox()->isMox());
+        QSignalSpy rejected(rig.mox(), &MoxController::moxRejected);
+
+        rig.slice->setFrequency(4'500'000.0);
+        QVERIFY(!rig.mox()->isMox());
+        QCOMPARE(rejected.count(), 1);
+        const QString told = rejected.at(0).at(0).toString();
+        QVERIFY2(told.contains(QStringLiteral("outside the transmit bands for your region")), qPrintable(told));
+        rig.mox()->setMox(true);
+        QVERIFY(!rig.mox()->isMox());
+        QCOMPARE(rejected.count(), 2);
+        QCOMPARE(rejected.at(1).at(0).toString(), told);
+        QTest::qWait(300);
+        QVERIFY(!twoTone->isActive());
+        QVERIFY(!rig.mox()->isMox());
+        QCOMPARE(rig.conn.moxOffCalls, 1);
         twoTone->setTxChannel(nullptr);
     }
 
