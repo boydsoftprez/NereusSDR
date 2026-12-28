@@ -12,6 +12,8 @@
 //                AI-assisted implementation via Anthropic Claude Code.
 //   2026-12-07 - Simo (IU3QEZ), zero beat step 4: one more row (tune.zerobeat).
 //                AI-assisted implementation via Anthropic Claude Code.
+//   2026-12-28 - J.J. Boyd (KG4VCF), the logbook's pages in Setup.
+//                AI-assisted implementation via Anthropic Claude Code.
 // no-port-check: NereusSDR-original test.
 // Setup > Keys and controllers > Keyboard: the map, the list, Set and its
 // refusals, Acts on, disabled rows with their reasons, import and export, and
@@ -1164,7 +1166,9 @@ private slots:
         }
         const qsizetype keys = categories.indexOf(QStringLiteral("Keys and controllers"));
         QVERIFY(keys > 0);
-        QCOMPARE(categories.at(keys - 1), QStringLiteral("CAT & Network"));
+        // The station logbook's pages came between them in 2026.12.3.
+        QCOMPARE(categories.mid(keys - 2, 2),
+                 QStringList({QStringLiteral("CAT & Network"), QStringLiteral("Logbook")}));
         QCOMPARE(categories.at(keys + 1), QStringLiteral("Test"));
         QVERIFY(!categories.contains(QStringLiteral("Keyboard")));
         QTreeWidgetItem* const category = tree->topLevelItem(int(keys));
