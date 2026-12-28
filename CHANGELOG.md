@@ -170,6 +170,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
 - **Help > Logbook Guide** opens the guide.
 - **Color spots by DXCC history** now starts on once your log has contacts.
 - A WSJT-X address of 127.0.0.1 now listens on this computer only.
+- A spot from WSJT-X now has its mode. Clicking an FT8 spot on 40 meters sets
+  DIGU; it set LSB.
 - On a Linux Core, make the storage key before you save a sign-in. See the
   [README](README.md#shared-logbook-and-wavelog-on-a-paired-core).
 - If you used an earlier test build of the logbook: an older version cannot
@@ -660,6 +662,8 @@ the time of writing nobody had tried them on the equipment they are meant for:
   values when you tuned to another band. The other slice kept its old transmit
   antenna. The transmit filter did not follow a change into or out of RADE.
   The window now shows what the Core uses. This needs the Core updated.
+- **Fixed:** closing a slice on another band left a remote window's display on
+  that band, with no signals and no flag. It now goes to the slice that is left.
 - **Fixed:** sound in a remote window could drop out for a moment when the
   network delivered it late, even with sound still waiting to play. The window
   now covers the gap before playback runs dry.

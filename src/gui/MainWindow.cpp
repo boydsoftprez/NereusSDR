@@ -11,6 +11,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-28 - A remote window's pan goes to the slice that is left when
+//                the one it showed closes. J.J. Boyd (KG4VCF), AI-assisted
+//                via Anthropic Claude Code.
 //   2026-12-27 - The band map is given the transmit slice's filter.
 //                J.J. Boyd (KG4VCF), AI-assisted via
 //                Anthropic Claude Code.
@@ -7633,6 +7636,9 @@ VfoWidget* MainWindow::createSliceFlag(SliceModel* slice, SpectrumWidget* sw)
         };
         if (!m_radioModel->ownsLocalDsp()) {
             followRemoteSliceFrequency(host, hz);
+            if (!qFuzzyCompare(host->receiveCenterFrequency(), center)) {
+                m_remotePanSlice.insert(panIdOfSpectrum(host), slice->sliceIndex());
+            }
             return;
         }
         if (host->ctunEnabled() && offScreen && !foreignHost) {
@@ -8585,6 +8591,62 @@ void MainWindow::showOwnStreamOnPan(const QString& panId, const QList<int>& gain
         sw->setTxMode(own->dspMode());
         sw->setFilterOffset(own->filterLow(), own->filterHigh());
     }
+}
+
+void MainWindow::followRemotePanSlice(const QString& panId, int closedId)
+{
+    if (m_shuttingDown || !m_panStack || !m_radioModel || m_radioModel->ownsLocalDsp()) { return; }
+    PanadapterApplet* applet = m_panStack->panadapter(panId);
+    SpectrumWidget* sw = m_panStack->spectrum(panId);
+    const int id = applet ? applet->activeSliceIndex() : -1;
+    const SliceModel* slice = id >= 0 ? m_radioModel->sliceById(id) : nullptr;
+    if (!sw || !slice) {
+        m_remotePanSlice.remove(panId);
+        return;
+    }
+    if (markerOnlyPlacement(id)) { return; }
+    const int madeFor = m_remotePanSlice.value(panId, -1);
+    if (closedId < 0) {
+        if (madeFor == id) { return; }
+        if (madeFor < 0 && applet->associatedSlices().size() < 2) {
+            // A pan's first slice is placed as it arrives
+            // (initializeOwnedPanView and the panKeyChanged handler).
+            m_remotePanSlice.insert(panId, id);
+            return;
+        }
+    }
+
+    const double hz = slice->frequency();
+    const double span = sw->receiveBandwidth();
+    // The receiver's center, as the Core states it with the slice.
+    const double receiverHz = hz - slice->shiftOffsetHz();
+    if (std::abs(hz - sw->receiveCenterFrequency()) <= span / 2.0) {
+        const SliceModel* before = m_radioModel->sliceById(madeFor);
+        const bool sameReceiver = before
+            ? before->streamIndex() == slice->streamIndex()
+            : std::abs(sw->ddcCenterFrequency() - receiverHz) < 1.0;
+        if (sameReceiver) { m_remotePanSlice.insert(panId, id); }
+        if (sameReceiver || closedId < 0 || madeFor != closedId) { return; }
+    }
+    m_remotePanSlice.insert(panId, id);
+
+    // The other band's own zoom is put back below, if it has one.
+    sw->clearBandZoom();
+    // On the receiver, as applyStreamWindowToPan puts a local pan, then only
+    // as far off it as it takes to show the slice. Neither move is an
+    // operator's gesture, so the Core is asked for nothing but the spectrum.
+    double viewHz = receiverHz;
+    if (std::abs(hz - viewHz) > span / 2.0) {
+        const double room = std::max(0.0, (slice->sampleRateHz() - span) / 2.0);
+        viewHz = std::clamp(hz, receiverHz - room, receiverHz + room);
+    }
+    if (!sw->moveParkedReceiveView(viewHz, span)) {
+        sw->setDisplayWindowPreservingHistory(viewHz, span);
+    }
+    followRemoteSliceFrequency(sw, hz);
+    sw->setTxMode(slice->dspMode());
+    sw->setFilterOffset(slice->filterLow(), slice->filterHigh());
+    scheduleBandZoomRestore(panId);
 }
 
 // Phase 3F: WIDE badge fan-out. See RadioModel::panBypassState for the
@@ -10529,6 +10591,13 @@ void MainWindow::wireSpectrumSliceControls(SpectrumWidget* sw,
         // its own takes it to that slice's stream.
         connect(applet, &PanadapterApplet::activeSliceChanged, sw,
                 [this](const QString& id, int) { showOwnStreamOnPan(id); });
+        // In a remote window too. Queued: a slice the Core sends is on its
+        // pan before its frequency and receiver have been read.
+        if (!m_radioModel->ownsLocalDsp()) {
+            connect(applet, &PanadapterApplet::activeSliceChanged, sw,
+                    [this](const QString& id, int) { followRemotePanSlice(id); },
+                    Qt::QueuedConnection);
+        }
     }
     refreshStep();
 
@@ -13449,8 +13518,22 @@ void MainWindow::buildUI()
     connect(m_radioModel, &RadioModel::sliceRemoved, this,
             [this](int sliceIndex) {
         if (m_panStack) {
+            const VfoWidget* flag = m_vfoWidgetsBySlice.value(sliceIndex, nullptr);
             for (auto* applet : m_panStack->allApplets()) {
-                if (applet) { applet->removeSlice(sliceIndex); }
+                if (!applet) { continue; }
+                // A remote pan goes along with any slice tuned on it, so the
+                // one closing may have its view though it was not the pan's
+                // own. A view the operator moved somewhere else stays.
+                const SpectrumWidget* sw = applet->spectrumWidget();
+                if (flag && sw && !m_radioModel->ownsLocalDsp()
+                    && applet->associatedSlices().contains(sliceIndex)
+                    && std::abs(flag->frequency() - sw->receiveCenterFrequency())
+                        <= sw->receiveBandwidth() / 2.0) {
+                    QMetaObject::invokeMethod(this, [this, sliceIndex, panId = applet->panId()] {
+                        followRemotePanSlice(panId, sliceIndex);
+                    }, Qt::QueuedConnection);
+                }
+                applet->removeSlice(sliceIndex);
             }
         }
         // Phase 3F hotfix 2026-05-27: remove the per-slice VfoWidget

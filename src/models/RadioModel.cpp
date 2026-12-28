@@ -6490,7 +6490,7 @@ QMap<QString, QString> kvsFromSpot(const NereusSDR::DxSpot& spot,
     kvs[QStringLiteral("rx_freq")]          = QString::number(spot.freqMhz, 'f', 4);
     kvs[QStringLiteral("tx_freq")]          = QString::number(spot.freqMhz, 'f', 4);
     {
-        const QString mode = SpotTableModel::extractMode(spot.comment);
+        const QString mode = SpotTableModel::modeOf(spot);
         if (!mode.isEmpty()) {
             kvs[QStringLiteral("mode")] = mode;
         }
@@ -6607,7 +6607,7 @@ void RadioModel::onWsjtxSpotReceived(const DxSpot& spot)
         dec.callsign = spot.dxCall;
         dec.freqMhz  = spot.freqMhz;
         dec.snr      = spot.snr;
-        dec.mode     = SpotTableModel::extractMode(spot.comment);
+        dec.mode     = SpotTableModel::modeOf(spot);
         dec.source   = QStringLiteral("WSJT-X");
         dec.utcTime  = QDateTime::currentDateTimeUtc();
         dec.payload  = spot.comment;

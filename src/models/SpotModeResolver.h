@@ -19,6 +19,9 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-28  J.J. Boyd / KG4VCF  A WSJT-X mode the table does not have
+//                                    goes by the band plan. AI-assisted via
+//                                    Anthropic Claude Code.
 //   2026-12-17  J.J. Boyd / KG4VCF  Prefer USB for RADE spots without a
 //                                    sideband. AI-assisted via OpenAI Codex.
 //   2026-09-26  J.J. Boyd / KG4VCF  Remote-window parity Task 18: ported

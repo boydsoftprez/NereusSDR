@@ -7,6 +7,9 @@
 // (see https://github.com/ten9876/AetherSDR/blob/main/LICENSE).
 //
 // Modification history (NereusSDR):
+//   2026-12-28  J.J. Boyd / KG4VCF  A decode's spot carries its mode.
+//                                  AI-assisted transformation via Anthropic
+//                                  Claude Code.
 //   2026-12-27  J.J. Boyd / KG4VCF  With a profile, the log file is the
 //                                  profile's own. AI-assisted transformation
 //                                  via Anthropic Claude Code.
@@ -387,6 +390,9 @@ void WsjtxClient::parseDecode(QDataStream& ds)
     spot.utcTime = QTime::fromMSecsSinceStartOfDay(static_cast<int>(timeMs));
     spot.source = "WSJT-X";
     spot.snr = snr;
+    // NereusSDR addition. The mode by name is in the Status message; the
+    // decode's own mode field, read above, does not have the name.
+    spot.mode = m_mode.trimmed().toUpper();
 
     // Log the decode
     QString logLine = QString("%1  %2  %3 kHz  %4 dB  %5")
