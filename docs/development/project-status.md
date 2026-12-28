@@ -7,16 +7,12 @@ verbatim from `CLAUDE.md` as of commit 86a1b20d6.
 
 ## Current status
 
-The desktop and Core are at **2026.12.2**. See the
-[release summary](../MASTER-PLAN.md), [upgrade checklist](../guides/upgrading-to-2026.12.2.md)
+<!-- RELEASE DAY: replace RELEASE-DATE below with the date, as YYYY-MM-DD. -->
+The desktop and Core are at **2026.12.3**, released RELEASE-DATE. See the
+[release summary](../MASTER-PLAN.md), [upgrade checklist](../guides/upgrading-to-2026.12.3.md)
 and [release notes](../../CHANGELOG.md). iPhone and iPad builds ship separately.
 
-<!-- RELEASE DAY: this paragraph takes the release date and stops saying it is not released. -->
-2026.12.3 is being prepared and is not released. See its
-[upgrade checklist](../guides/upgrading-to-2026.12.3.md) and the unreleased
-part of the [release notes](../../CHANGELOG.md).
-
-### Station logbook (not released)
+### Station logbook (new in 2026.12.3)
 
 A logbook window on the desktop and pages in the iPhone and iPad app: logging,
 corrections with undo, backups, Wavelog both ways, QRZ, eQSL, LoTW, WSJT-X,
