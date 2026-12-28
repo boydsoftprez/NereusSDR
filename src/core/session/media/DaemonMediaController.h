@@ -22,6 +22,8 @@
 //               setEncodedFrameObserverForTest and the observer) build only
 //               with NEREUS_BUILD_TESTS. J.J. Boyd (KG4VCF), AI-assisted
 //               via Anthropic Claude Code.
+//   2026-12-28: The transmit status on the "tx" channel (sendTxStatus). J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
 //   2026-10-22: NSDC v2 sender: a connection whose start agreed version 2
 //               sends every display frame as NSDC v2, a split frame's two
 //               parts in one sender turn, row part first; the diagnostics
@@ -169,6 +171,7 @@
 #include "core/session/media/SpectrumEndpoint.h"
 #include "core/spectrum/WidebandSpectrumCache.h"
 #include "core/session/RemoteKeying.h"
+#include "core/session/TxStatusMessage.h"
 
 #include <QElapsedTimer>
 #include <QHash>
@@ -1250,6 +1253,15 @@ private:
     bool m_currentRouted = false;
     bool m_replacementRouted = false;
     bool m_startMicLine{false};
+    // Transmit status: the start asked for it and has the "tx" channel. The
+    // serial counts the messages the current media connection took.
+    void followTxStatus();
+    void restartTxStatus();
+    void sendTxStatus(bool onlyIfChanged);
+    bool m_txStatusNegotiated{false};
+    bool m_txStatusCheckQueued{false};
+    quint64 m_txStatusSerial{0};
+    std::optional<TxStatusMessage> m_txStatusSent;
     // NSDC v2: the display codec version the last start agreed (2 or 1);
     // written on the main thread, read by whichever thread sends the
     // displays. A replace carries no start, so it keeps this.
@@ -1366,6 +1378,7 @@ private:
     // R-R3-21: paces the refused-keyframe log line.
     QElapsedTimer m_keyframeRefusalLog;
     qint64 m_audioDiagnosticsLastLogMs{0};
+    QTimer m_txStatusTimer;   // sendTxStatus()
     QTimer m_displayDiagnosticsTimer;
     /// Control logging lane: the selected pair last logged for this
     /// peer's session, and how often a keepalive may look at it.

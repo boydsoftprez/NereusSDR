@@ -1041,6 +1041,8 @@ QJsonArray captureCapabilities()
     caps.outputPinsVersion = 1;
     // Sent to a paired device that declared logbook 2.
     caps.logbookVersion = 2;
+    // Sent to a peer that declared remoteTx, while media is available.
+    caps.txStatusVersion = 1;
     caps.nnrLoadWarningVersion = 1;
     // NSDC v2: sent to a peer that declared displayCodec 2.
     caps.displayCodecVersion = 2;
@@ -1582,6 +1584,8 @@ QJsonObject guiToCoreOps()
         {QStringLiteral("txDisplayVersion"), {QStringLiteral("txDisplayVersion")}},
         // iPhone app plan Task 36: the microphone line.
         {QStringLiteral("remoteTxVersion"), {QStringLiteral("remoteTxVersion")}},
+        // The transmit status on the "tx" channel.
+        {QStringLiteral("txStatusVersion"), {QStringLiteral("txStatusVersion")}},
         // Remote-window parity Task 32: the transmit monitor.
         {QStringLiteral("txMonitorAudioVersion"), {QStringLiteral("txMonitorAudioVersion")}},
         // iPhone app plan Task 29 step 2b: the media tunnel.

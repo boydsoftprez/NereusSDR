@@ -87,6 +87,9 @@
 //               is held silent by 600 ms on the Core's clock and cut after
 //               3000 ms. J.J. Boyd (KG4VCF), AI-assisted via Anthropic
 //               Claude Code.
+//   2026-12-28: The transmit status on the "tx" channel: who gets it, when,
+//               and what it says. J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
 // =================================================================
 
 #include "MultiDeviceHarness.h"
@@ -100,6 +103,7 @@
 #include "core/TxWorkerThread.h"
 #include "core/audio/TxMicSource.h"
 #include "core/session/RemoteKeying.h"
+#include "core/session/TxStatusMessage.h"
 #include "core/safety/RemoteTxWatchdog.h"
 #include "core/session/media/DaemonMediaController.h"
 #include "core/session/media/MediaPeer.h"
@@ -367,6 +371,21 @@ public:
     { return stallIq ? DisplaySendResult::Busy : DisplaySendResult::Sent; }
     bool iqBusy() const override { return stallIq; }
     bool sendRtp(const QByteArray&) override { return started; }
+    bool sendTx(const QByteArray& message) override
+    {
+        if (!isReady() || refuseTx) {
+            ++refusedTx;
+            return false;
+        }
+        tx.append(message);
+        return true;
+    }
+    // The last transmit status sent, or an empty one (serial 0).
+    TxStatusMessage status() const
+    {
+        return tx.isEmpty() ? TxStatusMessage{}
+                            : TxStatusMessage::decode(tx.constLast()).value_or(TxStatusMessage{});
+    }
     bool isReady() const override { return started && readyState; }
     void becomeReady()
     {
@@ -387,10 +406,13 @@ public:
     bool started{false};
     bool readyState{false};
     bool stallIq{false};
+    bool refuseTx{false};
+    int refusedTx{0};
+    QList<QByteArray> tx;
 };
 
 QString mediaStart(bool remoteTx, const QString& connectionId = QLatin1String(kConnectionId),
-                   bool iq = false)
+                   bool iq = false, const QJsonValue& txStatus = QJsonValue::Undefined)
 {
     QJsonObject payload{{QStringLiteral("op"), QStringLiteral("start")},
                         {QStringLiteral("connectionId"), connectionId}};
@@ -398,6 +420,7 @@ QString mediaStart(bool remoteTx, const QString& connectionId = QLatin1String(kC
         payload.insert(QStringLiteral("remoteTxVersion"), 1);
     }
     if (iq) { payload.insert(QStringLiteral("remoteIqVersion"), 1); }
+    if (!txStatus.isUndefined()) { payload.insert(QStringLiteral("txStatusVersion"), txStatus); }
     return QString::fromUtf8(QJsonDocument(QJsonObject{
         {QStringLiteral("type"), QStringLiteral("media.control")},
         {QStringLiteral("payload"), payload}}).toJson(QJsonDocument::Compact));
@@ -492,6 +515,7 @@ struct TwoStations {
     QPointer<MicTransport> transportA;
     QPointer<MicTransport> transportB;
     QPointer<MicTransport>* next{nullptr};
+    int transportsMade{0};
     std::unique_ptr<DaemonMediaHub> hub;
     LoopbackTransport* appA{nullptr};
     LoopbackTransport* appB{nullptr};
@@ -508,6 +532,7 @@ struct TwoStations {
             core.server.get(), core.model.get(), nullptr,
             [this](QObject* parent) -> IMediaTransport* {
                 auto* t = new MicTransport(parent);
+                ++transportsMade;
                 if (next != nullptr) {
                     *next = t;
                 }
@@ -521,11 +546,12 @@ struct TwoStations {
 
     ~TwoStations() { hub.reset(); }
 
-    bool startMedia(LoopbackTransport* app, QPointer<MicTransport>& slot, const char* connection)
+    bool startMedia(LoopbackTransport* app, QPointer<MicTransport>& slot, const char* connection,
+                    const QJsonValue& txStatus = QJsonValue::Undefined)
     {
         slot = nullptr;
         next = &slot;
-        app->sendText(mediaStart(true, QLatin1String(connection)).toUtf8());
+        app->sendText(mediaStart(true, QLatin1String(connection), false, txStatus).toUtf8());
         const bool made = QTest::qWaitFor([&slot] { return !slot.isNull(); }, 5000);
         next = nullptr;
         if (!made) {
@@ -545,6 +571,34 @@ struct TwoStations {
                                              MediaPeer::micAudioSsrcForConnection(
                                                  QLatin1String(connection))));
         ++sequence;
+    }
+    // A's voice key, its microphone running, on the air.
+    bool keyA(quint32 commandId)
+    {
+        MoxController* const mox = core.model->moxController();
+        sendCommand(appA, "tx.key", commandId, {utf8("trigger", QStringLiteral("screen"))});
+        for (int i = 0; i < 50 && !mox->isMox(); ++i) {
+            sendMicA();
+            QTest::qWait(5);
+        }
+        return mox->isMox();
+    }
+    quint64 epochOf(const Device& device) const
+    {
+        for (const quint64 epoch : core.server->mediaSessionEpochs()) {
+            if (core.server->mediaSessionDevice(epoch) == device.key.fingerprint()) {
+                return epoch;
+            }
+        }
+        return 0;
+    }
+    // How long until the device's next status with nothing changed.
+    int statusIntervalMs(const Device& device) const
+    {
+        const DaemonMediaController* const media = hub->controllerFor(epochOf(device));
+        const QTimer* const timer =
+            media ? media->findChild<QTimer*>(QStringLiteral("txStatusTimer")) : nullptr;
+        return timer && timer->isActive() ? timer->interval() : -1;
     }
     void sendMicA() { sendMic(transportA, encoderA, sequenceA, kConnectionA); }
     void sendMicB() { sendMic(transportB, encoderB, sequenceB, kConnectionB); }
@@ -610,6 +664,17 @@ private slots:
     void everyUnkeyThroughTheMoxControllerLogsTheMicrophoneLine();
     void withTwoLinesOnlyTheKeyersControllerLogsTheUnkey();
     void aKeyAtTheCoreLogsNoMicrophoneLine();
+
+    // ---- The transmit status on the "tx" channel --------------------------------
+
+    void theStatusGoesOnlyToADeviceThatAsked();
+    void aStartWithAnotherStatusVersionIsRefused();
+    void theStatusSaysWhoIsOnTheAirAndWhoseCommandItWas();
+    void aRefusedKeyIsAnsweredAndNotAccepted();
+    void theStatusKeepsItsPace();
+    void theStatusPassesAStalledControlConnection();
+    void aNewSessionAndAReplacedConnectionStartAgain();
+    void aStatusTheChannelRefusesIsDropped();
 
     // ---- The monitor ------------------------------------------------------------
 
@@ -1736,6 +1801,253 @@ void TestTxWorkerRemoteRing::aKeyAtTheCoreLogsNoMicrophoneLine()
     mox->setMox(false, KeyerIdentity::station(PttMode::Manual));
     QTRY_COMPARE(mox->state(), MoxState::Rx);
     QCOMPARE(g_unkeyLines.size(), 0);
+}
+
+// Only a start that asks gets the status, and an app that does not ask is
+// started as before.
+void TestTxWorkerRemoteRing::theStatusGoesOnlyToADeviceThatAsked()
+{
+    TwoStations s;
+    QCOMPARE(capability(s.appA->received(), QStringLiteral("txStatusVersion")).value_or(0), 1);
+    QVERIFY(s.startMedia(s.appA, s.transportA, TwoStations::kConnectionA));
+    QVERIFY(s.startMedia(s.appB, s.transportB, TwoStations::kConnectionB, 1));
+    QTRY_VERIFY(!s.transportB->tx.isEmpty());
+    QVERIFY(s.keyA(4001));
+    QTRY_VERIFY(s.transportB->status().keyed);
+    QVERIFY(s.transportA->tx.isEmpty());
+    QCOMPARE(s.transportA->refusedTx, 0);
+    QCOMPARE(s.statusIntervalMs(s.a), -1);
+    s.core.model->moxController()->setMox(false);
+    QTRY_VERIFY(!s.transportB->status().keyed);
+    QVERIFY(s.transportA->tx.isEmpty());
+
+    // An app that never declared remote transmit is told of no such thing.
+    Station other(/*declareRemoteTx=*/false);
+    QVERIFY(!capability(other.app->received(), QStringLiteral("txStatusVersion")).has_value());
+}
+
+void TestTxWorkerRemoteRing::aStartWithAnotherStatusVersionIsRefused()
+{
+    TwoStations s;
+    const QList<QJsonValue> bad{0, 2, QStringLiteral("1"), 1.5, QJsonValue::Null};
+    for (const QJsonValue& version : bad) {
+        s.appA->sendText(
+            mediaStart(true, QLatin1String(TwoStations::kConnectionA), false, version).toUtf8());
+    }
+    // The good start after them is the only one that makes a connection.
+    QVERIFY(s.startMedia(s.appA, s.transportA, TwoStations::kConnectionA, 1));
+    QCOMPARE(s.transportsMade, 1);
+    QTRY_COMPARE(s.transportA->status().serial, quint64(1));
+}
+
+// The two devices' messages at one moment, a key waiting for its
+// microphone, and the release.
+void TestTxWorkerRemoteRing::theStatusSaysWhoIsOnTheAirAndWhoseCommandItWas()
+{
+    TwoStations s;
+    QVERIFY(s.startMedia(s.appA, s.transportA, TwoStations::kConnectionA, 1));
+    QVERIFY(s.startMedia(s.appB, s.transportB, TwoStations::kConnectionB, 1));
+    QTRY_COMPARE(s.transportA->status().serial, quint64(1));
+    QCOMPARE(s.transportA->status().commandId, 0U);
+    QVERIFY(!s.transportA->status().keyed && !s.transportA->status().held);
+    QCOMPARE(s.transportA->status().holderEpoch, 0U);
+
+    sendCommand(s.appA, "tx.key", 420, {utf8("trigger", QStringLiteral("screen"))});
+    QTRY_COMPARE(s.transportA->status().commandId, 420U);
+    QVERIFY(!s.transportA->status().commandAnswered);
+    QVERIFY(!s.transportA->status().commandAccepted);
+    QVERIFY(!s.transportA->status().keyed);
+    QCOMPARE(s.transportA->status().keyEpoch, 0U);
+    for (int i = 0; i < 50 && !s.core.model->moxController()->isMox(); ++i) {
+        s.sendMicA();
+        QTest::qWait(5);
+    }
+    QTRY_COMPARE(s.transportA->status().keyEpoch, s.core.model->keyedBy().epoch);
+    QVERIFY(s.transportA->status().keyEpoch != 0);
+    QTRY_VERIFY(s.transportA->status().commandAnswered);
+    QCOMPARE(static_cast<quint8>(s.transportA->tx.constLast().at(10)), quint8(0x6D));
+    QCOMPARE(s.transportA->status().commandId, 420U);
+    QCOMPARE(s.transportA->status().holderEpoch,
+             static_cast<quint32>(s.core.server->transmitHolder()->epoch()));
+    QVERIFY(s.transportA->status().holderEpoch != 0);
+    QTRY_COMPARE(static_cast<quint8>(s.transportB->tx.constLast().at(10)), quint8(0x05));
+    QCOMPARE(s.transportB->status().keyEpoch, 0U);
+    QCOMPARE(s.transportB->status().commandId, 0U);
+    QCOMPARE(s.transportB->status().holderEpoch, s.transportA->status().holderEpoch);
+
+    // The other two copies of the key change nothing.
+    const quint32 keyEpoch = s.transportA->status().keyEpoch;
+    for (int copy = 0; copy < 2; ++copy) {
+        sendCommand(s.appA, "tx.key", 420, {utf8("trigger", QStringLiteral("screen"))});
+    }
+    sendCommand(s.appA, "tx.unkey", 459, {int64("epoch", keyEpoch)});
+    QTRY_VERIFY(s.transportA->status().commandId == 459U && !s.transportA->status().keyed);
+    QCOMPARE(s.transportA->status().keyEpoch, 0U);
+    QVERIFY(s.transportA->status().commandAnswered && s.transportA->status().commandAccepted);
+    // A copy of the key that comes after its release neither.
+    const qsizetype results =
+        ofType(s.appA->received(), QStringLiteral("command.result")).size();
+    sendCommand(s.appA, "tx.key", 420, {utf8("trigger", QStringLiteral("screen"))});
+    QTRY_VERIFY(ofType(s.appA->received(), QStringLiteral("command.result")).size() > results);
+    const quint64 serial = s.transportA->status().serial;
+    QTRY_VERIFY(s.transportA->status().serial > serial);
+    QCOMPARE(s.transportA->status().commandId, 459U);
+    QVERIFY(s.transportA->status().commandAnswered && s.transportA->status().commandAccepted);
+    QVERIFY(!s.transportA->status().keyed);
+
+    // Each message is one more than the one before.
+    quint64 expected = 0;
+    for (const QByteArray& message : std::as_const(s.transportA->tx)) {
+        QCOMPARE(TxStatusMessage::decode(message)->serial, ++expected);
+    }
+}
+
+void TestTxWorkerRemoteRing::aRefusedKeyIsAnsweredAndNotAccepted()
+{
+    TwoStations s;
+    QVERIFY(s.startMedia(s.appA, s.transportA, TwoStations::kConnectionA, 1));
+    QVERIFY(s.startMedia(s.appB, s.transportB, TwoStations::kConnectionB, 1));
+    QVERIFY(s.keyA(4101));
+    sendCommand(s.appB, "tx.key", 4102, {utf8("trigger", QStringLiteral("screen"))});
+    QTRY_VERIFY(s.transportB->status().commandAnswered);
+    QCOMPARE(s.transportB->status().commandId, 4102U);
+    QVERIFY(!s.transportB->status().commandAccepted);
+    QVERIFY(s.transportB->status().keyed && !s.transportB->status().heldHere);
+    QCOMPARE(s.transportA->status().commandId, 4101U);
+    s.core.model->moxController()->setMox(false);
+    QTRY_VERIFY(!s.core.model->moxController()->isMox());
+}
+
+// Every 100 ms on the air and for 3 s after a command, otherwise every 1 s;
+// a change goes at once.
+void TestTxWorkerRemoteRing::theStatusKeepsItsPace()
+{
+    TwoStations s;
+    QVERIFY(s.startMedia(s.appA, s.transportA, TwoStations::kConnectionA, 1));
+    QVERIFY(s.startMedia(s.appB, s.transportB, TwoStations::kConnectionB, 1));
+    QTRY_COMPARE(s.transportA->status().serial, quint64(1));
+    QCOMPARE(s.statusIntervalMs(s.a), TxStatusMessage::kIdleIntervalMs);
+    // One with nothing changed.
+    QTRY_VERIFY(s.transportA->status().serial >= 2);
+    QCOMPARE(s.statusIntervalMs(s.a), 1000);
+
+    QVERIFY(s.keyA(4201));
+    QTRY_VERIFY(s.transportA->status().keyed && s.transportB->status().keyed);
+    QCOMPARE(s.statusIntervalMs(s.a), TxStatusMessage::kActiveIntervalMs);
+    QCOMPARE(s.statusIntervalMs(s.b), 100);
+    const quint64 before = s.transportB->status().serial;
+    QTRY_VERIFY(s.transportB->status().serial >= before + 3);
+
+    sendCommand(s.appA, "tx.unkey", 4202,
+                {int64("epoch", s.transportA->status().keyEpoch)});
+    QTRY_VERIFY(!s.transportA->status().keyed && !s.transportB->status().keyed);
+    // B sent no command: slow at once. A's was just read.
+    QCOMPARE(s.statusIntervalMs(s.b), 1000);
+    QCOMPARE(s.statusIntervalMs(s.a), 100);
+    s.core.now += TxStatusMessage::kRecentCommandMs - 1;
+    quint64 serial = s.transportA->status().serial;
+    QTRY_VERIFY(s.transportA->status().serial > serial);
+    QCOMPARE(s.statusIntervalMs(s.a), 100);
+    s.core.now += 1;
+    QTRY_COMPARE(s.statusIntervalMs(s.a), 1000);
+}
+
+// The control connection to the phone is stalled with a large backlog: no
+// answer gets through, and the status still says what happened.
+void TestTxWorkerRemoteRing::theStatusPassesAStalledControlConnection()
+{
+    struct Stalled final : public LoopbackTransport {
+        using LoopbackTransport::LoopbackTransport;
+        qint64 backlogBytes() const override { return backlog; }
+        qint64 backlog{0};
+    };
+    TwoStations s;
+    auto* app = new LoopbackTransport(QStringLiteral("app"));
+    auto* station = new Stalled(QStringLiteral("station"));
+    station->setPeerAddress(QStringLiteral("192.0.2.7"));
+    station->linkTo(app);
+    s.core.clients.append(app);
+    s.core.server->acceptTransport(station);
+    QTRY_VERIFY(!app->received().isEmpty());
+    Core::send(app, s.core.deviceAuth(app, s.a), kSessionProtocolMinor, kTransmitter);
+    QVERIFY(admitted(app));
+    s.appA = app;
+    QVERIFY(s.startMedia(s.appA, s.transportA, TwoStations::kConnectionA, 1));
+    QTRY_COMPARE(s.transportA->status().serial, quint64(1));
+
+    station->backlog = 64LL * 1024 * 1024;
+    station->setHoldsOutgoing(true);
+    QVERIFY(s.keyA(4301));
+    QTRY_VERIFY(s.transportA->status().commandAnswered && s.transportA->status().keyed);
+    QVERIFY(s.transportA->status().commandAccepted && s.transportA->status().heldHere);
+    QVERIFY(resultFor(app, 4301).isEmpty());
+    sendCommand(app, "tx.unkey", 4302, {int64("epoch", s.transportA->status().keyEpoch)});
+    QTRY_VERIFY(s.transportA->status().commandId == 4302U
+                && s.transportA->status().commandAnswered && !s.transportA->status().keyed);
+    QVERIFY(resultFor(app, 4302).isEmpty());
+    station->setHoldsOutgoing(false);
+    QTRY_VERIFY(!resultFor(app, 4302).isEmpty());
+}
+
+void TestTxWorkerRemoteRing::aNewSessionAndAReplacedConnectionStartAgain()
+{
+    constexpr char kSecond[] = "3f2504e0-4f89-41d3-9a0c-0305e82c3333";
+    TwoStations s;
+    QVERIFY(s.startMedia(s.appA, s.transportA, TwoStations::kConnectionA, 1));
+    sendCommand(s.appA, "tx.unkey", 4401, {int64("epoch", 0)});
+    QTRY_VERIFY(s.transportA->status().commandId == 4401U && s.transportA->status().serial >= 3);
+
+    // Media moves to a new connection in the same session.
+    const QPointer<MicTransport> old = s.transportA;
+    QPointer<MicTransport> fresh;
+    s.next = &fresh;
+    s.appA->sendText(QJsonDocument(QJsonObject{
+        {QStringLiteral("type"), QStringLiteral("media.control")},
+        {QStringLiteral("payload"), QJsonObject{
+            {QStringLiteral("op"), QStringLiteral("replace")},
+            {QStringLiteral("connectionId"), QLatin1String(kSecond)},
+            {QStringLiteral("replaces"), QLatin1String(TwoStations::kConnectionA)}}}})
+                         .toJson(QJsonDocument::Compact));
+    QTRY_VERIFY(!fresh.isNull());
+    s.next = nullptr;
+    fresh->becomeReady();
+    QTRY_VERIFY(!fresh->tx.isEmpty());
+    QCOMPARE(TxStatusMessage::decode(fresh->tx.constFirst())->serial, quint64(1));
+    QCOMPARE(TxStatusMessage::decode(fresh->tx.constFirst())->commandId, 4401U);
+    // The one it replaced gets no more.
+    const qsizetype sentOld = old.isNull() ? 0 : old->tx.size();
+    QTRY_VERIFY(fresh->status().serial >= 2);
+    QVERIFY(old.isNull() || old->tx.size() == sentOld);
+
+    // A new control session: no command yet, and serials from 1.
+    s.appA = s.core.signIn(s.a, kTransmitter);
+    QVERIFY(admitted(s.appA));
+    QVERIFY(s.startMedia(s.appA, s.transportA, TwoStations::kConnectionA, 1));
+    QTRY_VERIFY(!s.transportA->tx.isEmpty());
+    const auto first = TxStatusMessage::decode(s.transportA->tx.constFirst());
+    QCOMPARE(first->serial, quint64(1));
+    QCOMPARE(first->commandId, 0U);
+    QVERIFY(!first->commandAnswered && !first->commandAccepted);
+}
+
+void TestTxWorkerRemoteRing::aStatusTheChannelRefusesIsDropped()
+{
+    TwoStations s;
+    QVERIFY(s.startMedia(s.appA, s.transportA, TwoStations::kConnectionA, 1));
+    QTRY_COMPARE(s.transportA->tx.size(), 1);
+    s.transportA->refuseTx = true;
+    sendCommand(s.appA, "tx.unkey", 4501, {int64("epoch", 0)});
+    sendCommand(s.appA, "tx.unkey", 4502, {int64("epoch", 0)});
+    QTRY_VERIFY(!resultFor(s.appA, 4502).isEmpty());
+    QTRY_VERIFY(s.transportA->refusedTx >= 2);
+    QCOMPARE(s.transportA->tx.size(), 1);
+    s.transportA->refuseTx = false;
+    QTRY_VERIFY(s.transportA->tx.size() >= 2);
+    // The first one through is the state now, and no serial was used up.
+    const auto next = TxStatusMessage::decode(s.transportA->tx.at(1));
+    QCOMPARE(next->serial, quint64(2));
+    QCOMPARE(next->commandId, 4502U);
+    QVERIFY(next->commandAnswered);
 }
 
 int main(int argc, char* argv[])

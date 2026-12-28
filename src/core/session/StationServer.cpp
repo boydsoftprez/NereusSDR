@@ -28,6 +28,8 @@
 //                AI-assisted via Anthropic Claude Code.
 //   2026-12-22 - The Core's own window hears of log changes from the logbook itself.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-28: txStatusFor: each device's transmit status. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 //   2026-12-23: noteOlderApps, for the plugin choosers. J.J. Boyd (KG4VCF),
 //               AI-assisted via Anthropic Claude Code.
 //   2026-12-21: Receive plugins phase 2: rxPluginsVersion 1, the rxPlugins
@@ -3870,6 +3872,20 @@ StationServer::StationServer(RadioModel* radioModel, AppSettings& settings,
     m_transmitState->setClock([this]() { return m_deviceSessions->now(); });
     if (m_radioModel && m_radioModel->role() == RadioModel::Role::Local) {
         m_transmitState->bind(m_radioModel);
+        // Transmit status: everything txStatusFor() reads, but the keying
+        // commands themselves.
+        connect(m_radioModel, &RadioModel::transmittingChanged, this,
+                &StationServer::txStatusInputsChanged);
+        connect(m_radioModel, &RadioModel::endOfOverTailChanged, this,
+                &StationServer::txStatusInputsChanged);
+        connect(m_radioModel, &RadioModel::keyedByChanged, this,
+                &StationServer::txStatusInputsChanged);
+        connect(m_transmitState, &TransmitState::holdChanged, this,
+                &StationServer::txStatusInputsChanged);
+        if (m_transmitHolder) {
+            connect(m_transmitHolder.get(), &TransmitHolder::changed, this,
+                    &StationServer::txStatusInputsChanged);
+        }
         connect(m_radioModel, &RadioModel::remoteCwActivityChanged, this, [this]() {
             const auto activity = m_radioModel->remoteCwActivity();
             if (activity.epoch != 0) {
@@ -6865,6 +6881,7 @@ void StationServer::onTransportText(SessionTransport* transport, const QByteArra
 
     switch (message.kind) {
     case SessionMessageKind::CommandInvoke:
+        noteKeyingRead(*it, message);
         // A source command id belongs to this authenticated session's exact
         // request, including its verb. Reusing it must never key the radio.
         if (const auto cache = m_micSourceReplies.value(sessionOwner(it->sessionId));
@@ -10968,6 +10985,7 @@ void StationServer::send(SessionTransport* transport, const SessionMessage& mess
     }
     logControlResult(transport, message);
     transport->sendText(encodeFor(transport, message));
+    noteKeyingAnswered(transport, message);
 }
 
 ControlLog::PeerInfo StationServer::controlLogPeer(const Peer& peer)
@@ -10994,6 +11012,66 @@ void StationServer::logControlResult(SessionTransport* transport, const SessionM
     if (it != m_peers.cend()) {
         m_controlLog.answer(transport, controlLogPeer(*it), message);
     }
+}
+
+void StationServer::noteKeyingRead(Peer& peer, const SessionMessage& message)
+{
+    if (answersEveryKeyingCopy(message.commandVerb)
+        && peer.lastKeying.noteRead(message.commandVerb, message.commandId,
+                                    m_deviceSessions->now())) {
+        emit txStatusInputsChanged();
+    }
+}
+
+void StationServer::noteKeyingAnswered(SessionTransport* transport, const SessionMessage& message)
+{
+    if (message.kind != SessionMessageKind::CommandResult
+        || !answersEveryKeyingCopy(message.commandVerb)) {
+        return;
+    }
+    const auto it = m_peers.find(transport);
+    if (it != m_peers.end()
+        && it->lastKeying.noteAnswered(message.commandVerb, message.commandId, message.accepted)) {
+        emit txStatusInputsChanged();
+    }
+}
+
+std::optional<TxStatusMessage> StationServer::txStatusFor(quint64 epoch) const
+{
+    const auto peer = m_peers.constFind(mediaSessionFor(epoch));
+    if (peer == m_peers.cend() || peer->sessionDeviceId.isEmpty() || m_radioModel.isNull()) {
+        return std::nullopt;
+    }
+    TxStatusMessage status;
+    status.keyed = m_radioModel->isTransmitting();
+    status.endOfOverTail = m_radioModel->endOfOverTailActive();
+    if (m_transmitHolder) {
+        if (const std::optional<TransmitHolder::Holder> holder = m_transmitHolder->holder()) {
+            status.held = true;
+            status.heldHere = holder->deviceId == peer->sessionDeviceId;
+            // The message has 32 bits for it; an epoch is one more for each
+            // change of holder, from 0 when the Core starts.
+            status.holderEpoch = static_cast<quint32>(m_transmitHolder->epoch());
+        }
+    }
+    status.rfHeld = m_transmitState != nullptr && m_transmitState->rfHeld();
+    const RadioModel::KeyedBy keyedBy = m_radioModel->keyedBy();
+    if (!keyedBy.isEmpty() && keyedBy.deviceId == peer->sessionDeviceId) {
+        status.keyEpoch = keyedBy.epoch;
+    }
+    status.commandId = peer->lastKeying.id();
+    status.commandAnswered = peer->lastKeying.isAnswered();
+    status.commandAccepted = peer->lastKeying.isAccepted();
+    return status;
+}
+
+bool StationServer::txStatusActive(quint64 epoch) const
+{
+    if (m_radioModel && m_radioModel->isTransmitting()) {
+        return true;
+    }
+    const auto peer = m_peers.constFind(mediaSessionFor(epoch));
+    return peer != m_peers.cend() && peer->lastKeying.isRecent(m_deviceSessions->now());
 }
 
 SessionTransport* StationServer::controlTransportForDevice(const QByteArray& deviceId) const
@@ -11158,6 +11236,7 @@ void StationServer::sendToPeer(SessionTransport* transport, const SessionMessage
         return;
     }
     logControlResult(transport, message);
+    noteKeyingAnswered(transport, message);
     // Roundtable plan Task 11: nor its Roundtable/ settings.
     if (message.kind == SessionMessageKind::SettingsValue
         && isRoundtableSettingsKey(QString::fromUtf8(message.objectKey))
@@ -16733,6 +16812,8 @@ StationCapabilities StationServer::buildCapabilitiesFor(SessionTransport* transp
                 caps.txStateVersion = txStateVersion();
                 // Parity Task 33: the transmit readings, right after it.
                 caps.txReadingsVersion = txReadingsVersion();
+                // Transmit status on the media connection's "tx" channel.
+                caps.txStatusVersion = media ? txStatusVersion() : 0;
                 // CW transmit (R-CW-48): the cw.* verbs, for a peer that
                 // declared remoteCw 1, right after the readings.
                 if (peerDeclares(transport, QByteArrayLiteral("remoteCw"), 1)) {

@@ -53,7 +53,7 @@ starts its media over through its usual recovery on the two drop reasons.
 
 | Operation | Exact payload fields beyond `op` and `connectionId` |
 | --- | --- |
-| `start` | None; a GUI whose Core advertised `audioProfileVersion` adds `audioProfileVersion`, a whole number of at least 1 (anything else is refused and no peer starts); a GUI whose Core advertised `receiverAudioVersion` may add `receiverAudioVersion` the same way (see Receiver audio), one whose Core advertised `headphonesMixVersion` may add `headphonesMixVersion` the same way (see Headphones mix), one whose Core advertised `remoteTxVersion` may add `remoteTxVersion` the same way (see Microphone line), one whose Core advertised `txDisplayVersion` may add `txDisplayVersion` the same way (see Transmit display), and one whose Core advertised `displayCodecVersion` may add `displayCodecVersion` 2, exactly 2 (see The display codec a connection agrees) |
+| `start` | None; a GUI whose Core advertised `audioProfileVersion` adds `audioProfileVersion`, a whole number of at least 1 (anything else is refused and no peer starts); a GUI whose Core advertised `receiverAudioVersion` may add `receiverAudioVersion` the same way (see Receiver audio), one whose Core advertised `headphonesMixVersion` may add `headphonesMixVersion` the same way (see Headphones mix), one whose Core advertised `remoteTxVersion` may add `remoteTxVersion` the same way (see Microphone line), one whose Core advertised `txDisplayVersion` may add `txDisplayVersion` the same way (see Transmit display), and one whose Core advertised `displayCodecVersion` may add `displayCodecVersion` 2, exactly 2 (see The display codec a connection agrees); a device whose Core advertised `txStatusVersion` may add `txStatusVersion` 1, exactly 1 (see The transmit status) |
 | `description` | `sdp`, `type` (`offer` or `answer`, appropriate to peer role) |
 | `candidate` | `candidate`, `mid` |
 
@@ -1225,6 +1225,45 @@ the meanings of `tx.keepalive` (the link document, section 18.7). The Core
 reads anything else on it as nothing. While the channel is open the device
 sends its keepalives there and not on the session; the Core counts either,
 and the same sequence twice once.
+
+**The transmit status.** A Core that advertises `txStatusVersion` 1 (the link
+document, section 6.3) takes `txStatusVersion` 1 in the `start` of a device
+that also asks for the microphone line. Any other value, or the field from a
+device that was sent no such entry, is refused like any other unknown field.
+The Core then sends its transmit status on that connection's "tx" data
+channel, so a device whose control connection is stalled still learns whether
+the radio is on the air and what became of its last command. A device whose
+`start` had no such field is sent nothing on "tx". The status only reports:
+nothing in it keys or unkeys. One message is 23 bytes, its integers
+big-endian:
+
+| Bytes | Meaning |
+| --- | --- |
+| 0 | Kind, 3 |
+| 1 | Layout version, 1 |
+| 2 to 9 | uint64 serial, from 1, one more for each message on this media connection |
+| 10 | Flags: bit 0 (0x01) the radio is keyed; bit 1 (0x02) an end-of-over tail; bit 2 (0x04) somebody holds transmit; bit 3 (0x08) the receiving device holds it; bit 4 (0x10) RF is held off; bit 5 (0x20) the last keying command below was accepted; bit 6 (0x40) that command has been answered |
+| 11 to 14 | uint32 holder epoch, 0 with no holder |
+| 15 to 18 | uint32 epoch of the receiving device's key while it is on, else 0 |
+| 19 to 22 | uint32 id of the last `tx.key`, `tx.unkey`, `tx.tune` or `tx.twoTone` read from the receiving device in this control session, 0 before the first |
+
+- The Core sends one as soon as a flag, an epoch or the command id changes;
+  every 100 ms while the radio is keyed or one of the device's keying
+  commands was read in the last 3 s; and every 1 s otherwise.
+- Bit 0 is `txState`'s `keyed`: the radio is on the air, an end-of-over tail
+  included.
+- "Answered" means the Core has sent the command's result, accepted or
+  refused, whether or not it has arrived. Bit 5 is set only with bit 6. A
+  key waiting for its microphone is not answered yet. Copies of a command
+  (the same verb and id) change nothing, however late they come.
+- The holder epoch is the low 32 bits of the Core's count of holder changes.
+- A new control session starts the command id at 0 again. A connection that
+  replaced another starts its serial at 1; the status goes only to the
+  current peer.
+- A message the channel does not take at once is dropped, never queued, and
+  uses no serial. A receiver takes a serial higher than the last one it read
+  on the connection and drops the rest, and reads another kind, layout
+  version or length as nothing.
 
 **The monitor.** With MON on, the audio the Core sends a device while it
 is keyed carries the transmit monitor in the Core's mix, exactly as the

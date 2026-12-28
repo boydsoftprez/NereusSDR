@@ -10616,6 +10616,8 @@ target_compile_definitions(tst_multi_device_screens PRIVATE NEREUS_BUILD_TESTS)
 nereus_add_test(tst_remote_keying
     fakes/LoopbackTransport.cpp
     EXTRA_LABELS session)
+# The transmit status's bytes, and the last keying command it names.
+nereus_add_test(tst_tx_status_message CORE_ONLY EXTRA_LABELS session)
 # iPhone app plan Task 37 (R-IOS-13; remote design sections 12.1 and 12.3):
 # the transmit watchdog's rules and the per-mode starvation action, on an
 # injected clock; and the watchdog on each path that exists, severed with

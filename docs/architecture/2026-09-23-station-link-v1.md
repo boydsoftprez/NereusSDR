@@ -1441,6 +1441,7 @@ table.
 | `outputPinsVersion` | 1 |
 | `rxPluginsVersion` | 1 |
 | `logbookVersion` | 2 |
+| `txStatusVersion` | 1 |
 
 <!-- /surface -->
 
@@ -2454,12 +2455,22 @@ When a feature is off, its version is 0:
 - `logbookVersion`: optional, sent at 2 only at agreed minor 11 to a paired
   device, signed in with its own key, whose hello declared `logbook` 2, on a
   Core that runs its own radio. It follows `rxPluginsVersion` (or the last
-  entry before it when that is absent) and comes immediately before
+  entry before it when that is absent) and comes before `txStatusVersion` and
   `coreBuildInfo`. At 2 the Core has one station log for
   every device: it sends `logbook` (read-only, section 7.1) and takes
   `logbook.exchange.v2` (section 9.1). The session protocol minor did not
   change. With no entry a device shares contacts through
   `logbook.exchange.v1`, which adds contacts and never changes one.
+- `txStatusVersion`: optional, sent at 1 only at agreed minor 11 to a peer
+  whose hello declared `remoteTx` 1, while media is available. It follows
+  `logbookVersion` (or the last entry before it when that is absent) and
+  comes immediately before `coreBuildInfo`. At 1 the device's media `start`
+  may carry `txStatusVersion` 1 beside `remoteTxVersion`, and the Core then
+  sends its transmit status on that connection's "tx" data channel (the
+  media control document, "The transmit status"). A `start` without the
+  field gets no status. The session protocol minor did not change. With no
+  entry a device sends no such field and works from `txState` and the
+  command results alone.
 
 - `mediaTunnelVersion` (Task 29 step 2b): 1 when media is on, after every
   previously emitted minor-11 entry (including conditional transmit
@@ -2873,7 +2884,9 @@ declared `hfAutoControl`;
 media is available and the Core's `RemoteDisplayCodecV2` setting is on;
 `stationRoundtableVersion` only for a peer that declared `roundtable` on a
 Core that runs Roundtable; `logbookVersion` only for a paired device that
-declared `logbook` 2. A
+declared `logbook` 2;
+`txStatusVersion` only for a peer that declared `remoteTx` while media is
+available. A
 client ignores a capability it does not know
 (`StationCapabilities::fromUpdates`).
 
@@ -3100,7 +3113,8 @@ older window sees only the values it was built for.
 | 136 | `outputPinsVersion` | `i64` |
 | 137 | `rxPluginsVersion` | `i64` |
 | 138 | `logbookVersion` | `i64` |
-| 139 | `coreBuildInfo` | `utf8` |
+| 139 | `txStatusVersion` | `i64` |
+| 140 | `coreBuildInfo` | `utf8` |
 
 <!-- /surface -->
 
@@ -8938,7 +8952,7 @@ Client to station:
 | `monitor-audio` | `txMonitorAudioVersion` | `connectionId`, `op`, `revision`, `route` | none | none |
 | `receiver-audio` | `receiverAudioVersion` | `connectionId`, `enabled`, `op`, `profile`, `revision`, `sliceId` | none | none |
 | `replace` | `mediaReplaceVersion` | `connectionId`, `op`, `replaces` | `mediaDirectVersion` with mediaDirectVersion | none |
-| `start` | `remoteMediaVersion` | `connectionId`, `op` | `audioProfileVersion` with audioProfileVersion; `displayCodecVersion` with displayCodecVersion; `headphonesMixVersion` with headphonesMixVersion; `mediaRelayRoutingVersion` with mediaRelayRoutingVersion; `mediaTunnelVersion` with mediaTunnelVersion; `miniDisplayVersion` with miniDisplayVersion; `receiverAudioVersion` with receiverAudioVersion; `remoteIqVersion` with remoteIqVersion; `remoteTxVersion` with remoteTxVersion; `spectrumPictureVersion` with spectrumPictureVersion; `txDisplayVersion` with txDisplayVersion; `txMonitorAudioVersion` with txMonitorAudioVersion; `waveformVersion` with waveformVersion | none |
+| `start` | `remoteMediaVersion` | `connectionId`, `op` | `audioProfileVersion` with audioProfileVersion; `displayCodecVersion` with displayCodecVersion; `headphonesMixVersion` with headphonesMixVersion; `mediaRelayRoutingVersion` with mediaRelayRoutingVersion; `mediaTunnelVersion` with mediaTunnelVersion; `miniDisplayVersion` with miniDisplayVersion; `receiverAudioVersion` with receiverAudioVersion; `remoteIqVersion` with remoteIqVersion; `remoteTxVersion` with remoteTxVersion; `spectrumPictureVersion` with spectrumPictureVersion; `txDisplayVersion` with txDisplayVersion; `txMonitorAudioVersion` with txMonitorAudioVersion; `txStatusVersion` with txStatusVersion; `waveformVersion` with waveformVersion | none |
 | `subscribe` | `remoteMediaVersion` | `centreHz`, `connectionId`, `endpointId`, `fftSize`, `fps`, `framesPerLine`, `maxDbm`, `minDbm`, `op`, `pixels`, `revision`, `sliceId`, `spanHz`, `tier`, `trace`, `waterfall`, `wideSpanFactor`, `windowType` | `activePeakHold` with displayExtrasVersion; `averageTimeMs` with displayExtrasVersion; `calibrationOffsetDb` with displayExtrasVersion; `decimation` with spectrumGrantVersion; `displayRole` with miniDisplayVersion; `duplex` with txDisplayVersion; `extendedView` with remoteWidebandDisplayVersion; `noiseFloor` with displayExtrasVersion; `normalize` with displayExtrasVersion; `peakBlobs` with displayExtrasVersion; `txMaxDbm` with txDisplayVersion; `txMinDbm` with txDisplayVersion; `waterfallAverageTimeMs` with displayExtrasVersion; `waterfallLevels` with displayExtrasVersion | `activePeakHold`: {enabled, fallDbPerSec, holdMs, onTx} or {enabled, fallDbPerSec, holdMs}; `noiseFloor`: {enabled, fastAttack, shiftDb} or {enabled, shiftDb}; `peakBlobs`: {count, fallDbPerSec, holdMs, insideOnly}; `trace`: {averageAlpha, averageMode, detector}; `waterfall`: {averageAlpha, averageMode, detector}; `waterfallLevels`: {highDbm, lowDbm, mode, offsetDb} |
 | `unsubscribe` | `remoteMediaVersion` | `connectionId`, `endpointId`, `op` | `revision` with remoteDisplayBudgetVersion | none |
 | `waveform-stream` | `waveformVersion` | `connectionId`, `enabled`, `kind`, `op`, `revision`, `sliceId` | none | none |

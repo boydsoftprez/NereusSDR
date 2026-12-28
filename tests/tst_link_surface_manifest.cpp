@@ -27,6 +27,10 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-28  J.J. Boyd / KG4VCF  The start producer check names the one
+//                                    field the window does not send,
+//                                    txStatusVersion. AI-assisted via
+//                                    Anthropic Claude Code.
 //   2026-10-22  J.J. Boyd / KG4VCF  NSDC v2: the window's start sends
 //                                    displayCodecVersion, so the start
 //                                    producer check is exact again.
@@ -1375,7 +1379,11 @@ void TstLinkSurfaceManifest::mediaRequestFieldsAreOperationScoped()
     QVERIFY2(error.isEmpty(), qPrintable(error));
     const QSet<QString> inserted = mediaMemberKeys(producer, QStringLiteral("startControl"), QStringLiteral("insert"), &error);
     QVERIFY2(error.isEmpty(), qPrintable(error));
-    QCOMPARE(inserted, start.conditional);
+    // The Core takes txStatusVersion from the phone app; the window never asks
+    // for the transmit status, so the Core never sends it one.
+    QSet<QString> fromTheWindow = start.conditional;
+    QVERIFY(fromTheWindow.remove(QStringLiteral("txStatusVersion")));
+    QCOMPARE(inserted, fromTheWindow);
     const qsizetype object = mediaAnchor(producer, mediaTokens(QStringLiteral("QJsonObject startControl {")), &error);
     QVERIFY2(error.isEmpty(), qPrintable(error));
     const QSet<QString> producerBase = mediaPayloadKeys(mediaBraces(producer, object + 2, &error), &error);

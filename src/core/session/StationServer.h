@@ -182,6 +182,8 @@
 //
 // =================================================================
 // Modification history (NereusSDR):
+//   2026-12-28: txStatusFor, a device's transmit status. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 //   2026-12-25: PA gain calibration for a device, and every way it ends.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-21: Receive plugins phase 2: peerGetsRxPlugins. Brian Sutton
@@ -674,6 +676,7 @@
 #include "core/session/RecordStream.h"
 #include "core/session/SessionMessages.h"
 #include "core/session/StationCapabilities.h"
+#include "core/session/TxStatusMessage.h"
 #include "core/settings/SettingsBackupTransfer.h"
 #include "core/safety/StarvationPolicy.h"
 #include "core/safety/StationTxGate.h"
@@ -1245,6 +1248,16 @@ public:
     /// remoteTx 1), so its media start may carry remoteTxVersion and get the
     /// microphone line.
     bool remoteTxAvailableForMedia(quint64 epoch) const;
+    /// Transmit status: 1 when the Core sends TxStatusMessage on the "tx"
+    /// channel of a media connection whose start asked for it.
+    int txStatusVersion() const { return 1; }
+    /// What the status says to the device of media session `epoch` now (its
+    /// serial is the media connection's to fill in), or none for no such
+    /// session. Read from the Core's own state; the device's control
+    /// connection is never asked or waited for.
+    std::optional<TxStatusMessage> txStatusFor(quint64 epoch) const;
+    /// Whether that device's status goes out at kActiveIntervalMs now.
+    bool txStatusActive(quint64 epoch) const;
     /// Task 36: whether the media session `epoch` may transmit now (its
     /// txPermitted).
     bool mediaSessionTxPermitted(quint64 epoch) const;
@@ -1831,6 +1844,8 @@ signals:
     /// Fix wave C2: voxArmedBy() changed (VOX follows the device that armed
     /// it; the media controllers mark which line VOX listens to).
     void voxArmedByChanged(const QByteArray& deviceId);
+    /// Something txStatusFor() reads may have changed, for any device.
+    void txStatusInputsChanged();
     void listeningChanged(bool listening);
     void displayBudgetChanged();
     void telemetrySessionStarted(quint64 epoch);
@@ -1986,6 +2001,9 @@ private:
         /// display budget and why, and what its capabilities last said of
         /// the budget, so a change is published once.
         quint64 mediaEpoch = 0;
+        /// Transmit status: the last keying command read on this session,
+        /// so a new control session starts with none.
+        LastKeyingCommand lastKeying;
         std::optional<DisplayBudgetLimits> budgetShare;
         DisplayBudgetReason budgetShareReason = DisplayBudgetReason::None;
         QByteArray publishedBudget;
@@ -2008,6 +2026,10 @@ private:
     static ControlLog::PeerInfo controlLogPeer(const Peer& peer);
     void noteControlIn(SessionTransport* transport, const SessionMessage& message);
     void logControlResult(SessionTransport* transport, const SessionMessage& message);
+    /// Transmit status: a keying command read from `transport`'s session,
+    /// and a result sent to it.
+    void noteKeyingRead(Peer& peer, const SessionMessage& message);
+    void noteKeyingAnswered(SessionTransport* transport, const SessionMessage& message);
     SessionTransport* controlTransportForDevice(const QByteArray& deviceId) const;
     void controlLogKeepalive(const QByteArray& deviceId, ControlLog::KeepaliveChannel channel,
                              qint64 ageMs, bool watched);

@@ -63,6 +63,8 @@
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
 //   2026-12-25: paGainCalibrationVersion.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-28: txStatusVersion. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 //   2026-12-25: powerLimitsVersion.
 //   2026-12-25: outputPinsVersion.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -1068,6 +1070,12 @@ struct StationCapabilities {
     /// `logbook` 2. 0 (absent): the log is shared through logbook.exchange.v1,
     /// which only adds contacts.
     int logbookVersion = 0;
+    /// Transmit status: 1 means a media start may carry `txStatusVersion` 1,
+    /// and the Core then sends its transmit status (TxStatusMessage) on that
+    /// media connection's "tx" data channel. Sent after logbookVersion and
+    /// before coreBuildInfo (which stays last), only to a peer whose hello
+    /// declared remoteTx, while media is available; absent it reads 0.
+    int txStatusVersion = 0;
     /// Band stack plan Task 4: 1 means the Core mirrors its band stack document
     /// as the read-only `bandStack` object and takes the bandStack.* verbs. Sent
     /// after nnrLoadWarningVersion and before coreBuildInfo, only to a peer at

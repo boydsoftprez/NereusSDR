@@ -41,6 +41,9 @@
 //               go in one turn; a v2 frame forces no keyframe. The
 //               diagnostics line adds splitFrames and secondPartRefusals.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-28: The transmit status on the "tx" channel, for a start
+//               that carries txStatusVersion. J.J. Boyd (KG4VCF), AI-assisted via
+//               Anthropic Claude Code.
 //   2026-10-22: NSDC v2 negotiation: handleStart takes displayCodecVersion
 //               2 from a peer the Core told displayCodecVersion 2, and
 //               stores the agreed version beside m_startMicLine.
@@ -958,6 +961,7 @@ DaemonMediaController::DaemonMediaController(StationServer* server,
     , m_monotonicClock(std::move(monotonicClock))
     , m_sendTimer(this)
     , m_audioDiagnosticsTimer(this)
+    , m_txStatusTimer(this)
     , m_displayDiagnosticsTimer(this)
 {
     // Display send thread: the lock is the shared spectrum's, and this body
@@ -1161,6 +1165,12 @@ DaemonMediaController::DaemonMediaController(StationServer* server,
     }
     connect(&m_radioModel->transmitModel(), &TransmitModel::voxEnabledChanged, this,
             [this](bool) { refreshMicVoxArmed(); });
+    m_txStatusTimer.setObjectName(QStringLiteral("txStatusTimer"));
+    m_txStatusTimer.setSingleShot(true);
+    m_txStatusTimer.setTimerType(Qt::PreciseTimer);
+    connect(&m_txStatusTimer, &QTimer::timeout, this, [this]() { sendTxStatus(false); });
+    connect(m_server, &StationServer::txStatusInputsChanged, this,
+            &DaemonMediaController::followTxStatus);
     connect(m_server, &StationServer::voxArmedByChanged, this,
             [this](const QByteArray&) { refreshMicVoxArmed(); });
     // Fix wave C2: one line writes the transmitter's feed at a time.
@@ -2441,6 +2451,20 @@ bool DaemonMediaController::handleStart(const QJsonObject& control)
             return false;
         }
     }
+    // Transmit status: txStatusVersion, from a peer the Core told
+    // txStatusVersion 1 (its hello declared remoteTx, media on); only then
+    // does the Core send anything on the "tx" channel.
+    const bool declaresTxStatus = control.contains(QStringLiteral("txStatusVersion"));
+    if (declaresTxStatus) {
+        legacyShape.remove(QStringLiteral("txStatusVersion"));
+        quint32 version = 0;
+        if (!m_server || !m_server->remoteTxAvailableForMedia(m_epoch)
+            || !exactUnsigned(control.value(QStringLiteral("txStatusVersion")),
+                              version, /*nonzero=*/true)
+            || version != 1) {
+            return false;
+        }
+    }
     const bool declaresWaveform = control.contains(QStringLiteral("waveformVersion"));
     if (declaresWaveform) {
         legacyShape.remove(QStringLiteral("waveformVersion"));
@@ -2615,6 +2639,9 @@ bool DaemonMediaController::handleStart(const QJsonObject& control)
     if (declaresRemoteTx) {
         startMicLine(peer);
     }
+    // The "tx" channel comes with the microphone line.
+    m_txStatusNegotiated = declaresTxStatus && declaresRemoteTx;
+    restartTxStatus();
     return true;
 }
 
@@ -2725,6 +2752,7 @@ void DaemonMediaController::wireCurrentPeer(MediaPeer* peer, const QString& conn
             syncDisplayThread();
             // Control logging lane: the pair it settled on.
             logMediaPath();
+            sendTxStatus(false);
             reconcileAudio();
             // R-R3-43: each wanted receiver stream on its own, after the
             // main one; neither restarts the other.
@@ -3278,6 +3306,7 @@ void DaemonMediaController::finishReplacement()
     sendControl({{QStringLiteral("op"), QStringLiteral("replace")},
                  {QStringLiteral("connectionId"), connectionId},
                  {QStringLiteral("replaces"), replaces}});
+    restartTxStatus();
     reconcileWantedIq();
     reconcileWaveforms();
     qCInfo(lcDaemonMedia) << "media moved to its new connection";
@@ -3326,6 +3355,58 @@ void DaemonMediaController::clearReplacement()
             peer->deleteLater();
         }
     }
+}
+
+// ---- The transmit status on the "tx" channel -------------------------------
+//
+// For a device whose control connection may be stalled: the status is read
+// from the Core's own state and goes out on the media connection, so nothing
+// here touches the control connection. It goes to the current peer only,
+// never to one being made or draining.
+
+void DaemonMediaController::followTxStatus()
+{
+    if (!m_txStatusNegotiated || m_txStatusCheckQueued) {
+        return;
+    }
+    // Once what is changing has settled: a key or its release changes several
+    // of these in one turn.
+    m_txStatusCheckQueued = true;
+    QMetaObject::invokeMethod(this, [this]() {
+        m_txStatusCheckQueued = false;
+        sendTxStatus(true);
+    }, Qt::QueuedConnection);
+}
+
+void DaemonMediaController::restartTxStatus()
+{
+    // A media connection's serials start at 1.
+    m_txStatusSerial = 0;
+    m_txStatusSent.reset();
+    sendTxStatus(false);
+}
+
+void DaemonMediaController::sendTxStatus(bool onlyIfChanged)
+{
+    if (!m_txStatusNegotiated || !m_peer || !m_server) {
+        m_txStatusTimer.stop();
+        return;
+    }
+    std::optional<TxStatusMessage> status = m_server->txStatusFor(m_epoch);
+    if (onlyIfChanged && status && m_txStatusSent && status->sameStateAs(*m_txStatusSent)) {
+        return;
+    }
+    if (status) {
+        status->serial = m_txStatusSerial + 1;
+        // One the channel does not take is dropped; the next says what is
+        // true by then, under the same serial.
+        if (m_peer->sendTx(status->encode())) {
+            ++m_txStatusSerial;
+            m_txStatusSent = status;
+        }
+    }
+    m_txStatusTimer.start(m_server->txStatusActive(m_epoch) ? TxStatusMessage::kActiveIntervalMs
+                                                            : TxStatusMessage::kIdleIntervalMs);
 }
 
 // ---- iPhone app plan Task 36 (R-IOS-13): the microphone line ---------------
@@ -8569,6 +8650,8 @@ void DaemonMediaController::clearSession()
     resetHeadphonesAudioSession();
     // Task 36: and the microphone line; the ring goes out of use with it.
     stopMicLine();
+    m_txStatusNegotiated = false;
+    restartTxStatus();
     // Task 29: a replacement under way, and a peer still draining.
     clearReplacement();
     m_sendSsrcRewrite.clear();

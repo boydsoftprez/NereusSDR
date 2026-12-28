@@ -21,6 +21,8 @@
 //   2026-12-25: The CW peak filter's shape: apfShapeVersion, after
 //               anfTuningVersion, for a peer that declared apfShape. J.J.
 //               Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
+//   2026-12-28: txStatusVersion, right before coreBuildInfo. J.J. Boyd (KG4VCF),
+//               AI-assisted via Anthropic Claude Code.
 //   2026-12-25: The automatic notch: anfTuningVersion, after manualRadioModel
 //               and before coreBuildInfo, for a peer that declared anfTuning.
 //               J.J. Boyd (KG4VCF), AI-assisted via Anthropic Claude Code.
@@ -758,6 +760,11 @@ QList<MirrorUpdate> StationCapabilities::toUpdates() const
     if (logbookVersion > 0) {
         updates.append(intEntry("logbookVersion", logbookVersion));
     }
+    // Transmit status on the "tx" channel: only for a peer that declared
+    // remoteTx, while media is available.
+    if (txStatusVersion > 0) {
+        updates.append(intEntry("txStatusVersion", txStatusVersion));
+    }
     if (coreBuildInfo) {
         const QByteArray json = coreBuildInfo->toJson();
         if (!json.isEmpty()) updates.append(stringEntry("coreBuildInfo", QString::fromUtf8(json)));
@@ -799,6 +806,7 @@ StationCapabilities StationCapabilities::fromUpdates(const QList<MirrorUpdate>& 
     int stationRoundtableEntries = 0;
     int bandStackEntries = 0;
     int logbookEntries = 0;
+    int txStatusEntries = 0;
     int recordingsEntries = 0;
     int zeroBeatEntries = 0;
     int rxPluginsEntries = 0;
@@ -994,6 +1002,15 @@ StationCapabilities StationCapabilities::fromUpdates(const QList<MirrorUpdate>& 
                 && u.value.typeId() == QMetaType::LongLong) {
                 const qlonglong version = u.value.toLongLong();
                 caps.displayCodecVersion = version > 0 && version <= 65535
+                    ? static_cast<int>(version) : 0;
+            }
+        } else if (u.name == "txStatusVersion") {
+            // Transmit status: one entry, an Int64 of 1 or more.
+            if (++txStatusEntries == 1 && u.ordinal == 0
+                && u.kind == MirrorWireKind::Int64
+                && u.value.typeId() == QMetaType::LongLong) {
+                const qlonglong version = u.value.toLongLong();
+                caps.txStatusVersion = version > 0 && version <= 65535
                     ? static_cast<int>(version) : 0;
             }
         } else if (u.name == "stationRoundtableVersion") {

@@ -1849,6 +1849,7 @@ list(APPEND CORE_SOURCES
     src/core/session/StationVaxFacade.cpp
     # iPhone app plan Task 35 (R-IOS-13): keying from a remote device.
     src/core/session/RemoteKeying.cpp
+    src/core/session/TxStatusMessage.cpp
     # iPhone app plan, desktop remote transmit (R-IOS-13, R-R3-42): the
     # window's side of the transmit verbs.
     src/core/session/RemoteTransmitClient.cpp
