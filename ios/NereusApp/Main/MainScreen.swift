@@ -341,7 +341,7 @@ struct MainScreen: View {
         .sheet(isPresented: $firstRunForm) {
             // On an iPad the first-run question is a form sheet in the middle of the screen (spec 11.4).
             RoundtableFirstRunSheet(roundtable: roundtable, callsign: app.freedv.callsign,
-                                    grid: app.freedv.gridSquare) {
+                                    grid: app.freedv.gridSquare, coversPtt: true) {
                 firstRunForm = false
                 setFirstRunNoteSeen(true)
             }

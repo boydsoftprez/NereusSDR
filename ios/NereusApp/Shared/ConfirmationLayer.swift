@@ -64,7 +64,12 @@ struct ConfirmationLayer: View {
                 .onTapGesture { cancel() }
                 .accessibilityLabel("Cancel")
                 .accessibilityAddTraits(.isButton)
-            sheet()
+            VStack(alignment: .trailing, spacing: 8) {
+                // The question covers PTT and the tabs' TX pill.
+                SheetStop()
+                    .padding(.trailing, 12)
+                sheet()
+            }
         }
         .transition(.opacity)
     }

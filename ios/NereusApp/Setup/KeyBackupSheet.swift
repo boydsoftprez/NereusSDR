@@ -18,10 +18,15 @@ struct KeyBackupSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Back up the Core's key")
-                .font(.system(size: 19, weight: .heavy))
-                .foregroundStyle(ChromeColours.textBright)
-                .accessibilityAddTraits(.isHeader)
+            HStack(spacing: 8) {
+                Text("Back up the Core's key")
+                    .font(.system(size: 19, weight: .heavy))
+                    .foregroundStyle(ChromeColours.textBright)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                // The sheet covers its tab's TX pill.
+                SheetStop()
+            }
             Text(Self.steps)
                 .font(.system(size: 13))
                 .foregroundStyle(ChromeColours.text)

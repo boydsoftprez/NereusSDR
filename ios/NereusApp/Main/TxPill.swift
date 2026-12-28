@@ -14,6 +14,30 @@ extension EnvironmentValues {
     @Entry var sheetTransmit: TransmitModel?
 }
 
+/// ``TxPill`` in the title row of a sheet that covers PTT: while this device transmits, Stop is there.
+struct SheetStop: View {
+    @Environment(\.sheetTransmit) private var transmit
+
+    var body: some View {
+        if let transmit {
+            TxPill(transmit: transmit)
+                .fixedSize()
+        }
+    }
+}
+
+extension View {
+    /// ``SheetStop`` in a row of its own under a sheet's title bar, for a bar whose title has no room beside it.
+    func stopUnderTitleBar() -> some View {
+        safeAreaInset(edge: .top, spacing: 0) {
+            SheetStop()
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+    }
+}
+
 /// While a key of this phone's is on, every tab's title bar carries the TX
 /// pill (spec section 5.1 item 12, the board's `.txpill`): a red dot, TX
 /// and the transmission's clock, and Stop, which ends everything of this
