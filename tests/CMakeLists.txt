@@ -827,6 +827,10 @@ nereus_add_test(tst_workspace_no_lock)
 nereus_add_test(tst_workspace_main_panel_fit fakes/RemoteWindowHarness.cpp)
 # Workspace look: Reset Default Layout redraws the look as a first launch does (real MainWindow offscreen).
 nereus_add_test(tst_workspace_reset_layout fakes/RemoteWindowHarness.cpp)
+# Hosted Linux CI, 2026-12-29: ended at the 120 s limit with two cases to go.
+# Each case still builds its own window; the limit is not raised.
+nereus_split_test(tst_workspace_reset_layout ENV NEREUS_WORKSPACE_RESET_LAYOUT_GROUP
+    GROUPS reset smeter zoom)
 # A container's stylesheet border stays on the container (antenna switch toast,
 # floating pan title bar, VAX first-run rows), offscreen.
 nereus_add_test(tst_widget_style_scoping)
@@ -12569,8 +12573,10 @@ if(Qt6WebSockets_FOUND)
     # _part4 (the limit is not raised).
     # 2026-12-28: the calibration cases of 2026.12.3 added 32 windows, 24 in
     # one entry, which timed out; their rows have three entries of their own.
+    # 2026-12-29: _part4 timed out with the 15 old-click windows; their rows
+    # have two entries and the other functions a fifth.
     nereus_split_test(tst_hot_key_transmit ENV NEREUS_HOT_KEY_TRANSMIT_GROUP
-        GROUPS part2 part3 part4 calibration1 calibration2 calibration3)
+        GROUPS part2 part3 part4 part5 calibration1 calibration2 calibration3 clicks1 clicks2)
 endif()
 nereus_add_test(tst_cw_soft_paddle)
 nereus_add_test(tst_hot_key_router fakes/RemoteWindowHarness.cpp)

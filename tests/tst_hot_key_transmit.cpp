@@ -358,6 +358,25 @@ QList<CalibrationPress> calibrationPresses()
     return rows;
 }
 
+// An old click on a transmit button. The rows, for the _data function and for
+// main(), which deals them out.
+struct OldClick {
+    QString id;
+    QString how;
+    QString tag() const { return id + QStringLiteral(", ") + how; }
+};
+
+QList<OldClick> oldClicks()
+{
+    QList<OldClick> rows;
+    for (const QString& id : {kMox, kTune, kTwoTone}) {
+        for (const char* const how : {"click", "double click", "Space", "let go late", "Space let go late"}) {
+            rows.append({id, QString::fromLatin1(how)});
+        }
+    }
+    return rows;
+}
+
 // A remote window's: no panel, and every press late.
 QList<CalibrationPress> calibrationPressesOnTheCore()
 {
@@ -506,10 +525,8 @@ private slots:
     {
         QTest::addColumn<QString>("id");
         QTest::addColumn<QString>("how");
-        for (const QString& id : {kMox, kTune, kTwoTone}) {
-            for (const char* const how : {"click", "double click", "Space", "let go late", "Space let go late"}) {
-                QTest::addRow("%s, %s", qPrintable(id), how) << id << QString::fromLatin1(how);
-            }
+        for (const OldClick& click : oldClicks()) {
+            QTest::newRow(qPrintable(click.tag())) << click.id << click.how;
         }
     }
     void localOldClicksOnlyTurnOff()
@@ -1584,18 +1601,24 @@ int main(int argc, char** argv)
     // Hosted Linux CI, 2026-11-15: every case builds its own window, and the
     // whole run took 84 to 96 s of ctest's 120 s on a 4-core runner. The
     // functions go in turn, in declaration order, to tst_hot_key_transmit (the rest),
-    // _part2, _part3 and _part4 (tests/CMakeLists.txt), so a new function
+    // _part2 to _part5 (tests/CMakeLists.txt), so a new function
     // lands in one with no list to edit. Each case still builds its own
     // window.
     // Hosted Linux CI, 2026-12-28: the two calibration functions are 32
     // windows, 24 of them in one entry, which got through 29 windows in its
     // 120 s. Their rows go in turn to _calibration1 to _calibration3.
-    constexpr int kEntries = 4;
+    // Hosted Linux CI, 2026-12-29: a run at about 5.5 s a window ended _part4
+    // at 120 s with 21 windows done, 15 of them the old clicks. Their rows go
+    // in turn to _clicks1 and _clicks2, and the rest has a fifth entry.
+    constexpr int kEntries = 5;
     constexpr int kCalibrationEntries = 3;
+    constexpr int kClickEntries = 2;
     QList<NereusSDR::TestFunctionGroups::Group> groups{
         {QStringLiteral("part2"), {}}, {QStringLiteral("part3"), {}}, {QStringLiteral("part4"), {}},
+        {QStringLiteral("part5"), {}},
         {QStringLiteral("calibration1"), {}}, {QStringLiteral("calibration2"), {}},
-        {QStringLiteral("calibration3"), {}}};
+        {QStringLiteral("calibration3"), {}},
+        {QStringLiteral("clicks1"), {}}, {QStringLiteral("clicks2"), {}}};
     int row = 0;
     const auto deal = [&](const QString& function,
                           const QList<CalibrationPress>& presses) {
@@ -1608,10 +1631,16 @@ int main(int argc, char** argv)
     const QString onTheCore = QStringLiteral("aLatePressEndsACalibrationOnTheCore");
     deal(local, calibrationPresses());
     deal(onTheCore, calibrationPressesOnTheCore());
+    const QString clicks = QStringLiteral("localOldClicksOnlyTurnOff");
+    int clickRow = 0;
+    for (const OldClick& click : oldClicks()) {
+        groups[kEntries - 1 + kCalibrationEntries + clickRow++ % kClickEntries].entries.append(
+            clicks + QLatin1Char(':') + click.tag());
+    }
     int index = 0;
     for (const QString& name : NereusSDR::TestFunctionGroups::testFunctions(test.metaObject())) {
-        if (name == local || name == onTheCore) { continue; }
-        // Every fourth stays in the rest, so the rest is never empty.
+        if (name == local || name == onTheCore || name == clicks) { continue; }
+        // Every fifth stays in the rest, so the rest is never empty.
         const int slot = index++ % kEntries;
         if (slot > 0) {
             groups[slot - 1].entries.append(name);

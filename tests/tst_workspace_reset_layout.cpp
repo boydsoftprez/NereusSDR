@@ -16,9 +16,11 @@
 #include <chrono>
 #include <functional>
 #include <memory>
+#include <optional>
 
 #include "core/AppSettings.h"
 #include "core/RadioDiscovery.h"
+#include "TestFunctionGroups.h"
 #include "fakes/RemoteWindowHarness.h"
 #include "gui/MainWindow.h"
 #include "gui/containers/WidgetZoom.h"
@@ -751,5 +753,23 @@ private slots:
     }
 };
 
-QTEST_MAIN(TstWorkspaceResetLayout)
+int main(int argc, char** argv)
+{
+    QApplication app(argc, argv);
+    app.setAttribute(Qt::AA_Use96Dpi, true);
+    TstWorkspaceResetLayout test;
+    QTEST_SET_MAIN_SOURCE_PATH
+    // Hosted Linux CI, 2026-12-29: every case builds its own window, and the
+    // whole run was ended at ctest's 120 s with two cases to go. The two
+    // functions that build a window per look have an entry each, and the two
+    // that zoom the applets share one (tests/CMakeLists.txt); any other
+    // function runs in the test's own.
+    const std::optional<QStringList> arguments = NereusSDR::TestFunctionGroups::arguments(
+        test.metaObject(), app.arguments(), "NEREUS_WORKSPACE_RESET_LAYOUT_GROUP",
+        {{QStringLiteral("reset"), {QStringLiteral("resetDrawsTheFirstLaunch")}},
+         {QStringLiteral("smeter"), {QStringLiteral("sMeterHasACheckBox")}},
+         {QStringLiteral("zoom"), {QStringLiteral("cornerDragZoomsTheApplets"),
+                                   QStringLiteral("theBottomEdgeStopsFlushWithTheApplets")}}});
+    return arguments ? QTest::qExec(&test, *arguments) : 1;
+}
 #include "tst_workspace_reset_layout.moc"
