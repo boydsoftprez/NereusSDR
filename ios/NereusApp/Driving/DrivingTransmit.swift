@@ -21,6 +21,11 @@ import os
 /// that to the moment `tx.key` is handed to the link. Who holds transmit is
 /// read from ``TransmitModel`` each time, never kept.
 ///
+/// A hold turns the button into VOX's and back (``switchButton()``). As
+/// VOX's, a tap turns VOX on or off. On goes by the same way as a key, with
+/// the same limit and the same reasons to end, so VOX arms on the slice in
+/// view or not at all; off always goes, and takes the radio off the air.
+///
 /// The view says when its page is on the screen (``pageChanged(onScreen:)``)
 /// and when the app is active (``sceneChanged(active:)``). Until both are
 /// said to be so, nothing keys.
@@ -36,14 +41,21 @@ final class DrivingTransmit: ObservableObject {
     static let limit: Duration = .seconds(2)
     static let noSliceText = "There is no slice to transmit on."
 
-    static func missedText(_ letter: String) -> String {
-        "Transmit did not move to slice \(letter). Tap PTT to try again."
+    static func missedText(_ letter: String, vox: Bool = false) -> String {
+        "Transmit did not move to slice \(letter). Tap \(vox ? "VOX" : "PTT") to try again."
     }
 
     /// The move under way; nil otherwise.
     @Published private(set) var moving: Moving?
     /// Why the last tap keyed nothing, until the next one.
     @Published private(set) var note: String?
+    /// The button turns VOX on and off; else it is PTT.
+    @Published private(set) var voxButton = false
+
+    /// What a tap that starts something wants.
+    private enum Purpose {
+        case key, vox
+    }
 
     private enum Stage: String {
         /// Waiting for this phone to hold transmit.
@@ -70,6 +82,7 @@ final class DrivingTransmit: ObservableObject {
         /// False on a Core without the take, where nobody holds transmit
         /// until the key and this phone has one slice it can land on.
         let needsHold: Bool
+        let purpose: Purpose
         var stage: Stage
         var keyGuard: PttKeyGuard?
     }
@@ -144,6 +157,10 @@ final class DrivingTransmit: ObservableObject {
     func tap() {
         transmit.refresh()
         if transmit.sendingHere {
+            if voxButton {
+                // First, so nothing said meanwhile keys again.
+                turnVoxOff()
+            }
             // The release always goes, whoever keyed. A voice message may only
             // wait to repeat while VOX has the radio, so its stop is not enough.
             unkey()
@@ -160,9 +177,18 @@ final class DrivingTransmit: ObservableObject {
         }
         note = nil
         grantedAtEpoch = nil
+        if voxButton, voxOn {
+            transmit.turnVoxOff()
+            return
+        }
         if transmit.voiceMessageStop?() == true {
             return
         }
+        begin(voxButton ? .vox : .key)
+    }
+
+    /// Something for ``purpose`` starts, or the reason why not shows.
+    private func begin(_ purpose: Purpose) {
         // What the mirror holds now, not what the last turn drew.
         catchUp()
         guard let entry = station.inView else {
@@ -178,29 +204,78 @@ final class DrivingTransmit: ObservableObject {
             transmit.tapPtt()
             return
         }
+        if purpose == .vox, let reason = voxReason(entry) {
+            note = reason
+            return
+        }
         let report = transmit.report
         if report.heldElsewhere || report.holderTransferring {
             askOrSayWhy(report)
         } else if report.heldHere {
             if isReady(entry.id) {
                 // Already there: nothing moves, and nothing says it does.
-                start(entry, stage: .named, shown: false)
+                start(entry, for: purpose, stage: .named, shown: false)
                 look()
             } else {
-                start(entry, stage: .naming)
+                start(entry, for: purpose, stage: .naming)
                 name()
             }
         } else if take.available {
-            start(entry, stage: .taking)
+            start(entry, for: purpose, stage: .taking)
             if !take.inFlight, !take.begin(sliceId: nil) {
                 missed()
             }
         } else if station.controlled.count == 1 {
-            start(entry, stage: .named, needsHold: false, shown: false)
+            start(entry, for: purpose, stage: .named, needsHold: false, shown: false)
             look()
         } else {
             note = take.unavailableReason
         }
+    }
+
+    // MARK: PTT or VOX
+
+    /// VOX is on, or on its way on, and it is not another device's.
+    var voxOn: Bool {
+        transmit.voxOnOrArming && (transmit.ptt.voxArmed || !transmit.report.heldElsewhere)
+    }
+
+    /// Whether a hold may switch the button now. On the air, and with
+    /// something on its way there, every press is a tap, so a long one
+    /// takes the radio off the air as a short one does.
+    var maySwitchButton: Bool {
+        move == nil && !transmit.sendingHere
+    }
+
+    /// PTT becomes VOX's button, or PTT again; false when it may not now.
+    /// Neither turns VOX on. PTT coming back turns it off, so the radio
+    /// never keys by a voice while the button says PTT.
+    func switchButton() -> Bool {
+        transmit.refresh()
+        guard maySwitchButton else {
+            return false
+        }
+        note = nil
+        if voxButton {
+            turnVoxOff()
+        }
+        voxButton.toggle()
+        return true
+    }
+
+    private func turnVoxOff() {
+        if voxOn {
+            transmit.turnVoxOff()
+        }
+    }
+
+    /// Why VOX cannot turn on for `entry`: in CW it does nothing, and it
+    /// needs this phone's microphone line.
+    private func voxReason(_ entry: BandSlicesModel.Entry) -> String? {
+        if BandSlice.isCw(modeLabel: entry.modeLabel) {
+            return TransmitModel.cwNotUsedText
+        }
+        return transmit.microphoneLine ? nil : TransmitModel.voxNeedsMicrophone
     }
 
     /// Ends a move without keying.
@@ -273,14 +348,14 @@ final class DrivingTransmit: ObservableObject {
 
     // MARK: A move
 
-    private func start(_ entry: BandSlicesModel.Entry, stage: Stage, needsHold: Bool = true, shown: Bool = true) {
+    private func start(_ entry: BandSlicesModel.Entry, for purpose: Purpose, stage: Stage, needsHold: Bool = true, shown: Bool = true) {
         moves += 1
         let number = moves
         let letter = BandSlice.letter(forIndex: entry.id)
         let wait = clock.drivingWait(Self.limit)
         let over = wait.over
         move = Move(number: number, sliceId: entry.id, letter: letter, slices: station.slices, isLate: wait.isOver,
-                    shownRefusal: station.main.slices.refusal?.id, needsHold: needsHold, stage: stage)
+                    shownRefusal: station.main.slices.refusal?.id, needsHold: needsHold, purpose: purpose, stage: stage)
         moving = shown ? Moving(sliceId: entry.id, letter: letter) : nil
         timer = Task { [weak self] in
             await over()
@@ -320,10 +395,11 @@ final class DrivingTransmit: ObservableObject {
         }
         switch move.stage {
         case .taking, .naming:
-            end("out of time", note: Self.missedText(move.letter))
+            end("out of time", note: Self.missedText(move.letter, vox: move.purpose == .vox))
         case .named:
             let there = !move.needsHold || isReady(move.sliceId)
-            end("out of time", note: there ? transmit.permission?.reason : Self.missedText(move.letter))
+            end("out of time", note: there ? transmit.permission?.reason
+                : Self.missedText(move.letter, vox: move.purpose == .vox))
         case .keying:
             end("out of time", note: PttController.microphoneDidNotStartText)
         }
@@ -390,7 +466,10 @@ final class DrivingTransmit: ObservableObject {
             }
             catchUp()
             if stillHolds(), mayKey(move) {
-                key()
+                switch move.purpose {
+                case .key: key()
+                case .vox: armVox()
+                }
             }
         }
     }
@@ -546,6 +625,18 @@ final class DrivingTransmit: ObservableObject {
         }
         if !asked {
             end("the PTT took no key")
+        }
+    }
+
+    /// The one place VOX turns on from. The same held-back frequency goes first.
+    private func armVox() {
+        guard let move else {
+            return
+        }
+        end("VOX turns on instead")
+        move.slices.finishDrag()
+        if !transmit.voxOnOrArming {
+            transmit.toggleVox()
         }
     }
 

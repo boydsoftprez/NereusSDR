@@ -90,6 +90,22 @@ PTT transmits on the slice in view. If transmit is on another slice, the app mov
 
 VOX still keys the slice that has **TX**, which may not be the slice in view.
 
+#### Turn PTT into a VOX button
+
+Hold **PTT** for 0.8 seconds. It fills while you hold it, bumps, and becomes a **VOX** button. Hold it again the same way to get **PTT** back. With VoiceOver, use the action **Change to VOX** or **Change to PTT**.
+
+| The button reads | Meaning |
+|---|---|
+| **VOX, Off · tap** | VOX is off. Tap to turn it on. |
+| **VOX, On · slice A** (amber) | Your voice transmits on slice A. Tap to turn VOX off. |
+| **TX** and the clock (red) | You are on the air. Tap to stop and turn VOX off. |
+
+- Holding the button never turns VOX on by itself. Going back to **PTT** turns VOX off.
+- Turning VOX on moves transmit to the slice in view first, by the same rules and limit as **PTT**. If you then bring another slice into view, VOX stays on the slice the button names.
+- VOX needs this phone's microphone and does nothing in CW; the page says why it did not turn on.
+- While you are on the air, or with the page locked, the button does not change. A long press is then the same as a tap.
+- It is **PTT** again when the app starts. The VOX level is in **Settings** on this page.
+
 The first **PTT** on a slice after you open the app checks with the Core first, and so does a tap after transmit may have moved. **PTT** reads **Moving to slice B** meanwhile. From your tap to on the air there is a limit of 2 seconds, the microphone included. If it runs out, nothing transmits and the page says why, such as **Transmit did not move to slice B. Tap PTT to try again.** A second tap, another slice in view, leaving the **Driving** tab or the app, opening the band, mode, slice or step page, a lost link, or another device taking transmit also cancels it. If the Core refuses, the page shows the Core's words.
 
 ### Lock the page

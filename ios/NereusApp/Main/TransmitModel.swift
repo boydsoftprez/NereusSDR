@@ -1658,6 +1658,21 @@ final class TransmitModel: ObservableObject {
         setVox(on)
     }
 
+    /// VOX is on, or on its way on from here.
+    var voxOnOrArming: Bool { vox || ptt.voxArmed || armsInFlight > 0 }
+    /// VOX is on its way on from here, and not on yet.
+    var voxArming: Bool { armsInFlight > 0 && !vox }
+
+    /// VOX off, in CW too: an arm still on its way (the microphone starting)
+    /// goes no further. It can never arm.
+    func turnVoxOff() {
+        guard voxOnOrArming else {
+            return
+        }
+        voxOffs += 1
+        setVox(false)
+    }
+
     /// VOX on or off at the Core: on starts the microphone first.
     private func setVox(_ on: Bool) {
         let store = mirror
@@ -1669,6 +1684,8 @@ final class TransmitModel: ObservableObject {
         let owner = microphoneOwner
         let authority = microphoneAuthority
         let sender = captureVoxSender?()
+        // So does a later ``turnVoxOff()``.
+        let offs = voxOffs
         if on {
             armsInFlight += 1
         }
@@ -1681,7 +1698,7 @@ final class TransmitModel: ObservableObject {
             if on {
                 guard await controller.mayArmVox(owner: owner, authority: authority) else { return }
                 guard self?.stopGeneration == generation, self?.microphoneOwner == owner,
-                      !authority.isRevoked else { return }
+                      !authority.isRevoked, self?.voxOffs == offs else { return }
             }
             if on, let microphone {
                 let result = await microphone.start()
@@ -1689,6 +1706,13 @@ final class TransmitModel: ObservableObject {
                       !authority.isRevoked else { return }
                 if case .failed(let reason) = result {
                     self?.note = reason
+                    return
+                }
+                if self?.voxOffs != offs {
+                    let wanted = await controller.snapshot.microphoneWanted
+                    guard self?.stopGeneration == generation, self?.microphoneOwner == owner,
+                          !authority.isRevoked else { return }
+                    if !wanted { microphone.stop() }
                     return
                 }
             }
@@ -1722,7 +1746,9 @@ final class TransmitModel: ObservableObject {
     /// it never arms after it.
     private var stopGeneration = 0
     /// VOX arms on their way (the microphone starting, or the write out).
-    private var armsInFlight = 0
+    @Published private var armsInFlight = 0
+    /// Moves with each ``turnVoxOff()``.
+    private var voxOffs = 0
 
     private func retireMicrophoneDemand() {
         microphoneRevision += 1
