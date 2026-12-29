@@ -87,10 +87,12 @@ final class DrivingUITests: XCTestCase {
                       "the drag stopped short of the lift: \(String(describing: level.value))")
     }
 
-    /// The wheel under a real finger: it tunes by whole steps, and Done closes it.
+    /// The wheel under a real finger: it tunes by whole steps, and Done closes
+    /// it. A busy Mac needs more than the wheel's 4 seconds from one touch to
+    /// the next, so it stays open here; DrivingModelTests has the 4 seconds.
     @MainActor
     func testTheWheelTunesByWholeSteps() throws {
-        let app = launch()
+        let app = launch("-NereusWheelStays")
         app.otherElements["Sections"].buttons["Driving"].tap()
         let frequency = app.buttons["drivingFrequency"]
         XCTAssertTrue(frequency.waitForExistence(timeout: 10))
@@ -126,7 +128,8 @@ final class DrivingUITests: XCTestCase {
     @MainActor
     func testTheBandSliceAndStepPages() throws {
         // The fixture's Core takes a slice and a step, and answers a band and a new slice with what was asked.
-        let app = launch("-NereusBandSelectFixture", "-NereusTwoPansFixture")
+        // The wheel stays open for as long as a busy Mac takes to find Step and Done.
+        let app = launch("-NereusBandSelectFixture", "-NereusTwoPansFixture", "-NereusWheelStays")
         app.otherElements["Sections"].buttons["Driving"].tap()
         let band = app.buttons["drivingBandButton"]
         XCTAssertTrue(band.waitForExistence(timeout: 10))
