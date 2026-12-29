@@ -1943,7 +1943,14 @@ struct ModesTabBindingTests {
                                           "[1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600]",
                                           // The Logbook's message over the band: the widths it tries, in
                                           // points, the same on every radio.
-                                          "[440, 340, 270, 200, 160]"]
+                                          "[440, 340, 270, 200, 160]",
+                                          // The Driving tab's meter: the round steps its watt scale may count
+                                          // in, under a top the Core gives, and which of the S scale's labels,
+                                          // by place, go where it is narrow. The drawing's, on every radio.
+                                          "[0.5, 1, 2, 5, 10, 25, 50, 100, 250, 500, 1000]", "[1, 3, 6]",
+                                          // The Driving tab's mode button: the type sizes it tries, in
+                                          // points, the same on every radio.
+                                          "[17, 15, 13]", "[12, 11, 10, 9.5]"]
         #expect(TransmitTimeOutModel.choices == [30, 60, 120, 180, 300, 600, 900, 1200, 1800])
         #expect(ModMonitorModel.posScale.ticks == [0, 50, 100, 125, 160])
         #expect(SsbModMonitorModel.scale.ticks == [0, 50, 100, 120])
@@ -1955,6 +1962,10 @@ struct ModesTabBindingTests {
         #expect(RoundtableMeterBar.marks == [0.136, 0.273, 0.409, 0.545, 0.773])
         #expect(DsrStripLayer.tickSteps == [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600])
         #expect(LogMessagePlace.widths == [440, 340, 270, 200, 160])
+        #expect(DrivingMeter.powerSteps == [0.5, 1, 2, 5, 10, 25, 50, 100, 250, 500, 1000])
+        #expect(DrivingMeter.leftOutWhenNarrow == [1, 3, 6])
+        #expect(DrivingModeName.middleSizes == [17, 15, 13])
+        #expect(DrivingModeName.smallSizes == [12, 11, 10, 9.5])
         #expect(TxEqCurveParts.tickStep(250) == 50 && TxEqCurveParts.tickStep(40_000) == 10000)
         func tables(in text: String) -> [Substring] {
             text.matches(of: numericList).map { text[$0.range] }.filter { list in

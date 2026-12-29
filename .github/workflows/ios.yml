@@ -465,6 +465,21 @@ jobs:
             exit 1
           fi
           ios/scripts/sim-settle.sh "$ipad"
+          # The app's first launch on a new simulator takes this runner
+          # minutes, and XCTest gave up on a look at it on 2026-12-29. So it
+          # is installed and launched once before the tests, and the runner
+          # goes quiet again. The iPhone's first test does that there.
+          app=$(xcodebuild -project ios/NereusSDR.xcodeproj -scheme NereusSDR \
+            -destination 'platform=iOS Simulator,name=iPhone 17' -showBuildSettings -json 2> /dev/null |
+            python3 -c '
+          import json, sys
+          for target in json.load(sys.stdin):
+              settings = target["buildSettings"]
+              if settings.get("FULL_PRODUCT_NAME") == "NereusSDR.app":
+                  print(settings["TARGET_BUILD_DIR"] + "/NereusSDR.app")
+                  break')
+          ios/scripts/sim-ready.sh "$ipad" "$app"
+          ios/scripts/sim-settle.sh "$ipad"
           result="$RUNNER_TEMP/ipad.xcresult"
           xcodebuild -project ios/NereusSDR.xcodeproj -scheme NereusSDR \
             -destination "platform=iOS Simulator,name=$ipad" \

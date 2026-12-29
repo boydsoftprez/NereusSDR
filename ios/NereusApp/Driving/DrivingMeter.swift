@@ -117,9 +117,12 @@ struct DrivingMeter: View {
         return units + over
     }
 
+    /// The round steps a watt scale may count in. The scale's top is the caller's.
+    static let powerSteps: [Double] = [0.5, 1, 2, 5, 10, 25, 50, 100, 250, 500, 1000]
+
     /// Up to six round numbers of watts from 0, the last with its unit.
     static func powerMarks(top: Double) -> [Mark] {
-        guard top > 0, let step = [0.5, 1, 2, 5, 10, 25, 50, 100, 250, 500, 1000].first(where: { top / $0 <= 5 }) else {
+        guard top > 0, let step = powerSteps.first(where: { top / $0 <= 5 }) else {
             return []
         }
         let count = Int(top / step)
@@ -167,11 +170,14 @@ struct DrivingMeter: View {
 
     private var sideways: Bool { measures.sideways }
 
+    /// The S scale's labels, by place, that go where there is no room for every one.
+    static let leftOutWhenNarrow = [1, 3, 6]
+
     private func draw(marks: [Mark], fill: Double, peak: Double?, line: Double?, colour: Color,
                       in context: inout GraphicsContext, size: CGSize) {
         // Without room for every number, as beside the frequency, 3, 7 and +40 go,
         // and of the power's five the second and fourth.
-        let left = size.width >= measures.scalePoints * 18 ? [] : marks.count > 6 ? [1, 3, 6] : [1, 3]
+        let left = size.width >= measures.scalePoints * 18 ? [] : marks.count > 6 ? Self.leftOutWhenNarrow : [1, 3]
         for (index, mark) in marks.enumerated() where !left.contains(index) {
             let anchor: UnitPoint = index == 0 ? .leading : mark.at > 0.97 ? .trailing : .center
             context.draw(Text(mark.label).font(.system(size: measures.scalePoints, weight: .bold).monospacedDigit())

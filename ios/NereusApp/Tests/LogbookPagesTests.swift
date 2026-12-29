@@ -82,14 +82,15 @@ struct LogbookShack {
     func tell() async {
         await station.deliverLogbook()
         let core = station.coreLog
-        #expect(await settle {
-            logbook.client.status?.head == core.head && logbook.questions == core.openQuestions
-        })
         #expect(await holds {
-            await logbook.refresh()
             let place = try? await logbook.client.copy?.place()
             return place?.seq == core.head
         })
+        #expect(await settle {
+            logbook.client.status?.head == core.head && logbook.questions == core.openQuestions
+        })
+        // Read only now: a list read before the copy had it all is an old one.
+        await logbook.refresh()
     }
 
     /// The tablet logged the same contact with no connection: the Core asks.
@@ -179,6 +180,29 @@ struct LogbookPagesTests {
         #expect(logbook.rows.isEmpty && logbook.entered?.call == "T8XX")
         #expect(logbook.entered?.station.status.newCountry == true)
         #expect(logbook.entered?.station.status.place.country == "Palau")
+        await shack.app.disconnect()
+    }
+
+    @Test("the list has every contact the Core sent, newest first, when it is read again only as the page reads it")
+    func listFollowsTheCopy() async throws {
+        let shack = try await LogbookShack()
+        await shack.connect()
+        let logbook = shack.logbook
+        // As LogbookPage's task does: once as it opens, then each time the key moves.
+        var read = logbook.listKey
+        await logbook.refresh()
+        #expect(logbook.total == 0)
+        let invented = try LogbookShack.invented()
+        try shack.log(invented)
+        await shack.station.deliverLogbook()
+        #expect(await shack.holds {
+            if logbook.listKey != read {
+                read = logbook.listKey
+                await logbook.refresh()
+            }
+            return logbook.total == invented.count
+        }, "the list stayed at \(logbook.total) of \(invented.count)")
+        #expect(logbook.rows.count == LogbookModel.pageRows && logbook.rows.first?.call == "KH6QUP")
         await shack.app.disconnect()
     }
 

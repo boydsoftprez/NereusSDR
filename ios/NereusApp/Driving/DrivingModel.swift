@@ -73,7 +73,7 @@ final class DrivingModel: ObservableObject {
     init(main: MainScreenModel, settings: PhoneSettings, haptics: DialHaptics,
          clock: any Clock<Duration> = ContinuousClock(),
          wheelClock: @escaping () -> TimeInterval = { CACurrentMediaTime() }, wheelDrivesItself: Bool = true,
-         voiceOver: @escaping @MainActor () -> Bool = { UIAccessibility.isVoiceOverRunning }) {
+         voiceOver: @escaping @MainActor () -> Bool = { DrivingModel.voiceOverRuns() }) {
         self.settings = settings
         self.haptics = haptics
         self.clock = clock
@@ -362,6 +362,22 @@ final class DrivingModel: ObservableObject {
     }
 
     // MARK: The wheel's timer
+
+    #if DEBUG
+    /// A UI test on a busy Mac takes longer than `wheelIdle` from one touch to
+    /// the next. With this launch argument a debug build keeps the wheel open
+    /// as it does for VoiceOver.
+    static let wheelStaysArgument = "-NereusWheelStays"
+    #endif
+
+    static func voiceOverRuns() -> Bool {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains(wheelStaysArgument) {
+            return true
+        }
+        #endif
+        return UIAccessibility.isVoiceOverRunning
+    }
 
     /// A finger came down on the wheel or lifted from it. A turn, and a
     /// finger that rests on it, count by themselves.
