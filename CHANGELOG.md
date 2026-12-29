@@ -777,7 +777,8 @@ an updated Core. With an older one they stay in place, grayed out, and say why.
   clock if the Core says you are still on the air. A tap then sends the stop.
 - **A stalled link reconnects in seconds.** When nothing arrives from the Core
   for about 10 seconds on a remote access connection, the app reconnects by
-  itself. It could take up to a minute to notice.
+  itself. It could take up to a minute to notice. While the Core confirms that
+  you are still transmitting, the app lets you finish, then reconnects.
 - **Transmit on slice A.** When the Core wants you to choose a slice for
   transmit first, the notice now has a button that chooses it, named for the
   slice you are looking at. It does not transmit. The slice's **TX** button also works when it is

@@ -9002,7 +9002,8 @@ a ready session over the control data channel (section 20) the app also
 watches for silence. It looks every 500 ms. After 2 s with nothing arriving
 (`StationSession.silenceProbeInterval`) it sends one ping, and after 8 s more
 with still nothing (`silenceDeadline`) it ends the connection as lost and
-redials, at most 10.5 s after the last arrival.
+redials, at most 10.5 s after the last arrival, unless this phone is
+transmitting.
 
 - Every message on the channel counts as an arrival: each chunk, whether or
   not it completes a session message, and each ping and pong. A long message
@@ -9015,11 +9016,23 @@ redials, at most 10.5 s after the last arrival.
 - A check that comes 1 s or more late means the app was suspended, and the
   count starts over. The count also stands still while the Core has said it
   is busy starting a plugin.
-- Nothing about a key is sent again because of it: a transmission this
-  device had on ends as on any lost link.
+- **While this phone transmits, the over finishes first.** Once the 8 s have
+  passed, the connection is not ended while the newest transmit status (the
+  [media control document](2026-09-20-remote-media-control-v1.md), "The
+  transmit status") is at most 1 s old and shows this device's own key on (a
+  key epoch other than 0), whatever keyed it: PTT, TUNE, two-tone, CW, VOX or
+  a voice message. The app looks again every 500 ms and ends the connection at
+  the first look where that is no longer so; the 8 s do not start over. With no
+  status, as from an older Core, nothing is held.
+- A stop asked for on the phone goes out at once and ends the hold, since only
+  a new connection may be able to carry it.
+- Nothing about a key is sent again because of it: a transmission still on
+  when the connection ends, ends as on any lost link.
 
-The Core's own rule is the 20 s heartbeat on every path, and the wire is the
-same: the extra ping is an ordinary one.
+The Core's own rule is the 20 s heartbeat on every path, and it stands during
+an over too: the Core still ends a connection whose pongs do not reach it, and
+the transmission with it. The wire is the same: the extra ping is an ordinary
+one.
 
 ### 12.2 The connect deadline
 

@@ -824,4 +824,64 @@ import Testing
         #expect(await rig.ptt.state.isKeyed)
         #expect(await rig.core.verbs == [.key(trigger: "screen"), .key(trigger: "screen")])
     }
+
+    // MARK: Whether a silent control connection waits for the over
+
+    @Test func aStatusHoldsTheLinkForOneSecondWhileItShowsThisPhonesKeyOn() async {
+        let rig = Rig()
+        await rig.connected()
+        #expect(await !rig.ptt.ownKeyShownOn, "no status: an older Core")
+        // No key of the PTT's own: VOX, CW or a voice message.
+        await rig.ptt.update(Self.report(1, command: 0, keyEpoch: 5, answered: false))
+        #expect(await rig.ptt.ownKeyShownOn)
+        await rig.clock.advance(by: 1_000)
+        #expect(await rig.ptt.ownKeyShownOn)
+        await rig.clock.advance(by: 1)
+        #expect(await !rig.ptt.ownKeyShownOn, "too old")
+
+        await rig.ptt.update(Self.report(2, command: 0, keyEpoch: 5, answered: false))
+        #expect(await rig.ptt.ownKeyShownOn)
+        await rig.ptt.update(Self.report(3, command: 0, answered: false, heldByOther: true))
+        #expect(await !rig.ptt.ownKeyShownOn, "another device's transmission")
+
+        await rig.ptt.update(Self.report(4, command: 0, keyEpoch: 6, answered: false))
+        rig.clock.suspend(for: 300_000)
+        #expect(await !rig.ptt.ownKeyShownOn, "from before the phone was suspended")
+
+        await rig.ptt.update(Self.report(5, command: 0, keyEpoch: 6, answered: false))
+        await rig.ptt.linkChanged(up: false)
+        await rig.ptt.linkChanged(up: true)
+        #expect(await !rig.ptt.ownKeyShownOn, "from an earlier session")
+    }
+
+    /// The Core may not have had the stop, and its status goes on showing the
+    /// key: nothing here keeps the link that is not carrying it.
+    @Test func aStopTheOperatorAskedForEndsTheHold() async {
+        let rig = Rig()
+        await rig.connected()
+        await rig.ptt.tap()
+        await rig.ptt.settle()
+        await rig.ptt.update(Self.report(1, command: 420, keyEpoch: 1))
+        #expect(await rig.ptt.ownKeyShownOn)
+        await rig.core.script([.noAnswer])
+        await rig.ptt.tap()
+        #expect(await !rig.ptt.ownKeyShownOn)
+        await rig.ptt.settle()
+        await rig.ptt.update(Self.report(2, command: 420, keyEpoch: 1))
+        #expect(await !rig.ptt.ownKeyShownOn)
+
+        // A voice message's stop goes by another way.
+        let voice = Rig()
+        await voice.connected()
+        await voice.ptt.setVoiceMessageSending(true)
+        await voice.ptt.update(Self.report(1, command: 0, keyEpoch: 3, answered: false))
+        #expect(await voice.ptt.ownKeyShownOn)
+        await voice.ptt.voiceMessageStopping()
+        await voice.ptt.update(Self.report(2, command: 0, keyEpoch: 3, answered: false))
+        #expect(await !voice.ptt.ownKeyShownOn)
+        await voice.ptt.setVoiceMessageSending(false)
+        await voice.ptt.setVoiceMessageSending(true)
+        #expect(await voice.ptt.ownKeyShownOn, "the next message")
+        await voice.ptt.linkChanged(up: false)
+    }
 }

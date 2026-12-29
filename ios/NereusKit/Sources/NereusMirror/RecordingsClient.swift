@@ -164,6 +164,7 @@ public final class RecordingsClient {
     @ObservationIgnored private let pastTimeout: Duration
     @ObservationIgnored private let thisDeviceId: @MainActor () -> String?
     @ObservationIgnored private let voiceMessageSink: (@Sendable (Bool) async -> Void)?
+    @ObservationIgnored private let voiceMessageStopSink: (@Sendable () async -> Void)?
     /// The Core's name for this device, from the answer to its own send:
     /// a token sign-in cannot work it out for itself.
     @ObservationIgnored private var sentWireId: String?
@@ -178,6 +179,8 @@ public final class RecordingsClient {
     ///     `voiceKeyer.sending.deviceId` would; nil when the app does not know it.
     ///   - voiceMessageSending: told, in order, each time this device's
     ///     voice message starts or stops going out, and again while it does.
+    ///   - voiceMessageStopping: told when the operator stops a voice
+    ///     message, beside the stop itself, which does not wait for it.
     ///   - timeout: how long a call waits for the Core's answer.
     ///   - importTimeout: how long a voice message's last step waits, while
     ///     the Core converts the file.
@@ -186,12 +189,14 @@ public final class RecordingsClient {
     public init(mirror: MirrorStore, commands: CommandClient,
                 thisDeviceId: @escaping @MainActor () -> String? = { nil },
                 voiceMessageSending: (@Sendable (Bool) async -> Void)? = nil,
+                voiceMessageStopping: (@Sendable () async -> Void)? = nil,
                 timeout: Duration = .seconds(5), importTimeout: Duration = .seconds(60),
                 pastTimeout: Duration = .seconds(30)) {
         self.mirror = mirror
         self.commands = commands
         self.thisDeviceId = thisDeviceId
         self.voiceMessageSink = voiceMessageSending
+        self.voiceMessageStopSink = voiceMessageStopping
         self.timeout = timeout
         self.importTimeout = importTimeout
         self.pastTimeout = pastTimeout
@@ -424,6 +429,9 @@ public final class RecordingsClient {
     /// unkeys. From any other device the Core refuses it with the holder's
     /// words, which this throws, and the message goes on (ruling 8.5).
     public func stopVoice() async throws {
+        if let sink = voiceMessageStopSink {
+            Task { await sink() }
+        }
         _ = try await invoke("voiceKeyer.stop", [], needs: Self.voiceKeyerVersion)
     }
 

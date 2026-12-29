@@ -787,6 +787,8 @@ struct DrivingTransmitTests {
 
     /// The stall of 48 s on a phone's cellular connection, whole: the app
     /// notices the silence and signs in again well before the held answers come.
+    /// No transmit status comes here, as from an older Core, so nothing holds
+    /// the silent connection for the over.
     @Test("a press whose every answer is held 48 s: one key goes, PTT never reads Tap or Hold while unsure, and ends ready")
     func answersHeld() async throws {
         let rig = try await Rig()
@@ -905,6 +907,9 @@ struct DrivingTransmitTests {
         let rig = try await Rig(holder: "", inView: 1, onAir: 1, pans: 2)
         let take = rig.model.main.take
         #expect(take.keySlice?.id == 1)
+        // B is the only slice on its pan, so it is in view before the Core's
+        // mark for it arrives.
+        #expect(await Eventually.holds { rig.model.mirror.object("slice:1")?["active"] == .bool(true) })
         rig.station.show(0)
         #expect(await Eventually.holds { rig.station.inView?.id == 0 })
         #expect(rig.model.mirror.object("slice:1")?["active"] == .bool(true))

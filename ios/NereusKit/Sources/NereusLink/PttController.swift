@@ -319,6 +319,11 @@ public actor PttController {
     private var statusKeyEpoch: UInt32 = 0
     private var statusCommand: UInt32 = 0
     private var statusAtMilliseconds: Int64 = 0
+    /// When the newest status came, if it shows this phone's key on; it also
+    /// counts time asleep, so one from before a suspension is old.
+    private var ownKeyShownAtMilliseconds: Int64?
+    /// The operator stopped this phone's voice message, and it has not ended.
+    private var voiceMessageStopAsked = false
     /// `.ending` came from a status, so a status without the tail ends it.
     private var tailFromStatus = false
     /// The stop that status resolved, while its answer is still to come: a
@@ -689,7 +694,14 @@ public actor PttController {
             return
         }
         voiceMessageSending = sending
+        voiceMessageStopAsked = false
         changed()
+    }
+
+    /// The operator stopped this phone's voice message. The stop itself goes
+    /// to the voice keyer, not from here.
+    public func voiceMessageStopping() {
+        voiceMessageStopAsked = voiceMessageSending
     }
 
     /// Async app completions retain the logical owner across actor admission.
@@ -900,6 +912,7 @@ public actor PttController {
         statusKeyEpoch = next.status.keyEpoch
         statusCommand = next.status.commandId
         statusAtMilliseconds = clock.nowMilliseconds
+        ownKeyShownAtMilliseconds = next.status.keyEpoch == 0 ? nil : clock.sleepInclusiveMilliseconds
         endKey(next.status)
         if unresolvedStops.isEmpty {
             confirmKey(next.status)
@@ -909,6 +922,19 @@ public actor PttController {
             followStops(next.status)
         }
         applyHeldReport()
+    }
+
+    /// The Core's newest transmit status is current and shows this phone's own
+    /// key on, whatever keyed it, and nobody here has asked for a stop the
+    /// Core has not confirmed. While true, a silent control connection is
+    /// kept so the over can finish (``StationSession/setOwnKeyCheck(_:)``);
+    /// after a stop it is not, since only a new one may carry the stop.
+    public var ownKeyShownOn: Bool {
+        guard linkUp, unresolvedStops.isEmpty, !voiceMessageStopAsked,
+              let shownAt = ownKeyShownAtMilliseconds else {
+            return false
+        }
+        return clock.sleepInclusiveMilliseconds - shownAt <= Self.statusCurrentFor.components.seconds * 1000
     }
 
     /// Waits until every command sent so far has its answer (the tests).
@@ -1771,6 +1797,8 @@ public actor PttController {
         keyCommand = nil
         statusFloor = statusConnection
         statusKeyEpoch = 0
+        ownKeyShownAtMilliseconds = nil
+        voiceMessageStopAsked = false
         tailFromStatus = false
         tailStop = nil
         dropHeldReport()

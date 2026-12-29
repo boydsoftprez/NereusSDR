@@ -111,11 +111,12 @@ public actor StationSession {
     public static let silenceProbeInterval: Duration = .milliseconds(2_000)
     /// With still nothing at all this long after that ping, the link is
     /// lost. Any arrival counts, so a long message still coming in, with the
-    /// pong behind it, keeps the link.
+    /// pong behind it, keeps the link; so does this phone's own key while the
+    /// Core shows it on (``setOwnKeyCheck(_:)``).
     public static let silenceDeadline: Duration = .milliseconds(8_000)
     /// How often the session looks for arrivals. An arrival is noticed at
     /// most this long after it came, which keeps the end of a silence within
-    /// 11 s of the last arrival.
+    /// 11 s of the last arrival when this phone is not transmitting.
     static let silenceCheckInterval: Duration = .milliseconds(500)
     /// A check this late means the app was suspended, not that the Core was
     /// silent: the count starts again from that check.
@@ -171,6 +172,8 @@ public actor StationSession {
     private var acceleratedHeartbeat = false
     /// How much longer unanswered pings are forgiven (``setCoreBusy(_:)``).
     private var busyGrace: Duration = .zero
+    /// Whether this phone's own key is on the air now (``setOwnKeyCheck(_:)``).
+    private var ownKeyIsOn: (@Sendable () async -> Bool)?
     /// A Core starting a plugin has taken 27 s; give it up after this long.
     public static let coreBusyGrace: Duration = .seconds(90)
     private var generation = 0
@@ -282,6 +285,9 @@ public actor StationSession {
         var quietSinceMs: Int64
         /// When this silence's one ping went out.
         var pingSentAtMs: Int64?
+        /// The check that asked whether this phone's own key is on, until
+        /// the answer comes.
+        var askedAtMs: Int64?
     }
 
     private enum MovePhase: Equatable { case requesting, joined, committing }
@@ -557,6 +563,16 @@ public actor StationSession {
     /// counted until it says otherwise, for ``coreBusyGrace`` at most.
     public func setCoreBusy(_ busy: Bool) {
         busyGrace = busy ? Self.coreBusyGrace : .zero
+    }
+
+    /// `check` says whether the Core's word, by another way than this
+    /// connection, is that this phone's own key is on now. While it does, a
+    /// silent control data channel is not given up, so the over can finish.
+    /// It is asked only once ``silenceDeadline`` has passed, then at each
+    /// look for arrivals. No check, a no, or no answer by the next look means
+    /// the link is given up. Set it before ``connect()``.
+    public func setOwnKeyCheck(_ check: @escaping @Sendable () async -> Bool) {
+        ownKeyIsOn = check
     }
 
     /// The app enables this for a selected relay path (rank 3 or 4) or a
@@ -1651,7 +1667,7 @@ public actor StationSession {
         }
     }
 
-    private func silenceCheckDue(_ token: Int) {
+    private func silenceCheckDue(_ token: Int) async {
         guard var current = attempt, var watch = current.silence, watch.token == token else {
             return
         }
@@ -1659,15 +1675,21 @@ public actor StationSession {
         let arrivals = current.transport.trafficObservation?.receivedFrames ?? watch.arrivals
         let wasSuspended = now - watch.checkDueMs >= Self.milliseconds(Self.silenceCheckLateLimit)
         var pingNow = false
+        var ask: (@Sendable () async -> Bool)?
         if arrivals != watch.arrivals || wasSuspended || busyGrace > .zero {
             watch.arrivals = arrivals
             watch.quietSinceMs = now
             watch.pingSentAtMs = nil
+            watch.askedAtMs = nil
         } else if let sentAt = watch.pingSentAtMs {
             if now - sentAt >= Self.milliseconds(Self.silenceDeadline) {
-                Self.logger.warning("Nothing arrived from the Core for too long; the link is lost")
-                silenceEnded(current, now: now)
-                return
+                // The last look's question still has no answer: too late.
+                guard let ownKeyIsOn, watch.askedAtMs == nil else {
+                    silenceEnded(current, now: now)
+                    return
+                }
+                watch.askedAtMs = now
+                ask = ownKeyIsOn
             }
         } else if now - watch.quietSinceMs >= Self.milliseconds(Self.silenceProbeInterval) {
             watch.pingSentAtMs = now
@@ -1684,11 +1706,38 @@ public actor StationSession {
         if pingNow {
             current.transport.ping()
         }
+        if let ask {
+            // The next look is already scheduled, and this actor goes on
+            // with other work meanwhile.
+            ownKeyAnswered(await ask(), token: token, askedAtMs: now)
+        }
+    }
+
+    /// The answer to the question a look put after the deadline. One that
+    /// comes after an arrival, after the watch started over or after the
+    /// phone was suspended decides nothing: the next look does.
+    private func ownKeyAnswered(_ isOn: Bool, token: Int, askedAtMs: Int64) {
+        guard let current = attempt, let watch = current.silence, watch.token == token,
+              watch.askedAtMs == askedAtMs else {
+            return
+        }
+        let now = clock.sleepInclusiveMilliseconds
+        let arrivals = current.transport.trafficObservation?.receivedFrames ?? watch.arrivals
+        guard arrivals == watch.arrivals, busyGrace == .zero,
+              now - watch.checkDueMs < Self.milliseconds(Self.silenceCheckLateLimit) else {
+            return
+        }
+        guard isOn else {
+            silenceEnded(current, now: now)
+            return
+        }
+        attempt?.silence?.askedAtMs = nil
     }
 
     /// The link is lost, as any other lost link, except that one which had
     /// only just come up does not start the redial schedule over.
     private func silenceEnded(_ current: Attempt, now: Int64) {
+        Self.logger.warning("Nothing arrived from the Core for too long; the link is lost")
         if let before = current.policyBeforeReady,
            now - current.readyAtMs < Self.milliseconds(Self.silenceSettledAfter) {
             policy = before

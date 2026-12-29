@@ -1169,6 +1169,10 @@ final class AppModel: ObservableObject {
         mediaOwner = owner
         // A session that carries media counts as up only once media is up.
         await next.setWaitsForMedia(true)
+        // An over the Core's transmit status still shows on the air finishes
+        // before a silent control connection is given up.
+        let ptt = main.transmit.controller
+        await next.setOwnKeyCheck { [weak ptt] in await ptt?.ownKeyShownOn ?? false }
         #if DEBUG
         await startBeforeMediaActivationForTesting?()
         #endif
@@ -1415,7 +1419,8 @@ final class AppModel: ObservableObject {
         let ptt = transmit.controller
         let client = RecordingsClient(mirror: mirror, commands: commands,
                                       thisDeviceId: { [weak transmit] in transmit?.thisDeviceId },
-                                      voiceMessageSending: { sending in await ptt.setVoiceMessageSending(sending) })
+                                      voiceMessageSending: { sending in await ptt.setVoiceMessageSending(sending) },
+                                      voiceMessageStopping: { await ptt.voiceMessageStopping() })
         transmit.voiceMessageOnAir = { [weak client] in client?.voiceMessageOnAir ?? false }
         return client
     }

@@ -84,7 +84,8 @@ no answer yet, often because the cellular link stalled. The notice says
 **Checking that the radio stopped. PTT comes back by itself.** You do not need
 to close the app. A tap while it reads **Checking** sends the stop again and
 never transmits. If the link has stalled, the app gives up on it after about 10
-seconds and reconnects. If PTT is red with **TX** and a running clock instead,
+seconds and reconnects. While the Core confirms that you are still on the air,
+the app lets you finish transmitting first, then reconnects. If PTT is red with **TX** and a running clock instead,
 the Core says this phone is still on the air: tap it to stop.
 
 **PTT reads No link on the phone.** The link went while you were transmitting.

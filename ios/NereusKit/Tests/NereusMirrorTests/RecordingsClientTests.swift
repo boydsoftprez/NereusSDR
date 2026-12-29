@@ -569,6 +569,27 @@ import Testing
         #expect(told.all == [true])
     }
 
+    /// The operator's Stop is told beside the command, which waits for nothing.
+    @Test func stoppingAMessageIsTold() async throws {
+        let told = Told()
+        let mirror = MirrorStore(send: sent.sender)
+        let commands = CommandClient(send: sent.sender)
+        mirror.apply(FixtureReplay.stationHello())
+        mirror.apply(FixtureReplay.capabilities([RecordingsClient.capabilityName: .i64(3)]))
+        let client = RecordingsClient(mirror: mirror, commands: commands,
+                                      voiceMessageStopping: { told.add(true) })
+        await commands.handle(.stateChanged(.ready))
+        client.handle(.stateChanged(.ready))
+        let task = Task { try await client.stopVoice() }
+        await answer(0, commands)
+        try await task.value
+        #expect(invokes().map(\.verb) == ["voiceKeyer.stop"])
+        for _ in 0..<20_000 where told.all.isEmpty {
+            await Task.yield()
+        }
+        #expect(told.all == [true])
+    }
+
     /// Ruling 8.5: another device's Stop is refused with the holder's words,
     /// which the call throws for the screen to show.
     @Test func anotherDevicesStopIsRefusedInTheHoldersWords() async {

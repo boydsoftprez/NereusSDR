@@ -997,10 +997,11 @@ import Testing
     /// A session over the control data channel, whose far end can fall silent.
     private struct ChannelRig {
         let station = ScriptedDataChannelStation()
-        let clock = ManualLinkClock()
+        let clock: ManualLinkClock
         let session: StationSession
 
-        init() {
+        init(clock: ManualLinkClock = ManualLinkClock()) {
+            self.clock = clock
             session = StationSession(trust: station.trust,
                                      authenticator: TokenAuthenticator(token: "conformance-token"),
                                      clock: clock, transport: station.factory)
@@ -1180,6 +1181,174 @@ import Testing
         await rig.clock.advance(by: 11_000)
         #expect(await rig.session.state == .waitingToRetry(seconds: 1))
         #expect(rig.station.dialCount == 5)
+    }
+
+    // MARK: A silent channel while this phone transmits
+
+    /// Whether this phone's key is on, as a test sets it, and how often the
+    /// session has asked.
+    private final class OwnKey: @unchecked Sendable {
+        private let lock = NSLock()
+        private var on: Bool
+        private var count = 0
+
+        init(on: Bool) {
+            self.on = on
+        }
+
+        var asks: Int { lock.withLock { count } }
+
+        func set(_ on: Bool) {
+            lock.withLock { self.on = on }
+        }
+
+        func ask() -> Bool {
+            lock.withLock {
+                count += 1
+                return on
+            }
+        }
+    }
+
+    @Test func aSilentChannelIsHeldWhileThisPhonesKeyIsOnAndEndsAtTheNextCheckAfter() async throws {
+        let rig = ChannelRig()
+        let key = OwnKey(on: true)
+        await rig.session.setOwnKeyCheck { key.ask() }
+        let channel = try await rig.ready()
+        await rig.clock.advance(by: 9_999)
+        #expect(key.asks == 0, "asked before the deadline")
+        await rig.clock.advance(by: 38_001)
+        #expect(await rig.session.state == .ready)
+        #expect(!channel.isClosedByApp)
+        key.set(false)
+        await rig.clock.advance(by: 499)
+        #expect(await rig.session.state == .ready)
+        await rig.clock.advance(by: 1)
+        #expect(await rig.session.state == .waitingToRetry(seconds: 1))
+        #expect(channel.isClosedByApp)
+        await rig.clock.advance(by: 1_000)
+        #expect(rig.station.dialCount == 2)
+    }
+
+    @Test func aSilentChannelEndsOnTimeWithNoKeyOn() async throws {
+        let rig = ChannelRig()
+        let key = OwnKey(on: false)
+        await rig.session.setOwnKeyCheck { key.ask() }
+        _ = try await rig.ready()
+        await rig.clock.advance(by: 9_999)
+        #expect(await rig.session.state == .ready)
+        await rig.clock.advance(by: 1)
+        #expect(await rig.session.state == .waitingToRetry(seconds: 1))
+        #expect(key.asks == 1)
+    }
+
+    @Test func aKeyOnChangesNothingForAWebSocketOrTheTwoSecondHeartbeat() async throws {
+        let key = OwnKey(on: true)
+        let socket = Rig()
+        await socket.session.setOwnKeyCheck { key.ask() }
+        try await ready(socket)
+        await socket.clock.advance(by: 59_999)
+        #expect(await socket.session.state == .ready)
+        await socket.clock.advance(by: 1)
+        #expect(await socket.session.state == .waitingToRetry(seconds: 1))
+
+        let relayed = ChannelRig()
+        await relayed.session.setOwnKeyCheck { key.ask() }
+        _ = try await relayed.ready()
+        await relayed.session.setAcceleratedHeartbeat(true)
+        await relayed.clock.advance(by: 5_999)
+        #expect(await relayed.session.state == .ready)
+        await relayed.clock.advance(by: 1)
+        #expect(await relayed.session.state == .waitingToRetry(seconds: 1))
+        #expect(key.asks == 0)
+    }
+
+    /// Control data during the hold ends the silence: the count starts over
+    /// from the check that found it, key or no key.
+    @Test func anArrivalDuringTheHoldKeepsTheSession() async throws {
+        let rig = ChannelRig()
+        let key = OwnKey(on: true)
+        await rig.session.setOwnKeyCheck { key.ask() }
+        let channel = try await rig.ready()
+        await rig.clock.advance(by: 20_000)
+        await channel.deliverFrames([Self.piece], events: 0)
+        key.set(false)
+        await rig.clock.advance(by: 10_499)
+        #expect(await rig.session.state == .ready)
+        await rig.clock.advance(by: 1)
+        #expect(await rig.session.state == .waitingToRetry(seconds: 1))
+        #expect(rig.station.dialCount == 1)
+    }
+
+    /// The question does not hold the session up, and with no answer by the
+    /// next check the link is given up; the late yes changes nothing.
+    @Test func aLateAnswerDoesNotHoldTheSession() async throws {
+        let rig = ChannelRig()
+        let gate = PttControllerTests.Gate()
+        await gate.close()
+        await rig.session.setOwnKeyCheck {
+            _ = await gate.pass()
+            return true
+        }
+        _ = try await rig.ready()
+        await rig.clock.advance(by: 9_999)
+        let asking = Task { await rig.clock.advance(by: 1) }
+        for _ in 0..<20_000 where await gate.passes == 0 {
+            await Task.yield()
+        }
+        #expect(await gate.passes == 1)
+        #expect(await rig.session.state == .ready)
+        await rig.clock.advance(by: 499)
+        #expect(await rig.session.state == .ready)
+        await rig.clock.advance(by: 1)
+        #expect(await rig.session.state == .waitingToRetry(seconds: 1))
+        await gate.openUp()
+        await asking.value
+        #expect(await rig.session.state == .waitingToRetry(seconds: 1))
+        #expect(await gate.passes == 1)
+    }
+
+    /// With the PTT's own reading of the Core's transmit status: the control
+    /// connection is silent for 48 s of an over and the session holds; the
+    /// release ends the over, then the session, and nothing keys again.
+    @Test func anOverFinishesBeforeAStalledSessionReconnects() async throws {
+        let tx = PttControllerTests.Rig()
+        let rig = ChannelRig(clock: tx.clock)
+        let ptt = tx.ptt
+        await rig.session.setOwnKeyCheck { await ptt.ownKeyShownOn }
+        let channel = try await rig.ready()
+        await tx.connected()
+        await ptt.tap()
+        await ptt.settle()
+        #expect(await ptt.state.isKeyed)
+        await tx.core.stall(on: tx.clock)
+        var serial: UInt64 = 0
+        for _ in 0..<480 {
+            serial += 1
+            await ptt.update(TransmitStatusTests.report(serial, command: 420, keyEpoch: 1))
+            await rig.clock.advance(by: 100)
+        }
+        #expect(await rig.session.state == .ready)
+        #expect(!channel.isClosedByApp)
+        #expect(await ptt.state.isKeyed)
+
+        await ptt.tap()
+        #expect(await TransmitStatusTests.sent(2, by: tx), "the stop goes at once")
+        #expect(await tx.core.verbs.last == .unkey(epoch: 1))
+        await ptt.update(TransmitStatusTests.report(serial + 1, command: 421))
+        #expect(await ptt.state == .idle)
+        await rig.clock.advance(by: 500)
+        #expect(await rig.session.state == .waitingToRetry(seconds: 1))
+        await ptt.linkChanged(up: false)
+        await rig.clock.advance(by: 1_000)
+        #expect(rig.station.dialCount == 2)
+        _ = try await rig.signIn()
+        await ptt.linkChanged(up: true)
+        await tx.core.endStall()
+        await ptt.settle()
+        #expect(await ptt.state == .idle)
+        #expect(await tx.keysSent == 1)
+        #expect(await !tx.core.keyed)
     }
 
     // MARK: What send refuses

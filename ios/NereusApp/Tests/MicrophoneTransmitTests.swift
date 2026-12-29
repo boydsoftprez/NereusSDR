@@ -380,10 +380,11 @@ struct MicrophoneTransmitTests {
         rig.transmit.tapPtt()
         #expect(await settle(seconds: 2) { !rig.transmit.ptt.microphoneWanted && !rig.microphone.isRunning })
         if refused {
-            #expect(await settle(seconds: 2) {
-                if case .refused = rig.transmit.ptt.state { return true }
-                return false
-            })
+            // A refused stop is still a stop the Core has not confirmed.
+            let reason = "Reconnect before transmitting. " + PttController.checkingOffText
+            #expect(await settle(seconds: 2) { rig.transmit.ptt.state == .checkingOff(reason: reason) })
+            // The tap below, and the app itself, send it again: no answer yet.
+            replies.hold("tx.unkey")
         } else {
             #expect(await settle(seconds: 2) { replies.count("tx.unkey") == 3 })
         }
