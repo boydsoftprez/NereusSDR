@@ -61,10 +61,7 @@ final class DrivingUITests: XCTestCase {
         app.otherElements["Sections"].buttons["Driving"].tap()
         XCTAssertTrue(ptt.waitForExistence(timeout: 10), "PTT did not come back with its tab")
 
-        let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = "driving"
-        shot.lifetime = .keepAlways
-        add(shot)
+        keepPicture(of: app, "driving")
         if let directory = ProcessInfo.processInfo.environment["NEREUS_DRIVING_SHOTS"], !directory.isEmpty {
             try app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: directory)
                 .appendingPathComponent("driving-app.png"))
@@ -166,9 +163,15 @@ final class DrivingUITests: XCTestCase {
         app.buttons["drivingSlicePick.A"].tap()
         XCTAssertTrue(waitUntil { frequency.exists && frequency.value as? String == "7.236.400" }, "slice A is not in view")
 
+        XCTAssertTrue(waitUntil { frequency.isEnabled }, "the frequency does not open the wheel")
         frequency.tap()
         let step = app.buttons["drivingWheelStep"]
-        XCTAssertTrue(step.waitForExistence(timeout: 3), "the wheel did not open")
+        if !step.waitForExistence(timeout: 3) {
+            keepPicture(of: app, "driving-wheel-did-not-open")
+            XCTFail("the wheel did not open: the frequency \(frequency.isEnabled ? "takes" : "does not take") a tap, "
+                    + "\(app.buttons["drivingTuneUp"].exists ? "the six buttons stand" : "the six buttons are gone"), "
+                    + "\(note.exists ? "words show" : "no words show")")
+        }
         step.tap()
         let kilohertz = app.buttons["drivingStepPick.1000"]
         XCTAssertTrue(kilohertz.waitForExistence(timeout: 5), "the step page did not open")
@@ -383,6 +386,14 @@ final class DrivingUITests: XCTestCase {
     @MainActor
     private func hertz(_ app: XCUIApplication) -> Int {
         Int((app.buttons["drivingFrequency"].value as? String ?? "").replacingOccurrences(of: ".", with: "")) ?? 0
+    }
+
+    @MainActor
+    private func keepPicture(of app: XCUIApplication, _ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
     }
 
     /// Every key and unkey the fixture's Core got, in order.
