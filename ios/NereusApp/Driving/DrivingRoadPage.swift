@@ -250,17 +250,21 @@ struct DrivingTopRow: View {
 /// The mode's name and its arrow on the mode button, as large as fits the room
 /// the row leaves it. Only where even small type does not fit, as "Offline"
 /// beside a long name on the narrowest phone, does the arrow give way.
-private struct DrivingModeName: View {
+struct DrivingModeName: View {
+    /// The type sizes it tries, in points, largest first: with a smaller arrow, then a smaller one still.
+    static let middleSizes: [CGFloat] = [17, 15, 13]
+    static let smallSizes: [CGFloat] = [12, 11, 10, 9.5]
+
     let text: String
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
             name(20, side: 12, gap: 9)
             name(20, side: 9, gap: 6)
-            ForEach([17, 15, 13], id: \.self) { points in
+            ForEach(Self.middleSizes, id: \.self) { points in
                 name(points, side: 8, gap: 4)
             }
-            ForEach([12, 11, 10, 9.5], id: \.self) { points in
+            ForEach(Self.smallSizes, id: \.self) { points in
                 name(points, side: 6, gap: 3, arrow: 10)
             }
             Text(text)
